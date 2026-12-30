@@ -205,7 +205,7 @@ namespace DCLF::Features::Water::WaterDraws
 				const auto& entry = Extensions::DeferredRanges()[a_claimed.range];
 				if (!entry.taken || !entry.contribution.target)
 					return;
-				std::array<Direct::WaterTarget, Api::kDeferredRangeTargets> colours{};
+				std::array<Direct::Attachment, Api::kDeferredRangeTargets> colours{};
 				std::uint32_t count = 0;
 				for (std::uint32_t i = 0; i < Api::kDeferredRangeTargets; ++i) {
 					const auto target = entry.contribution.target(a_claimed.water.variant, i);
@@ -223,9 +223,9 @@ namespace DCLF::Features::Water::WaterDraws
 					}
 					colours[count++] = { a_recording.View(a_bindings.colours[k]), a_recording.Resolve(a_bindings.colours[k].Resource()).GetHandle() };
 				}
-				const Direct::WaterTarget depth{ a_recording.View(a_bindings.depth), a_recording.Resolve(a_bindings.depth.Resource()).GetHandle() };
+				const Direct::Attachment depth{ a_recording.View(a_bindings.depth), a_recording.Resolve(a_bindings.depth.Resource()).GetHandle() };
 				if (a_claimed.water.gpuRange)
-					Draws::RecordGpuRange(*a_claimed.water.gpuRange, a_recording.Commands(), std::span<const Direct::WaterTarget>(colours.data(), count), depth);
+					Draws::RecordGpuRange(*a_claimed.water.gpuRange, a_recording.Commands(), std::span<const Direct::Attachment>(colours.data(), count), depth);
 				else
 					(void)Direct::RecordWaterDraws(a_claimed.water.cpuRun, a_recording.Commands(), std::span(colours.data(), count), depth);
 			}

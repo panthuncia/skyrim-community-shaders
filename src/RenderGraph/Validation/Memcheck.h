@@ -21,7 +21,4 @@ namespace RenderGraph::Memcheck
 
 	/** @brief a_buffer is a feedback buffer (UndeclaredAccess::NoteHostFeedback's contract). Any thread. */
 	void DeclareFeedback(const rhi::ResourceHandle& a_buffer);
-
-	/** @brief a_resource is outside the graph and only pass a_pass uses it, starting its contents each time. Any thread. */
-	void DeclareOwner(const rhi::ResourceHandle& a_resource, const char* a_pass);
 }

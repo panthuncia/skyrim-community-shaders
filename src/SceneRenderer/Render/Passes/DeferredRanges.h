@@ -18,7 +18,7 @@ namespace SceneRenderer::Direct
 	{
 		struct SiteRun;
 	}
-	struct WaterTarget;
+	struct Attachment;
 }
 
 namespace SceneRenderer::Draws
@@ -43,7 +43,7 @@ namespace SceneRenderer::Draws
 	 * @brief The thread recording the CS pass. Draws a_range's buckets into the variant's targets and the main depth. A full barrier comes
 	 * first, because the colour epoch wrote the buckets and the pass declares none of DCLF's buffers. Leaves the stencil reference at 0.
 	 */
-	void RecordGpuRange(const GpuRange& a_range, rhi::CommandList& a_list, std::span<const Direct::WaterTarget> a_colours, const Direct::WaterTarget& a_depth);
+	void RecordGpuRange(const GpuRange& a_range, rhi::CommandList& a_list, std::span<const Direct::Attachment> a_colours, const Direct::Attachment& a_depth);
 
 	/** @brief Render thread, at the frame's coverage. Whether every registered range is hostReady. */
 	bool GpuRangeHostsReady();

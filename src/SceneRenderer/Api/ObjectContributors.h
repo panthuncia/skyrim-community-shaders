@@ -217,6 +217,8 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief A port's constants for one stage, indexed as the engine shader's Setup functions write them.
 	 * Each variable is 4 floats except the `sized` ones. `scratch` variables are never read and share one region.
+	 * `names` and `places` are the shader's: each variable's name and its first float in its block, by the shader's packoffset. 0 also means
+	 * undeclared, except for a group's `first`. A shader that declares no constant blocks has neither.
 	 */
 	struct MaterialStageSpace
 	{
@@ -226,6 +228,7 @@ namespace SceneRenderer::Api
 		std::uint64_t groups[3]{};
 		std::uint32_t first[3]{};
 		std::span<const std::string_view> names;
+		std::span<const std::uint8_t> places;
 	};
 
 	struct MaterialPortRules

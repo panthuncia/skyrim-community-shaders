@@ -139,7 +139,6 @@ namespace SceneRenderer::Draws
 		bool culled = false;
 		// Zero but in the primary segment.
 		std::uint64_t materialRowsWritten = 0, pipelineRowsWritten = 0;
-		std::uint32_t rowTableConflicts = 0;  // pairs whose pipeline cannot read their material row, packed with another's constant tables
 		// The resident region's inputs. The body's inputList follows them in the scene list.
 		KeptView<DrawInput> resident;
 		std::uint32_t residentResyncs = 0;
@@ -153,7 +152,6 @@ namespace SceneRenderer::Draws
 			residentResyncs = residentResyncReasons = residentDecalRetakes = 0;
 			frameRegisters = {};
 			materialRowsWritten = pipelineRowsWritten = 0;
-			rowTableConflicts = 0;
 		}
 	};
 }

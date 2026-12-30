@@ -80,7 +80,8 @@ namespace SceneRenderer::Direct
 	/** @brief Render thread. Whether a run handed off this frame draws the refraction normals. */
 	bool RefractionBegun();
 
-	struct WaterTarget
+	/** @brief An image a pass draws into, with the view its graph resolved for the recording. */
+	struct Attachment
 	{
 		rhi::DescriptorSlot view{};
 		rhi::ResourceHandle resource{};
@@ -97,7 +98,7 @@ namespace SceneRenderer::Direct
 	void WhenWaterRunRecordable(const detail::SiteRun& a_run, std::function<void()> a_ready);
 
 	/** @brief The thread recording the anchor pass. Records a_run's water draws into a rendering of a_colours and the main depth. False with nothing to draw. */
-	bool RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const WaterTarget> a_colours, const WaterTarget& a_depth);
+	bool RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const Attachment> a_colours, const Attachment& a_depth);
 
 	/** @brief Whether a view's site draws in CPU mode. An epoch whose site is not live is not covered. */
 	bool ViewSiteLive(std::uint32_t a_view);

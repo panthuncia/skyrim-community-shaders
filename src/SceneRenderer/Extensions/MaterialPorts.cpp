@@ -49,6 +49,7 @@ namespace SceneRenderer::Extensions
 			std::copy(std::begin(a_space.groups), std::end(a_space.groups), std::begin(stage.groups));
 			std::copy(std::begin(a_space.first), std::end(a_space.first), std::begin(stage.first));
 			stage.names = a_space.names;
+			stage.places = a_space.places;
 			return stage;
 		}
 	}

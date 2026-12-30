@@ -42,7 +42,6 @@ namespace DCLF::Features::Water::WaterScene
 		struct StageSpace
 		{
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> sized;
-			std::vector<std::string_view> names;
 			std::uint64_t groups[3]{};
 			std::uint32_t first[3]{};
 			std::uint8_t firstRow[3]{ 0xFF, 0xFF, 0xFF };
@@ -55,7 +54,6 @@ namespace DCLF::Features::Water::WaterScene
 			StageSpace space;
 			for (std::uint32_t i = 0; i < a_count; ++i) {
 				const auto& place = Port::PlacementOf(static_cast<Variable>(i));
-				space.names.push_back(place.name);
 				if (place.rows > 1)
 					space.sized.emplace_back(i, place.rows * 4u);
 				if (!place.present)
@@ -333,8 +331,8 @@ namespace DCLF::Features::Water::WaterScene
 			.materialVtable = []() -> const void* { return reinterpret_cast<const void*>(RE::VTABLE_BSWaterShaderMaterial[0].address()); },
 			.materialBytes = static_cast<std::uint32_t>(Port::kMaterialBytes),
 			.textureFields = kMaterialTextureFields,
-			.vs = { .variables = kVsVariables, .sized = vs.sized, .groups = { vs.groups[0], vs.groups[1], vs.groups[2] }, .first = { vs.first[0], vs.first[1], vs.first[2] }, .names = vs.names },
-			.ps = { .variables = kPsVariables, .sized = ps.sized, .groups = { ps.groups[0], ps.groups[1], ps.groups[2] }, .first = { ps.first[0], ps.first[1], ps.first[2] }, .names = ps.names },
+			.vs = { .variables = kVsVariables, .sized = vs.sized, .groups = { vs.groups[0], vs.groups[1], vs.groups[2] }, .first = { vs.first[0], vs.first[1], vs.first[2] } },
+			.ps = { .variables = kPsVariables, .sized = ps.sized, .groups = { ps.groups[0], ps.groups[1], ps.groups[2] }, .first = { ps.first[0], ps.first[1], ps.first[2] } },
 			.rules = { .passEnumBase = Port::kSurfacePassBase, .cubeSlots = 1u << 3, .techniqueRows = false, .rawPermutation = true },
 			.capture = &CaptureWater,
 			.derive = &DeriveWater,

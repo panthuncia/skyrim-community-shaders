@@ -4,7 +4,6 @@
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Native/Native.h"
 #include "SceneRenderer/Api/DeferredRanges.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
@@ -82,80 +81,6 @@ namespace SceneRenderer::Direct::detail
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("a CPU-pipeline cull ran outside the frame-job arena's {} slots (slot {})", a_slot.arenas.size(),
 														   slot ? static_cast<std::int64_t>(*slot) : -1));
 		return a_slot.arenas[*slot];
-	}
-
-	/** @brief Render thread. The main targets' RTVs and DSV. Older ones stay alive while frames in flight use them. */
-	std::shared_ptr<const TargetViews> TargetsOf(std::vector<std::shared_ptr<const void>>& a_holds, const Draws::Resources& a_resources)
-	{
-		auto& s = S();
-		const std::uint64_t frame = ::RenderGraph::Frame::Driver::Current().frame;
-		if (s.targets && s.targetsFor == &a_resources && s.targetsFrame == frame)
-			return s.targets;
-		s.targetsFor = &a_resources;
-		s.targetsFrame = frame;
-		// A new version of an engine target's slot is a new image, so it needs new views.
-		std::array<std::shared_ptr<org::GloballyIndexedResource>, Draws::kColorTargets> native{};
-		for (std::size_t i = 0; i < native.size(); ++i)
-			native[i] = a_resources.native[i].Current();
-		const auto nativeDepth = a_resources.nativeDepth.Current();
-		const auto taaMask = a_resources.taaMask.Current();
-		const auto refractionNormals = a_resources.refractionNormals.Current();
-		// The same resources can have new images: frame placement places them again.
-		const auto sameImages = [&](const TargetViews& a_views) {
-			for (std::uint32_t i = 0; i < a_views.count; ++i)
-				if (native[i] && !SameImage(native[i]->GetAPIResource().GetHandle(), a_views.colourResources[i]))
-					return false;
-			if (nativeDepth && !SameImage(nativeDepth->GetAPIResource().GetHandle(), a_views.depthResource))
-				return false;
-			if (taaMask && !SameImage(taaMask->GetAPIResource().GetHandle(), a_views.maskResource))
-				return false;
-			return !refractionNormals || !a_views.refractionResource.valid() || SameImage(refractionNormals->GetAPIResource().GetHandle(), a_views.refractionResource);
-		};
-		if (s.targets && s.targets->count == a_resources.targetCount && s.targets->native == native && s.targets->nativeDepth == nativeDepth &&
-			s.targets->taaMask == taaMask && s.targets->refractionNormals == refractionNormals && sameImages(*s.targets))
-			return s.targets;
-		if (s.targets)
-			a_holds.push_back(std::move(s.targets));
-		auto views = std::make_shared<TargetViews>();
-		views->native = native;
-		views->nativeDepth = nativeDepth;
-		views->taaMask = taaMask;
-		views->refractionNormals = refractionNormals;
-		views->count = a_resources.targetCount;
-		const std::uint32_t rtvs = a_resources.targetCount + 2;
-		bool ok = s.device.CreateDescriptorHeap({ rhi::DescriptorHeapType::RTV, rtvs, false, "cs.dclf.direct.rtv" }, views->rtvHeap) == rhi::Result::Ok &&
-		          s.device.CreateDescriptorHeap({ rhi::DescriptorHeapType::DSV, 1, false, "cs.dclf.direct.dsv" }, views->dsvHeap) == rhi::Result::Ok;
-		for (std::uint32_t i = 0; ok && i < a_resources.targetCount; ++i) {
-			const auto& target = native[i];
-			ok = target != nullptr;
-			if (!ok)
-				break;
-			views->colourResources[i] = target->GetAPIResource().GetHandle();
-			views->colours[i] = rhi::DescriptorSlot(views->rtvHeap->GetHandle(), i);
-			ok = s.device.CreateRenderTargetView(views->colours[i], views->colourResources[i], rhi::RtvDesc{}) == rhi::Result::Ok;
-		}
-		if (ok && nativeDepth) {
-			views->depth = rhi::DescriptorSlot(views->dsvHeap->GetHandle(), 0);
-			views->depthResource = nativeDepth->GetAPIResource().GetHandle();
-			ok = s.device.CreateDepthStencilView(views->depth, views->depthResource, rhi::DsvDesc{}) == rhi::Result::Ok;
-		} else {
-			ok = false;
-		}
-		ok = ok && taaMask;
-		if (ok) {
-			views->maskResource = taaMask->GetAPIResource().GetHandle();
-			views->mask = rhi::DescriptorSlot(views->rtvHeap->GetHandle(), a_resources.targetCount + 1);
-			ok = s.device.CreateRenderTargetView(views->mask, views->maskResource, rhi::RtvDesc{}) == rhi::Result::Ok;
-		}
-		if (ok && refractionNormals) {
-			views->refractionResource = refractionNormals->GetAPIResource().GetHandle();
-			views->refraction = rhi::DescriptorSlot(views->rtvHeap->GetHandle(), a_resources.targetCount);
-			ok = s.device.CreateRenderTargetView(views->refraction, views->refractionResource, rhi::RtvDesc{}) == rhi::Result::Ok;
-		}
-		if (!ok)
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's views of the main targets could not be made");
-		s.targets = views;
-		return s.targets;
 	}
 
 	CulledQueue* QueueOf(FrameSlot& a_slot)
@@ -251,7 +176,6 @@ namespace SceneRenderer::Direct::detail
 		auto& run = NewBareRun(a_slot, a_site);
 		run.shape = a_inputs.shape;
 		run.resources = a_inputs.resources;
-		run.targets = TargetsOf(a_slot.holds, *a_inputs.resources);
 		MainBindings(a_slot.holds, a_slot.poolFirsts, run, a_inputs);
 		if (a_slot.ownsEpochs && (a_site == Site::Depth || a_site == Site::Colour))
 			PrepareFamilies(a_slot, run, a_inputs);
@@ -475,49 +399,35 @@ namespace SceneRenderer::Direct::detail
 		return all;
 	}
 
-	/** @brief The colours a rendering of the main targets has. */
-	enum class PassColours : std::uint8_t
+	SiteRendering::SiteRendering(const char* a_name, std::span<const Attachment> a_colours, const Attachment& a_depth, const Area& a_area)
 	{
-		None,
-		All,
-		Forward,  // Draws::kForwardTargets
-	};
+		if (a_colours.size() > colours.size())
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} has {} colour targets, more than a rendering takes", a_name, a_colours.size()));
+		for (std::size_t i = 0; i < a_colours.size(); ++i)
+			colours[i] = { .rtv = a_colours[i].view, .resource = a_colours[i].resource };
+		depth = { .dsv = a_depth.view, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store, .resource = a_depth.resource };
+		begin.colors = { colours.data(), static_cast<std::uint32_t>(a_colours.size()) };
+		begin.depth = &depth;
+		begin.width = a_area.width;
+		begin.height = a_area.height;
+		begin.x = a_area.x;
+		begin.y = a_area.y;
+		begin.debugName = a_name;
+		begin.minDepth = a_area.minDepth;
+		begin.maxDepth = a_area.maxDepth;
+	}
 
-	/** @brief Not copyable, because begin points into it. */
-	struct MainPass
+	void SiteRendering::ClearDepth()
 	{
-		std::array<rhi::ColorAttachment, Draws::kColorTargets> colours{};
-		rhi::DepthAttachment depth{};
-		rhi::PassBeginInfo begin{};
+		depth.depthLoad = rhi::LoadOp::Clear;
+		depth.clear.type = rhi::ClearValueType::DepthStencil;
+		depth.clear.depthStencil = { 1.0f, 0 };
+	}
 
-		MainPass(const SiteRun& a_run, PassColours a_colours, const char* a_name)
-		{
-			const auto& targets = *a_run.targets;
-			const auto& shape = *a_run.shape;
-			const bool forward = a_colours == PassColours::Forward;
-			const std::uint32_t count = forward ? Draws::kForwardTargets : a_colours == PassColours::All ? targets.count :
-			                                                                                               0u;
-			for (std::uint32_t i = 0; i < count; ++i) {
-				const bool mask = forward && i == 1;
-				colours[i] = { .rtv = mask ? targets.mask : targets.colours[i], .resource = mask ? targets.maskResource : targets.colourResources[i] };
-			}
-			depth = { .dsv = targets.depth, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
-			begin.colors = { colours.data(), count };
-			begin.depth = &depth;
-			begin.width = shape.width;
-			begin.height = shape.height;
-			begin.minDepth = shape.minDepth;
-			begin.maxDepth = shape.maxDepth;
-			begin.debugName = a_name;
-		}
-		MainPass(const MainPass&) = delete;
-		MainPass& operator=(const MainPass&) = delete;
-	};
-
-	void BeginMain(rhi::CommandList& a_list, const SiteRun& a_run, PassColours a_colours, const char* a_name)
+	Area MainArea(const SiteRun& a_run)
 	{
-		MainPass pass(a_run, a_colours, a_name);
-		a_list.BeginPass(pass.begin);
+		const auto& shape = *a_run.shape;
+		return { .width = shape.width, .height = shape.height, .minDepth = shape.minDepth, .maxDepth = shape.maxDepth };
 	}
 
 	std::vector<const CulledBatch*> RecordViewPass(rhi::CommandList& a_list, SiteRun& a_run, SiteView& a_view, rhi::PassBeginInfo a_begin, const RecordBindings& a_bindings)
@@ -525,7 +435,6 @@ namespace SceneRenderer::Direct::detail
 		auto& slot = *a_run.slot;
 		std::vector<const CulledBatch*> batches;
 		batches.reserve(a_view.list->size());
-		a_begin.contents = rhi::PassContents::Inline;
 		a_list.BeginPass(a_begin);
 		RecordContext context{ a_list, *slot.set, a_view.type, a_view.view.viewIndex, a_run.site, a_view.depthPass, a_bindings, &slot.counters };
 		context.markRef = a_view.focusMark;
@@ -542,9 +451,10 @@ namespace SceneRenderer::Direct::detail
 		return batches;
 	}
 
-	std::vector<const CulledBatch*> RecordPlainList(rhi::CommandList& a_list, SiteRun& a_run, SiteView& a_view, PassColours a_colours, const char* a_name)
+	std::vector<const CulledBatch*> RecordPlainList(rhi::CommandList& a_list, SiteRun& a_run, SiteView& a_view, std::span<const Attachment> a_colours, const Attachment& a_depth,
+		const char* a_name)
 	{
-		MainPass pass(a_run, a_colours, a_name);
+		const SiteRendering pass(a_name, a_colours, a_depth, MainArea(a_run));
 		return RecordViewPass(a_list, a_run, a_view, pass.begin, a_run.bindings);
 	}
 
@@ -552,28 +462,28 @@ namespace SceneRenderer::Direct::detail
 	 * @brief Draws each focus target's members again over the main depth with stencil set to its index + 1, as the engine's Main::RenderDepth
 	 * marks them for the shadow mask's focus test.
 	 */
-	void RecordFocusMarks(rhi::CommandList& a_list, SiteRun& a_run)
+	void RecordFocusMarks(rhi::CommandList& a_list, SiteRun& a_run, const SiteTargets& a_targets)
 	{
 		bool recorded = false;
 		for (auto* view : a_run.views)
 			if (view->focusMark) {
-				RecordPlainList(a_list, a_run, *view, PassColours::None, "DCLF focus marks");
+				RecordPlainList(a_list, a_run, *view, {}, a_targets.depth, "DCLF focus marks");
 				recorded = true;
 			}
 		if (recorded)
 			a_list.SetStencilRef(0);
 	}
 
-	void RecordDepthSite(rhi::CommandList& a_list, SiteRun& a_run)
+	void RecordDepthSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteTargets& a_targets)
 	{
 		if (a_run.main)
-			RecordPlainList(a_list, a_run, *a_run.main, PassColours::None, "DCLF direct depth");
-		RecordFamilies(a_list, a_run, true);
-		RecordFocusMarks(a_list, a_run);
-		RecordHostedDepthViews(a_list, a_run);
+			RecordPlainList(a_list, a_run, *a_run.main, {}, a_targets.depth, "DCLF direct depth");
+		RecordFamilies(a_list, a_run, a_targets, true);
+		RecordFocusMarks(a_list, a_run, a_targets);
+		RecordHostedDepthViews(a_list, a_run, a_targets);
 	}
 
-	void RecordColourSite(rhi::CommandList& a_list, SiteRun& a_run)
+	void RecordColourSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteTargets& a_targets)
 	{
 		auto& slot = *a_run.slot;
 		const auto& ranges = Extensions::MainRanges().drawn;
@@ -582,7 +492,7 @@ namespace SceneRenderer::Direct::detail
 		if (a_run.decal)
 			decals = AwaitAll(a_run, *a_run.decal);
 		if (!decals.empty() && Extensions::MainRanges().anyDepthPrepass) {
-			BeginMain(a_list, a_run, PassColours::None, "DCLF direct decal depth");
+			a_list.BeginPass(SiteRendering("DCLF direct decal depth", {}, a_targets.depth, MainArea(a_run)).begin);
 			RecordContext context{ a_list, *slot.set, ViewType::Decal, 0, Site::Colour, true, a_run.bindings, &slot.counters };
 			if (BeginList(context))
 				for (const auto& range : ranges)
@@ -593,11 +503,11 @@ namespace SceneRenderer::Direct::detail
 		// Main colour tests depth EQUAL against the depth site's output.
 		std::vector<const CulledBatch*> main;
 		if (a_run.main)
-			main = RecordPlainList(a_list, a_run, *a_run.main, PassColours::All, "DCLF direct colour");
-		RecordFamilies(a_list, a_run, false);
+			main = RecordPlainList(a_list, a_run, *a_run.main, a_targets.colours, a_targets.depth, "DCLF direct colour");
+		RecordFamilies(a_list, a_run, a_targets, false);
 		if (ranges.empty() || (decals.empty() && main.empty()))
 			return;
-		BeginMain(a_list, a_run, PassColours::All, "DCLF direct second pass");
+		a_list.BeginPass(SiteRendering("DCLF direct second pass", a_targets.colours, a_targets.depth, MainArea(a_run)).begin);
 		RecordContext decal{ a_list, *slot.set, ViewType::Decal, 0, Site::Colour, false, a_run.bindings, &slot.counters };
 		RecordContext terrain{ a_list, *slot.set, ViewType::Main, 0, Site::Colour, false, a_run.bindings, &slot.counters };
 		if (a_run.main && DrawsIndirect(a_run, *a_run.main))
@@ -613,45 +523,32 @@ namespace SceneRenderer::Direct::detail
 		a_list.EndPass();
 	}
 
-	void BeginRefractionNormals(rhi::CommandList& a_list, const SiteImages::Image& a_target, rhi::DescriptorSlot a_depth, std::uint32_t a_width, std::uint32_t a_height,
-		float a_minDepth, float a_maxDepth, bool a_clear, const char* a_name)
+	void BeginRefractionNormals(rhi::CommandList& a_list, const Attachment& a_target, const Attachment& a_depth, const Area& a_area, bool a_clear, const char* a_name)
 	{
-		rhi::ColorAttachment colour{};
-		colour.rtv = a_target.view;
+		SiteRendering pass(a_name, { &a_target, 1 }, a_depth, a_area);
+		auto& colour = pass.colours[0];
 		colour.loadOp = a_clear ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
-		colour.storeOp = rhi::StoreOp::Store;
 		colour.clear.type = rhi::ClearValueType::Color;
 		colour.clear.rgba[0] = colour.clear.rgba[1] = 0.5f;
 		colour.clear.rgba[2] = colour.clear.rgba[3] = 0.0f;
-		colour.resource = a_target.resource;
-		rhi::DepthAttachment depth{ .dsv = a_depth, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
-		rhi::PassBeginInfo begin{};
-		begin.colors = { &colour, 1 };
-		begin.depth = &depth;
-		begin.width = a_width;
-		begin.height = a_height;
-		begin.minDepth = a_minDepth;
-		begin.maxDepth = a_maxDepth;
-		begin.debugName = a_name;
-		a_list.BeginPass(begin);
+		a_list.BeginPass(pass.begin);
 	}
 
-	void RecordForwardSite(rhi::CommandList& a_list, SiteRun& a_run)
+	void RecordForwardSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteTargets& a_targets)
 	{
 		auto& slot = *a_run.slot;
+		const std::span<const Attachment> colours(a_targets.colours);
 		if (a_run.forward) {
 			AwaitStaged(*a_run.forward);
-			BeginMain(a_list, a_run, PassColours::Forward, "DCLF direct forward");
+			a_list.BeginPass(SiteRendering("DCLF direct forward", colours.first(Draws::kForwardTargets), a_targets.depth, MainArea(a_run)).begin);
 			RecordContext context{ a_list, *slot.set, ViewType::Forward, 0, Site::Forward, false, a_run.bindings, &slot.counters };
 			if (BeginList(context))
 				RecordStagedForward(context, a_run.forward->stagedDraws);
 			a_list.EndPass();
 		}
-		if (const auto& targets = *a_run.targets; a_run.refractionView && a_run.refraction && targets.refractionResource.valid()) {
+		if (const auto& normals = colours[Draws::kForwardTargets]; a_run.refractionView && a_run.refraction && normals.resource.valid()) {
 			AwaitStaged(*a_run.refractionView);
-			const auto& shape = *a_run.shape;
-			BeginRefractionNormals(a_list, { targets.refraction, targets.refractionResource }, targets.depth, shape.width, shape.height, shape.minDepth, shape.maxDepth, true,
-				"DCLF direct refraction normals");
+			BeginRefractionNormals(a_list, normals, a_targets.depth, MainArea(a_run), true, "DCLF direct refraction normals");
 			RecordContext context{ a_list, *slot.set, ViewType::Refraction, 0, Site::Forward, false, a_run.refractionBindings, &slot.counters };
 			if (BeginList(context))
 				RecordStagedForward(context, a_run.refractionView->stagedDraws);
@@ -660,7 +557,7 @@ namespace SceneRenderer::Direct::detail
 	}
 
 	/** @brief The colour commit's culled water list, with each key's range pipeline and stencil reference. */
-	void RecordWaterSite(rhi::CommandList& a_list, SiteRun& a_run, std::span<const WaterTarget> a_colours, const WaterTarget& a_depth)
+	void RecordWaterSite(rhi::CommandList& a_list, SiteRun& a_run, std::span<const Attachment> a_colours, const Attachment& a_depth)
 	{
 		auto& slot = *a_run.slot;
 		if (!a_run.water || a_colours.empty() || a_colours.size() > Api::kDeferredRangeTargets)
@@ -669,20 +566,7 @@ namespace SceneRenderer::Direct::detail
 		if (std::ranges::none_of(batches, [](const CulledBatch* a_batch) { return a_batch->count != 0; }))
 			return;
 		const bool mask = a_run.site == Site::WaterMask;
-		std::array<rhi::ColorAttachment, Api::kDeferredRangeTargets> colours{};
-		for (std::size_t i = 0; i < a_colours.size(); ++i)
-			colours[i] = { .rtv = a_colours[i].view, .resource = a_colours[i].resource };
-		rhi::DepthAttachment depth{ .dsv = a_depth.view, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store, .resource = a_depth.resource };
-		const auto& shape = *a_run.shape;
-		rhi::PassBeginInfo begin{};
-		begin.colors = { colours.data(), static_cast<std::uint32_t>(a_colours.size()) };
-		begin.depth = &depth;
-		begin.width = shape.width;
-		begin.height = shape.height;
-		begin.minDepth = shape.minDepth;
-		begin.maxDepth = shape.maxDepth;
-		begin.debugName = mask ? "DCLF direct water mask" : "DCLF direct water surface";
-		a_list.BeginPass(begin);
+		a_list.BeginPass(SiteRendering(mask ? "DCLF direct water mask" : "DCLF direct water surface", a_colours, a_depth, MainArea(a_run)).begin);
 		RecordContext context{ a_list, *slot.set, ViewType::Water, 0, a_run.site, mask, a_run.bindings, &slot.counters };
 		if (BeginList(context))
 			for (const auto* batch : batches)
@@ -707,62 +591,14 @@ namespace SceneRenderer::Direct::detail
 				(void)kept.Take(a_run);
 			return run;
 		}
-
-		/** @brief Points a run's views at the images its pass binds, when they differ from the commit's. */
-		void UseSiteImages(SiteRun& a_run, const SiteImages& a_images)
-		{
-			if (!a_run.targets)
-				return;
-			const auto& made = *a_run.targets;
-			const bool depthSite = a_run.site == Site::Depth;
-			if (depthSite)
-				for (std::size_t f = 0, next = 0; f < Extensions::kDrawFamilies && next < a_images.colours.size(); ++f)
-					if (const auto& family = Extensions::DrawFamilies()[f]; family.taken && family.contribution.main.target) {
-						const auto& image = a_images.colours[next++];
-						a_run.familyTargets[f] = { image.view, image.resource };
-					}
-			// Forward declares the main colour, the TAA mask, then the refraction normals.
-			const bool forward = a_run.site == Site::Forward;
-			const std::uint32_t colours = depthSite ? 0u : std::min<std::uint32_t>(forward ? 1u : made.count, static_cast<std::uint32_t>(a_images.colours.size()));
-			const bool mask = forward && a_images.colours.size() >= Draws::kForwardTargets;
-			const bool refraction = forward && a_images.colours.size() > Draws::kForwardTargets && made.refractionResource.valid();
-			bool differs = refraction && !SameImage(made.refractionResource, a_images.colours[Draws::kForwardTargets].resource);
-			differs = differs || (mask && !SameImage(made.maskResource, a_images.colours[1].resource));
-			for (std::uint32_t i = 0; i < colours; ++i)
-				differs = differs || !SameImage(made.colourResources[i], a_images.colours[i].resource);
-			if (!a_images.depths.empty())
-				differs = differs || !SameImage(made.depthResource, a_images.depths.front().resource);
-			if (!differs)
-				return;
-			auto views = TargetViews::RebindOf(a_run.targets);
-			for (std::uint32_t i = 0; i < colours; ++i) {
-				views->colours[i] = a_images.colours[i].view;
-				views->colourResources[i] = a_images.colours[i].resource;
-			}
-			if (mask) {
-				views->mask = a_images.colours[1].view;
-				views->maskResource = a_images.colours[1].resource;
-			}
-			if (refraction) {
-				views->refraction = a_images.colours[Draws::kForwardTargets].view;
-				views->refractionResource = a_images.colours[Draws::kForwardTargets].resource;
-			}
-			if (!a_images.depths.empty()) {
-				views->depth = a_images.depths.front().view;
-				views->depthResource = a_images.depths.front().resource;
-			}
-			// The copy keeps the commit's views.
-			a_run.targets = std::move(views);
-		}
 	}
 
-	void RecordExecutingSite(Site a_site, rhi::CommandList& a_list, const org::RunRef& a_run, const SiteImages& a_images, SitePart a_part)
+	void RecordExecutingSite(Site a_site, rhi::CommandList& a_list, const org::RunRef& a_run, const SiteTargets& a_targets, SitePart a_part)
 	{
 		auto* run = TakeSiteRun(a_site, a_run);
 		// valid is shared with the render thread when a worker records the run.
 		if (!run || !std::atomic_ref<bool>(run->valid).load(std::memory_order_acquire))
 			return;
-		UseSiteImages(*run, a_images);
 		const auto start = Clock::now();
 		const auto drawnNow = [&] {
 			std::uint32_t drawn = 0;
@@ -777,23 +613,23 @@ namespace SceneRenderer::Direct::detail
 		const std::uint32_t statsSlot = run->slot->ownsEpochs ? SiteStats::Begin(run->device, a_list, siteIndex, run->slot) : ~0u;
 		switch (run->site) {
 		case Site::Shadow:
-			RecordShadowSite(a_list, *run);
+			RecordShadowSite(a_list, *run, a_targets);
 			break;
 		case Site::Depth:
 			// The graph draws the rest of a GPU-driven frame.
 			if (run->slot->ownsEpochs)
-				RecordDepthSite(a_list, *run);
+				RecordDepthSite(a_list, *run, a_targets);
 			else
-				RecordFocusMarks(a_list, *run);
+				RecordFocusMarks(a_list, *run, a_targets);
 			break;
 		case Site::Colour:
-			RecordColourSite(a_list, *run);
+			RecordColourSite(a_list, *run, a_targets);
 			break;
 		case Site::Forward:
-			RecordForwardSite(a_list, *run);
+			RecordForwardSite(a_list, *run, a_targets);
 			break;
 		case Site::FirstPerson:
-			RecordFirstPersonSite(a_list, *run, a_images, a_part);
+			RecordFirstPersonSite(a_list, *run, a_targets, a_part);
 			break;
 		default:
 			break;
@@ -1487,7 +1323,7 @@ namespace SceneRenderer::Direct
 			a_ready();
 	}
 
-	bool RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const WaterTarget> a_colours, const WaterTarget& a_depth)
+	bool RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const Attachment> a_colours, const Attachment& a_depth)
 	{
 		if (!a_run || !a_run->valid || !a_run->water)
 			return false;

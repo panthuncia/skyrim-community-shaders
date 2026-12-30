@@ -62,7 +62,7 @@ namespace SceneRenderer
 	/** @brief The variables of each group. */
 	inline constexpr std::uint64_t kVSGroups[3] = { VariableBits(12, 15), VariableBits(9, 11), VariableBits(0, 8) | (1ull << 16) };
 	inline constexpr std::uint64_t kPSGroups[3] = { (1ull << 11) | (1ull << 19) | (1ull << 20), VariableBits(21, 50), VariableBits(0, 10) | VariableBits(12, 18) };
-	/** @brief The only variable a constant table may place at offset 0. */
+	/** @brief The only variable at place 0. */
 	inline constexpr std::uint32_t kVSFirstVariable[3] = { kVSHighDetailRange, kVSLeftEyeCenter, kVSWorld };
 	inline constexpr std::uint32_t kPSFirstVariable[3] = { kPSFogColor, kPSLODTexParams, kPSDirLightDirection };
 
@@ -97,6 +97,8 @@ namespace SceneRenderer
 	std::span<const std::uint8_t> LightingVSPlaces();
 	/** @brief By pixel descriptor, since TruePBR declares its own material rows. */
 	std::span<const std::uint8_t> LightingPSPlaces(std::uint32_t a_pixelDescriptor);
+	/** @brief The places of a key's shaders: Lighting's, or its material port's. Empty when they declare no constant blocks. */
+	std::span<const std::uint8_t> ConstantPlaces(const PipelineKey& a_key, bool a_pixel);
 
 	/** @brief Unwritten components become 0. Returns the bytes spanned. */
 	std::size_t PackConstantGroup(const ConstantBlock& a_block, const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables,
@@ -298,7 +300,4 @@ namespace SceneRenderer
 
 	/** @brief A multiple of 16. */
 	std::size_t ConstantGroupSize(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable);
-	/** @brief Whether a group packed through a_packed holds every variable a_read has, where a_read looks for it. */
-	bool ConstantGroupServes(const StageLayout& a_layout, std::span<const std::uint8_t> a_packed, std::span<const std::uint8_t> a_read, std::uint64_t a_variables,
-		std::uint32_t a_firstVariable);
 }

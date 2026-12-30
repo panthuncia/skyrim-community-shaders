@@ -256,7 +256,6 @@ namespace SceneRenderer
 			stats.missingTextures = payload.body->missingTextures;
 			stats.missingVertexConstants = payload.body->missingVertexConstants;
 			stats.missingPixelConstants = payload.body->missingPixelConstants;
-			stats.rowTableConflicts += payload.rowTableConflicts;
 			if (!a_commit.depthOnly)
 				stats.decalsDrawn = payload.body->decalsDrawn;
 			// PayloadVersions counts the snapshot builder's own uploads.

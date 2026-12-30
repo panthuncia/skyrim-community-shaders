@@ -229,8 +229,6 @@ namespace SceneRenderer
 	struct PipelineReflection
 	{
 		std::array<RegisterUsage, kVariantCount> usage{};
-		// Per Lighting variable, its float offset in its block. 0 means absent, except for a group's first variable.
-		std::vector<std::uint8_t> vsTable, psTable;
 	};
 
 	/** @brief The refraction draw's Utility technique. The pulled build reads the engine's other options per draw. */

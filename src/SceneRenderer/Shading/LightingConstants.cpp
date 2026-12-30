@@ -25,7 +25,7 @@ namespace SceneRenderer
 		constexpr Engine::Offset kStateGridLerpStart{ { 390980 }, { 513239 } };  // State+0xb8: gridArrayLerpStart
 		constexpr Engine::Offset kLandFadeFraction{ { 470010 }, {} };            // AE only. SE's code divides by 5
 
-		// In dwords, or ~0 when the permutation or a_variables lacks it. Reflection also gives 0 for missing variables, so offset 0 only counts for the
+		// In dwords, or ~0 when the permutation or a_variables lacks it. The places are 0 for undeclared variables too, so 0 only counts for the
 		// group's first.
 		std::uint32_t OffsetOf(std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_variable, std::uint32_t a_firstVariable)
 		{
@@ -73,6 +73,15 @@ namespace SceneRenderer
 			return kVanilla;
 		const auto technique = static_cast<Technique>((a_pixelDescriptor >> 24) & 0x3f);
 		return technique == Technique::MTLand || technique == Technique::MTLandLODBlend ? kPbrLandscape : kPbr;
+	}
+
+	std::span<const std::uint8_t> ConstantPlaces(const PipelineKey& a_key, bool a_pixel)
+	{
+		if (const std::uint8_t kind = Extensions::FamilyRules(a_key.rasterFlags).kind) {
+			const auto& space = Extensions::MaterialSpaceOf(kind);
+			return a_pixel ? space.ps.places : space.vs.places;
+		}
+		return a_pixel ? LightingPSPlaces(a_key.pixelDescriptor) : LightingVSPlaces();
 	}
 
 	bool SameBindlessGeometry(const GeometryConstants& a_a, const GeometryConstants& a_b)
@@ -355,15 +364,6 @@ namespace SceneRenderer
 			if (const auto offset = OffsetOf(a_table, a_variables, i, a_firstVariable); offset != ~0u)
 				end = std::max<std::size_t>(end, (offset + a_layout.size[i]) * 4);
 		return (end + 15) & ~std::size_t(15);
-	}
-
-	bool ConstantGroupServes(const StageLayout& a_layout, std::span<const std::uint8_t> a_packed, std::span<const std::uint8_t> a_read, std::uint64_t a_variables,
-		std::uint32_t a_firstVariable)
-	{
-		for (std::uint32_t i = 0; i < a_layout.count; ++i)
-			if (const auto offset = OffsetOf(a_read, a_variables, i, a_firstVariable); offset != ~0u && OffsetOf(a_packed, a_variables, i, a_firstVariable) != offset)
-				return false;
-		return true;
 	}
 
 	std::size_t PackConstantGroup(const ConstantBlock& a_block, const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables,

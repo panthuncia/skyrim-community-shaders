@@ -32,18 +32,20 @@ namespace SceneRenderer::Direct
 {
 	namespace
 	{
+		/** @brief What a site declares to draw into. A target the graph does not have keeps an empty token. */
+		using SiteTokens = detail::TargetsOf<org::DeclaredViewToken>;
+
 		struct SiteBindings
 		{
 			Site site = Site::Depth;
 			detail::SitePart part = detail::SitePart::Whole;
 			RenderGraph::DeclaredRefs sequences;  // the recorder pushes refs into these
-			// The recording resolves these to the images this frame's graph binds.
-			std::vector<org::DeclaredResourceUse> colours, depths;
+			SiteTokens targets;
 		};
 
 		struct PreparedSite
 		{
-			std::uint32_t noTarget = 0;  // a bit per declared colour that the depth site's family does not draw into (Draws::HasIdTarget)
+			std::uint32_t noTarget = 0;  // a bit per family whose declared ID target the depth site does not draw into (Draws::HasIdTarget)
 		};
 
 		/** @brief Records the executing run's draws. */
@@ -55,20 +57,20 @@ namespace SceneRenderer::Direct
 			// Record only reads the run its commit stored (TakeSiteRun) and the cull workers' batches of it.
 			static constexpr bool kRecordOnWorker = true;
 
-			using Reads = std::function<void(org::PassBuilder&)>;
-			SitePass(Site a_site, Textures a_colours, Textures a_depths, Reads a_reads, detail::SitePart a_part) :
-				site(a_site), part(a_part), colours(std::move(a_colours)), depths(std::move(a_depths)), reads(std::move(a_reads)) {}
+			/** @brief Declares the site's reads, and the targets that are not its colours or main depth. */
+			using DeclareRest = std::function<void(org::PassBuilder&, SiteTokens&)>;
+			SitePass(Site a_site, Textures a_colours, FrameAnchors::Texture a_depth, DeclareRest a_rest, detail::SitePart a_part = detail::SitePart::Whole) :
+				site(a_site), part(a_part), colours(std::move(a_colours)), depth(std::move(a_depth)), rest(std::move(a_rest)) {}
 
 			SiteBindings Declare(org::PassBuilder& a_builder)
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
 				SiteBindings bindings{ site, part };
 				for (const auto& colour : colours)
-					bindings.colours.push_back(a_builder.RenderTarget(colour));
-				for (const auto& depth : depths)
-					bindings.depths.push_back(a_builder.DepthReadWrite(depth));
-				if (reads)
-					reads(a_builder);
+					bindings.targets.colours.push_back(colour ? a_builder.RenderTarget(colour).View() : org::DeclaredViewToken{});
+				if (depth)
+					bindings.targets.depth = a_builder.DepthReadWrite(depth).View();
+				rest(a_builder, bindings.targets);
 				// The draws read t117 and t121-t123 through the frame record.
 				FrameValues::Get().DeclareReads(a_builder);
 				// And the batch set's sequences, through the ref every draw's push words carry.
@@ -84,8 +86,8 @@ namespace SceneRenderer::Direct
 				RenderGraph::CheckDeclaredRefs(a_bindings.sequences, a_preparation, "a CPU draw site");
 				PreparedSite prepared{};
 				if (a_bindings.site == Site::Depth)
-					for (std::size_t i = 0; i < a_bindings.colours.size(); ++i)
-						if (!Draws::HasIdTarget(a_preparation, a_bindings.colours[i].View()))
+					for (std::size_t i = 0; i < a_bindings.targets.colours.size(); ++i)
+						if (!Draws::HasIdTarget(a_preparation, a_bindings.targets.colours[i]))
 							prepared.noTarget |= 1u << i;
 				return prepared;
 			}
@@ -105,37 +107,37 @@ namespace SceneRenderer::Direct
 
 			static void Record(const SiteBindings& a_bindings, const PreparedSite& a_prepared, org::PassRecordContext& a_recording)
 			{
-				detail::SiteImages images;
-				const auto resolve = [&](const std::vector<org::DeclaredResourceUse>& a_uses, std::vector<detail::SiteImages::Image>& a_out) {
-					a_out.reserve(a_uses.size());
-					for (const auto& use : a_uses)
-						a_out.push_back({ a_recording.View(use.View()), a_recording.Resolve(use.Resource()).GetHandle() });
+				const auto one = [&](const org::DeclaredViewToken& a_token) {
+					return a_token.layout ? Attachment{ a_recording.View(a_token), a_recording.Resolve(a_token.Resource()).GetHandle() } : Attachment{};
 				};
-				resolve(a_bindings.colours, images.colours);
-				resolve(a_bindings.depths, images.depths);
-				for (std::size_t i = 0; i < images.colours.size(); ++i)
+				const auto all = [&](const std::vector<org::DeclaredViewToken>& a_tokens) {
+					std::vector<Attachment> out;
+					out.reserve(a_tokens.size());
+					for (const auto& token : a_tokens)
+						out.push_back(one(token));
+					return out;
+				};
+				const auto& tokens = a_bindings.targets;
+				detail::SiteTargets targets;
+				targets.colours = all(tokens.colours);
+				targets.depth = one(tokens.depth);
+				for (std::size_t t = 0; t < tokens.slices.size(); ++t)
+					targets.slices[t] = all(tokens.slices[t]);
+				for (const auto& view : tokens.faces)
+					targets.faces.push_back({ view.type, all(view.colours), one(view.depth) });
+				for (std::size_t i = 0; i < targets.colours.size(); ++i)
 					if ((a_prepared.noTarget >> i) & 1u)
-						images.colours[i] = {};
-				detail::RecordExecutingSite(a_bindings.site, a_recording.Commands(), a_recording.Run(), images, a_bindings.part);
+						targets.colours[i] = {};
+				detail::RecordExecutingSite(a_bindings.site, a_recording.Commands(), a_recording.Run(), targets, a_bindings.part);
 			}
 
 		private:
 			Site site;
 			detail::SitePart part;
-			Textures colours, depths;
-			Reads reads;
+			Textures colours;
+			FrameAnchors::Texture depth;
+			DeclareRest rest;
 		};
-
-		/** @brief Null when the site would declare no target, since a pass that writes nothing would be culled. */
-		std::shared_ptr<org::RenderPass> MakeSitePass(Site a_site, SitePass::Textures a_colours, SitePass::Textures a_depths, SitePass::Reads a_reads = nullptr,
-			detail::SitePart a_part = detail::SitePart::Whole)
-		{
-			std::erase(a_colours, nullptr);
-			std::erase(a_depths, nullptr);
-			if (a_colours.empty() && a_depths.empty())
-				return nullptr;
-			return std::make_shared<SitePass>(a_site, std::move(a_colours), std::move(a_depths), std::move(a_reads), a_part);
-		}
 
 		/** @brief What a main site's draws read by buffer view ref. The recording starts with a full barrier, so this is only for ordering. */
 		void DeclareFrameReads(org::PassBuilder& a_builder, const Draws::Resources& a_main)
@@ -167,7 +169,7 @@ namespace SceneRenderer::Direct
 			return { a_resources.native.begin(), a_resources.native.begin() + a_resources.targetCount };
 		}
 
-		/** @brief In the order the recording takes them: Draws::kForwardTargets colours, then the refraction normals. */
+		/** @brief Draws::kForwardTargets colours, then the refraction normals, which may not exist. */
 		SitePass::Textures ForwardColours(const Draws::Resources& a_resources)
 		{
 			return { a_resources.native[0], a_resources.taaMask, a_resources.refractionNormals };
@@ -179,27 +181,26 @@ namespace SceneRenderer::Direct
 			const auto& main = *a_context.Main();
 			std::vector<std::shared_ptr<Draws::ViewResources>> hosted(a_context.hosted.begin(), a_context.hosted.end());
 			// The reflection's faces draw into its target here. Take the build state's, since the render thread imports the live one.
-			struct Cube
-			{
-				FrameAnchors::Texture target;
-				std::uint32_t faces = 0;
-			};
-			std::vector<Cube> cubes;
+			std::vector<Draws::ViewBuild> cubes;
 			for (const auto& view : hosted)
-				if (const auto* built = a_context.Build().ViewOf(view.get()); built && built->target && view->traits && DrawsOwnTarget(Direct::ViewTypeOfSet(view->traits->kind)))
-					cubes.push_back({ built->target, view->traits->faces });
+				if (const auto* built = a_context.Build().ViewOf(view.get()); built && view->traits && DrawsOwnTarget(Direct::ViewTypeOfSet(view->traits->kind)))
+					cubes.push_back(*built);
 			// An interior's graph has none of the ID families' passes.
-			SitePass::Textures ids;
-			for (const auto& family : Extensions::DrawFamilies())
-				if (family.taken && family.contribution.main.target && !a_context.Interior())
-					if (auto target = family.contribution.main.target(*main.scene); target.Key())
-						ids.push_back(std::move(target));
-			return MakeSitePass(Site::Depth, std::move(ids), { main.nativeDepth },
-				[resources = a_context.Main(), hosted = std::move(hosted), cubes = std::move(cubes)](org::PassBuilder& a_builder) {
+			SitePass::Textures ids(Extensions::kDrawFamilies);
+			for (std::size_t f = 0; f < ids.size() && !a_context.Interior(); ++f)
+				if (const auto& family = Extensions::DrawFamilies()[f]; family.taken && family.contribution.main.target)
+					ids[f] = family.contribution.main.target(*main.scene);
+			return std::make_shared<SitePass>(Site::Depth, std::move(ids), main.nativeDepth,
+				[resources = a_context.Main(), hosted = std::move(hosted), cubes = std::move(cubes)](org::PassBuilder& a_builder, SiteTokens& a_targets) {
 					DeclareFrameReads(a_builder, *resources);
-					for (const auto& cube : cubes)
-						for (std::uint32_t f = 0; f < cube.faces; ++f)
-							(void)a_builder.RenderTarget(cube.target, org::RtvView{ UINT32_MAX, 0, f });
+					for (const auto& cube : cubes) {
+						const auto& traits = *cube.resources->traits;
+						auto& faces = a_targets.faces.emplace_back();
+						faces.type = Direct::ViewTypeOfSet(traits.kind);
+						for (std::uint32_t f = 0; f < traits.faces; ++f)
+							faces.colours.push_back(a_builder.RenderTarget(cube.target, org::RtvView{ UINT32_MAX, 0, f }).View());
+						faces.depth = a_builder.DepthReadWrite(cube.depth).View();
+					}
 					// The hosted views read their blocks through their push words.
 					const std::span<const org::SrvView> noViews{};
 					for (const auto& view : hosted) {
@@ -217,15 +218,16 @@ namespace SceneRenderer::Direct
 			const auto& main = *a_context.Main();
 			if (a_context.Conditions().cpuPipeline || !main.pool)
 				return nullptr;
-			return MakeSitePass(Site::Depth, {}, { main.nativeDepth }, [resources = a_context.Main()](org::PassBuilder& a_builder) { DeclareMainReads(a_builder, *resources); });
+			return std::make_shared<SitePass>(Site::Depth, SitePass::Textures{}, main.nativeDepth,
+				[resources = a_context.Main()](org::PassBuilder& a_builder, SiteTokens&) { DeclareMainReads(a_builder, *resources); });
 		}
 
 		// main.colour: main colour, the decals, the families' colour and the second pass.
 		std::shared_ptr<org::RenderPass> ColourSite(const Api::PassContext& a_context)
 		{
 			const auto& main = *a_context.Main();
-			return MakeSitePass(Site::Colour, MainColours(main), { main.nativeDepth },
-				[resources = a_context.Main()](org::PassBuilder& a_builder) { DeclareColourRecordReads(a_builder, *resources); });
+			return std::make_shared<SitePass>(Site::Colour, MainColours(main), main.nativeDepth,
+				[resources = a_context.Main()](org::PassBuilder& a_builder, SiteTokens&) { DeclareColourRecordReads(a_builder, *resources); });
 		}
 
 		// forward: the forward range and refraction normals, in the GPU-driven graph too.
@@ -235,12 +237,12 @@ namespace SceneRenderer::Direct
 			const auto& main = *a_context.Main();
 			if (!conditions.cpuPipeline && !main.pool)
 				return nullptr;
-			SitePass::Reads reads;
+			SitePass::DeclareRest reads;
 			if (!conditions.cpuPipeline)
-				reads = [resources = a_context.Main()](org::PassBuilder& a_builder) { DeclareMainReads(a_builder, *resources); };
+				reads = [resources = a_context.Main()](org::PassBuilder& a_builder, SiteTokens&) { DeclareMainReads(a_builder, *resources); };
 			else
-				reads = [resources = a_context.Main()](org::PassBuilder& a_builder) { DeclareColourRecordReads(a_builder, *resources); };
-			return MakeSitePass(Site::Forward, ForwardColours(main), { main.nativeDepth }, std::move(reads));
+				reads = [resources = a_context.Main()](org::PassBuilder& a_builder, SiteTokens&) { DeclareColourRecordReads(a_builder, *resources); };
+			return std::make_shared<SitePass>(Site::Forward, ForwardColours(main), main.nativeDepth, std::move(reads));
 		}
 
 		/** @brief The shadow site's reads, which order it after the passes that write them. */
@@ -260,9 +262,17 @@ namespace SceneRenderer::Direct
 		std::shared_ptr<org::RenderPass> ShadowSite(const Api::PassContext& a_context)
 		{
 			// The render thread imports the live maps, so take the build state's.
-			const auto& depth = a_context.Build().shadowSlots->depth;
-			return MakeSitePass(Site::Shadow, {}, { depth.begin(), depth.end() },
-				[resources = a_context.Shadow()](org::PassBuilder& a_builder) { DeclareShadowReads(a_builder, *resources); });
+			const auto& slots = a_context.Build().shadowSlots;
+			// A pass that writes nothing would be culled.
+			if (std::ranges::none_of(slots->depth, [](const FrameAnchors::Texture& a_map) { return static_cast<bool>(a_map); }))
+				return nullptr;
+			return std::make_shared<SitePass>(Site::Shadow, SitePass::Textures{}, nullptr,
+				[resources = a_context.Shadow(), slots](org::PassBuilder& a_builder, SiteTokens& a_targets) {
+					for (std::size_t t = 0; t < slots->depth.size(); ++t)
+						for (std::uint32_t slice = 0; slots->depth[t] && slice < slots->depthLayers[t]; ++slice)
+							a_targets.slices[t].push_back(a_builder.DepthReadWrite(slots->depth[t], org::DsvView{ UINT32_MAX, 0, slice }).View());
+					DeclareShadowReads(a_builder, *resources);
+				});
 		}
 
 		/** @brief A part of first person's colour, against kPOST_ZPREPASS_COPY. */
@@ -273,18 +283,18 @@ namespace SceneRenderer::Direct
 			const auto* view = a_context.Build().ViewOf(a_context.View().get());
 			if (!view || !view->main || (!conditions.cpuPipeline && !view->main->pool))
 				return nullptr;
-			SitePass::Reads reads;
+			SitePass::DeclareRest reads;
 			if (!conditions.cpuPipeline)
-				reads = [resources = a_context.View(), main = view->main](org::PassBuilder& a_builder) {
+				reads = [resources = a_context.View(), main = view->main](org::PassBuilder& a_builder, SiteTokens&) {
 					a_builder.ShaderResource(resources->blocks, std::span<const org::SrvView>{});
 					DeclareMainReads(a_builder, *main);
 				};
 			else
-				reads = [main = view->main](org::PassBuilder& a_builder) { DeclareColourRecordReads(a_builder, *main); };
+				reads = [main = view->main](org::PassBuilder& a_builder, SiteTokens&) { DeclareColourRecordReads(a_builder, *main); };
 			auto colours = a_part == detail::SitePart::Colour ? MainColours(*view->main) : ForwardColours(*view->main);
 			if (a_part == detail::SitePart::Colour)
 				colours.resize(std::min<std::size_t>(colours.size(), 2));
-			return MakeSitePass(Site::FirstPerson, std::move(colours), { view->target }, std::move(reads), a_part);
+			return std::make_shared<SitePass>(Site::FirstPerson, std::move(colours), view->target, std::move(reads), a_part);
 		}
 
 		// fp.colour, CPU-driven graph only: first person's buckets.

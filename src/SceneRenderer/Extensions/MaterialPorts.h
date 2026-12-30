@@ -141,6 +141,7 @@ namespace SceneRenderer::Extensions
 		std::uint64_t groups[3]{};
 		std::uint32_t first[3]{};
 		std::span<const std::string_view> names;
+		std::span<const std::uint8_t> places;
 	};
 	struct MaterialSpace
 	{
