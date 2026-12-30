@@ -3,6 +3,7 @@
 
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "RenderGraph/ImageImport.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/UndeclaredAccess.h"
@@ -80,7 +81,7 @@ namespace SceneRenderer
 		reference.copy_from(a_buffer);
 		std::optional<LeasedBuffer> lease;
 		NativeResourceInfo info{};
-		if (RenderGraphRuntime::Get().DescribeResource(a_buffer, info) && info.kind == NativeResourceKind::Buffer && info.buffer.address != 0)
+		if (::RenderGraph::Engine::Native::DescribeResource(a_buffer, info) && info.kind == NativeResourceKind::Buffer && info.buffer.address != 0)
 			lease = Insert(a_buffer, std::move(reference),
 				Buffer{ info.buffer.buffer, info.buffer.offset, info.buffer.size, info.buffer.address });
 		if (!lease)

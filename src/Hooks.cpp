@@ -730,7 +730,7 @@ struct BSInputDeviceManager_PollInputDevices
 			const bool limiter = RenderGraph::Engine::Native::FrameLimiter::On() && RenderGraph::Engine::Native::RenderThread::Running();
 			const bool reflexHolds = !limiter || (wantReflex && Streamline::GetSingleton()->IsReflexSupported());
 			if (limiter)
-				RenderGraph::Engine::Native::FrameLimiter::SetLimit(ExternalLimits::Tighter(pacing.renderedLimit, externalFpsLimit));
+				RenderGraph::Engine::Native::FrameLimiter::SetLimit(renderedFpsLimit);
 			const uint32_t reflexLimitUs = reflexHolds && renderedFpsLimit > 0.0 ?
 			                                   static_cast<uint32_t>(std::lround(1000000.0 / renderedFpsLimit)) :
 			                                   0u;
