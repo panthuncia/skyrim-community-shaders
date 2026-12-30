@@ -57,12 +57,12 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		// Common/WindowShadow.hlsli packs and reads it.
 		constexpr DXGI_FORMAT kEntryFormat = DXGI_FORMAT_R16_UNORM;
 		constexpr std::uint32_t kEntryBytes = 2;
-		// The most texels a map has a side: as many as its cascade up to this. The bars of a window are a few texels of such a cascade, and
+		// Up to this size a map is as large as its cascade, else half as large. The bars of a window are a few texels of such a cascade, and
 		// half its size would blur them into one patch of light.
-		constexpr std::uint32_t kMaxEntrySide = 2048;
+		constexpr std::uint32_t kFullSizeCascade = 2048;
 
 		/** @brief The cascade texels a side to one of its map's. */
-		constexpr std::uint32_t EntryStep(std::uint32_t a_width, std::uint32_t a_height) { return std::max((std::max(a_width, a_height) + kMaxEntrySide - 1) / kMaxEntrySide, 1u); }
+		constexpr std::uint32_t EntryStep(std::uint32_t a_width, std::uint32_t a_height) { return std::max(a_width, a_height) > kFullSizeCascade ? 2u : 1u; }
 		constexpr std::uint32_t EntrySize(std::uint32_t a_cascade, std::uint32_t a_step) { return std::max((a_cascade + a_step - 1) / a_step, 1u); }
 
 		/** @brief Must match WindowPane in WindowEntriesOrg.hlsl. */
