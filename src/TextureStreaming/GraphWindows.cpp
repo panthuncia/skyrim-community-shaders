@@ -13,7 +13,7 @@
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 #include "Utils/D3D.h"
 #include "Vram/Attribution.h"
 
@@ -101,9 +101,7 @@ namespace TextureStreaming::GraphWindows
 			std::size_t livePruneAt = 1024;
 			std::atomic<bool> ready{ false };
 			std::atomic<std::uint64_t> serial{ 0 };
-			std::atomic<std::uint64_t> made{ 0 }, madeOnLane{ 0 }, installFrames{ 0 }, installMicros{ 0 }, installMaxMicros{ 0 };
 			std::atomic<std::uint64_t> frameTicks{ 0 };
-			std::atomic<std::uint64_t> movesPrepared{ 0 }, movesShown{ 0 }, movesUnshown{ 0 }, movedBytes{ 0 };
 		};
 
 		// Never destroyed, since a window let go during process exit still finds it.
@@ -299,7 +297,6 @@ namespace TextureStreaming::GraphWindows
 		void Shown(const Staged& a_item)
 		{
 			a_item.window->Seal();
-			S().made.fetch_add(1, std::memory_order_relaxed);
 			a_item.completion->Finish();
 		}
 
@@ -309,7 +306,6 @@ namespace TextureStreaming::GraphWindows
 			auto& state = S();
 			for (auto& item : TakeReady(true)) {
 				if (item->install(item->window, true)) {
-					state.madeOnLane.fetch_add(1, std::memory_order_relaxed);
 					Shown(*item);
 					continue;
 				}
@@ -350,14 +346,11 @@ namespace TextureStreaming::GraphWindows
 			a_why = a_reason;
 			return nullptr;
 		};
-		auto& state = S();
 		if (!Available())
 			return ignore(IgnoreReason::Unsupported);
 		// Only a window a shell shows can be shown again elsewhere. One the streamer replaced waits for its imports to let it go.
-		if (!shell.shows(*this)) {
-			state.movesUnshown.fetch_add(1, std::memory_order_relaxed);
+		if (!shell.shows(*this))
 			return ignore(IgnoreReason::Stale);
-		}
 		std::shared_ptr<Window> next;
 		try {
 			auto memory = AllocateWindow(desc, path, true);
@@ -387,12 +380,8 @@ namespace TextureStreaming::GraphWindows
 			to->Seal();
 			if (auto* record = self->image->Record())
 				record->MarkMovedAway();
-			auto& moved = S();
-			moved.movesShown.fetch_add(1, std::memory_order_relaxed);
-			moved.movedBytes.fetch_add(self->image->Size(), std::memory_order_relaxed);
 			return true;
 		};
-		state.movesPrepared.fetch_add(1, std::memory_order_relaxed);
 		return relocation;
 	}
 
@@ -420,18 +409,10 @@ namespace TextureStreaming::GraphWindows
 			if (up)
 				logger::info("[TextureStreaming] windows are made on the render graph: created with their mips in the native device's uploads, read by index");
 		}
-		const auto staged = TakeReady(false);
-		if (staged.empty())
-			return;
-		const auto start = Util::SteadyNowNs();
-		for (const auto& item : staged) {
+		for (const auto& item : TakeReady(false)) {
 			(void)item->install(item->window, false);
 			Shown(*item);
 		}
-		state.installFrames.fetch_add(1, std::memory_order_relaxed);
-		const auto micros = (Util::SteadyNowNs() - start) / 1000;
-		state.installMicros.fetch_add(micros, std::memory_order_relaxed);
-		Util::AtomicMax(state.installMaxMicros, micros);
 	}
 
 	std::uint64_t FrameTicks() { return S().frameTicks.load(std::memory_order_relaxed); }
@@ -501,14 +482,5 @@ namespace TextureStreaming::GraphWindows
 			state.staged.push_back(std::move(item));
 		}
 		return completion;
-	}
-
-	Counters GetCounters()
-	{
-		const auto& state = S();
-		return { state.made.load(std::memory_order_relaxed), state.madeOnLane.load(std::memory_order_relaxed), state.installFrames.load(std::memory_order_relaxed),
-			state.installMicros.load(std::memory_order_relaxed), state.installMaxMicros.load(std::memory_order_relaxed),
-			state.movesPrepared.load(std::memory_order_relaxed), state.movesShown.load(std::memory_order_relaxed),
-			state.movesUnshown.load(std::memory_order_relaxed), state.movedBytes.load(std::memory_order_relaxed) };
 	}
 }

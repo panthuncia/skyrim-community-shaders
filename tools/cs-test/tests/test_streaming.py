@@ -1,6 +1,6 @@
 from cstest import streaming
 
-LINES = """[I] [TextureStreaming] 622 textures (584 with windows, 0 pinned, 0 full for native draws), 109 MiB resident, 102 MiB wanted, of 1239 MiB; {built} windows built ({up} upgrades, {down} downgrades, 39 under pressure asked), 1076 MiB read, 2605 notes, 33116 feedback reports (21839 finer than distance), 0 failed, 0 bound before their base, 0 needed their storage, 690 left to the engine
+LINES = """[I] [TextureStreaming] 622 textures (584 with windows, 0 pinned), 109 MiB resident, 102 MiB wanted, of 1239 MiB; {built} windows built ({up} upgrades, {down} downgrades, 39 under pressure asked), 0 failed, 690 left to the engine (0 of them failed)
 [I] [TextureStreaming] target 4300 of budget 5376 MiB (card 15977, driver 5376): {used} used, {spilled} of it in system memory, 2987 not windows (961 outside DXVK), 1205 allowed for windows, {wanted} wanted, 80 of that on screen; pulled back {distance} mips by distance, {visible} on screen
 """
 

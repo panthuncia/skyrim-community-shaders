@@ -18,6 +18,7 @@
 #include "Vram/Target.h"
 
 #include <DirectXTex.h>
+#include <ORGModuleServices/Async/PublishedValue.h>
 #include <Resources/Mover.h>
 
 #include <algorithm>
@@ -151,9 +152,6 @@ namespace TextureStreaming
 		std::atomic<bool> g_ticking{ false };
 		std::atomic<bool> g_noRoom{ false };  // the last build could not make its window
 
-		std::atomic<std::uint64_t> g_cardBytes{ 0 }, g_driverBudgetBytes{ 0 }, g_budgetBytes{ 0 }, g_targetBytes{ 0 }, g_usedBytes{ 0 }, g_overflowBytes{ 0 }, g_otherBytes{ 0 }, g_outsideBytes{ 0 }, g_allowanceBytes{ 0 }, g_visibleBytes{ 0 };
-		std::atomic<float> g_distancePullback{ 0.0f }, g_visiblePullback{ 0.0f };
-		std::atomic<std::uint64_t> g_behind{ 0 };
 		std::atomic<std::uint64_t> g_worldChanges{ 0 };
 		std::mutex g_dumpMutex;
 		struct Dump
@@ -163,9 +161,10 @@ namespace TextureStreaming
 			const char* report = nullptr;  // what the report is written for
 		};
 		std::vector<Dump> g_dumps;
-		std::atomic<std::uint64_t> g_residentBytes{ 0 }, g_fullBytes{ 0 }, g_wantedBytes{ 0 }, g_windowsBuilt{ 0 }, g_bytesRead{ 0 }, g_loadFailures{ 0 },
-			g_passedThrough{ 0 }, g_engineFailures{ 0 }, g_upgrades{ 0 }, g_downgrades{ 0 }, g_pressureDowngrades{ 0 }, g_noted{ 0 }, g_withWindow{ 0 }, g_feedbackReported{ 0 }, g_feedbackFiner{ 0 },
-			g_baseBuilds{ 0 }, g_baseReadMicros{ 0 }, g_baseCreateMicros{ 0 }, g_otherBuilds{ 0 }, g_otherReadMicros{ 0 }, g_otherCreateMicros{ 0 };
+		org::async::PublishedValue<const Stats> g_stats;  // the last tick's
+		// Counted as it happens; GetStats adds these.
+		std::atomic<std::uint64_t> g_residentBytes{ 0 }, g_fullBytes{ 0 }, g_withWindow{ 0 }, g_windowsBuilt{ 0 }, g_baseBuilds{ 0 }, g_loadFailures{ 0 }, g_passedThrough{ 0 },
+			g_engineFailures{ 0 }, g_upgrades{ 0 };
 
 		std::shared_ptr<Texture> Find(TextureId a_id)
 		{
@@ -235,7 +234,6 @@ namespace TextureStreaming
 			}
 			if (!stream.read(reinterpret_cast<char*>(a_out.data()), static_cast<std::uint32_t>(a_bytes)))
 				return failed("read");
-			g_bytesRead.fetch_add(a_bytes, std::memory_order_relaxed);
 			return {};
 		}
 
@@ -330,7 +328,6 @@ namespace TextureStreaming
 			D3D11_TEXTURE2D_DESC desc{};
 			std::vector<std::byte> contents;
 			std::vector<D3D11_SUBRESOURCE_DATA> data;
-			std::chrono::steady_clock::time_point started, readDone;
 		};
 
 		/** @brief False when the window is there, would coarsen a pinned one, or can't be read. Under the texture's build lock. */
@@ -343,12 +340,10 @@ namespace TextureStreaming
 			if (a_read.resident == a_read.top || !Policy::Shows(a_texture.pinned.load(std::memory_order_acquire), a_read.resident, a_read.top))
 				return false;
 			a_read.bytes = BytesFrom(a_texture.desc, a_read.top);
-			a_read.started = std::chrono::steady_clock::now();
 			if (auto why = ReadFile(a_texture.path, WindowOffset(a_texture, a_read.top), a_read.bytes, a_read.contents); !why.empty()) {
 				Fail(a_texture, Policy::LoadFailure::File, std::move(why));
 				return false;
 			}
-			a_read.readDone = std::chrono::steady_clock::now();
 			a_read.desc = a_texture.desc;
 			a_read.desc.Width = MipSide(a_read.desc.Width, a_read.top);
 			a_read.desc.Height = MipSide(a_read.desc.Height, a_read.top);
@@ -360,11 +355,8 @@ namespace TextureStreaming
 		void CountBuild(const WindowRead& a_read)
 		{
 			g_noRoom.store(false, std::memory_order_relaxed);
-			const auto micros = [](auto a_span) { return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(a_span).count()); };
-			const bool base = a_read.resident == Policy::kNoWindow;
-			(base ? g_baseBuilds : g_otherBuilds).fetch_add(1, std::memory_order_relaxed);
-			(base ? g_baseReadMicros : g_otherReadMicros).fetch_add(micros(a_read.readDone - a_read.started), std::memory_order_relaxed);
-			(base ? g_baseCreateMicros : g_otherCreateMicros).fetch_add(micros(std::chrono::steady_clock::now() - a_read.readDone), std::memory_order_relaxed);
+			if (a_read.resident == Policy::kNoWindow)
+				g_baseBuilds.fetch_add(1, std::memory_order_relaxed);
 		}
 
 		void NotifyWindow(const ID3D11ShaderResourceView* a_shell)
@@ -745,18 +737,17 @@ namespace TextureStreaming
 		public:
 			void Note(const ID3D11ShaderResourceView* a_view, float a_footprintLog2, DemandKind a_kind) override
 			{
-				++noted;
 				if (auto texture = FindShell(a_view)) {
 					auto& footprint = a_kind == DemandKind::Visible ? texture->visibleFootprint : texture->distanceFootprint;
 					footprint = std::min(footprint, a_footprintLog2);
 				}
 			}
-			std::uint64_t noted = 0;
 		};
 
 		struct Controller
 		{
 			Policy::Pullback pullback;
+			Stats stats;  // what each tick publishes
 			std::uint64_t outsideBytes = 0;                               // device-local memory that is not ORG's allocator's: the swap chain, the driver
 			std::uint64_t otherBytes = 0;                                 // what is not windows, smoothed
 			const void* world = nullptr;                                  // the worldspace last seen, as an identity
@@ -844,15 +835,16 @@ namespace TextureStreaming
 			const std::uint64_t target = Vram::Target().Limit(driverBudget);
 			a_allowance = Policy::Allowance({ budget, Vram::Target().Aim(driverBudget), Vram::Target().Highest(driverBudget), cap }, a_controller.otherBytes);
 
-			g_cardBytes.store(heapSize, std::memory_order_relaxed);
-			g_driverBudgetBytes.store(driverBudget, std::memory_order_relaxed);
-			g_budgetBytes.store(budget, std::memory_order_relaxed);
-			g_targetBytes.store(cap ? std::min(cap, target) : target, std::memory_order_relaxed);
-			g_usedBytes.store(total + windowSlack, std::memory_order_relaxed);
-			g_overflowBytes.store(overflow, std::memory_order_relaxed);
-			g_otherBytes.store(a_controller.otherBytes, std::memory_order_relaxed);
-			g_outsideBytes.store(a_controller.outsideBytes, std::memory_order_relaxed);
-			g_allowanceBytes.store(a_allowance, std::memory_order_relaxed);
+			auto& stats = a_controller.stats;
+			stats.cardBytes = heapSize;
+			stats.driverBudgetBytes = driverBudget;
+			stats.budgetBytes = budget;
+			stats.targetBytes = cap ? std::min(cap, target) : target;
+			stats.usedBytes = total + windowSlack;
+			stats.overflowBytes = overflow;
+			stats.otherBytes = a_controller.otherBytes;
+			stats.outsideBytes = a_controller.outsideBytes;
+			stats.allowanceBytes = a_allowance;
 			return true;
 		}
 
@@ -985,8 +977,8 @@ namespace TextureStreaming
 		void ReportMemory(Controller& a_controller, const std::vector<std::shared_ptr<Texture>>& a_textures, bool a_settled)
 		{
 			constexpr std::uint64_t kNewHigh = 1ull << 30;
-			const auto used = g_usedBytes.load(std::memory_order_relaxed);
-			const auto target = g_targetBytes.load(std::memory_order_relaxed);
+			const auto used = a_controller.stats.usedBytes;
+			const auto target = a_controller.stats.targetBytes;
 			const bool over = target && used > target;
 			const char* why = nullptr;
 			if (over && !a_controller.reportedOver)
@@ -1017,13 +1009,20 @@ namespace TextureStreaming
 				for (const auto& [id, texture] : g_textures)
 					textures.push_back(texture);
 			}
+			auto& stats = a_controller.stats;
+			stats.textures = textures.size();
+			stats.pinned = stats.wantedBytes = stats.visibleBytes = stats.behind = 0;
+			// The dumps' readers want this tick's figures.
+			const auto finish = [&](bool a_measured, bool a_settled) {
+				g_stats.Publish(std::make_shared<const Stats>(stats));
+				if (a_measured)
+					ReportMemory(a_controller, textures, a_settled);
+				WriteDumps(textures);
+			};
 			if (textures.empty()) {
 				// The report covers what is not streamed too.
 				std::uint64_t allowance = 0;
-				if (MeasureAllowance(a_controller, allowance))
-					ReportMemory(a_controller, textures, false);
-				WriteDumps(textures);
-				return;
+				return finish(MeasureAllowance(a_controller, allowance), false);
 			}
 
 			// What the workers started of the last tick's upgrades is pending. The rest is chosen anew.
@@ -1053,7 +1052,6 @@ namespace TextureStreaming
 			// Without a whole scene, as in a load and its hold, what the next place uses may not be wanted yet. Over the target, windows go anyway
 			// (committed > allowance below).
 			const bool releaseAtOnce = judged && a_controller.worldChangeTicks;
-			g_noted.store(sink.noted, std::memory_order_relaxed);
 
 			const auto hasWindow = [](const Texture& a_texture) {
 				return a_texture.residentTop.load(std::memory_order_acquire) != Policy::kNoWindow && !a_texture.GaveUp();
@@ -1076,8 +1074,8 @@ namespace TextureStreaming
 					return bytes;
 				});
 			}
-			g_distancePullback.store(pullback.distance, std::memory_order_relaxed);
-			g_visiblePullback.store(pullback.visible, std::memory_order_relaxed);
+			stats.distancePullback = pullback.distance;
+			stats.visiblePullback = pullback.visible;
 
 			struct Candidate
 			{
@@ -1088,7 +1086,6 @@ namespace TextureStreaming
 				bool visible;         // what is on screen decides its size
 				bool onScreen;        // coarser than what is on screen wants
 			};
-			std::uint64_t wantedBytes = 0, visibleBytes = 0, behind = 0;
 			std::uint64_t committed = g_residentBytes.load(std::memory_order_relaxed);  // with what is on its way
 			std::vector<Candidate> upgrades;
 			std::vector<Candidate> downgrades;
@@ -1102,6 +1099,8 @@ namespace TextureStreaming
 			std::uint32_t releasesInFlight = 0;
 			for (auto& texture : textures) {
 				auto& t = *texture;
+				const bool pinned = t.pinned.load(std::memory_order_relaxed);
+				stats.pinned += pinned ? 1 : 0;
 				if (!hasWindow(t)) {
 					t.wantedTop.store(t.baseTop, std::memory_order_relaxed);
 					if (t.GaveUp()) {
@@ -1120,13 +1119,12 @@ namespace TextureStreaming
 				const auto resident = t.residentTop.load(std::memory_order_acquire);
 				const std::uint32_t wanted = WantedTop(t, pullback.distance, pullback.visible);
 				t.wantedTop.store(wanted, std::memory_order_relaxed);
-				wantedBytes += t.bytesFrom[wanted];
+				stats.wantedBytes += t.bytesFrom[wanted];
 				// A pinned texture's upgrade loads whatever the allowance says, like a visible one's, or its holder would wait forever.
-				const bool visible = t.pinned.load(std::memory_order_relaxed) ||
-				                     (std::isfinite(t.visibleFootprint) && VisibleTop(t, pullback.visible) <= DistanceTop(t, pullback.distance));
+				const bool visible = pinned || (std::isfinite(t.visibleFootprint) && VisibleTop(t, pullback.visible) <= DistanceTop(t, pullback.distance));
 				if (visible) {
-					visibleBytes += t.bytesFrom[wanted];
-					behind += wanted < resident ? 1u : 0u;
+					stats.visibleBytes += t.bytesFrom[wanted];
+					stats.behind += wanted < resident ? 1u : 0u;
 				}
 
 				if (t.pendingTop != Policy::kNoWindow) {
@@ -1169,9 +1167,6 @@ namespace TextureStreaming
 				texture->pendingTop = Policy::kNoWindow;
 				PostBuild(*texture, texture->nextRevision.fetch_add(1, std::memory_order_relaxed), top);
 			}
-			g_wantedBytes.store(wantedBytes, std::memory_order_relaxed);
-			g_visibleBytes.store(visibleBytes, std::memory_order_relaxed);
-			g_behind.store(behind, std::memory_order_relaxed);
 
 			const auto post = [&](Candidate& a_candidate) {
 				a_candidate.texture->pendingTop = a_candidate.top;
@@ -1186,7 +1181,7 @@ namespace TextureStreaming
 					continue;
 				}
 				++releasesInFlight;
-				g_downgrades.fetch_add(1, std::memory_order_relaxed);
+				++stats.downgrades;
 				if (releaseAtOnce && a_controller.releasedAtOnce.insert_or_assign(candidate.texture->id, candidate.top).second)
 					a_controller.bytesAtOnce += candidate.bytes;
 				post(candidate);
@@ -1204,7 +1199,7 @@ namespace TextureStreaming
 				std::sort(surplus.begin(), surplus.end(), [](const Candidate& a_a, const Candidate& a_b) { return a_a.bytes > a_b.bytes; });
 				std::uint64_t over = committed - allowance;
 				for (std::size_t i = 0; i < std::min(surplus.size(), kMaxReleasesPerTick) && over; ++i) {
-					g_pressureDowngrades.fetch_add(1, std::memory_order_relaxed);
+					++stats.pressureDowngrades;
 					post(surplus[i]);
 					committed -= surplus[i].bytes;
 					over -= std::min(over, surplus[i].bytes);
@@ -1242,10 +1237,7 @@ namespace TextureStreaming
 					PostUpgrade(*texture, upgrade.top);
 				}
 			}
-			const bool settled = releaseAtOnce && EndReleaseTick(a_controller);
-			if (bounded)
-				ReportMemory(a_controller, textures, settled);
-			WriteDumps(textures);
+			finish(bounded, releaseAtOnce && EndReleaseTick(a_controller));
 		}
 
 		org::async::SerializedTaskPump& TickLane()
@@ -1570,12 +1562,6 @@ namespace TextureStreaming
 			logger::warn("[TextureStreaming] no player to follow: a change of worldspace releases nothing at once");
 	}
 
-	void NoteFeedback(std::uint64_t a_reported, std::uint64_t a_finer)
-	{
-		g_feedbackReported.fetch_add(a_reported, std::memory_order_relaxed);
-		g_feedbackFiner.fetch_add(a_finer, std::memory_order_relaxed);
-	}
-
 	std::uint64_t WorldChanges() { return g_worldChanges.load(std::memory_order_relaxed); }
 
 	bool Describe(const ID3D11ShaderResourceView* a_view, std::string& a_path, std::uint32_t& a_residentTop, std::uint32_t& a_wantedTop)
@@ -1624,50 +1610,16 @@ namespace TextureStreaming
 	Stats GetStats()
 	{
 		Stats stats;
-		{
-			std::shared_lock lock(g_mutex);
-			stats.textures = g_textures.size();
-			for (const auto& [id, texture] : g_textures)
-				stats.pinned += texture->pinned.load(std::memory_order_relaxed) ? 1 : 0;
-		}
+		if (const auto last = g_stats.Read())
+			stats = *last;
 		stats.withWindow = g_withWindow.load(std::memory_order_relaxed);
 		stats.residentBytes = g_residentBytes.load(std::memory_order_relaxed);
-		stats.wantedBytes = g_wantedBytes.load(std::memory_order_relaxed);
 		stats.fullBytes = g_fullBytes.load(std::memory_order_relaxed);
 		stats.windowsBuilt = g_windowsBuilt.load(std::memory_order_relaxed);
 		stats.upgrades = g_upgrades.load(std::memory_order_relaxed);
-		stats.downgrades = g_downgrades.load(std::memory_order_relaxed);
-		stats.pressureDowngrades = g_pressureDowngrades.load(std::memory_order_relaxed);
-		stats.bytesRead = g_bytesRead.load(std::memory_order_relaxed);
 		stats.loadFailures = g_loadFailures.load(std::memory_order_relaxed);
 		stats.passedThrough = g_passedThrough.load(std::memory_order_relaxed);
 		stats.engineFailures = g_engineFailures.load(std::memory_order_relaxed);
-		stats.noted = g_noted.load(std::memory_order_relaxed);
-		stats.feedbackReported = g_feedbackReported.load(std::memory_order_relaxed);
-		stats.feedbackFiner = g_feedbackFiner.load(std::memory_order_relaxed);
-		stats.baseBuilds = g_baseBuilds.load(std::memory_order_relaxed);
-		stats.baseReadMicroseconds = g_baseReadMicros.load(std::memory_order_relaxed);
-		stats.baseCreateMicroseconds = g_baseCreateMicros.load(std::memory_order_relaxed);
-		stats.otherBuilds = g_otherBuilds.load(std::memory_order_relaxed);
-		stats.otherReadMicroseconds = g_otherReadMicros.load(std::memory_order_relaxed);
-		stats.otherCreateMicroseconds = g_otherCreateMicros.load(std::memory_order_relaxed);
-		const auto graph = GraphWindows::GetCounters();
-		stats.graphWindows = graph.made;
-		stats.graphWindowsOnLane = graph.madeOnLane;
-		stats.graphInstallFrames = graph.installFrames;
-		stats.cardBytes = g_cardBytes.load(std::memory_order_relaxed);
-		stats.driverBudgetBytes = g_driverBudgetBytes.load(std::memory_order_relaxed);
-		stats.budgetBytes = g_budgetBytes.load(std::memory_order_relaxed);
-		stats.targetBytes = g_targetBytes.load(std::memory_order_relaxed);
-		stats.usedBytes = g_usedBytes.load(std::memory_order_relaxed);
-		stats.overflowBytes = g_overflowBytes.load(std::memory_order_relaxed);
-		stats.otherBytes = g_otherBytes.load(std::memory_order_relaxed);
-		stats.outsideBytes = g_outsideBytes.load(std::memory_order_relaxed);
-		stats.allowanceBytes = g_allowanceBytes.load(std::memory_order_relaxed);
-		stats.visibleBytes = g_visibleBytes.load(std::memory_order_relaxed);
-		stats.distancePullback = g_distancePullback.load(std::memory_order_relaxed);
-		stats.visiblePullback = g_visiblePullback.load(std::memory_order_relaxed);
-		stats.behind = g_behind.load(std::memory_order_relaxed);
 		return stats;
 	}
 }

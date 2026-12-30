@@ -172,9 +172,6 @@ namespace TextureStreaming
 	/** @brief Follows the player's changes of worldspace. Main thread, once, when the game's data is loaded. */
 	void WatchPlayerWorld();
 
-	/** @brief For the reports: materials that feedback reported on, and how many of those asked finer than the estimate. */
-	void NoteFeedback(std::uint64_t a_reported, std::uint64_t a_finer);
-
 	/** @brief The changes of worldspace so far. A demand source drops what it remembers of the last place when this moves. */
 	std::uint64_t WorldChanges();
 
@@ -193,25 +190,26 @@ namespace TextureStreaming
 
 	struct Stats
 	{
-		std::uint64_t textures = 0;  // live shells
+		// As of now.
 		std::uint64_t withWindow = 0;
 		std::uint64_t residentBytes = 0;
-		std::uint64_t wantedBytes = 0;
 		std::uint64_t fullBytes = 0;  // what the shells would take in full
 		std::uint64_t windowsBuilt = 0;
-		std::uint64_t upgrades = 0, downgrades = 0, pressureDowngrades = 0;
-		std::uint64_t bytesRead = 0;
+		std::uint64_t upgrades = 0;
 		std::uint64_t loadFailures = 0;
 		std::uint64_t passedThrough = 0;   // loads left to the engine
 		std::uint64_t engineFailures = 0;  // of those, the failed ones
-		std::uint64_t noted = 0;           // demand notes of the last tick
-		std::uint64_t pinned = 0;
-		std::uint64_t feedbackReported = 0, feedbackFiner = 0;
-		std::uint64_t baseBuilds = 0, baseReadMicroseconds = 0, baseCreateMicroseconds = 0;     // the first window of each texture
-		std::uint64_t otherBuilds = 0, otherReadMicroseconds = 0, otherCreateMicroseconds = 0;  // later ones
-		std::uint64_t graphWindows = 0, graphWindowsOnLane = 0, graphInstallFrames = 0;         // by the render graph, those of them that a lane installed, and the frames that installed the others
 
-		// From the controller's last tick. All zero until it has measured.
+		// Of the controller's last tick.
+		std::uint64_t textures = 0;  // live shells
+		std::uint64_t pinned = 0;
+		std::uint64_t wantedBytes = 0;
+		std::uint64_t visibleBytes = 0;  // of the wanted bytes, for what is on screen
+		std::uint64_t behind = 0;        // textures on screen with a coarser window than wanted
+		std::uint64_t downgrades = 0, pressureDowngrades = 0;
+		float distancePullback = 0.0f;  // in mips
+		float visiblePullback = 0.0f;
+		// All zero until it has measured.
 		std::uint64_t cardBytes = 0;
 		std::uint64_t driverBudgetBytes = 0;  // what the driver offers this process
 		std::uint64_t budgetBytes = 0;        // the driver's, or a test's
@@ -221,11 +219,8 @@ namespace TextureStreaming
 		std::uint64_t otherBytes = 0;         // of which not windows, smoothed
 		std::uint64_t outsideBytes = 0;       // of the rest, what is not ORG's allocator's
 		std::uint64_t allowanceBytes = 0;     // what the windows are fitted to
-		std::uint64_t visibleBytes = 0;       // of the wanted bytes, for what is on screen
-		float distancePullback = 0.0f;        // in mips
-		float visiblePullback = 0.0f;
-		std::uint64_t behind = 0;  // textures on screen with a coarser window than wanted
 	};
+	/** @brief Any thread, lock-free. */
 	Stats GetStats();
 
 	/** @brief Each texture's first windows built so far. Any thread, lock-free. */

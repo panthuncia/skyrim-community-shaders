@@ -435,9 +435,9 @@ namespace SceneRenderer::LoadHold
 		const auto streaming = TextureStreaming::GetStats();
 		return fmt::format(
 			"publication {} (committed at scene frame {}, settled {}), objects waiting: {}; imports pending {}, answered {}; streamed textures {}, with a "
-			"window {}, {} on screen coarser than asked for, graph windows {}, load failures {}",
+			"window {}, {} on screen coarser than asked for, windows built {}, load failures {}",
 			publication->sequence, publication->commitFrame, publication->Settled(), WaitingText(publication), imports.requestsPending, imports.requestsAnswered,
-			streaming.textures, streaming.withWindow, streaming.behind, streaming.graphWindows, streaming.loadFailures);
+			streaming.textures, streaming.withWindow, streaming.behind, streaming.windowsBuilt, streaming.loadFailures);
 	}
 
 	bool MenuHeld()

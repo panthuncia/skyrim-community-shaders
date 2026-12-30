@@ -78,18 +78,4 @@ namespace TextureStreaming::GraphWindows
 	* Throws when the graph has no room for the window.
 	*/
 	std::shared_ptr<PendingWindow> Queue(Upload a_upload, std::string& a_why);
-
-	struct Counters
-	{
-		std::uint64_t made = 0;
-		std::uint64_t madeOnLane = 0;  // first windows the lane showed
-		std::uint64_t installFrames = 0;
-		std::uint64_t installMicroseconds = 0;  // FrameTick's time on the frames that installed windows
-		std::uint64_t installMaxMicroseconds = 0;
-		std::uint64_t movesPrepared = 0;
-		std::uint64_t movesShown = 0;
-		std::uint64_t movesUnshown = 0;  // windows the mover chose that no shell shows
-		std::uint64_t movedBytes = 0;
-	};
-	Counters GetCounters();
 }

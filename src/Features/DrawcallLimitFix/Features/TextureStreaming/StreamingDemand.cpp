@@ -188,18 +188,13 @@ namespace DCLF::Features::Streaming
 				previous = epoch == 1 ? TextureFeedback::kLastEpoch : epoch - 1;
 				next = epoch == TextureFeedback::kLastEpoch ? 1 : epoch + 1;
 			});
-			std::uint64_t reported = 0, finer = 0;
 			for (std::uint32_t material = 0; material < materials; ++material) {
 				auto& asked = footprints[material];
 				auto& report = materialReports[material];
-				const auto now = reportedBy(material);
-				reported += now ? 1 : 0;
-				finer += now && *now < asked.distance ? 1 : 0;
-				report.Step(lookups.materials[material].key.first, now, hidden);
+				report.Step(lookups.materials[material].key.first, reportedBy(material), hidden);
 				if (report.Kept())
 					asked.visible = std::min(asked.visible, report.footprint);
 			}
-			TextureStreaming::NoteFeedback(reported, finer);
 		}
 		GrassDemand(a_sink, measuring, worldCamera.pixelsPerRadian, distanceScale, hidden, reportedBy);
 		for (std::size_t material = 0; material < materials; ++material) {
