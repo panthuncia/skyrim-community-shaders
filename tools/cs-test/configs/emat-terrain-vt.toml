@@ -1,6 +1,6 @@
 # Extended Materials' terrain virtual texture: the land at the player's feet and the LOD land to the horizon, from above and then in four
-# headings that each request new pages. The port logs an error in its health line, every 600 frames with land, when no feedback came
-# back, no page was baked or no draw sampled the texture. Compose it: native-vulkan+emat-terrain-vt, native-d3d12+emat-terrain-vt.
+# headings that each request new pages. The pages' lane logs a line every 600 frames with land, and an error with it when no feedback came
+# back, no page was marked or none was baked. Compose it: native-vulkan+emat-terrain-vt, native-d3d12+emat-terrain-vt.
 extends = ["base"]
 steps = """
 world-ready  console tai
@@ -10,7 +10,7 @@ world-ready  console tai
 +1           weather SkyrimClear
 +1           console player.restoreav health 1000
 +30          menu Tutorial Menu=hide
-# From above first, inside the first health window: the LOD land past the loaded cells, which bakes even while nothing
+# From above first, inside the first 600 frames: the LOD land past the loaded cells, which bakes even while nothing
 # draws the near land into its pages. Then the fall back to the ground (12 s) sweeps new pages in.
 +1           console tcl
 +1           console player.setpos z 15000
@@ -35,7 +35,7 @@ world-ready  console tai
 # The ground at the player's feet: the finest pages.
 +1           console player.setangle x 45
 +1           [wait=elapsed wait_s=4] shot ground
-# Past the first health line (600 frames with land).
+# Past the first line of the pages' lane (600 frames with land).
 +300         exit
 """
 
@@ -52,4 +52,4 @@ EnableTerrain = 1
 [expect]
 reach = "world-ready"
 shots = ["aerial-north", "aerial-south", "aerial-north-2", "north", "east", "south", "west", "ground"]
-no_log = ["no feedback readback arrived over", "no page marked over", "no page baked over", "no page baked with loaded land over", "no draw sampled the pages over", "frame tap error"]
+no_log = ["no feedback readback arrived over", "no page marked over", "no page baked over", "no page baked with loaded land over", "frame tap error"]

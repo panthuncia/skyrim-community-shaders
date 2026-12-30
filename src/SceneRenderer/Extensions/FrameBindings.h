@@ -101,9 +101,9 @@ namespace SceneRenderer::Extensions
 	// returns true. Otherwise the caller imports a_view.
 	bool GraphTextureIndex(const ID3D11ShaderResourceView* a_view, std::span<const std::string_view> a_ids, std::uint32_t& a_index);
 
-	// Render thread. a_texture's graphId, or its standingGraphId when that is empty. Empty when it has neither.
+	// Render thread. a_texture's graphId, or its standingGraphId when that is empty. Without a graphId its first id, once published.
 	std::string_view MainGraphIdOf(const Api::FrameTexture& a_texture);
-	// Render thread. The index of the id that Api::FrameTexture::graphId names, if a graph build declared it and it is published.
+	// Render thread. The index of the id that Api::FrameTexture::graphId names, or of the first one without it, if a graph build declared it and it is published.
 	// a_faces: for the reflection faces, which do not read a standing id.
 	bool FrameTextureIndex(const Api::FrameTexture& a_texture, std::uint32_t& a_index, bool a_faces = false);
 

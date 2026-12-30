@@ -1,6 +1,7 @@
 #include "ScreenSpaceShadowsPasses.h"
 #include "RenderGraph/Fatal.h"
 
+#include "Features/DrawcallLimitFix.h"
 #include "Features/ScreenSpaceShadows.h"
 #include "Features/ScreenSpaceShadows/PrepassDepth.h"
 #include "Features/TerrainBlending.h"
@@ -201,7 +202,7 @@ try {
 	// Built on the programs lane, before the revision that needs them starts.
 	made->program = DeclareProgram("ScreenSpaceShadows::Raymarch", DependsOn(Vars::RenderSize(), bend.SampleCount), [](const Inputs& a_in) { return SampleCountFor(a_in); }, [device = org::host::Device(*host), defines = ResolveDefines()](const std::uint32_t& a_sampleCount) { return LoadProgram(device, a_sampleCount, defines); });
 	made->client = DeclareClient<Shape>(
-		kClientId, DependsOn(bend.Enable, bend.SampleCount, Vars::RenderSize(), terrainEnabled, TerrainBlendingPasses::PagesVar()),
+		kClientId, DependsOn(bend.Enable, bend.SampleCount, Vars::RenderSize(), terrainEnabled, DrawcallLimitFix::PipelineDependency()),
 		[self = made.get()](const Inputs& a_in) -> std::optional<Shape> {
 			Shape shape;
 			if (a_in.Get(globals::features::screenSpaceShadows.bendSettings.Enable))

@@ -186,12 +186,12 @@ std::string TerrainShadows::DescribeState() const
 	if (frame)
 		j["sunLightDirection"] = { frame->sunLightDirection.x, frame->sunLightDirection.y, frame->sunLightDirection.z };
 	j["heightmap"] = { { "anyFound", !heightMap.Empty() }, { "foundForWorldspace", frame && heightMap.Contains(frame->landWorldspace) }, { "ready", heightMap.IsReady() },
-		{ "cachedFor", cached ? cached->worldspace : "" }, { "loadFailed", cached && cached->loadFailed }, { "size", { heightMap.GetWidth(), heightMap.GetHeight() } },
-		{ "loads", heightMap.GetLoadGeneration() } };
-	j["needsPrecompute"] = needRefresh;
-	j["needsFullRefresh"] = TerrainShadowsPasses::Get().NeedsRefresh();
+		{ "cachedFor", cached ? cached->worldspace : "" }, { "loadFailed", cached && cached->loadFailed }, { "size", { heightMap.GetWidth(), heightMap.GetHeight() } } };
+	const auto& passes = TerrainShadowsPasses::Get();
+	j["holdsShadows"] = passes.HoldsShadows();
+	j["refreshDue"] = passes.IsActive() && passes.RefreshDue();
 	j["nextStripe"] = shadowUpdateIdx;
-	j["timeJump"] = { { "handled", handledTimeJumpRefreshGeneration }, { "asked", Util::GetCompletedCelestialTransitionGeneration() } };
+	j["timeJump"] = { { "seen", timeJumpsSeen }, { "asked", Util::GetCompletedCelestialTransitionGeneration() } };
 	return Diagnostics::Capture::JsonText(j);
 }
 
@@ -278,8 +278,7 @@ bool TerrainShadows::IsHeightMapReady()
 
 bool TerrainShadows::IsShadowMapReady()
 {
-	// The shadow height map is not the heightmap's until its first refresh ran.
-	return loaded && settings.EnableTerrainShadow && IsHeightMapReady() && !needRefresh && !TerrainShadowsPasses::Get().NeedsRefresh();
+	return loaded && settings.EnableTerrainShadow && IsHeightMapReady() && TerrainShadowsPasses::Get().HoldsShadows();
 }
 
 TerrainShadows::PerFrame TerrainShadows::GetCommonBufferData()
@@ -306,12 +305,12 @@ TerrainShadows::PerFrame TerrainShadows::GetCommonBufferData()
 
 #undef I18N_KEY_PREFIX
 
-bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
+void TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 {
 	ZoneScoped;
 
 	if (!IsHeightMapReady())
-		return false;
+		return;
 
 	// don't forget to change NTHREADS in shader!
 	constexpr uint updateLength = 128u;
@@ -320,7 +319,7 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 	// The sun light as the capture found it.
 	const auto* frame = Snapshot::CurrentBlock<Block>();
 	if (!frame || !frame->sunLight)
-		return false;
+		return;
 
 	const auto& heightMap = *globals::terrainHeightMap;
 	const auto* cachedHeightmap = heightMap.GetCached();
@@ -391,29 +390,16 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 		shadowUpdateIdx = (shadowUpdateIdx + 1) % maxUpdates;
 	}
 	TerrainShadowsPasses::Get().Submit(dispatches, groupCount, a_refreshImmediately);
-	return true;
 }
 
 void TerrainShadows::EarlyPrepass()
 {
-	auto heightMap = globals::terrainHeightMap;
-	heightMap->LoadForCurrentWorldspace();
-	if (heightMap->GetLoadGeneration() != handledHeightMapGeneration) {
-		handledHeightMapGeneration = heightMap->GetLoadGeneration();
-		shadowUpdateIdx = 0;
-		needRefresh = true;
+	globals::terrainHeightMap->LoadForCurrentWorldspace();
+	auto& passes = TerrainShadowsPasses::Get();
+	if (const auto* frame = Snapshot::CurrentBlock<Block>(); frame && frame->timeJumps != timeJumpsSeen) {
+		timeJumpsSeen = frame->timeJumps;
+		passes.RequestRefresh();
 	}
-
-	const auto* frame = Snapshot::CurrentBlock<Block>();
-	const auto requestedRefreshGeneration = frame ? frame->timeJumps : handledTimeJumpRefreshGeneration;
-	const bool timeJumpRefresh = requestedRefreshGeneration != handledTimeJumpRefreshGeneration;
-	if (!settings.EnableTerrainShadow)
-		return;
-
-	// The render graph asks for refreshes until one ran with the new heightmap's client (its revision is adopted a few frames later).
-	const bool refreshImmediately = needRefresh || timeJumpRefresh || TerrainShadowsPasses::Get().RefreshDue();
-	needRefresh = false;
-
-	if (UpdateShadow(refreshImmediately) && timeJumpRefresh)
-		handledTimeJumpRefreshGeneration = requestedRefreshGeneration;
+	if (settings.EnableTerrainShadow)
+		UpdateShadow(passes.RefreshDue());
 }

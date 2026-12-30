@@ -1,12 +1,15 @@
 #pragma once
 
 #include "Buffer.h"
-#include "ExtendedMaterials/LodTerrain.h"
-#include "ExtendedMaterials/TerrainVT.h"
-#include "ExtendedMaterials/TerrainVTBake.h"
+#include "ExtendedMaterials/LandCell.h"
 #include "Snapshot/FrameSnapshot.h"
 
 class TerrainPages;
+struct LandscapeSeamsDrawn;
+namespace RenderGraph::Frame
+{
+	class Inputs;
+}
 
 struct ExtendedMaterials : Feature
 {
@@ -85,6 +88,8 @@ struct ExtendedMaterials : Feature
 	 * loaded and enabled, only decides whether objects also fade into the ground through the RVT.
 	 */
 	bool TerrainVTActive() const;
+	/** @brief TerrainVTActive in a_in's revision, for a declaration that depends on DrawcallLimitFix::PipelineDependency(). */
+	bool TerrainVTActiveIn(const RenderGraph::Frame::Inputs& a_in) const;
 
 	/** @brief The view asks for more terrain pages than fit (TerrainVT::Crowded). Any thread. */
 	bool TerrainPagesCrowded() const;
@@ -108,15 +113,10 @@ struct ExtendedMaterials : Feature
 
 	bool terrainVTAtBoot = false;
 
-	LodTerrain lodTerrain;
 	/// TerrainVTActive() at the last EarlyPrepass; unset before the first.
 	std::optional<bool> terrainVTWasActive;
 
-	TerrainVT terrainVT;
-
-	TerrainVTBake terrainVTBake;
-
-	/// Null without the terrain virtual texture. Owns the three above on its lane.
+	/// Null without the terrain virtual texture.
 	std::shared_ptr<TerrainPages> terrainPages;
 
 	virtual void LoadSettings(json& o_json) override;

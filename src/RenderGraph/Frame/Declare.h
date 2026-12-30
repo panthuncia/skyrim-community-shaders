@@ -68,6 +68,8 @@ namespace RenderGraph::Frame
 		return { a_setting.Id() };
 	}
 
+	inline Dependency DependencyOf(Dependency a_dependency) { return a_dependency; }
+
 	using Dependencies = std::vector<Dependency>;
 
 	/** @brief DependsOn(Vars::DisplaySize(), settings.gridSize, ...). A CS::Setting must be bound (CS::Setting::Bind). */

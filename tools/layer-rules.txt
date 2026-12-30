@@ -128,7 +128,6 @@ except EnginePorts/TonemapAnchor.cpp -> Features/Effects11.h
 except EnginePorts/TonemapAnchor.cpp -> Features/Effects11/Passes/FxRuntime.h
 except EnginePorts/TonemapAnchor.cpp -> Features/PostProcessing.h
 except EnginePorts/TonemapAnchor.cpp -> Features/PostProcessing/PostProcessingPasses.h
-except EnginePorts/Tripwire/ForeignDraws/EngineMirrors.cpp -> Features/TerrainBlending/TerrainBlendingPasses.h
 except EnginePorts/UiTargets.cpp -> Features/HDRDisplay/HDRDisplayPasses.h
 
 because The device, the render thread and the frame driver ask the upscaler for sizes and settings and use its presenter: need a presentation contract below the features.

@@ -2,12 +2,10 @@
 // pages (TerrainVT address space) the block's pixel footprint needs.
 //
 // TexDepth: scene depth. Requests: 32-bit words, cleared each frame:
-//   byte 0       header: cameraPageX of mip 0, cameraPageY of mip 0, 0, 0, then counts of blocks: all with a page to ask for,
-//                those without any resident page, those that show a coarser page than they ask for, 0
-//   byte 32      the view, as floats: the camera's position, its forward direction, the length of the view-projection's first row
+//   byte 0       the view, as floats: the camera's position, its forward direction, the length of the view-projection's first row
 //                (the zoom), 0
-//   byte 64      per mip m (512 bytes each): one bit per wrapped page (p & 63), bit = y * 64 + x
-// byte 6208 per mip m: the absolute window origin int2 the bits assume, floor(camera / side_m) - 32. A page outside its mip's
+//   byte 32      per mip m (512 bytes each): one bit per wrapped page (p & 63), bit = y * 64 + x
+// byte 6176 per mip m: the absolute window origin int2 the bits assume, floor(camera / side_m) - 32. A page outside its mip's
 // window is asked for at the finest mip whose window holds it. Each request also sets the page two mips up (clamped), so a
 // coarse fallback streams in first, and the coarser page TerrainVT::Sample shows
 // until those are baked (TerrainVTPageTable), so the LRU never evicts a page on screen. TerrainVTPasses clears the requests
@@ -37,9 +35,7 @@ FEEDBACK_UNREAD(ORG_RESOURCE)
 
 FEEDBACK_RESOURCES(ORG_RESOURCE)
 
-#define REQUEST_BLOCKS 16
-#define REQUEST_VIEW 32
-#define REQUEST_BITMAPS 64
+#define REQUEST_BITMAPS 32
 #define REQUEST_ORIGINS (REQUEST_BITMAPS + EM_VT_MIPS * 512)
 #define MAX_DISTANCE 200000.0
 
@@ -52,11 +48,6 @@ void StoreWord(uint offset, uint value)
 void OrWord(uint offset, uint value)
 {
 	InterlockedOr(Requests[offset >> 2], value);
-}
-
-void CountBlock(uint offset)
-{
-	InterlockedAdd(Requests[offset >> 2], 1u);
 }
 
 float3 ReconstructWorld(uint2 pixel, uint2 size, float depth)
@@ -107,23 +98,18 @@ void Request(float2 worldXY, uint mip)
 	const float2 camera = FrameBuffer::CameraPosAdjust.xy;
 
 	if (all(dispatchID == 0)) {
-		const int2 cameraPage = (int2)floor(camera / (EM_VT_PAGE_TEXELS * EM_VT_TEXEL0));
-		StoreWord(0, (uint)cameraPage.x);
-		StoreWord(4, (uint)cameraPage.y);
-		StoreWord(8, 0u);
-		StoreWord(12, 0u);
 		// Without the jitter, so a still camera gives the same words each frame.
 		const float3 across = FrameBuffer::CameraViewProjUnjittered[0].xyz;
 		const float3 forward = normalize(FrameBuffer::CameraViewProjUnjittered[3].xyz);
 		const float3 eye = FrameBuffer::CameraPosAdjust.xyz;
-		StoreWord(REQUEST_VIEW, asuint(eye.x));
-		StoreWord(REQUEST_VIEW + 4, asuint(eye.y));
-		StoreWord(REQUEST_VIEW + 8, asuint(eye.z));
-		StoreWord(REQUEST_VIEW + 12, asuint(forward.x));
-		StoreWord(REQUEST_VIEW + 16, asuint(forward.y));
-		StoreWord(REQUEST_VIEW + 20, asuint(forward.z));
-		StoreWord(REQUEST_VIEW + 24, asuint(length(across)));
-		StoreWord(REQUEST_VIEW + 28, 0u);
+		StoreWord(0, asuint(eye.x));
+		StoreWord(4, asuint(eye.y));
+		StoreWord(8, asuint(eye.z));
+		StoreWord(12, asuint(forward.x));
+		StoreWord(16, asuint(forward.y));
+		StoreWord(20, asuint(forward.z));
+		StoreWord(24, asuint(length(across)));
+		StoreWord(28, 0u);
 		for (uint m = 0; m < EM_VT_MIPS; m++) {
 			const int2 origin = (int2)floor(camera / (EM_VT_PAGE_TEXELS * EM_VT_TEXEL0 * (float)(1u << m))) - 32;
 			StoreWord(REQUEST_ORIGINS + m * 8, (uint)origin.x);
@@ -166,13 +152,6 @@ void Request(float2 worldXY, uint mip)
 	Request(worldXY, fallback);
 	uint2 tile;
 	uint shown;
-	const uint wanted = w < 1.0 ? finer : coarser;
-	CountBlock(REQUEST_BLOCKS);
-	if (!TerrainVT::Lookup(worldXY, wanted, tile, shown))
-		CountBlock(REQUEST_BLOCKS + 4);
-	else if (shown > wanted) {
-		CountBlock(REQUEST_BLOCKS + 8);
-		if (shown > fallback)
-			Request(worldXY, shown);
-	}
+	if (TerrainVT::Lookup(worldXY, w < 1.0 ? finer : coarser, tile, shown) && shown > fallback)
+		Request(worldXY, shown);
 }

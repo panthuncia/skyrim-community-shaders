@@ -21,7 +21,6 @@ public:
 	static constexpr uint32_t kStrictMips = 7;
 	/// Terrain quad side, world units: a cell is two quads wide.
 	static constexpr double kQuadUnits = 2048.0;
-	static constexpr double kCellUnits = 4096.0;
 
 	/// A loaded land quad Drawcall Limit Fix draws. The version moves with its material or its objects.
 	struct GraphQuad
@@ -36,7 +35,7 @@ public:
 	 * the last SetGraphQuads.
 	 * @param contentKey Anything that changes what a page holds (blend settings); a change evicts every page.
 	 */
-	std::vector<TerrainVT::Page> TakeGraphPages(TerrainVT& terrainVT, const std::vector<LandCell>& landCells, uint64_t contentKey);
+	std::vector<TerrainVT::Page> TakeGraphPages(TerrainVT& terrainVT, const std::vector<LandCell>& a_landCells, uint64_t contentKey);
 
 	/**
 	 * @brief The loaded quads the installed land draws hold, once they moved. A quad that came or went, or whose version changed, as
@@ -64,9 +63,6 @@ public:
 	static std::vector<LandCell> LandCells();
 
 private:
-	/** @brief Evicts the pages over land cells that were loaded or unloaded, or hide other quads, since the last call; a_cells are the grid's now. */
-	void TrackLoadedCells(TerrainVT& terrainVT, const std::vector<LandCell>& a_cells);
-
 	using QuadVersions = std::unordered_map<uint32_t, uint64_t>;
 	/** @brief Marks the pages over each quad stale that a_now and a_before do not hold at the same version. */
 	static void MarkChanged(TerrainVT& terrainVT, const QuadVersions& a_before, const QuadVersions& a_now);
@@ -76,7 +72,7 @@ private:
 
 	static uint32_t CellKey(int32_t x, int32_t y) { return (static_cast<uint32_t>(x) & 0xFFFF) | (static_cast<uint32_t>(y) << 16); }
 
-	std::unordered_map<uint32_t, uint8_t> loadedCells;
+	std::vector<LandCell> landCells;  // of the last TakeGraphPages
 	uint64_t bakedContentKey = 0;
 
 	QuadVersions graphQuads;

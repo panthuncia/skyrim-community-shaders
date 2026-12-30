@@ -21,45 +21,18 @@ std::vector<LandCell> TerrainVTBake::LandCells()
 	return cells;
 }
 
-void TerrainVTBake::TrackLoadedCells(TerrainVT& terrainVT, const std::vector<LandCell>& a_cells)
-{
-	std::unordered_map<uint32_t, uint8_t> current;
-	for (const auto& cell : a_cells)
-		if (cell.loaded)
-			current.emplace(CellKey(cell.x, cell.y), cell.hiddenQuads);
-
-	const auto evict = [&](uint32_t key) {
-		++terrainVT.counters.cellChanges;
-		const int32_t x = static_cast<int16_t>(key & 0xFFFF);
-		const int32_t y = static_cast<int16_t>(key >> 16);
-		terrainVT.InvalidateWorldRect(static_cast<float>(x * kCellUnits), static_cast<float>(y * kCellUnits),
-			static_cast<float>((x + 1) * kCellUnits), static_cast<float>((y + 1) * kCellUnits));
-	};
-	// Worldspaces that share land, such as Tamriel and Whiterun, can hide different quads of the same cell.
-	for (const auto& [key, hiddenQuads] : current) {
-		const auto previous = loadedCells.find(key);
-		if (previous == loadedCells.end() || previous->second != hiddenQuads)
-			evict(key);
-	}
-	for (const auto& [key, hiddenQuads] : loadedCells) {
-		if (!current.contains(key))
-			evict(key);
-	}
-	loadedCells = std::move(current);
-}
-
 bool TerrainVTBake::QuadsCoverPage(const TerrainVT::Page& page) const
 {
 	// The border too: filter taps at the page edge read it, and the bake draws into it.
 	const auto rect = page.RectWithBorder();
-	for (const auto& [cell, hiddenQuads] : loadedCells) {
-		const int32_t cx = static_cast<int16_t>(cell & 0xFFFF);
-		const int32_t cy = static_cast<int16_t>(cell >> 16);
+	for (const auto& cell : landCells) {
+		if (!cell.loaded)
+			continue;
 		for (int32_t q = 0; q < 4; ++q) {
 			// Hidden land never draws, so nothing would end the wait for it.
-			if ((hiddenQuads >> q) & 1)
+			if ((cell.hiddenQuads >> q) & 1)
 				continue;
-			const int32_t qx = cx * 2 + (q & 1), qy = cy * 2 + (q >> 1);
+			const int32_t qx = cell.x * 2 + (q & 1), qy = cell.y * 2 + (q >> 1);
 			const double minX = qx * kQuadUnits, minY = qy * kQuadUnits;
 			if (minX < rect.maxX && minX + kQuadUnits > rect.minX && minY < rect.maxY && minY + kQuadUnits > rect.minY && !graphQuads.contains(CellKey(qx, qy)))
 				return false;
@@ -68,12 +41,10 @@ bool TerrainVTBake::QuadsCoverPage(const TerrainVT::Page& page) const
 	return true;
 }
 
-std::vector<TerrainVT::Page> TerrainVTBake::TakeGraphPages(TerrainVT& terrainVT, const std::vector<LandCell>& landCells,
+std::vector<TerrainVT::Page> TerrainVTBake::TakeGraphPages(TerrainVT& terrainVT, const std::vector<LandCell>& a_landCells,
 	uint64_t contentKey)
 {
-	if (!terrainVT.Enabled())
-		return {};
-	TrackLoadedCells(terrainVT, landCells);
+	landCells = a_landCells;
 	if (contentKey != bakedContentKey) {
 		bakedContentKey = contentKey;
 		terrainVT.InvalidateAll();
