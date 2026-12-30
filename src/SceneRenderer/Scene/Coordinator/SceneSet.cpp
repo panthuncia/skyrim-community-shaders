@@ -424,6 +424,23 @@ namespace SceneRenderer::Scene
 		setCursor.Advance(tables.changeLog);
 	}
 
+	void Coordinator::QueueMembersOfLostPipelines(const PipelineCatalog& a_last)
+	{
+		// The pipeline lane may release a key that the scene uses again meanwhile, and a new refraction target drops the refraction's pipelines.
+		// A member without its pipeline is not drawn, so it waits as a new object would.
+		const auto draws = [](const PipelineCatalog* a_catalog, const PipelineKey& a_key) {
+			const auto* entry = a_catalog ? a_catalog->Find(a_key) : nullptr;
+			return entry && entry->setIndex != PipelineCatalog::kNone && (!RasterRefraction(a_key.rasterFlags) || a_catalog->RefractionOf(a_key.rasterFlags).pipeline);
+		};
+		const std::size_t lists = std::min(pipelineMembers.lists.size(), tables.pipelines.size());
+		for (std::size_t p = 0; p < lists; ++p) {
+			const auto& members = pipelineMembers.lists[p];
+			if (!members.empty() && draws(&a_last, tables.pipelines[p]) && !draws(lookupsCatalog.get(), tables.pipelines[p]))
+				for (const std::uint32_t slot : members)
+					QueueSet(slot);
+		}
+	}
+
 	void Coordinator::CommitReadinessSources()
 	{
 		const std::array<std::uint64_t, kWaitSources> readiness{ (std::uint64_t(lookups.versionCounter) << 32) ^ lookups.generation, lookups.shadowGeneration,
@@ -436,6 +453,8 @@ namespace SceneRenderer::Scene
 			}
 		// The forward views' and refraction's pipelines arrive in a new catalog without new lookups.
 		if (lookupsCatalog != setReadinessCatalog) {
+			if (setReadinessCatalog)
+				QueueMembersOfLostPipelines(*setReadinessCatalog);
 			setReadinessCatalog = lookupsCatalog;
 			moved |= kWaitOther;
 		}

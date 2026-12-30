@@ -1007,6 +1007,7 @@ namespace SceneRenderer
 		struct SetCommit;
 		void CommitMembershipEvents(const SetCommit& a_commit);
 		void CommitReadinessSources();
+		void QueueMembersOfLostPipelines(const PipelineCatalog& a_last);
 		void CommitShadowModeRequeues(std::size_t a_objects);
 		std::uint8_t CommitDecideSlot(std::uint32_t a_slot, const SetCommit& a_commit, bool& a_wait, bool* a_partial = nullptr);
 		void CommitApplySlot(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait, SetCommit& a_commit);
