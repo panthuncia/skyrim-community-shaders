@@ -78,7 +78,7 @@ namespace SceneRenderer
 				table.push_back(bucket.first);
 				table.push_back(bucket.capacity);
 			}
-			LatchWrite(a_latchBlock, "shadow bucket tables", a_latchRun, offset, std::as_bytes(std::span(table)));
+			a_latchBlock.Write(a_latchRun, offset, std::as_bytes(std::span(table)));
 		}
 
 		// Render thread. Part ids are 2 * view slot for a bucket table and 2 * map row + 1 for a map row.
@@ -100,7 +100,7 @@ namespace SceneRenderer
 			if (row.size() > layout.keySlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} shadow key slots past the latch's {}", row.size(), layout.keySlots));
 			if (!row.empty())
-				LatchWrite(a_latchBlock, "shadow map rows", a_latchRun, mapRowOffset, std::as_bytes(std::span(row)));
+				a_latchBlock.Write(a_latchRun, mapRowOffset, std::as_bytes(std::span(row)));
 		}
 
 		/** @brief Points the latch at the key slots' vertex layouts. Slots past the table stay zero, so their draws use the bucket's layout. */
@@ -112,7 +112,7 @@ namespace SceneRenderer
 				return;
 			const auto& layouts = *a_frame.slotLayouts;
 			const std::size_t count = std::min<std::size_t>(layouts.size(), a_layout.keySlots);
-			LatchWrite(a_latchBlock, "shadow slot layouts", a_latchRun, a_layout.SlotLayoutsOffset(), std::as_bytes(std::span(layouts.data(), count)));
+			a_latchBlock.Write(a_latchRun, a_layout.SlotLayoutsOffset(), std::as_bytes(std::span(layouts.data(), count)));
 		}
 
 		/** @brief Returns the sun's full-frustum processes' offset into the block. */
@@ -123,9 +123,9 @@ namespace SceneRenderer
 			if (a_processes.size() > layout.sunProcesses)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} sun full-frustum processes past the latch's {}", a_processes.size(), layout.sunProcesses));
 			const std::uint32_t header[4] = { static_cast<std::uint32_t>(a_processes.size()), 0, 0, 0 };
-			LatchWrite(a_latchBlock, "shadow sun processes", a_latchRun, layout.SunEntryOffset(), std::as_bytes(std::span(header)));
+			a_latchBlock.Write(a_latchRun, layout.SunEntryOffset(), std::as_bytes(std::span(header)));
 			if (!a_processes.empty())
-				LatchWrite(a_latchBlock, "shadow sun processes", a_latchRun, layout.SunEntryOffset() + kSunRegionHeader, std::as_bytes(a_processes));
+				a_latchBlock.Write(a_latchRun, layout.SunEntryOffset() + kSunRegionHeader, std::as_bytes(a_processes));
 			return static_cast<std::uint32_t>(a_latchBlock.Offset(a_latchRun)) + layout.SunEntryOffset();
 		}
 
@@ -134,13 +134,13 @@ namespace SceneRenderer
 			const PendingView& a_view)
 		{
 			const std::uint32_t offset = a_layout.ViewBlockOffset(a_slot);
-			LatchWrite(a_latchBlock, "shadow view blocks", a_latchRun, offset, std::as_bytes(std::span(a_view.viewBlock)));
+			a_latchBlock.Write(a_latchRun, offset, std::as_bytes(std::span(a_view.viewBlock)));
 			// DCLFDepthRange in PerTechnique c3, which the shader applies under a [0, 1] viewport, so a change needs no new recording. z and w are
 			// the caster clip texture and its texels per pixel of the view (Utility.hlsl, INTERIOR_WINDOW_CASTER).
 			const auto clip = Extensions::SunCasters().ClipOf(a_slot);
 			const float depthRange[4] = { a_view.minDepth, a_view.maxDepth - a_view.minDepth, std::bit_cast<float>(clip.index), clip.scale };
-			LatchWrite(a_latchBlock, "shadow view blocks", a_latchRun, offset + static_cast<std::uint32_t>(sizeof(a_view.viewBlock)), std::as_bytes(std::span(depthRange)));
-			LatchWrite(a_latchBlock, "shadow per-frame view data", a_latchRun, offset + static_cast<std::uint32_t>(kShadowPerFrameOffset), std::span(a_view.perFrame.data(), a_view.perFrameBytes));
+			a_latchBlock.Write(a_latchRun, offset + static_cast<std::uint32_t>(sizeof(a_view.viewBlock)), std::as_bytes(std::span(depthRange)));
+			a_latchBlock.Write(a_latchRun, offset + static_cast<std::uint32_t>(kShadowPerFrameOffset), std::span(a_view.perFrame.data(), a_view.perFrameBytes));
 		}
 
 		/** @brief One culling dispatch for every view. X spans the input list, and Y has a group row per view of the submitted variant. */
@@ -148,11 +148,11 @@ namespace SceneRenderer
 			std::uint32_t a_inputsIndex, const ShadowFrame& a_shape)
 		{
 			const std::uint32_t dispatch[4] = { Draws::InputGroups(a_inputs), ShadowBuildRows(a_shape), 1, 0 };
-			LatchWrite(a_latchBlock, "shadow culling dispatch", a_latchRun, a_layout.BuildDispatchOffset(), std::as_bytes(std::span(dispatch)));
+			a_latchBlock.Write(a_latchRun, a_layout.BuildDispatchOffset(), std::as_bytes(std::span(dispatch)));
 			const std::uint32_t rowsDispatch[4] = { Draws::InputGroups(a_inputs), 1, 1, 0 };
-			LatchWrite(a_latchBlock, "shadow caster rows dispatch", a_latchRun, a_layout.RowsDispatchOffset(), std::as_bytes(std::span(rowsDispatch)));
+			a_latchBlock.Write(a_latchRun, a_layout.RowsDispatchOffset(), std::as_bytes(std::span(rowsDispatch)));
 			const std::uint32_t list[4] = { a_inputsIndex, a_inputs, 0, 0 };
-			LatchWrite(a_latchBlock, "shadow caster rows list", a_latchRun, a_layout.RowsInputsOffset(), std::as_bytes(std::span(list)));
+			a_latchBlock.Write(a_latchRun, a_layout.RowsInputsOffset(), std::as_bytes(std::span(list)));
 		}
 	}
 
@@ -314,7 +314,7 @@ namespace SceneRenderer
 					UseShadowMapRow(latchBlock, latchLayout, (*target.rows)[index], latchRun, view.modeIndex, rasterState, !rowHeld, latch);
 					UseSlotLayouts(latchBlock, latchLayout, target, latchRun, !Draws::LatchRegionsHeld::Hold(held, std::size_t(latchLayout.MapRows()) * 2 + 1), latch);
 					WriteBucketTable(latchBlock, latchLayout, latchRun, slot, target.views[index].buckets, !Draws::LatchRegionsHeld::Hold(held, std::size_t(slot) * 2), latch);
-					LatchWriteValue(latchBlock, "shadow culling latches", latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
+					latchBlock.WriteValue(latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
 					if (a_direct)
 						a_direct->push_back({ view.modeIndex == kParabolicShadowMode ? Direct::ViewType::Point : view.sunView ? Direct::ViewType::Sun :
 																																Direct::ViewType::Spot,
@@ -322,7 +322,7 @@ namespace SceneRenderer
 				}
 				for (std::size_t index = 0; index < layouts.size(); ++index)
 					if (!slotDrawn[index])
-						LatchWriteValue(latchBlock, "shadow culling latches", latchRun, layouts[index].slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), BuildDrawsLatch{});
+						latchBlock.WriteValue(latchRun, layouts[index].slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), BuildDrawsLatch{});
 				return active;
 			}
 
@@ -353,7 +353,7 @@ namespace SceneRenderer
 					const std::uint32_t v = OcclusionOfMode(shapeView.modeIndex), slot = shapeView.slot, mode = shapeView.modeIndex;
 					const auto& view = a_occlusion[v].view;
 					if (!((a_maps >> v) & 1) || layouts[index] != LayoutOf(view, OcclusionSlot(v), mode, OcclusionDepthTarget(v))) {
-						LatchWriteValue(latchBlock, "shadow culling latches", latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), BuildDrawsLatch{});
+						latchBlock.WriteValue(latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), BuildDrawsLatch{});
 						continue;
 					}
 					WriteViewBlocks(latchBlock, latchLayout, latchRun, slot, view);
@@ -378,7 +378,7 @@ namespace SceneRenderer
 					UseShadowMapRow(latchBlock, latchLayout, (*target.rows)[index], latchRun, mode, view.rasterState, !rowHeld, latch);
 					UseSlotLayouts(latchBlock, latchLayout, target, latchRun, !Draws::LatchRegionsHeld::Hold(held, std::size_t(latchLayout.MapRows()) * 2 + 1), latch);
 					WriteBucketTable(latchBlock, latchLayout, latchRun, slot, shapeView.buckets, !Draws::LatchRegionsHeld::Hold(held, std::size_t(slot) * 2), latch);
-					LatchWriteValue(latchBlock, "shadow culling latches", latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
+					latchBlock.WriteValue(latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
 					// The sky occluder and precipitation mask, as ViewBatches.cpp assigns them.
 					if (a_direct && (map.viewBit == (1u << 5) || map.viewBit == (1u << 6)))
 						a_direct->push_back({ map.viewBit == (1u << 5) ? Direct::ViewType::SkyOccluder : Direct::ViewType::PrecipOccluder, slot,

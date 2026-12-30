@@ -34,8 +34,6 @@ namespace DCLF::Features::Reflection
 					.prefix = "cs.dclf.reflection",
 					.blocks = "face-blocks",
 					.target = "cube",
-					.labels = { "reflection bucket map", "reflection bucket tables", "reflection culling latches", "reflection face per-frame data",
-						"reflection tree rows" },
 					.targets = Api::ViewTargets::EngineColour },
 				.covered = &Covered,
 				.cpuPipeline = true,

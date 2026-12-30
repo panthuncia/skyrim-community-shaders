@@ -83,7 +83,7 @@ namespace DCLF::Reports
 			writes += c.writes;
 		}
 		std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.second.bytes > b.second.bytes; });
-		auto line = fmt::format("[DCLF] frame data through the render thread: {:.1f} KB a frame in {:.0f} writes over {} frames; by where:", total / n / 1024.0,
+		auto line = fmt::format("[DCLF] uploads through the render thread: {:.1f} KB a frame in {:.0f} writes over {} frames; by where:", total / n / 1024.0,
 			writes / n, taken.frames);
 		for (const auto& [where, c] : sorted)
 			line += fmt::format(" {} {:.2f} KB ({:.1f} writes);", *where, c.bytes / n / 1024.0, c.writes / n);

@@ -223,7 +223,6 @@ namespace SceneRenderer
 	{
 		const auto& latch = *a_shape.latch;
 		const auto& layout = a_shape.latchLayout;
-		const auto& label = TraitsOf(a_shape.kind).labels.latches;
 		// The frame's shadow maps are drawn before the main depth, so these are the volumes the colour commit samples later.
 		viewShadowVolumes.clear();
 		Api::SampleLightVolumes(viewShadowVolumes);
@@ -233,15 +232,14 @@ namespace SceneRenderer
 			viewShadowVolumes.resize(layout.shadowVolumes);
 		}
 		const std::uint32_t header[4] = { static_cast<std::uint32_t>(viewShadowVolumes.size()), 0, 0, 0 };
-		LatchWrite(latch, label, a_run, layout.ShadowVolumeOffset(), std::as_bytes(std::span(header)));
+		latch.Write(a_run, layout.ShadowVolumeOffset(), std::as_bytes(std::span(header)));
 		if (!viewShadowVolumes.empty())
-			LatchWrite(latch, label, a_run, layout.ShadowVolumeOffset() + kSunRegionHeader, std::as_bytes(std::span(viewShadowVolumes)));
+			latch.Write(a_run, layout.ShadowVolumeOffset() + kSunRegionHeader, std::as_bytes(std::span(viewShadowVolumes)));
 	}
 
 	std::uint32_t IndirectDraws::Impl::CommitView(const ViewFrame& a_shape, std::span<const ViewFace> a_faces, std::uint32_t a_inputs, const ViewFamilyRows* a_rows)
 	{
 		const auto& traits = TraitsOf(a_shape.kind);
-		const auto& labels = traits.labels;
 		const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
 		const auto& latchBlock = *a_shape.latch;
 		const auto& layout = a_shape.latchLayout;
@@ -254,7 +252,7 @@ namespace SceneRenderer
 		TracyCZoneN(mapsZone, "CS.DCLF.View.Maps", true);
 		TracyCZoneValue(mapsZone, slots);
 		if (!Draws::LatchRegionsHeld::Hold(held, 0))
-			WriteBucketMap(latchBlock, labels.map, latchRun, layout.MapOffset(), map, slots);
+			WriteBucketMap(latchBlock, latchRun, layout.MapOffset(), map, slots);
 		TracyCZoneEnd(mapsZone);
 		TracyCZoneN(facesZone, "CS.DCLF.View.Faces", true);
 		const std::uint32_t frameNumber = Scene::FrameView::Get().SceneStep();
@@ -276,7 +274,7 @@ namespace SceneRenderer
 					table.push_back(bucket.capacity);
 				}
 				if (!table.empty())
-					LatchWrite(latchBlock, labels.tables, latchRun, layout.TableOffset(f), std::as_bytes(std::span(table)));
+					latchBlock.Write(latchRun, layout.TableOffset(f), std::as_bytes(std::span(table)));
 			}
 			const std::uint32_t inputs = face.drawn ? a_inputs : 0u;
 			BuildDrawsLatch latch{};
@@ -299,9 +297,9 @@ namespace SceneRenderer
 				latch.lightContextsIndex = CullBindingIndex(Api::CullBindingSlot::LightContexts, *scene, frameNumber, Adopted());
 				latch.strictGatesIndex = CullBindingIndex(Api::CullBindingSlot::StrictGates, *scene, frameNumber, Adopted());
 			}
-			LatchWriteValue(latchBlock, labels.latches, latchRun, f * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
+			latchBlock.WriteValue(latchRun, f * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
 			if (!face.block.empty())
-				LatchWrite(latchBlock, labels.blocks, latchRun, layout.FaceOffset(f), face.block);
+				latchBlock.Write(latchRun, layout.FaceOffset(f), face.block);
 			for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
 				if (!a_shape.faces[d].pipeline.valid())
 					continue;
@@ -315,8 +313,8 @@ namespace SceneRenderer
 					Api::DrawFamilyFaceWrite write{ (*a_rows)[d], RefOf(Adopted().Of(own->faceLists[d][f])), face.drawn, written.faceRow, written.faceHeader };
 					faces.face(write);
 				}
-				LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + place.rowInFace, written.faceRow);
-				LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + place.headerInFace, written.faceHeader);
+				latchBlock.Write(latchRun, layout.FaceOffset(f) + place.rowInFace, written.faceRow);
+				latchBlock.Write(latchRun, layout.FaceOffset(f) + place.headerInFace, written.faceHeader);
 			}
 			drawn += face.drawn ? 1u : 0u;
 		}

@@ -80,7 +80,7 @@ namespace SceneRenderer
 				if (copyCount)
 					a_uploads(a_pool.copies, copies.data(), std::size_t(copyCount) * sizeof(copies[0]), 0);
 				const std::uint32_t dispatch[4] = { std::min(copyCount, kIndexPoolGroupsX), (copyCount + kIndexPoolGroupsX - 1) / kIndexPoolGroupsX, 1, copyCount };
-				LatchWrite(a_latch, "shadow index-pool dispatch", a_latchRun, a_poolOffset, std::as_bytes(std::span(dispatch)));
+				a_latch.Write(a_latchRun, a_poolOffset, std::as_bytes(std::span(dispatch)));
 				return copyCount;
 			}
 		}

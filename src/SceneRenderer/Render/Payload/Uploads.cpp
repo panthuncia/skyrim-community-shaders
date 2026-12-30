@@ -169,7 +169,7 @@ namespace SceneRenderer
 				std::memcpy(record.viewProj, history.viewProj.data(), sizeof(record.viewProj));
 				std::memcpy(record.eye, history.eye.data(), sizeof(record.eye));
 				const std::uint32_t offset = a_commit.latchLayout.PreviousCameraOffset();
-				LatchWriteValue(a_commit.latchBlock, "main previous camera", a_latchRun, offset, record);
+				a_commit.latchBlock.WriteValue(a_latchRun, offset, record);
 				a_latch.pyramidCameraOffset = static_cast<std::uint32_t>(a_commit.latchBlock.Offset(a_latchRun)) + offset;
 			}
 			std::memcpy(history.viewProj.data(), a_latch.viewProj, sizeof(a_latch.viewProj));
@@ -498,11 +498,11 @@ namespace SceneRenderer
 		// The snapshot's, so only written when this region holds another snapshot's.
 		auto& held = mainBucketRegions.Of(a_latchRun, a_commit.shape.latch, a_commit.revisionShape, slots);
 		if (!Draws::LatchRegionsHeld::Hold(held, 0)) {
-			WriteBucketMap(latchBlock, "main bucket map", a_latchRun, layout.BucketMapOffset(), writePlan.map, slots);
+			WriteBucketMap(latchBlock, a_latchRun, layout.BucketMapOffset(), writePlan.map, slots);
 			if (buckets) {
 				const std::size_t words = std::size_t(buckets) * 2;
-				LatchWrite(latchBlock, "main bucket tables", a_latchRun, layout.BucketTableOffset(), std::as_bytes(std::span(writePlan.table.data(), words)));
-				LatchWrite(latchBlock, "main bucket tables", a_latchRun, layout.PhaseTwoBucketTableOffset(), std::as_bytes(std::span(writePlan.table.data() + words, words)));
+				latchBlock.Write(a_latchRun, layout.BucketTableOffset(), std::as_bytes(std::span(writePlan.table.data(), words)));
+				latchBlock.Write(a_latchRun, layout.PhaseTwoBucketTableOffset(), std::as_bytes(std::span(writePlan.table.data() + words, words)));
 			}
 		}
 		if (buckets) {
@@ -522,14 +522,13 @@ namespace SceneRenderer
 		const auto& latchBlock = a_commit.latchBlock;
 		const auto& layout = a_commit.latchLayout;
 		const std::uint32_t header[4] = { static_cast<std::uint32_t>(sunCascades.size()), 0, 0, 0 };
-		LatchWrite(latchBlock, "main sun cascades", a_latchRun, MainLatchLayout::CascadeOffset(), std::as_bytes(std::span(header)));
+		latchBlock.Write(a_latchRun, MainLatchLayout::CascadeOffset(), std::as_bytes(std::span(header)));
 		if (!sunCascades.empty())
-			LatchWrite(latchBlock, "main sun cascades", a_latchRun, MainLatchLayout::CascadeOffset() + kSunRegionHeader, std::as_bytes(std::span(sunCascades)));
+			latchBlock.Write(a_latchRun, MainLatchLayout::CascadeOffset() + kSunRegionHeader, std::as_bytes(std::span(sunCascades)));
 		const std::uint32_t volumeHeader[4] = { static_cast<std::uint32_t>(shadowVolumes.size()), 0, 0, 0 };
-		LatchWrite(latchBlock, "main shadow volumes", a_latchRun, layout.ShadowVolumeOffset(), std::as_bytes(std::span(volumeHeader)));
+		latchBlock.Write(a_latchRun, layout.ShadowVolumeOffset(), std::as_bytes(std::span(volumeHeader)));
 		if (!shadowVolumes.empty())
-			LatchWrite(latchBlock, "main shadow volumes", a_latchRun, layout.ShadowVolumeOffset() + kSunRegionHeader,
-				std::as_bytes(std::span(shadowVolumes)));
+			latchBlock.Write(a_latchRun, layout.ShadowVolumeOffset() + kSunRegionHeader, std::as_bytes(std::span(shadowVolumes)));
 		a_latch.sunState = kSunTestOn;
 		a_latch.sunCascadeOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + MainLatchLayout::CascadeOffset();
 		a_latch.localShadowOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + layout.ShadowVolumeOffset();
@@ -558,7 +557,7 @@ namespace SceneRenderer
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} bucket map words past the culling latch's {}", plan->map.size(), kPlainMapHeaderWords + layout.plainMapWords));
 		auto& held = mainClassRegions.Of(a_latchRun, a_commit.shape.latch, a_commit.revisionShape, 0);
 		if (!Draws::LatchRegionsHeld::Hold(held, 0))
-			LatchWrite(latchBlock, "main plain bucket map", a_latchRun, layout.PlainMapOffset(), std::as_bytes(std::span(plan->map)));
+			latchBlock.Write(a_latchRun, layout.PlainMapOffset(), std::as_bytes(std::span(plan->map)));
 		a_latch.plainMapOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + layout.PlainMapOffset();
 	}
 
@@ -650,7 +649,7 @@ namespace SceneRenderer
 			WriteShadowLatch(commit, latchRun, latch);
 			WriteClassRegion(commit, latchRun, latch);
 		}
-		LatchWriteValue(latchBlock, "main culling latch", latchRun, 0, latch);
+		latchBlock.WriteValue(latchRun, 0, latch);
 		// For a view that draws this frame's depth commit.
 		if (depthOnly)
 			a_resources->depthCommitted = { frameNumber, cull.inputCount, adopted.Serial() };
