@@ -189,11 +189,11 @@ namespace RenderGraph::Engine::ImageSpace
 				in.frustumY += in.frustumY;
 				const auto shapes = Frame::Vars::Adopted(Frame::Vars::EngineTargetShapes());
 				const auto& main = shapes.colours[RE::RENDER_TARGET::kMAIN];
-				const auto& cameraDepth = shapes.colours[RE::RENDER_TARGET::kSAO_CAMERAZ];
 				in.width = main.width;
 				in.height = main.height;
-				in.cameraWidth = cameraDepth.width;
-				in.cameraHeight = cameraDepth.height;
+				const auto [cameraWidth, cameraHeight] = OutputExtent({ WorldScope::Ssao, Effects::ISSAOCameraZ, 0 });
+				in.cameraWidth = static_cast<std::uint32_t>(cameraWidth);
+				in.cameraHeight = static_cast<std::uint32_t>(cameraHeight);
 				in.levels = WorldSaoLevels(s.saoLevels);
 				in.angle = SsaoAngle();
 				in.draws = SaoDraws(s);

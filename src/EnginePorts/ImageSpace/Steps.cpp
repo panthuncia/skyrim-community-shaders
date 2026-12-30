@@ -18,9 +18,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -85,77 +83,6 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		return ExtentAt(a_spec.output, a_spec.key.output);
 	}
-
-#if !defined(CS_RELEASE_PROFILE)
-	namespace
-	{
-		enum class SizeOf : std::uint8_t
-		{
-			Input,  // t0
-			Output,
-			Either,  // t0 or the output, by the draw
-		};
-
-		/** @brief Two floats at the start of a row: one over the size, or the size itself. */
-		struct SizeRow
-		{
-			Effects::ImageSpaceEffectEnum effect;
-			std::uint8_t row;
-			SizeOf of;
-			bool inverse = true;
-		};
-
-		constexpr auto kSizeRows = std::to_array<SizeRow>({
-			// The full-screen blur's upsample takes its target's texel, other draws their source's.
-			{ Effects::ISHDRDownSample4, 1, SizeOf::Either },
-			{ Effects::ISHDRDownSample4RGB2Lum, 1, SizeOf::Input },
-			{ Effects::ISHDRDownSample16Lum, 1, SizeOf::Input },
-			{ Effects::ISHDRDownSample16LightAdapt, 3, SizeOf::Input },
-			{ Effects::ISFXAA, 0, SizeOf::Input },
-			{ Effects::ISTemporalAA, 0, SizeOf::Output },
-			{ Effects::ISTemporalAA_Water, 0, SizeOf::Output },
-			{ Effects::ISDepthOfField, 0, SizeOf::Output },
-			{ Effects::ISDepthOfFieldFogged, 0, SizeOf::Output },
-			{ Effects::ISDepthOfFieldMaskedFogged, 0, SizeOf::Output },
-			{ Effects::ISDistantBlur, 0, SizeOf::Output },
-			{ Effects::ISDistantBlurFogged, 0, SizeOf::Output },
-			{ Effects::ISDistantBlurMaskedFogged, 0, SizeOf::Output },
-			{ Effects::ISDepthOfFieldBlurHCS, 0, SizeOf::Output },
-			{ Effects::ISDepthOfFieldBlurVCS, 0, SizeOf::Output },
-			{ Effects::ISReflectionBlurHCS, 0, SizeOf::Output },
-			{ Effects::ISReflectionBlurVCS, 0, SizeOf::Output },
-			{ Effects::ISDownsampleIgnoreBrightest, 0, SizeOf::Input },
-			{ Effects::ISSAOCameraZ, 1, SizeOf::Output, false },
-			{ Effects::ISMinify, 0, SizeOf::Input, false },
-			{ Effects::ISMinifyContrast, 0, SizeOf::Input, false },
-		});
-
-		/** @brief Development builds: an error, once per effect, when the rows hold another size than the bound texture's. */
-		void CheckSizeRows(const Spec& a_spec, std::size_t a_effect)
-		{
-			const auto& native = NativeSteps::Get();
-			const auto found = std::ranges::find(kSizeRows, kEffects[a_effect].id, &SizeRow::effect);
-			if (found == kSizeRows.end() || found->row >= native.rows.count)
-				return;
-			std::array<float, 2> held{};
-			std::memcpy(held.data(), native.rows.bytes.data() + native.rows.offsets[found->row] * 4u, sizeof(held));
-			const auto matches = [&](const Extent& a_extent) {
-				const auto one = [&](float a_held, float a_size) {
-					const float texels = found->inverse ? a_held * a_size : a_held / a_size;
-					return std::abs(texels - 1.0f) < 1.0e-3f;
-				};
-				return one(held[0], a_extent.first) && one(held[1], a_extent.second);
-			};
-			const auto input = InputExtentOf(a_spec, 0), output = OutputExtentOf(a_spec);
-			if ((found->of != SizeOf::Output && matches(input)) || (found->of != SizeOf::Input && matches(output)))
-				return;
-			static Util::ReasonLog s_mismatches("[ORG] ImageSpace: a step's constants hold another size than the texture it binds", spdlog::level::err);
-			s_mismatches.Report(kEffects[a_effect].effectName,
-				fmt::format("{}: row {} is ({}, {}), t0 is {}x{}, the output {}x{}", a_spec.name, found->row, held[0], held[1], input.first, input.second, output.first,
-					output.second));
-		}
-	}
-#endif
 
 	std::shared_ptr<const Spec> MakeStepSpec(const StepDesc& a_desc, std::uint32_t a_entry, std::string& a_error)
 	{
@@ -265,10 +192,6 @@ namespace RenderGraph::Engine::ImageSpace
 	void StageStep(PostClient& a_client, std::uint32_t a_entry, const Spec* a_spec, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
 	{
 		auto& state = IS();
-#if !defined(CS_RELEASE_PROFILE)
-		if (a_spec)
-			CheckSizeRows(*a_spec, a_effect);
-#endif
 		Pending pending{ .entry = a_entry, .compute = kEffects[a_effect].compute, .groups = a_groups };
 		std::vector<std::shared_ptr<const void>> blocks;
 		StepSource::StepConstants(pending, blocks, a_spec, a_effect);
