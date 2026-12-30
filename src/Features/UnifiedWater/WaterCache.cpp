@@ -3,7 +3,6 @@
 
 #include <cmath>
 
-#include "LoadWatchdog.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "Utils/GameThread.h"
 #include "Utils/WinApi.h"
@@ -138,7 +137,7 @@ bool WaterCache::RegenerateCaches(bool a_atStart)
 	if (IsBuildRunning())
 		return false;
 
-	LoadWatchdog::SetStep("clearing old worldspace caches", "file access to the water cache folder is blocked (mod manager virtual file system or antivirus)");
+	logger::info("[Unified Water] Step: Clearing old worldspace caches. If the game hangs here: file access to the water cache folder is blocked (mod manager virtual file system or antivirus)");
 
 	namespace fs = std::filesystem;
 	const fs::path dir = Util::PathHelpers::GetUnifiedWaterCachePath();
@@ -185,7 +184,7 @@ bool WaterCache::LoadCaches()
 {
 	const auto t0 = std::chrono::steady_clock::now();
 
-	LoadWatchdog::SetStep("loading worldspace caches", "a cache file in the water cache folder can't be read");
+	logger::info("[Unified Water] Step: Loading worldspace caches. If the game hangs here: a cache file in the water cache folder can't be read");
 
 	auto worldSpaces = GetValidWorldSpaces();
 
@@ -280,7 +279,7 @@ bool WaterCache::GenerateCaches(bool a_atStart)
 	async.running.store(true);
 	async.remaining.store(1, std::memory_order_relaxed);
 	// Before the jobs start, because the last one goes on to load the caches.
-	LoadWatchdog::SetStep("building worldspace caches", "the worldspace with a 'Building disk cache' line but no 'Cache generated' line is stuck; check the plugins that edit it");
+	logger::info("[Unified Water] Step: Building worldspace caches. If the game hangs here: the worldspace with a 'Building disk cache' line but no 'Cache generated' line is stuck; check the plugins that edit it");
 
 	// The game's start waits for these jobs, so they take every worker there. In play they stay on the blocking lane.
 	const auto lane = a_atStart ? RenderGraph::Frame::Executor::Preparation : RenderGraph::Frame::Executor::Streaming;

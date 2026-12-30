@@ -2,7 +2,6 @@
 #include "FlowmapCacheSelection.h"
 #include "FlowmapLayout.h"
 
-#include "LoadWatchdog.h"
 #include "Utils/D3D.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
@@ -60,7 +59,7 @@ bool Flowmap::RegenerateAndLoadFlowmap()
 		return true;
 	}
 
-	LoadWatchdog::SetStep("clearing old flowmaps", "file access to Data\\textures\\water\\flowmaps is blocked (mod manager virtual file system or antivirus)");
+	logger::info("[Unified Water] Step: Clearing old flowmaps. If the game hangs here: file access to Data\\textures\\water\\flowmaps is blocked (mod manager virtual file system or antivirus)");
 	std::vector<std::filesystem::path> cachedPaths;
 	FindUnpackedFlowmaps(cachedPaths);
 	if (FindFlowmaps(cachedPaths)) {
@@ -218,12 +217,12 @@ bool Flowmap::LoadFlowmap(const std::filesystem::path& file)
 		return false;
 	}
 
-	LoadWatchdog::SetStep("checking the flowmap file", "file access to Data\\textures\\water\\flowmaps is blocked (mod manager virtual file system or antivirus)");
+	logger::info("[Unified Water] Step: Checking the flowmap file. If the game hangs here: file access to Data\\textures\\water\\flowmaps is blocked (mod manager virtual file system or antivirus)");
 	if (!IsCompleteDDS(file))
 		return false;
 
 	auto path = std::format(R"(textures\water\flowmaps\{})", file.filename().string());
-	LoadWatchdog::SetStep("loading the flowmap texture", "the game's texture loader is blocked or the flowmap file is unreadable");
+	logger::info("[Unified Water] Step: Loading the flowmap texture. If the game hangs here: the game's texture loader is blocked or the flowmap file is unreadable");
 	RE::NiPointer<RE::NiTexture> tex;
 	RE::BSShaderManager::GetTexture(path.c_str(), true, tex, false);
 	if (!tex || tex->GetRTTI() != globals::rtti::NiSourceTextureRTTI.get()) {
@@ -383,7 +382,7 @@ bool Flowmap::GenerateFlowmap(std::filesystem::path& generatedPath)
 	auto cells = std::vector<Tile>();
 	cells.reserve(1024);
 
-	LoadWatchdog::SetStep("reading flow textures", "a plugin widens Tamriel's bounds (see the clamping warning), or a Textures\\Water\\skyrim.esm flow texture can't be read");
+	logger::info("[Unified Water] Step: Reading flow textures. If the game hangs here: a plugin widens Tamriel's bounds (see the clamping warning), or a Textures\\Water\\skyrim.esm flow texture can't be read");
 
 	{
 		for (auto y = worldMinY; y < worldMaxY; ++y) {
@@ -476,7 +475,7 @@ bool Flowmap::GenerateFlowmap(std::filesystem::path& generatedPath)
 	const auto filename = std::format(L"Tamriel-Flowcells.{}.{}.{}.{}.{:016X}.dds", width, height, offsetX, offsetY, generation);
 	const auto path = Util::PathHelpers::GetDataPath() / "textures" / "water" / "flowmaps" / filename;
 
-	LoadWatchdog::SetStep("saving the flowmap", "the file write is blocked (mod manager virtual file system or antivirus)");
+	logger::info("[Unified Water] Step: Saving the flowmap. If the game hangs here: the file write is blocked (mod manager virtual file system or antivirus)");
 	if (!Compose(cells, width, height, offsetX, offsetY, path))
 		return false;
 	generatedPath = path;

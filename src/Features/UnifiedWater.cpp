@@ -10,7 +10,6 @@
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/ThemeManager.h"
-#include "UnifiedWater/LoadWatchdog.h"
 #include "Util.h"
 #include "Utils/VersionedRelocation.h"
 
@@ -325,7 +324,6 @@ void UnifiedWater::DataLoaded()
 	auto loadedWaterMesh = RE::NiPointer(waterShape);
 	logger::debug("[Unified Water] Water mesh loaded");
 	auto loadedWaterCache = std::make_unique<WaterCache>();
-	const LoadWatchdog watchdog;
 	uint64_t loadOrderHash = 0;
 	const bool loadOrderChanged = LoadOrderChanged(loadOrderHash);
 	auto loadedFlowmap = std::make_unique<Flowmap>(loadOrderHash);
@@ -382,7 +380,6 @@ void UnifiedWater::FormsReloaded()
 {
 	if (!IsWaterDataReady())
 		return;
-	const LoadWatchdog watchdog;
 	uint64_t loadOrderHash = 0;
 	// The files name water by form ID, so they only fit the load order they were built with.
 	const bool loadOrderChanged = LoadOrderChanged(loadOrderHash);
