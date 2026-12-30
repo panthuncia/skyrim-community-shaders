@@ -61,8 +61,6 @@ namespace PostChain
 		constexpr auto kSampler = ShaderBindings::SamplerPreset::LinearBorder;
 		constexpr DXGI_FORMAT kFocusFormat = DXGI_FORMAT_R32_FLOAT;
 		constexpr DXGI_FORMAT kMappingFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;
-		// As DoF: a commit cannot tell whether its epoch runs the new build yet, so the focus restarts for a few commits.
-		constexpr std::uint32_t kFocusResetCommits = 4;
 
 		constexpr std::uint32_t Align256(std::uint32_t a_bytes) { return (a_bytes + 255u) & ~255u; }
 
@@ -366,7 +364,6 @@ namespace PostChain
 			LensParts parts;
 			bool hasExposure = false, ownFocus = true;
 			bool hasLocalExposure = false;  // Local Exposure is in the chain, so Composite exposes the scene with its setting
-			uint32_t focusReset = 0;
 			LatchRegion<org::RunReadback::Stamp> stamp;
 			LatchRegion<PhysicalLens::FocusInputs> focusConstants;
 			LatchRegion<PhysicalLensImaging::DiffractionParameters> diffraction;
@@ -458,8 +455,6 @@ namespace PostChain
 				}
 				// Every run copies it, so a kept recording can replay it. Commit takes it only while the camera is active.
 				readback->AddTexture(a_builder, "focus-readback", 0, r.ownFocus ? focus->Graph() : dofFocus.graph.Plain(), 1, 1);
-				// A new build may switch between DoF's focus and its own, so the focus restarts for a few commits.
-				r.focusReset = kFocusResetCommits;
 
 				// With every part off the lens publishes nothing, so Composite draws without it.
 				if (r.parts.Any()) {
@@ -493,6 +488,7 @@ namespace PostChain
 				const auto* camera = lens.owner ? lens.owner->GetActivePhysicalCameraState() : nullptr;
 				float focusM = 0.f;
 				const auto stamp = readback->Commit(a_commit, r.stamp);
+				pendingOwnFocus = camera && r.ownFocus;
 				if (camera) {
 					// A frame gap or a history reset starts the focus over at the manual distance.
 					const bool reset = !focusHistory.Valid();
@@ -504,7 +500,7 @@ namespace PostChain
 					TakeFocus();
 					focusHistory.Written();
 					if (r.ownFocus) {
-						a_commit.Write(r.focusConstants, lens.FocusInputsFor(*camera, reset || r.focusReset > 0));
+						a_commit.Write(r.focusConstants, lens.FocusInputsFor(*camera, reset || !ranOwnFocus));
 						a_commit.Open(r.focusGate, 1);
 					}
 					focusM = resolvedFocusM;
@@ -512,8 +508,6 @@ namespace PostChain
 				} else {
 					focusHistory.Clear();
 				}
-				if (r.focusReset > 0)
-					--r.focusReset;
 
 				const bool configured = lens.PrepareOptics(aspect, camera, focusM);
 				pendingMapping.reset();
@@ -629,6 +623,7 @@ namespace PostChain
 			void ExecutedRun()
 			{
 				readback->Executed();
+				ranOwnFocus = pendingOwnFocus;
 				if (pendingMapping)
 					madeMapping = std::exchange(pendingMapping, std::nullopt);
 				if (pendingWave)
@@ -1009,7 +1004,9 @@ namespace PostChain
 			std::shared_ptr<org::VersionedBuffer> paths;
 			std::uint64_t stagedPaths = 0;
 
-			std::shared_ptr<RunReadback> readback;                           // kept across builds; each build has its stamp region
+			std::shared_ptr<RunReadback> readback;  // kept across builds; each build has its stamp region
+			// Whether the last submitted run eased this effect's own focus. After one with DoF's focus, or none, it starts at its target.
+			bool ranOwnFocus = false, pendingOwnFocus = false;
 			std::uint32_t firstFocusStamp = 0;                               // the stamp of the last reset's run
 			RenderGraph::Frame::TemporalHistory focusHistory, ghostHistory;  // the resolved focus and the traced beams
 			std::shared_ptr<const void> beamModel;                           // the paths snapshot the beams last traced, held as PlanKey::model
