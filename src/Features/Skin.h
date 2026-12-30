@@ -64,6 +64,7 @@ struct Skin : Feature
 		struct Entry
 		{
 			const RE::TESObjectREFR* actor = nullptr;  // identity only: the render side never dereferences it
+			RE::FormID formID = 0;
 			float4 wetness{ 0, 0, 0, 0 };
 			bool operator==(const Entry&) const = default;
 		};
@@ -241,18 +242,9 @@ private:
 	static void Capture(Snapshot::Builder& a_builder);
 	/** @brief Fills WetnessBlock and steps the fades by the update's game time. Game side. */
 	void CaptureWetness(Snapshot::Builder& a_builder);
-	struct ActorWetnessCacheEntry
-	{
-		const RE::TESObjectREFR* actor = nullptr;  // identity check only; never dereferenced from the cache
-		float4 wetness{ 0, 0, 0, 0 };
-		uint32_t capture = 0;  // the last wetnessCaptures that saw the actor
-	};
-	uint32_t wetnessCaptures = 0;
-	// The NPCs' entries, read once a lane step (Simulation::NpcGeneration) and reused until the next; the fade time between.
+	// NPCs are read once a lane step (Simulation::NpcGeneration). The game time since the last read is their fade.
 	Snapshot::LaneStep wetnessNpcGeneration;
 	float wetnessNpcFadeSeconds = 0.0f;
-	uint32_t wetnessNpcCapture = 0;  // the capture of the last NPC read
-	std::vector<WetnessBlock::Entry> wetnessNpcEntries;
 	struct Editor
 	{
 		struct Surface
@@ -320,7 +312,7 @@ private:
 	std::unordered_map<RE::BSGeometry*, GeometryEntry> geometries;
 	MaterialCache library{ &SkinLibrary::Read };
 	TextureCache textures{ &SkinTextures::Load };
-	std::unordered_map<uint32_t, ActorWetnessCacheEntry> actorWetnessMap;
+	std::vector<WetnessBlock::Entry> actorWetness;  ///< Each actor's, sorted as the block, from which the next capture fades.
 	uint64_t staleRevision = 0;  ///< Counts the changes of entries' stale flags.
 	uint64_t finishedLoads = 0;  ///< SkinFiles::FinishedLoads at the last capture.
 	uint32_t lastPrune = 0;      ///< a render frame

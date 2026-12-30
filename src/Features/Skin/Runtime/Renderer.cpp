@@ -100,7 +100,7 @@ void Skin::GameReset()
 	// References and their 3D are about to be replaced. Materials, character files and drafts do not depend on the save.
 	geometries.clear();
 	geometryCount.store(0, std::memory_order_relaxed);
-	actorWetnessMap.clear();
+	actorWetness.clear();
 	worldsEnded.fetch_add(1, std::memory_order_release);
 }
 
