@@ -2016,7 +2016,9 @@ struct FxRuntime::Impl
 		// The first plan is empty (nothing is observed yet), so the declaration builds nothing. Later plans build on the lane.
 		programs = RF::DeclareProgram(
 			"Effects11::FxChain", RF::DependsOn(observed.Var()), [this](const RF::Inputs& a_in) { return PlanFor(a_in); },
-			[store = store, device = org::host::Device(*RenderGraphRuntime::Get().Host())](const FxPlanKey& a_key) { return BuildPlan(*store, device, a_key); });
+			[store = store, device = org::host::Device(*RenderGraphRuntime::Get().Host())](const FxPlanKey& a_key) { return BuildPlan(*store, device, a_key); },
+			// The store keeps the pipelines, and a reload replaces them all.
+			RF::KeepPrograms::Used);
 		for (const auto& spec : kTextures)
 			if (spec.lifetime == Lifetime::Transient)
 				textures.Get(spec, RF::ExistsWhen(RF::DependsOn(observed.Var()), [this, row = RowOf(spec)](const RF::Inputs& a_in) {

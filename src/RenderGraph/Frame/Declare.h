@@ -407,6 +407,13 @@ namespace RenderGraph::Frame
 		return DeclaredClientOf<State>(Detail::DeclareClient(std::move(a_id), std::move(a_dependencies), std::move(functions)));
 	}
 
+	/** @brief How long a declared program keeps what it built. */
+	enum class KeepPrograms : std::uint8_t
+	{
+		Session,  // a value that comes back finds its program
+		Used,     // only what the adopted revision and newer ones use
+	};
+
 	namespace Detail
 	{
 		struct ProgramDeclaration;
@@ -417,7 +424,7 @@ namespace RenderGraph::Frame
 			std::function<bool(const void*, const void*)> equal;
 			std::function<ErasedProgram(const void*)> build;  // any thread. Null is a failed build
 		};
-		std::shared_ptr<ProgramDeclaration> DeclareProgram(std::string a_name, Dependencies a_dependencies, ProgramFunctions a_functions);
+		std::shared_ptr<ProgramDeclaration> DeclareProgram(std::string a_name, Dependencies a_dependencies, ProgramFunctions a_functions, KeepPrograms a_keep);
 		ErasedProgram ProgramFor(const ProgramDeclaration* a_program, const Inputs& a_values);
 		ErasedProgram AdoptedProgram(const ProgramDeclaration* a_program);
 	}
@@ -455,12 +462,12 @@ namespace RenderGraph::Frame
 	/**
 	* @brief Render owner, at setup. A program as a function of a_dependencies: a_key gives what it is built from (defines, a sample
 	* count), and a_build builds it on the programs lane (ProgramService.h). A revision waits for its programs, so a compile never
-	* blocks a Begin. Built programs are kept for the session, and a failed build is fatal.
+	* blocks a Begin. A failed build is fatal.
 	*
 	* a_key runs only when a dependency changed, so it reads state outside CS through an Observed (Frame/Observed.h) it depends on.
 	*/
 	template <class KeyFn, class BuildFn>
-	auto DeclareProgram(std::string a_name, Dependencies a_dependencies, KeyFn a_key, BuildFn a_build)
+	auto DeclareProgram(std::string a_name, Dependencies a_dependencies, KeyFn a_key, BuildFn a_build, KeepPrograms a_keep = KeepPrograms::Session)
 	{
 		using Key = std::decay_t<std::invoke_result_t<KeyFn&, const Inputs&>>;
 		using Built = std::decay_t<std::invoke_result_t<BuildFn&, const Key&>>;
@@ -472,7 +479,7 @@ namespace RenderGraph::Frame
 			std::shared_ptr<const ProgramType> program = build(*static_cast<const Key*>(a_keyValue));
 			return program;
 		};
-		return DeclaredProgram<ProgramType>(Detail::DeclareProgram(std::move(a_name), std::move(a_dependencies), std::move(functions)));
+		return DeclaredProgram<ProgramType>(Detail::DeclareProgram(std::move(a_name), std::move(a_dependencies), std::move(functions), a_keep));
 	}
 
 	namespace Detail
