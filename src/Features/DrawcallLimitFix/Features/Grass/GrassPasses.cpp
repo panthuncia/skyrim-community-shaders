@@ -1,8 +1,7 @@
-// Grass's compute passes, in the order they run: the index pass, the cull and draw arguments before each depth phase's draw, the colour
-// arguments after both phases, then the lighting and the resolve. A readback pass copies the draws header for diagnostics.
+// Grass's compute passes, in the order they run: the index pass, the cull and draw arguments before each depth phase's draw, then the
+// lighting and the resolve.
 
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
-#include "GrassShared/GrassFrame.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -23,7 +22,6 @@
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
-#include <RenderPasses/RunReadbackPass.h>
 #include <rhi.h>
 
 #include <algorithm>
@@ -31,7 +29,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -53,7 +50,7 @@ namespace SceneRenderer::Draws
 				a_views.Bind(&Constants::instancesIndex, a_builder.ShaderResource(*tables->instances).View());
 				a_views.Bind(&Constants::ownersIndex, a_builder.ShaderResource(*tables->owners).View());
 				a_views.Bind(&Constants::shapesIndex, a_builder.ShaderResource(*tables->shapes).View());
-				a_views.Bind(&Constants::bucketsIndex, a_builder.ShaderResource(*tables->buckets).View());
+				a_views.Bind(&Constants::bucketsIndex, a_builder.ShaderResource(tables->buckets).View());
 				a_views.Bind(&Constants::frameIndex, a_builder.UnorderedAccess(*tables->frame).View());
 				a_views.Bind(&Constants::visibleIndex, a_builder.UnorderedAccess(*tables->visible).View());
 				a_views.Bind(&Constants::drawsIndex, a_builder.UnorderedAccess(tables->draws).View());
@@ -96,18 +93,15 @@ namespace SceneRenderer::Draws
 			org::services::DispatchPassDesc<Constants> desc;
 			desc.declare = [tables = a_tables](org::PassBuilder& a_builder, auto& a_views) {
 				a_views.Bind(&Constants::drawIndex, a_builder.ShaderResource(tables->draw).View());
-				a_views.Bind(&Constants::bucketsIndex, a_builder.ShaderResource(*tables->buckets).View());
+				a_views.Bind(&Constants::bucketsIndex, a_builder.ShaderResource(tables->buckets).View());
 				a_views.Bind(&Constants::meshesIndex, a_builder.ShaderResource(*tables->meshes).View());
 				a_views.Bind(&Constants::drawsIndex, a_builder.UnorderedAccess(tables->draws).View());
 			};
-			desc.prepare = [tables = std::move(a_tables), a_mode](const org::PassPrepareContext& a_preparation) {
+			desc.prepare = [tables = std::move(a_tables), a_mode](const org::PassPrepareContext&) {
 				org::services::Dispatch<Constants> dispatch;
-				const auto buckets = std::min<std::uint64_t>(NamedUnitsOf(a_preparation, tables->buckets), DCLF::GrassInstances::kMaxBuckets);
-				if (!buckets)
-					return dispatch;
 				dispatch.kernel = tables->args;
 				dispatch.constants.mode = a_mode;
-				dispatch.constants.drawSlots = static_cast<std::uint32_t>(buckets * DCLF::GrassInstances::kTiers);
+				dispatch.constants.drawSlots = DCLF::GrassInstances::kMaxDrawSlots;
 				dispatch.Groups(::RenderGraph::LinearGroups(GroupsOf(dispatch.constants.drawSlots, DCLF::Features::Grass::kGrassArgsGroup)));
 				return dispatch;
 			};
@@ -122,8 +116,6 @@ namespace SceneRenderer::Draws
 			desc.declare = [tables = a_tables](org::PassBuilder& a_builder, auto& a_views) {
 				a_views.Bind(&Constants::meshesIndex, a_builder.ShaderResource(*tables->meshes).View());
 				a_views.Bind(&Constants::arenaIndex, a_builder.UnorderedAccess(*tables->indexArena).View());
-				if (tables->counts)
-					a_views.Bind(&Constants::drawsIndex, a_builder.UnorderedAccess(tables->draws).View());
 			};
 			desc.prepare = [tables = std::move(a_tables)](const org::PassPrepareContext& a_preparation) {
 				org::services::Dispatch<Constants> dispatch;
@@ -182,8 +174,9 @@ namespace SceneRenderer::Draws
 			GrassLightingBindings bindings{};
 			bindings.draws = a_builder.ShaderResource(tables->draws).Resource();
 			bindings.light = a_builder.UnorderedAccess(tables->light).View();
-			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->shapes, tables->buckets })
+			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->shapes })
 				a_builder.ShaderResource(*table, noViews);
+			a_builder.ShaderResource(tables->buckets, noViews);
 			a_builder.ShaderResource(tables->draw, noViews);
 			DeclareFrameBuffers(a_builder, *resources, FrameRecordKind::Colour);
 			a_builder.ShaderResource(resources->frameConstants, noViews);
@@ -248,8 +241,9 @@ namespace SceneRenderer::Draws
 			bindings.depth = a_builder.ShaderResource(resources->nativeDepth).View();
 			a_builder.ShaderResource(*tables->indexArena, noViews);
 			bindings.draws = a_builder.ShaderResource(tables->draws).Resource();
-			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->visible, tables->shapes, tables->buckets, tables->meshes })
+			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->visible, tables->shapes, tables->meshes })
 				a_builder.ShaderResource(*table, noViews);
+			a_builder.ShaderResource(tables->buckets, noViews);
 			a_builder.ShaderResource(tables->draw, noViews);
 			a_builder.ShaderResource(tables->light, noViews);
 			static constexpr std::string_view kCollisionIds[] = { GrassShared::kCollisionGraphId };
@@ -319,52 +313,6 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const DCLF::Features::Grass::GrassTables> tables;
 		RenderGraphRuntime::Segment segment;
 	};
-
-	namespace
-	{
-		void SumGrassCounts(DCLF::Features::Grass::GrassCounts& a_counts, const DCLF::GrassInstances::DrawsHeader& a_header)
-		{
-			auto add = [](std::atomic<std::uint64_t>& a_sum, std::uint32_t a_value) { a_sum.fetch_add(a_value, std::memory_order_relaxed); };
-			add(a_counts.frames, 1);
-			add(a_counts.live, a_header.stats[DCLF::GrassInstances::kStatLive]);
-			add(a_counts.beyond, a_header.stats[DCLF::GrassInstances::kStatFar]);
-			add(a_counts.outside, a_header.stats[DCLF::GrassInstances::kStatOutside]);
-			add(a_counts.thinned, a_header.stats[DCLF::GrassInstances::kStatThinned]);
-			add(a_counts.faded, a_header.stats[DCLF::GrassInstances::kStatFaded]);
-			add(a_counts.copies, a_header.stats[DCLF::GrassInstances::kStatCopies]);
-			add(a_counts.tested, a_header.tested);
-			add(a_counts.phaseOne, a_header.phaseOneInstances);
-			add(a_counts.retests, a_header.retests);
-			add(a_counts.phaseTwo, a_header.phaseTwoInstances);
-			add(a_counts.phaseOneDraws, a_header.phaseOneDraws);
-			add(a_counts.phaseTwoDraws, a_header.phaseTwoDraws);
-			add(a_counts.colourDraws, a_header.colourDraws[0]);
-			add(a_counts.pbrDraws, a_header.colourDraws[1]);
-		}
-	}
-
-	static std::shared_ptr<org::RenderPass> MakeGrassReadbackPass(std::shared_ptr<const DCLF::Features::Grass::GrassTables> a_tables)
-	{
-		org::RunReadbackPassDesc desc;
-		desc.readback = a_tables->counts ? a_tables->counts->readback : nullptr;
-		desc.sources.push_back([tables = a_tables](org::PassBuilder& a_builder) { return a_builder.CopySource(tables->draws); });
-		desc.fixed.copies.push_back({ 0, 0, 0, sizeof(DCLF::GrassInstances::DrawsHeader) });
-		desc.beforeCopies = [counts = a_tables->counts](std::uint32_t a_region, org::PassRecordContext&) {
-			// The region's lease retires before it records again, so its last copy has finished.
-			if (!counts || a_region >= counts->filled.size())
-				return false;
-			if (counts->filled[a_region]) {
-				counts->readback->ReadRegion(a_region, [&](const std::byte* a_bytes) {
-					DCLF::GrassInstances::DrawsHeader header;
-					std::memcpy(&header, a_bytes, sizeof(header));
-					SumGrassCounts(*counts, header);
-				});
-			}
-			counts->filled[a_region] = 1;
-			return true;
-		};
-		return org::MakeRunReadbackPass(std::move(desc));
-	}
 }
 
 namespace DCLF::Features::Grass
@@ -374,14 +322,6 @@ namespace DCLF::Features::Grass
 		std::shared_ptr<const void> TablesSetup(const Api::PassSetup& a_setup)
 		{
 			return SharedTablesOf(a_setup.scene);
-		}
-
-		std::shared_ptr<const void> CountsSetup(const Api::PassSetup& a_setup)
-		{
-			auto tables = SharedTablesOf(a_setup.scene);
-			if (!tables || !tables->counts)
-				return nullptr;
-			return tables;
 		}
 
 		// Interiors have no grass, and phase two runs only when the HZB is rebuilt this frame.
@@ -412,11 +352,6 @@ namespace DCLF::Features::Grass
 		{
 			return Runs(a_context) ? std::make_shared<Pass>(a_context.Main(), a_context.State<GrassTables>(), a_context.segment) : nullptr;
 		}
-
-		std::shared_ptr<org::RenderPass> MakeCounts(const Api::PassContext& a_context)
-		{
-			return Runs(a_context) ? Draws::MakeGrassReadbackPass(a_context.State<GrassTables>()) : nullptr;
-		}
 	}
 
 	void RegisterPasses(Api::InstallContext& a_context)
@@ -426,9 +361,7 @@ namespace DCLF::Features::Grass
 		a_context.RegisterPass({ .key = "grass.args", .passName = "cs.dclf.z.grass-args", .make = &MakeArgs<kArgsPhaseOne>, .setup = &TablesSetup, .cpuPipeline = true });
 		a_context.RegisterPass({ .key = "grass.cull-phase2", .passName = "cs.dclf.grass-cull-phase2", .make = &MakeCull<2>, .setup = &TablesSetup });
 		a_context.RegisterPass({ .key = "grass.args-phase2", .passName = "cs.dclf.grass-args-phase2", .make = &MakeArgs<kArgsPhaseTwo>, .setup = &TablesSetup });
-		a_context.RegisterPass({ .key = "grass.args-colour", .passName = "cs.dclf.z.grass-args-colour", .make = &MakeArgs<kArgsColour>, .setup = &TablesSetup, .cpuPipeline = true });
 		a_context.RegisterPass({ .key = "grass.lighting", .passName = "cs.dclf.grass-lighting", .make = &MakeShading<Draws::GrassLightingPass>, .setup = &TablesSetup, .cpuPipeline = true });
 		a_context.RegisterPass({ .key = "grass.resolve", .passName = "cs.dclf.grass-resolve", .kind = Api::PassKind::Render, .make = &MakeShading<Draws::GrassResolvePass>, .setup = &TablesSetup, .cpuPipeline = true });
-		a_context.RegisterPass({ .key = "grass.counts", .passName = "cs.dclf.z.grass-counts", .kind = Api::PassKind::Copy, .make = &MakeCounts, .setup = &CountsSetup });
 	}
 }

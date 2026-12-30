@@ -1,6 +1,6 @@
 #pragma once
 
-// The capture sink pushes events from any thread, the render thread drains them, and the depth commit uploads what changed into the GPU
+// The capture's hooks push events from any thread, the render thread drains them, and the depth commit uploads what changed into the GPU
 // tables (GrassTables.cpp). Shapes live in slots, their instances in ranges of one flat table.
 
 #include <array>
@@ -15,9 +15,10 @@
 
 #include "Features/DrawcallLimitFix/Features/Grass/GrassLayout.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "GrassShared/GrassWind.h"
+#include "Features/GrassOptimizations/GrassMeshLibrary.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "SceneRenderer/Gpu/LeasedMeshes.h"
+#include "TruePBR.h"
 
 struct ID3D11Buffer;
 
@@ -26,12 +27,20 @@ namespace DCLF::Features::Grass
 	struct MeshSource
 	{
 		const void* key = nullptr;                               // the BSGraphics::TriShape, or the LOD mesh entry
-		winrt::com_ptr<ID3D11Buffer> vertexBuffer, indexBuffer;  // held from the sink on, and leased again after a move
+		winrt::com_ptr<ID3D11Buffer> vertexBuffer, indexBuffer;  // held from the capture on, and leased again after a move
 		std::uint64_t vertexDesc = 0;
 		std::uint32_t indexCount = 0, vertexCount = 0;
 		float canopyHeight = 1.0f;
 		float occlusionRadius = 0.0f;
 		bool pinBase = true;
+	};
+
+	/** @brief Chosen from a grass type's GRAS record when the engine loads it. */
+	enum class GrassWindClass : std::uint32_t
+	{
+		kNormal = 0,      // Full grass wind.
+		kStill = 1,       // Low ground cover its author froze with a near-zero wave period: no wind at all.
+		kUnderwater = 2,  // Placed under water: the vanilla wave along the model's own axis, no air wind.
 	};
 
 	/** @brief Shapes with equal keys share a bucket. */
@@ -64,13 +73,10 @@ namespace DCLF::Features::Grass
 		float modelRadius = 0.0f;
 		float wavePeriod = 1.0f;
 		std::uint32_t triangleCount = 0;
-		std::uint32_t pbrFlags = 0;
-		float pbrParams1[3]{}, pbrParams2[4]{}, pbrParams3[4]{}, pbrParams4[4]{};
-		float fuzzRoughness = -1.0f;
-		float displacementScale = 0.0f;
+		::TruePBR::GrassPBRConstants pbr{ .params5 = { -1.0f } };  // zero but for the fuzz roughness when the key is not pbr
 	};
 
-	/** @brief Null for a missing map. The bucket's source or its LOD record (Bucket::lodMesh) holds them. */
+	/** @brief Null for a missing map. The bucket's source or its LOD meshes (Bucket::lods) hold them. */
 	struct TierTextures
 	{
 		const RE::NiSourceTexture *diffuse = nullptr, *normal = nullptr, *rmaos = nullptr, *features0 = nullptr, *features1 = nullptr, *emissive = nullptr,
@@ -87,9 +93,9 @@ namespace DCLF::Features::Grass
 			Remove
 		};
 		Kind kind = Kind::Add;
-		const void* shape = nullptr;  // a key only: the shape may be dead
-		std::uint32_t group = 0;      // unused by Remove
-		void* lodMesh = nullptr;      // GrassMeshLibrary::RegisteredMesh, null until LoadGrassType names it
+		const void* shape = nullptr;                            // a key only: the shape may be dead
+		std::uint32_t group = 0;                                // unused by Remove
+		::GrassMeshLibrary::RegisteredMesh* lodMesh = nullptr;  // null until LoadGrassType names it
 		std::vector<GrassInstances::Instance> instances;
 		std::array<float, 3> origin{};
 		BucketKey key;
@@ -113,7 +119,7 @@ namespace DCLF::Features::Grass
 
 	struct Mesh : LeasedMesh<MeshSource, GrassInstances::MeshRow>
 	{
-		std::uint32_t arenaIndices = 0;  // its range of the index arena, from row.firstIndex (MeshArenaIndices)
+		std::uint32_t arenaFirst = 0, arenaIndices = 0;  // its range of the index arena (MeshArenaIndices)
 	};
 
 	struct Bucket
@@ -133,11 +139,10 @@ namespace DCLF::Features::Grass
 			bool reported = false;  // a texture it cannot have was reported
 		};
 		std::array<Tier, GrassInstances::kTiers> tiers;
-		// The bucket holds the record's activeBuckets while it lives.
-		void* lodMesh = nullptr;
-		bool lodPending = false;
-		OwnedRow<GrassInstances::BucketRow> row;
-		bool samplersBound = false;
+		::GrassMeshLibrary::RegisteredMesh* lodMesh = nullptr;
+		std::shared_ptr<const ::GrassMeshLibrary::Lods> lods;
+		bool lodPending = false;        // the tiers don't have the LOD meshes yet
+		GrassInstances::BucketRow row;  // without the samplers
 		bool live = false;
 	};
 
@@ -174,10 +179,7 @@ namespace DCLF::Features::Grass
 		/** @brief Any thread. Whether the last drain left bucket slots. */
 		bool HasBuckets() const { return hasBuckets.load(std::memory_order_acquire); }
 		std::uint32_t MeshSlots() const { return meshes.Slots(); }
-		/** @brief The length that would also hold the meshes waiting for room in the arena, and their count. No tier draws a waiting mesh. */
 		std::uint32_t IndexArenaEnd() const { return indexEnd; }
-		std::uint32_t IndexArenaWanted() const;
-		std::uint32_t IndexArenaMisses() const { return static_cast<std::uint32_t>(arenaWaiting.size()); }
 		/** @brief For a new table backing. */
 		void MarkAllChanged();
 
@@ -186,13 +188,11 @@ namespace DCLF::Features::Grass
 			std::vector<std::uint32_t> shapes, buckets, meshes;
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> freedRanges;  // instance ranges whose owners become ~0u
 		};
-		/**
-		 * @brief A mesh without a lease or an index range draws nothing, and its tier names kNoMesh. One that only lacks room is tried again when
-		 * the arena has grown or another mesh gives its range back.
-		 */
-		void TakeChanges(Changes& a_changes, std::uint32_t a_arenaIndices);
-		const GrassInstances::ShapeRow& SlotRow(std::uint32_t a_slot) const;
-		const std::vector<GrassInstances::Instance>* SlotInstances(std::uint32_t a_slot) const;
+		/** @brief A mesh without a lease draws nothing, and its tier names kNoMesh. */
+		void TakeChanges(Changes& a_changes);
+		/** @brief A free slot has a count of 0 and no instances. */
+		const GrassInstances::ShapeRow& SlotRow(std::uint32_t a_slot) const { return groups[a_slot].row; }
+		const std::vector<GrassInstances::Instance>& SlotInstances(std::uint32_t a_slot) const { return groups[a_slot].instances; }
 		const GrassInstances::MeshRow& MeshSlotRow(std::uint32_t a_slot) const;
 		/** @brief Null when the slot is free. */
 		const Mesh* MeshIn(std::uint32_t a_slot) const { return meshes.In(a_slot); }
@@ -213,29 +213,24 @@ namespace DCLF::Features::Grass
 		void FreeRange(std::uint32_t a_first, std::uint32_t a_count);
 		Bucket& AddBucketUser(Event& a_event);
 		void RemoveBucketUser(std::uint32_t a_slot, std::uint32_t a_instances);
-		void AdoptLodMesh(Bucket& a_bucket, void* a_lodMesh);
 		void ResolveLods();
+		const void* AddMeshUser(MeshSource&& a_source);
 		void RemoveMeshUser(const void* a_key);
 		void LayOutVisible();
-		/** @brief Fills a leased mesh's row. False when it cannot be drawn, with a_why, or while it waits for the index arena. */
-		bool FillMesh(Mesh& a_mesh, const char*& a_why);
-		void ReturnIndices(Mesh& a_mesh);
-		void RetryArenaWaiting();
+		/** @brief Fills a leased mesh's row. Returns why it cannot be drawn, or null. */
+		static const char* FillMesh(Mesh& a_mesh);
 
 		Shapes shapes;
 		Buckets buckets;
 		ankerl::unordered_dense::map<BucketKey, std::uint32_t, BucketKeyHash> bucketIndex;
 		MarkedSlots shapeSlots, bucketSlots;
-		std::vector<const void*> slotShapes;  // null when free
-		std::vector<Group> groups;            // by shape slot
+		std::vector<Group> groups;  // by shape slot, empty when free
 		bool totalsChanged = false;
 		LeasedMeshes<Mesh> meshes;
 		// A mesh's range stays where it is while the mesh lives. GrassIndicesCS writes every range again each frame before the draws, so a range
 		// can change owners between two commits.
 		std::map<std::uint32_t, std::uint32_t> freeIndices;  // first to count, coalesced
 		std::uint32_t indexEnd = 0;
-		std::uint32_t arenaIndices = 0;           // what the arena of the last TakeChanges held
-		std::vector<std::uint32_t> arenaWaiting;  // slots
 		std::uint32_t instanceSlots = 0;
 		std::uint64_t instanceCount = 0;
 		std::map<std::uint32_t, std::uint32_t> freeRanges;  // first to count, coalesced

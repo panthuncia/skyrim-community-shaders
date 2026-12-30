@@ -54,23 +54,14 @@ namespace DCLF
 		bool SyncPlainLightTrack(const PlainLights& a_lights)
 		{
 			namespace PresentationClock = ::Snapshot::PresentationClock;
-			if (!PresentationClock::Available())
-				return false;
-			// The frame camera's take starts the render's presentation clocks.
-			(void)::Snapshot::FrameCamera::View();
 			auto& track = PlainLightTrack();
-			track.BeginRender(PresentationClock::Current());
-			if (!PresentationClock::Current().enabled) {
-				PresentationClock::NoteHeld(PresentationClock::Held::Lights, 0);
-				return false;
-			}
-			if (track.BeginFeed(a_lights.id + 1)) {
+			if (track.Begin(a_lights.id)) {
 				for (const auto& light : a_lights.lights)
 					track.Feed(light.key, static_cast<Clock>(light.clock), a_lights.times[light.clock], light.position);
 				track.EndFeed();
-				PresentationClock::NoteHeld(PresentationClock::Held::Lights, track.Size());
 			}
-			return true;
+			PresentationClock::NoteHeld(PresentationClock::Held::Lights, track.Size());
+			return track.Enabled();
 		}
 	}
 

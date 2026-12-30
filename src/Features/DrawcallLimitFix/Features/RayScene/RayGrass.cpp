@@ -91,7 +91,7 @@ namespace DCLF::Features::RayScene
 				(void)a_builder.ShaderResource(*tables.instances);
 				(void)a_builder.ShaderResource(*tables.owners);
 				(void)a_builder.ShaderResource(*tables.shapes);
-				(void)a_builder.ShaderResource(*tables.buckets);
+				(void)a_builder.ShaderResource(tables.buckets);
 				(void)a_builder.ShaderResource(*tables.meshes);
 				Bindings bindings{};
 				bindings.meshes = a_builder.ShaderResource(resources.grassMeshes).View();

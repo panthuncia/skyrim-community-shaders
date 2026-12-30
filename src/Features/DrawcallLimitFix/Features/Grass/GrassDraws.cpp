@@ -11,7 +11,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 
-#include "GrassShared/GrassFrame.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -100,8 +99,9 @@ namespace DCLF::Features::Grass
 			if (a_declare.indices)
 				*a_declare.indices = builder.IndexBuffer(*tables->indexArena);
 			a_declare.row = tables->drawRef;
-			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->visible, tables->shapes, tables->buckets, tables->meshes })
+			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->visible, tables->shapes, tables->meshes })
 				builder.ShaderResource(*table, noViews);
+			builder.ShaderResource(tables->buckets, noViews);
 			builder.ShaderResource(tables->draw, noViews);
 			builder.ShaderResource(*tables->indexArena, noViews);  // the vertex stage's copied vertices
 			static constexpr std::string_view kCollisionIds[] = { GrassShared::kCollisionGraphId };

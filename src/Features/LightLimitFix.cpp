@@ -648,17 +648,8 @@ namespace
 	bool SyncLightTrack(const LightLimitFixLights& a_lights)
 	{
 		using Clock = Simulation::Publication::Clock;
-		if (!Snapshot::PresentationClock::Available())
-			return false;
-		// The frame camera's take starts the render's presentation clocks.
-		(void)Snapshot::FrameCamera::View();
 		auto& track = LightLimitTrack();
-		track.BeginRender(Snapshot::PresentationClock::Current());
-		if (!Snapshot::PresentationClock::Current().enabled) {
-			Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Lights, 0);
-			return false;
-		}
-		if (track.BeginFeed(a_lights.id + 1)) {
+		if (track.Begin(a_lights.id)) {
 			for (const auto& light : a_lights.lights) {
 				if (light.clock >= a_lights.times.size())
 					continue;
@@ -675,9 +666,9 @@ namespace
 				track.Feed(kActorKey | actor.formID, clock, a_lights.times[static_cast<std::size_t>(clock)], position);
 			}
 			track.EndFeed();
-			Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Lights, track.Size());
 		}
-		return true;
+		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Lights, track.Size());
+		return track.Enabled();
 	}
 
 	/** @brief a_key's position at the presentation time, or a_newest without a blend. */
@@ -993,15 +984,10 @@ void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lights
 	static Snapshot::PresentationTrack track;
 	const auto keyOf = [](const LLFSprites::Light& a_light) { return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(a_light.geometry)); };
 	const auto& view = Snapshot::FrameCamera::View();
-	bool blend = false;
-	if (Clocks::Available()) {
-		track.BeginRender(Clocks::Current());
-		blend = Clocks::Current().enabled;
-		if (blend && track.BeginFeed(block->id + 1)) {
-			for (const auto& light : block->lights)
-				track.Feed(keyOf(light), static_cast<Clocks::Clock>(light.clock), block->times[light.clock], light.position);
-			track.EndFeed();
-		}
+	if (track.Begin(block->id)) {
+		for (const auto& light : block->lights)
+			track.Feed(keyOf(light), static_cast<Clocks::Clock>(light.clock), block->times[light.clock], light.position);
+		track.EndFeed();
 	}
 
 	DCLF::ShadowCameras::Planes planes{};
@@ -1022,7 +1008,7 @@ void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lights
 			break;
 
 		std::array<float, 3> place = sprite.position;
-		if (std::array<float, 3> drawn{}; blend && track.Evaluate(keyOf(sprite), drawn))
+		if (std::array<float, 3> drawn{}; track.Evaluate(keyOf(sprite), drawn))
 			place = drawn;
 
 		ResolvedParticleLight pl;

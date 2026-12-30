@@ -108,6 +108,32 @@ shaders:
                         - DO_ALPHA_TEST
     - file: RunGrass.hlsl
       configs:
+          PSHADER:
+              common_defines:
+                  - PSHADER
+                  - IBL
+                  - DYNAMIC_CUBEMAPS
+                  - LIGHT_LIMIT_FIX
+                  - SCREEN_SPACE_SHADOWS
+                  - SKYLIGHTING
+                  - TERRAIN_SHADOWS
+                  - GRASS_LIGHTING
+                  - WETNESS_EFFECTS
+                  - LOD_BLENDING
+                  - SSGI
+                  - CLOUD_SHADOWS
+                  - GRASS_COLLISION
+                  - WATER_EFFECTS
+                  - SSS
+              entries:
+                  - entry: Grass:Pixel:3
+                    defines: []
+                  - entry: Grass:Pixel:8
+                    defines:
+                        - RENDER_DEPTH
+                  - entry: Grass:Pixel:9
+                    defines:
+                        - TRUE_PBR
           VSHADER:
               common_defines:
                   - VSHADER
@@ -126,12 +152,14 @@ shaders:
                   - WATER_EFFECTS
                   - SSS
               entries:
-                  - entry: Grass:Vertex:6
+                  - entry: Grass:Vertex:3
                     defines: []
-                  - entry: Grass:Vertex:7
-                    defines: []
-                  - entry: Grass:Vertex:5
-                    defines: []
+                  - entry: Grass:Vertex:8
+                    defines:
+                        - RENDER_DEPTH
+                  - entry: Grass:Vertex:9
+                    defines:
+                        - TRUE_PBR
     - file: Sky.hlsl
       configs:
           PSHADER:

@@ -1,6 +1,8 @@
 
 #include "Snapshot/PresentationTrack.h"
 
+#include "Snapshot/FrameCamera.h"
+
 #include <algorithm>
 #include <cstring>
 
@@ -30,25 +32,23 @@ namespace Snapshot
 		return false;
 	}
 
-	void PresentationTrack::BeginRender(const PresentationClock::Frame& a_frame)
+	bool PresentationTrack::Begin(std::uint64_t a_id)
 	{
-		frame = a_frame;
-		if (!a_frame.enabled) {
-			Clear();
-			epoch = a_frame.epoch;
-			return;
-		}
-		if (std::exchange(epoch, a_frame.epoch) == a_frame.epoch)
-			return;
-		for (auto& [key, entry] : entries)
-			entry.samples.Collapse();
-	}
-
-	bool PresentationTrack::BeginFeed(std::uint64_t a_id)
-	{
-		if (!frame.enabled || a_id == lastSet)
+		if (!PresentationClock::Available())
 			return false;
-		lastSet = a_id;
+		// The frame camera's take starts the render's presentation clocks.
+		(void)FrameCamera::View();
+		frame = PresentationClock::Current();
+		const bool sameEpoch = std::exchange(epoch, frame.epoch) == frame.epoch;
+		if (!frame.enabled) {
+			entries.clear();
+			return false;
+		}
+		if (!sameEpoch)
+			for (auto& [key, entry] : entries)
+				entry.samples.Collapse();
+		if (std::exchange(lastSet, a_id) == a_id)
+			return false;
 		++sets;
 		feeding = true;
 		return true;
@@ -97,11 +97,5 @@ namespace Snapshot
 			return false;
 		std::memcpy(a_out.data(), scratch.data(), a_out.size() * sizeof(float));
 		return true;
-	}
-
-	void PresentationTrack::Clear()
-	{
-		entries.clear();
-		feeding = false;
 	}
 }

@@ -4,7 +4,6 @@
 #include "SceneRenderer/Render/IndirectDraws.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "GrassShared/GrassFrame.h"
 
 #include <string>
 
@@ -12,22 +11,6 @@ namespace DCLF::Features::Grass
 {
 	namespace
 	{
-		void CullLine(GrassCounts& a_counts, std::string& a_text)
-		{
-			const auto frames = a_counts.frames.exchange(0, std::memory_order_relaxed);
-			if (!frames)
-				return;
-			auto per = [&](std::atomic<std::uint64_t>& a_sum) { return double(a_sum.exchange(0, std::memory_order_relaxed)) / frames; };
-			const double live = per(a_counts.live), beyond = per(a_counts.beyond), outside = per(a_counts.outside), thinned = per(a_counts.thinned), faded = per(a_counts.faded);
-			const double tested = per(a_counts.tested), phaseOne = per(a_counts.phaseOne), retests = per(a_counts.retests), phaseTwo = per(a_counts.phaseTwo);
-			const double drawsOne = per(a_counts.phaseOneDraws), drawsTwo = per(a_counts.phaseTwoDraws), colour = per(a_counts.colourDraws), pbr = per(a_counts.pbrDraws);
-			a_text += fmt::format(
-				"[DCLF] grass cull over {} frames: per frame {:.0f} live instances, {:.0f} beyond the distance, {:.0f} outside the frustum, {:.0f} thinned, {:.0f} faded, {:.0f} tested, "
-				"{:.0f} drawn by phase 1, {:.0f} occluded by the last frame's HZB, {:.0f} of them brought back by phase 2; draws per frame "
-				"{:.1f} phase 1, {:.1f} phase 2, {:.1f} colour ({:.1f} base, {:.1f} pbr); {:.0f} triangles led by a copied vertex\n",
-				frames, live, beyond, outside, thinned, faded, tested, phaseOne, retests, phaseTwo, drawsOne, drawsTwo, colour + pbr, colour, pbr, per(a_counts.copies));
-		}
-
 		void DrawsText(std::string& a_text)
 		{
 			const auto* impl = Diagnostics::DrawsView::Find();
@@ -37,16 +20,14 @@ namespace DCLF::Features::Grass
 			const auto& adopted = impl->Adopted();
 			const auto missed = tables->missedCommits;
 			a_text += fmt::format(
-				"[DCLF] grass draws: {} ({} depth commits, {} shape slots and {} buckets sent; tables {} of {} instance, {} shape, {} bucket and {} mesh "
+				"[DCLF] grass draws: {} ({} depth commits, {} shape slots and {} buckets sent; tables {} of {} instance, {} shape and {} mesh "
 				"slots; {} buckets waiting for a texture, {} drawing the tables' last changes while they grow; {} commits "
 				"that could not draw){}\n",
 				IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::Grass) ? "drawn" : "not drawn", tables->uploads, tables->shapesSent, tables->bucketsSent,
-				tables->sentInstanceSlots, Draws::NamedUnits(adopted, tables->instances), Draws::NamedUnits(adopted, tables->shapes), Draws::NamedUnits(adopted, tables->buckets),
+				tables->sentInstanceSlots, Draws::NamedUnits(adopted, tables->instances), Draws::NamedUnits(adopted, tables->shapes),
 				Draws::NamedUnits(adopted, tables->meshes), tables->unboundBuckets, tables->outgrown, missed,
 				missed ? " <- GRASS HOLES" : "");
 			tables->uploads = tables->shapesSent = tables->bucketsSent = tables->unboundBuckets = tables->outgrown = 0;
-			if (auto& counts = tables->counts)
-				CullLine(*counts, a_text);
 		}
 
 		std::string MirrorLine(Mirror& a_mirror)
@@ -55,10 +36,10 @@ namespace DCLF::Features::Grass
 			const auto ready = a_mirror.ReadinessOf();
 			return fmt::format(
 				"[DCLF] grass mirror: {} shapes, {} instances, {} buckets ({} drawable), {} meshes ({} leased, {} failed, {} pending); {} adds, {} shape removes, {} group removes; "
-				"index arena {} indices, {} meshes waiting for it to grow\n",
+				"index arena {} indices\n",
 				a_mirror.Size(), a_mirror.InstanceCount(), a_mirror.BucketCount(), ready.bucketsDrawable, a_mirror.MeshCount(), ready.meshesResolved, ready.meshesFailed,
 				ready.meshesPending, s.adds, s.removes, s.groupRemoves,
-				a_mirror.IndexArenaEnd(), a_mirror.IndexArenaMisses());
+				a_mirror.IndexArenaEnd());
 		}
 
 		void MirrorText(std::string& a_text)

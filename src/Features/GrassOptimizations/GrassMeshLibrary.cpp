@@ -2,8 +2,20 @@
 #include "Features/GrassLighting.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
+
+namespace
+{
+	[[maybe_unused]] const bool g_grassLodHolders = Snapshot::Holders::Register({ .name = "Grass.LodMeshes", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = GrassMeshLibrary::Get().LoadedLODMeshes() }; }, .holds = "a grass LOD mesh's model and textures, while a bucket of that grass lives" });
+}
+
+GrassMeshLibrary& GrassMeshLibrary::Get()
+{
+	static GrassMeshLibrary library;
+	return library;
+}
 
 GrassMeshLibrary::~GrassMeshLibrary() = default;
 
@@ -75,92 +87,51 @@ bool GrassMeshLibrary::NeedsBasePin(RE::BSTriShape* shape)
 	return false;
 }
 
-void GrassMeshLibrary::EnsureLODMeshes(RegisteredMesh& mesh)
+std::shared_ptr<const GrassMeshLibrary::Lods> GrassMeshLibrary::Load(RegisteredMesh& mesh)
 {
-	for (uint32_t tier = 0; tier < (uint32_t)LODTier::kCount; ++tier) {
-		auto& entry = mesh.lodMeshes[tier];
-		if (entry.state != LoadState::kUnrequested)
-			continue;
+	if (auto inUse = mesh.lods.lock())
+		return inUse;
+	if (mesh.noLods.load(std::memory_order_acquire))
+		return nullptr;
 
-		entry.state = LoadState::kQueued;
-		if (!loader)
-			loader = new RenderGraph::Frame::JobLane<std::function<void()>>({ "grass loader", RenderGraph::Frame::Executor::Streaming },
-				[](std::function<void()>& a_job) { a_job(); });
-
-		loader->Post([this, target = &mesh, tier = (LODTier)tier] {
-			LODLoadResult result{ target, tier, {} };
-			LoadLODMesh(result.mesh, target->stem, tier);
-			std::scoped_lock lock(resultMutex);
-			results.push_back(std::move(result));
-		});
-	}
-}
-
-void GrassMeshLibrary::CommitLoadedLODMeshes()
-{
+	// On the main thread, since the last reference to a model runs the engine's destructors.
+	std::shared_ptr<Lods> lods(new Lods, [](Lods* a_lods) {
+		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::shared_ptr<Lods>(a_lods));
+	});
+	mesh.lods = lods;
 	if (!loader)
-		return;
-
-	static thread_local std::vector<LODLoadResult> done;
-	done.clear();
-	{
-		std::scoped_lock lk(resultMutex);
-		done.swap(results);
-	}
-
-	for (auto& result : done) {
-		auto& entry = result.target->lodMeshes[(size_t)result.tier];
-		if (!result.target->activeBuckets || result.mesh.state != LoadState::kReady) {
-			// Release unused model trees and keep failed loads cached.
-			entry = {};
-			if (result.mesh.state != LoadState::kReady)
-				entry.state = LoadState::kUnavailable;
-			Retire(std::move(result.mesh));
-			continue;
-		}
-		entry = std::move(result.mesh);
-	}
-
-	done.clear();
+		loader = new RenderGraph::Frame::JobLane<std::function<void()>>({ "grass loader", RenderGraph::Frame::Executor::Streaming },
+			[](std::function<void()>& a_job) { a_job(); });
+	loader->Post([target = &mesh, wanted = std::weak_ptr(lods)] {
+		const auto loading = wanted.lock();
+		if (!loading)
+			return;
+		for (uint32_t tier = 0; tier < (uint32_t)LODTier::kCount; ++tier)
+			LoadLODMesh(loading->tiers[tier], target->stem, (LODTier)tier);
+		if (std::ranges::none_of(loading->tiers, &LODMesh::usable))
+			target->noLods.store(true, std::memory_order_release);
+		loading->ready.store(true, std::memory_order_release);
+	});
+	return lods;
 }
 
-const GrassMeshLibrary::LODMesh* GrassMeshLibrary::GetLODMesh(const RegisteredMesh& mesh, LODTier tier)
+const GrassMeshLibrary::LODMesh* GrassMeshLibrary::Lods::Of(LODTier a_tier) const
 {
-	const auto& entries = mesh.lodMeshes;
-	if (entries[(size_t)tier].state == LoadState::kReady)
-		return &entries[(size_t)tier];
+	if (tiers[(size_t)a_tier].usable)
+		return &tiers[(size_t)a_tier];
 
-	const auto& middle = entries[(size_t)LODTier::kMiddle];
-	return tier == LODTier::kFar && middle.state == LoadState::kReady ? &middle : nullptr;
-}
-
-void GrassMeshLibrary::ReleaseMesh(RegisteredMesh& mesh)
-{
-	if (--mesh.activeBuckets)
-		return;
-
-	for (auto& entry : mesh.lodMeshes) {
-		if (entry.state == LoadState::kReady)
-			Retire(std::exchange(entry, {}));
-	}
-}
-
-void GrassMeshLibrary::Retire(LODMesh&& mesh)
-{
-	if (mesh.modelRoot)
-		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::make_shared<LODMesh>(std::move(mesh)));
+	const auto& middle = tiers[(size_t)LODTier::kMiddle];
+	return a_tier == LODTier::kFar && middle.usable ? &middle : nullptr;
 }
 
 size_t GrassMeshLibrary::LoadedLODMeshes()
 {
 	size_t count = 0;
-	{
-		std::scoped_lock lock(meshMutex);
-		for (const auto& [stem, mesh] : meshes)
-			count += std::ranges::count(mesh.lodMeshes, LoadState::kReady, &LODMesh::state);
-	}
-	std::scoped_lock lock(resultMutex);
-	return count + results.size();
+	std::scoped_lock lock(meshMutex);
+	for (const auto& [stem, mesh] : meshes)
+		if (const auto lods = mesh.lods.lock(); lods && lods->ready.load(std::memory_order_acquire))
+			count += std::ranges::count_if(lods->tiers, [](const LODMesh& a_mesh) { return a_mesh.modelRoot != nullptr; });
+	return count;
 }
 
 bool GrassMeshLibrary::LODMaterial::HasMaps(uint32_t pbrFlags) const
@@ -226,8 +197,6 @@ bool GrassMeshLibrary::FindLODShape(RE::NiAVObject* object, RE::BSTriShape*& sha
 
 void GrassMeshLibrary::LoadLODMesh(LODMesh& entry, const std::string& stem, LODTier tier)
 {
-	entry.state = LoadState::kUnavailable;
-
 	const std::string modelPath = "LOD\\Grass\\" + stem + (tier == LODTier::kFar ? "_LOD1.nif" : "_LOD0.nif");
 
 	RE::BSModelDB::DBTraits::ArgsType args{};
@@ -259,7 +228,7 @@ void GrassMeshLibrary::LoadLODMesh(LODMesh& entry, const std::string& stem, LODT
 				entry.material = ReadMaterial(ts);
 
 				if (vertexStride != 0 && entry.indexCount != 0)
-					entry.state = LoadState::kReady;
+					entry.usable = true;
 				else
 					logger::warn("[GRASS OPTIMIZATIONS] LOD mesh {} rejected: indices={} stride={} descVal={:016X}", modelPath, entry.indexCount, vertexStride, entry.vertexDesc);
 

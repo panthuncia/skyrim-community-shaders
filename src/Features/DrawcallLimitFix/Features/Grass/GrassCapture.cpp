@@ -1,27 +1,45 @@
-#include "GrassCapture.h"
-#include "Snapshot/EngineReads.h"
+// Hooks the engine's grass groups and pushes them as events. Any thread. The engine keeps each grass type of a 12x12 cell block in one
+// BSMultiStreamInstanceTriShape, with a group of instances per cell that comes and goes with it.
 
+#include "Features/DrawcallLimitFix/Features/Grass/Grass.h"
+#include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
+
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/GrassLighting.h"
-#include "GrassMeshLibrary.h"
-#include "TruePBR.h"
+#include "Features/GrassOptimizations/GrassMeshLibrary.h"
+#include "SceneRenderer/EngineAccess/HookSites.h"
+#include "SceneRenderer/Render/Dropped.h"
+#include "Snapshot/EngineReads.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
 #include "Utils/VersionedRelocation.h"
 
+#include <array>
+#include <atomic>
+#include <cstring>
+#include <mutex>
 #include <thread>
+#include <unordered_map>
+#include <utility>
 
-namespace GrassShared
+namespace DCLF::Features::Grass
 {
 	namespace
 	{
-		Sink sink;
-
-		// Every hook calls the sink under this lock, so a group's removal is handed on before a later group can reuse its index. Recursive, in
-		// case an engine call made under it reaches another hook.
+		// Every hook pushes its events under this lock, so they are in the order of the shape's lifecycle and a group's removal is handed on before
+		// a later group can reuse its index. Recursive, in case an engine call made under it reaches another hook.
 		std::recursive_mutex lifecycleMutex;
 
-		// Under lifecycleMutex: the groups handed on, by index. An index the engine used again holds another group, so the group is remembered too.
-		using HandedOn = std::unordered_map<uint32_t, const void*>;
-		std::unordered_map<RE::BSMultiStreamInstanceTriShape*, HandedOn> grassShapes;
+		struct EngineShape
+		{
+			// The groups handed on, by index. An index the engine used again holds another group, so the group is remembered too.
+			std::unordered_map<std::uint32_t, const void*> handedOn;
+			// From LoadGrassType, which names the shape. Its groups are then handed on again.
+			::GrassMeshLibrary::RegisteredMesh* mesh = nullptr;
+			GrassWindClass windClass = GrassWindClass::kNormal;
+			bool pinBase = true;  // GrassMeshLibrary::NeedsBasePin of the full mesh
+		};
+		// Under lifecycleMutex. The destructor's hook ends a record before the address can be reused.
+		std::unordered_map<RE::BSMultiStreamInstanceTriShape*, EngineShape> engineShapes;
 		// Set by the producers that queue groups, taken by the attach.
 		std::atomic<bool> pendingAttach{ false };
 
@@ -62,28 +80,19 @@ namespace GrassShared
 		};
 
 		/** @brief SetupGrassMaterial interned the material when it set kMenuScreen. */
-		void ReadPbr(AddEvent::Pbr& out, RE::BSShaderMaterial* material)
+		void ReadPbr(BucketSource& a_out, const BSLightingShaderMaterialPBR& a_material)
 		{
-			const auto* pbr = static_cast<const BSLightingShaderMaterialPBR*>(material);
 			const auto& defaults = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)->GetRuntimeData();
-			const RE::NiSourceTexture* white = defaults.defaultTextureWhite.get();
-			const RE::NiSourceTexture* black = defaults.defaultTextureBlack.get();
-
-			out.normal = pbr->normalTexture.get();
-			out.rmaos = pbr->rmaosTexture.get();
-			out.features0 = (pbr->featuresTexture0 && pbr->featuresTexture0.get() != white) ? pbr->featuresTexture0.get() : nullptr;
-			out.features1 = (pbr->featuresTexture1 && pbr->featuresTexture1.get() != white) ? pbr->featuresTexture1.get() : nullptr;
-			out.emissive = (pbr->emissiveTexture && pbr->emissiveTexture.get() != black) ? pbr->emissiveTexture.get() : nullptr;
-			out.displacement = (pbr->displacementTexture && pbr->displacementTexture.get() != black) ? pbr->displacementTexture.get() : nullptr;
-
-			const auto constants = TruePBR::GetGrassPBRConstants(pbr);
-			out.flags = constants.flags;
-			std::copy_n(constants.params1, 3, out.params1);
-			std::copy_n(constants.params2, 4, out.params2);
-			std::copy_n(constants.params3, 4, out.params3);
-			std::copy_n(constants.params4, 4, out.params4);
-			out.fuzzRoughness = constants.params5[0];
-			out.displacementScale = constants.params5[1];
+			const auto unless = [](const RE::NiPointer<RE::NiSourceTexture>& a_texture, const RE::NiPointer<RE::NiSourceTexture>& a_placeholder) {
+				return a_texture == a_placeholder ? RE::NiPointer<RE::NiSourceTexture>{} : a_texture;
+			};
+			a_out.normal = a_material.normalTexture;
+			a_out.rmaos = a_material.rmaosTexture;
+			a_out.features0 = unless(a_material.featuresTexture0, defaults.defaultTextureWhite);
+			a_out.features1 = unless(a_material.featuresTexture1, defaults.defaultTextureWhite);
+			a_out.emissive = unless(a_material.emissiveTexture, defaults.defaultTextureBlack);
+			a_out.displacement = unless(a_material.displacementTexture, defaults.defaultTextureBlack);
+			a_out.pbr = ::TruePBR::GetGrassPBRConstants(&a_material);
 		}
 
 		GrassWindClass ClassifyWind(const RE::GrassParam* param, const RE::BSMultiStreamInstanceTriShape* shape)
@@ -117,11 +126,11 @@ namespace GrassShared
 			return GrassWindClass::kNormal;
 		}
 
-		/** @brief Hands one group to the sink, as dropped if it can't be read. An index without a group is left for the scan that finds one there. */
-		void CaptureGroup(RE::BSMultiStreamInstanceTriShape* shape, uint32_t index, AddEvent::Source source)
+		/** @brief Hands one group on, or reports it if it can't be read. An index without a group is left for the scan that finds one there. */
+		void CaptureGroup(RE::BSMultiStreamInstanceTriShape* shape, EngineShape& known, uint32_t index)
 		{
 			auto& geometry = shape->GetGeometryRuntimeData();
-			auto* prop = static_cast<RE::BSGrassShaderProperty*>(geometry.shaderProperty.get());
+			auto* prop = static_cast<RE::BSGrassShaderProperty*>(geometry.shaderProperty.get());  // lifetime-ok: the shape holds it during the hook
 			const uint64_t descVal = *reinterpret_cast<const uint64_t*>(&geometry.vertexDesc);
 
 			EngineGroupLock engineLock;
@@ -129,7 +138,7 @@ namespace GrassShared
 			const auto* group = index < groups.size() ? groups[index] : nullptr;
 			if (!group)
 				return;
-			grassShapes[shape].insert_or_assign(index, group);
+			known.handedOn.insert_or_assign(index, group);
 			if (!group->instanceCount)
 				return;
 			const auto* vertexBuffer = group->vertexBuffer;
@@ -140,61 +149,75 @@ namespace GrassShared
 			auto* tex = prop->GetBaseTexture();
 			auto* material = prop->material;
 			auto* rendererData = geometry.rendererData;
-			if (!vertexBuffer || !vertexBuffer->m_data || stride != kGrassStride || !tex || !material ||
+			if (!vertexBuffer || !vertexBuffer->m_data || stride != sizeof(GrassInstances::Instance) || !tex || !material ||
 				material->GetType() != RE::BSShaderMaterial::Type::kLighting || !rendererData || !rendererData->vertexBuffer || !rendererData->indexBuffer) {
-				sink.dropped(shape->name.c_str() ? shape->name.c_str() : "",
-					std::format("a group of {} byte records (expected {}), texture {}, material {}, mesh {}, vertex layout {:016X}", stride, kGrassStride, tex != nullptr,
-						material && material->GetType() == RE::BSShaderMaterial::Type::kLighting, rendererData && rendererData->vertexBuffer && rendererData->indexBuffer, descVal));
+				NoteDropped("grass",
+					std::format("a group of {} byte records (expected {}), texture {}, material {}, mesh {}, vertex layout {:016X}", stride, sizeof(GrassInstances::Instance), tex != nullptr,
+						material && material->GetType() == RE::BSShaderMaterial::Type::kLighting, rendererData && rendererData->vertexBuffer && rendererData->indexBuffer, descVal),
+					shape->name.c_str() ? shape->name.c_str() : "");
 				return;
 			}
 
-			AddEvent e;
-			e.shape = shape;
-			e.group = index;
-			e.records = static_cast<const uint8_t*>(vertexBuffer->m_data);
-			e.count = count;
-			e.vertexDesc = descVal;
-			e.origin = shape->world.translate;
-			RE::NiPoint3 windDirection{ shape->world.rotate.entry[1][0], shape->world.rotate.entry[1][1], shape->world.rotate.entry[1][2] };
-			windDirection.Unitize();
-			e.windDirection[0] = windDirection.x;
-			e.windDirection[1] = windDirection.y;
-			e.material = material;
-			e.diffuse = tex;
-			e.meshKey = rendererData;
-			e.vertexBuffer = reinterpret_cast<ID3D11Buffer*>(rendererData->vertexBuffer);
-			e.indexBuffer = reinterpret_cast<ID3D11Buffer*>(rendererData->indexBuffer);
-			e.triangleCount = (uint32_t)shape->GetTrishapeRuntimeData().triangleCount;
-			e.vertexCount = (uint32_t)shape->GetTrishapeRuntimeData().vertexCount;
-			e.modelBound = shape->GetModelData().modelBound;
-			e.wavePeriod = prop->GetGrassRuntimeData().wavePeriod;
-			e.wind = WindOf(shape);
-			e.clampMode = (uint32_t)static_cast<RE::BSLightingShaderMaterialBase*>(material)->textureClampMode;
-			// A plugin can swap the material and leave TruePBR's flag set.
-			e.pbr = prop->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kMenuScreen) && IsMaterialOfType<BSLightingShaderMaterialPBR>(material);
-			e.sphereNormal = prop->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kEffectLighting);
-			e.uniformScale = prop->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kUniformScale);
-			if (const auto* alpha = geometry.alphaProperty.get())
-				e.alphaRef = static_cast<float>(static_cast<int>(static_cast<float>(alpha->alphaThreshold) * prop->alpha)) / 255.0f;
-			if (e.pbr)
-				ReadPbr(e.pbrData, material);
-			e.source = source;
+			Event event{ .kind = Event::Kind::Add, .shape = shape, .group = index, .lodMesh = known.mesh, .instances = std::vector<GrassInstances::Instance>(count) };
+			std::memcpy(event.instances.data(), vertexBuffer->m_data, count * sizeof(GrassInstances::Instance));
+			const auto& world = shape->world;
+			event.origin = { world.translate.x, world.translate.y, world.translate.z };
 
-			sink.add(e);
+			auto& key = event.key;
+			key.mesh = rendererData;
+			key.material = material;
+			key.diffuse = tex;
+			key.vertexDesc = descVal;
+			key.clampMode = (uint32_t)static_cast<RE::BSLightingShaderMaterialBase*>(material)->textureClampMode;  // lifetime-ok: the shape's property holds it during the hook
+			// (int)(NiAlphaProperty::alphaThreshold * property alpha) / 255, or 0 without an alpha property.
+			if (const auto* alpha = geometry.alphaProperty.get())
+				key.alphaRef = static_cast<float>(static_cast<int>(static_cast<float>(alpha->alphaThreshold) * prop->alpha)) / 255.0f;
+			// The wind's world direction in xy: the shape's model Y axis, unitized.
+			RE::NiPoint3 windDirection{ world.rotate.entry[1][0], world.rotate.entry[1][1], world.rotate.entry[1][2] };
+			windDirection.Unitize();
+			key.windDirection = { windDirection.x, windDirection.y };
+			key.windClass = known.windClass;
+			key.pinBase = known.pinBase;
+			// SetupGrassMaterial's flag. A plugin can swap the material and leave it set.
+			key.pbr = prop->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kMenuScreen) && IsMaterialOfType<BSLightingShaderMaterialPBR>(material);
+			key.sphereNormal = prop->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kEffectLighting);
+			key.uniformScale = prop->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kUniformScale);
+
+			auto& source = event.source;
+			source.diffuse.reset(tex);
+			const auto& bound = shape->GetModelData().modelBound;
+			source.boundCenter[0] = bound.center.x;
+			source.boundCenter[1] = bound.center.y;
+			source.boundCenter[2] = bound.center.z;
+			source.modelRadius = bound.radius;
+			source.wavePeriod = prop->GetGrassRuntimeData().wavePeriod;
+			source.triangleCount = shape->GetTrishapeRuntimeData().triangleCount;
+			if (key.pbr)
+				ReadPbr(source, *static_cast<const BSLightingShaderMaterialPBR*>(material));
+
+			// Held until the render thread leases them.
+			event.mesh.key = rendererData;
+			event.mesh.vertexBuffer.copy_from(reinterpret_cast<ID3D11Buffer*>(rendererData->vertexBuffer));
+			event.mesh.indexBuffer.copy_from(reinterpret_cast<ID3D11Buffer*>(rendererData->indexBuffer));
+			event.mesh.vertexDesc = descVal;
+			event.mesh.indexCount = source.triangleCount * 3;
+			event.mesh.vertexCount = shape->GetTrishapeRuntimeData().vertexCount;
+			events.Push(std::move(event));
 		}
 
-		void AddedGroup(RE::BSMultiStreamInstanceTriShape* shape, uint32_t index, AddEvent::Source source)
+		void AddedGroup(RE::BSMultiStreamInstanceTriShape* shape, uint32_t index)
 		{
 			if (!shape || index == UINT32_MAX || !IsGrassProperty(shape->GetGeometryRuntimeData().shaderProperty.get()))
 				return;
 
 			std::scoped_lock lock(lifecycleMutex);
-			CaptureGroup(shape, index, source);
+			CaptureGroup(shape, engineShapes[shape], index);
 		}
 
 		/** @brief Under lifecycleMutex: takes back the groups that left without RemoveGroup, and hands on those that were not yet. */
-		void MatchGroups(RE::BSMultiStreamInstanceTriShape* shape, HandedOn& handedOn, AddEvent::Source source)
+		void MatchGroups(RE::BSMultiStreamInstanceTriShape* shape, EngineShape& known)
 		{
+			auto& handedOn = known.handedOn;
 			std::vector<uint32_t> gone, added;
 			{
 				EngineGroupLock engineLock;
@@ -208,17 +231,33 @@ namespace GrassShared
 			}
 			for (const uint32_t index : gone) {
 				handedOn.erase(index);
-				sink.removeGroup(shape, index);
+				events.Push(Event{ .kind = Event::Kind::RemoveGroup, .shape = shape, .group = index });
 			}
 			for (const uint32_t index : added)
-				CaptureGroup(shape, index, source);
+				CaptureGroup(shape, known, index);
 		}
 
 		void AttachedGroups()
 		{
 			std::scoped_lock lock(lifecycleMutex);
-			for (auto& [shape, handedOn] : grassShapes)
-				MatchGroups(shape, handedOn, AddEvent::Source::Queued);
+			for (auto& [shape, known] : engineShapes)
+				if (IsGrassProperty(shape->GetGeometryRuntimeData().shaderProperty.get()))
+					MatchGroups(shape, known);
+		}
+
+		struct CallSite
+		{
+			const char* name;
+			std::uintptr_t address;
+		};
+		std::array<CallSite, 4> CaptureCallSites()
+		{
+			return { {
+				{ "the grass cache's queued GID buffer add", REL::RelocationID(15205, 15373).address() + Util::VersionedRelocation::Select(0x7FF, 0x756, 0x768) },
+				{ "the grass cache's queued GID file add", REL::RelocationID(15206, 15374).address() + REL::Relocate(0x394, 0x384) },
+				{ "the grass cache's GID buffer add", REL::RelocationID(15205, 15373).address() + Util::VersionedRelocation::Select(0x806, 0x75D, 0x76F) },
+				{ "the grass cache's GID file add", REL::RelocationID(15206, 15374).address() + REL::Relocate(0x39B, 0x38B) },
+			} };
 		}
 
 		struct Hooks
@@ -229,10 +268,9 @@ namespace GrassShared
 				{
 					{
 						std::scoped_lock lock(lifecycleMutex);
-						sink.remove(This);
-						// Before the address can be reused, so a later shape at it resolves its own mesh.
-						ForgetMesh(This);
-						grassShapes.erase(This);
+						// For every shape, grass or not. The drain ignores those it does not hold.
+						events.Push(Event{ .kind = Event::Kind::Remove, .shape = This });
+						engineShapes.erase(This);
 					}
 					func(This);
 				}
@@ -264,7 +302,7 @@ namespace GrassShared
 				static std::uint32_t thunk(RE::BSMultiStreamInstanceTriShape* shape, std::uint32_t count, std::uint16_t* instanceData, std::uint32_t instanceShorts, float boundPadding)
 				{
 					const auto index = WithGroupAdd([&] { return func(shape, count, instanceData, instanceShorts, boundPadding); });
-					AddedGroup(shape, index, AddEvent::Source::Runtime);
+					AddedGroup(shape, index);
 					return index;
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
@@ -291,9 +329,9 @@ namespace GrassShared
 					func(shape, index);
 					if (index == UINT32_MAX)
 						return;
-					if (const auto it = grassShapes.find(shape); it != grassShapes.end())
-						it->second.erase(index);
-					sink.removeGroup(shape, index);
+					if (const auto it = engineShapes.find(shape); it != engineShapes.end())
+						it->second.handedOn.erase(index);
+					events.Push(Event{ .kind = Event::Kind::RemoveGroup, .shape = shape, .group = index });
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
@@ -303,7 +341,7 @@ namespace GrassShared
 				static std::uint32_t thunk(RE::BSMultiStreamInstanceTriShape* a1, RE::BSMultiStreamInstanceTriShape::GroupHeader* a2, std::uint16_t* a3)
 				{
 					const auto index = WithGroupAdd([&] { return func(a1, a2, a3); });
-					AddedGroup(a1, index, AddEvent::Source::GidBuffer);
+					AddedGroup(a1, index);
 					return index;
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
@@ -353,7 +391,7 @@ namespace GrassShared
 					if (!a1 || !IsGrassProperty(a1->GetGeometryRuntimeData().shaderProperty.get()))
 						return;
 					std::scoped_lock lock(lifecycleMutex);
-					MatchGroups(a1, grassShapes[a1], AddEvent::Source::GidFile);
+					MatchGroups(a1, engineShapes[a1]);
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
@@ -367,14 +405,16 @@ namespace GrassShared
 					if (shape && modelPath && modelPath->c_str() && *modelPath->c_str()) {
 						std::scoped_lock lock(lifecycleMutex);
 						// Every cell of a 12x12 block gets the same shape, so only its first naming is news.
-						const bool named = RecordMesh(shape, &MeshLibrary().RegisterMesh(modelPath->c_str()));
-						if (named)
-							RecordWind(shape, { ClassifyWind(a_param, shape), ::GrassMeshLibrary::NeedsBasePin(shape) });
-						// Handed on again, now with the mesh and wind recorded above.
-						if (named && IsGrassProperty(shape->GetGeometryRuntimeData().shaderProperty.get())) {
-							auto& handedOn = grassShapes[shape];
-							handedOn.clear();
-							MatchGroups(shape, handedOn, AddEvent::Source::Runtime);
+						auto* mesh = &::GrassMeshLibrary::Get().RegisterMesh(modelPath->c_str());
+						auto& known = engineShapes[shape];
+						if (std::exchange(known.mesh, mesh) != mesh) {
+							known.windClass = ClassifyWind(a_param, shape);
+							known.pinBase = ::GrassMeshLibrary::NeedsBasePin(shape);
+							// Handed on again, now with the mesh and wind.
+							if (IsGrassProperty(shape->GetGeometryRuntimeData().shaderProperty.get())) {
+								known.handedOn.clear();
+								MatchGroups(shape, known);
+							}
 						}
 					}
 
@@ -385,7 +425,7 @@ namespace GrassShared
 
 			static void Install()
 			{
-				// These chain onto another plugin's hook. The host checked that each is a CALL (CaptureCallSites).
+				// These chain onto another plugin's hook. PreflightHooks checked that each is a CALL.
 				const auto sites = CaptureCallSites();
 
 				stl::write_vfunc<0x0, BSMultiStreamInstanceTriShape_dtor>(RE::VTABLE_BSMultiStreamInstanceTriShape[0]);
@@ -404,26 +444,20 @@ namespace GrassShared
 				// NGIO can call the loader outside the engine's grass tasks.
 				stl::detour_thunk<LoadGrassType>(REL::RelocationID(15214, 15383));
 
-				logger::info("[GRASS SHARED] Installed capture hooks");
+				logger::info("[DCLF] grass: installed the capture hooks");
 			}
 		};
 	}
 
-	void InstallCapture(const Sink& a_sink)
+	void InstallHooks()
 	{
-		sink = a_sink;
 		Hooks::Install();
+		HookSites::NoteDetour("the grass capture's attach queue detour", Hooks::AttachQueuedGroups::func.address());
 	}
 
-	std::array<CallSite, 4> CaptureCallSites()
+	void PreflightHooks()
 	{
-		return { {
-			{ "the grass cache's queued GID buffer add", REL::RelocationID(15205, 15373).address() + Util::VersionedRelocation::Select(0x7FF, 0x756, 0x768) },
-			{ "the grass cache's queued GID file add", REL::RelocationID(15206, 15374).address() + REL::Relocate(0x394, 0x384) },
-			{ "the grass cache's GID buffer add", REL::RelocationID(15205, 15373).address() + Util::VersionedRelocation::Select(0x806, 0x75D, 0x76F) },
-			{ "the grass cache's GID file add", REL::RelocationID(15206, 15374).address() + REL::Relocate(0x39B, 0x38B) },
-		} };
+		for (const auto& site : CaptureCallSites())
+			HookSites::RequireCall(site.name, site.address);
 	}
-
-	bool CaptureDetourAttached() { return Hooks::AttachQueuedGroups::func.address() != 0; }
 }

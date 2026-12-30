@@ -257,8 +257,7 @@ RealRain::FrameInputs RealRain::SnapshotInputs()
 	const std::span<const RainLight> captured{ block->lights.data(), block->lightCount };
 	inputs.lights.assign(captured.begin(), captured.end());
 	auto& track = LightTrack();
-	track.BeginRender(Snapshot::PresentationClock::Current());
-	if (track.BeginFeed(snapshot->id)) {
+	if (track.Begin(snapshot->id)) {
 		using Clock = Snapshot::PresentationTrack::Clock;
 		const double mainTime = Snapshot::PresentationClock::MainTime(*snapshot);
 		const double laneTime = snapshot->sim ? Snapshot::PresentationClock::LaneTime(*snapshot->sim) : 0.0;

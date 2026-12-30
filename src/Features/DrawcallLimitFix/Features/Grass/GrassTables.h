@@ -4,7 +4,6 @@
 
 #include "Features/DrawcallLimitFix/Features/Grass/Grass.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassLayout.h"
-#include "GrassShared/GrassFrame.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -12,11 +11,9 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/GraphResources.h"
 #include <ORGModuleServices/GrowableBufferTypes.h>
-#include <Render/RunReadback.h>
 #include <Resources/Buffers/Buffer.h>
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -42,10 +39,10 @@ namespace DCLF::Features::Grass
 	inline constexpr std::uint32_t kGrassCullConstantWords = sizeof(GrassCullConstants) / 4;
 	static_assert(kGrassCullConstantWords == 16);
 
-	// One thread per draw slot. The colour mode only counts the slots of each colour program.
+	// One thread per draw slot.
 	inline constexpr const char* kGrassArgsShader = "DrawcallLimitFix/Features/Grass/GrassArgsCS.hlsl";
 	inline constexpr std::uint32_t kGrassArgsGroup = 64;
-	inline constexpr std::uint32_t kArgsPhaseOne = 1, kArgsPhaseTwo = 2, kArgsColour = 3;
+	inline constexpr std::uint32_t kArgsPhaseOne = 1, kArgsPhaseTwo = 2;
 	struct GrassArgsConstants
 	{
 		std::uint32_t drawIndex = 0, bucketsIndex = 0, meshesIndex = 0, drawsIndex = 0;
@@ -70,34 +67,23 @@ namespace DCLF::Features::Grass
 	inline constexpr const char* kGrassIndicesShader = "DrawcallLimitFix/Features/Grass/GrassIndicesCS.hlsl";
 	struct GrassIndicesConstants
 	{
-		std::uint32_t meshesIndex = 0, arenaIndex = 0, meshSlots = 0, drawsIndex = 0;
+		std::uint32_t meshesIndex = 0, arenaIndex = 0, meshSlots = 0, padding = 0;
 	};
 	inline constexpr std::uint32_t kGrassIndicesConstantWords = sizeof(GrassIndicesConstants) / 4;
 	static_assert(kGrassIndicesConstantWords == 4);
 
-	/** @brief Read back on the graph host's thread, only under CS_DCLF_STATS, which also gives the shaders GRASS_STATS. */
-	struct GrassCounts
-	{
-		std::shared_ptr<org::RunReadback> readback;  // one draws header per stable run
-		std::vector<std::uint8_t> filled;            // by region: its copy holds a frame's counts
-		std::atomic<std::uint64_t> frames{ 0 }, live{ 0 }, beyond{ 0 }, outside{ 0 }, thinned{ 0 }, faded{ 0 }, tested{ 0 }, phaseOne{ 0 }, retests{ 0 }, phaseTwo{ 0 }, copies{ 0 };
-		std::atomic<std::uint64_t> phaseOneDraws{ 0 }, phaseTwoDraws{ 0 }, colourDraws{ 0 }, pbrDraws{ 0 };
-	};
-
 	/** @brief Render thread, except for the handles. */
 	struct GrassTables
 	{
-		Draws::Versioned instances, owners, frame, visible, shapes, buckets, meshes;
+		Draws::Versioned instances, owners, frame, visible, shapes, meshes;
 		// The index buffer the draws bind, in units of kArenaUnitIndices. A new version needs no copy, since GrassIndicesCS writes all of it each
 		// frame.
 		Draws::Versioned indexArena;
-		std::array<org::services::FilledVersion, 5> filled;  // instances, owners, shapes, buckets, meshes
-		std::shared_ptr<org::Buffer> draw, draws, light;
-		RenderGraph::BufferRef drawRef, lightRef;
+		std::array<org::services::FilledVersion, 4> filled;  // instances, owners, shapes, meshes
+		std::shared_ptr<org::Buffer> draw, draws, light, buckets;  // of a fixed size
+		RenderGraph::BufferRef drawRef, lightRef, bucketsRef;
 		org::OwnedDescriptorBinding wrapSampler;
 		std::shared_ptr<const ComputeProgram> cull, args, copyIndices, lighting;
-		std::atomic<bool> ready{ false };
-		std::shared_ptr<GrassCounts> counts;
 		// Stepped once per render (timeFrame), so a second depth commit in it sends the same pair.
 		float timeBase = 0.0f, prevTimeBase = 0.0f;
 		std::uint32_t timeFrame = ~0u;
@@ -108,7 +94,6 @@ namespace DCLF::Features::Grass
 		std::vector<std::uint32_t> unbound;
 		// As of the last commit that fit. An outgrown commit draws these.
 		std::uint32_t sentInstanceSlots = 0, sentShapeSlots = 0, sentBucketSlots = 0;
-		std::uint32_t arenaWaiting = 0;   // the meshes without room at the last commit that fit
 		std::uint32_t missedCommits = 0;  // depth commits that left a hole
 		// Since the last report.
 		std::uint64_t uploads = 0, shapesSent = 0, bucketsSent = 0, unboundBuckets = 0, outgrown = 0;

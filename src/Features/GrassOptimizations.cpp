@@ -1,7 +1,5 @@
 #include "GrassOptimizations.h"
 
-#include "GrassShared/GrassFrame.h"
-
 #define I18N_KEY_PREFIX "feature.grass_optimizations."
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
@@ -29,7 +27,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 void GrassOptimizations::LoadSettings(json& o_json)
 {
 	settings = o_json;
-	PublishSettings();
+	settings.CollisionDistance = std::clamp(settings.CollisionDistance, 0.0f, kMaxCollisionDistance);
+	published.Publish(std::make_shared<const Settings>(settings));
 }
 
 void GrassOptimizations::SaveSettings(json& o_json)
@@ -40,32 +39,22 @@ void GrassOptimizations::SaveSettings(json& o_json)
 void GrassOptimizations::RestoreDefaultSettings()
 {
 	settings = {};
-	PublishSettings();
+	published.Publish(std::make_shared<const Settings>(settings));
 }
 
-void GrassOptimizations::PublishSettings()
+GrassOptimizations::Settings GrassOptimizations::VanillaSettings()
 {
-	GrassShared::CullSettings published;
-	published.FullDetailPixelSize = settings.FullDetailPixelSize;
-	published.MinDensity = settings.MinDensity;
-	published.MeshCostBias = settings.MeshCostBias;
-	published.CostBiasStartDistance = settings.CostBiasStartDistance;
-	published.InvisibleFadeCull = settings.InvisibleFadeCull;
-	published.RenderDistanceOverride = settings.RenderDistanceOverride;
-	published.EnableEdgeFade = settings.EnableEdgeFade;
-	published.EdgeFadeFraction = settings.EdgeFadeFraction;
-	published.EnableOcclusionCulling = settings.EnableOcclusionCulling;
-	published.SimpleShadingPixelSize = settings.SimpleShadingPixelSize;
-	published.OcclusionDepthBias = settings.OcclusionDepthBias;
-	published.OcclusionTightness = settings.OcclusionTightness;
-	published.CollisionDistance = settings.CollisionDistance;
-	published.EnableMeshLOD = settings.EnableMeshLOD;
-	published.EnableMidLOD = settings.EnableMidLOD;
-	published.MidLODPixelSize = settings.MidLODPixelSize;
-	published.EnableFarLOD = settings.EnableFarLOD;
-	published.FarLODPixelSize = settings.FarLODPixelSize;
-	published.MeshLODBandPixels = settings.MeshLODBandPixels;
-	GrassShared::PublishSettings(published);
+	Settings vanilla;
+	vanilla.FullDetailPixelSize = 16.0f;
+	vanilla.MinDensity = 1.0f;
+	vanilla.MeshCostBias = 0.0f;
+	vanilla.EnableEdgeFade = false;
+	vanilla.EdgeFadeFraction = 0.0f;
+	vanilla.SimpleShadingPixelSize = 0.0f;
+	vanilla.EnableMeshLOD = false;
+	vanilla.MidLODPixelSize = 8.0f;
+	vanilla.FarLODPixelSize = 4.0f;
+	return vanilla;
 }
 
 void GrassOptimizations::DrawSettings()
@@ -210,7 +199,7 @@ void GrassOptimizations::DrawSettings()
 		ImGui::Spacing();
 		ImGui::SeparatorText(T(TKEY("collision"), "Collision"));
 
-		ImGui::SliderFloat(T(TKEY("collision_distance"), "Collision Distance"), &settings.CollisionDistance, 0.0f, 8192.0f, "%.0f");
+		ImGui::SliderFloat(T(TKEY("collision_distance"), "Collision Distance"), &settings.CollisionDistance, 0.0f, kMaxCollisionDistance, "%.0f");
 		if (auto _tt = Util::HoverTooltipWrapper()) {
 			std::vector<std::string> tooltipLines = {
 				T(TKEY("collision_distance_tooltip"),
@@ -221,7 +210,7 @@ void GrassOptimizations::DrawSettings()
 		}
 	}
 
-	PublishSettings();
+	published.Publish(std::make_shared<const Settings>(settings));
 }
 
 bool GrassOptimizations::HasShaderDefine(RE::BSShader::Type shaderType)

@@ -110,7 +110,6 @@ namespace SwitchRegistry
 		{ .name = "CS_GPU_COUNTERS_START_FRAME", .kind = Kind::Diagnostic, .description = "the frame that capture starts at" },
 		{ .name = "CS_GPU_EVENT_TIMERS", .kind = Kind::Diagnostic, .description = "<frames>: the GPU event timers on, their counts logged every that many frames" },
 		{ .name = "CS_GPU_LOAD_MS", .kind = Kind::Test, .description = "<ms>: a compute pass that keeps the GPU busy that long every frame, at most 30 (Testing/GpuLoad.h); 0 makes it idle until the test command gpuload.ms=<ms>" },
-		{ .name = "CS_GRASS_COLLISION_STATS", .kind = Kind::Diagnostic, .description = "1: every 120 frames, the frame's collider and collision-shape counts and the path that ran them ([GRASS COLLISION])" },
 		{ .name = "CS_HANG_WATCHDOG", .kind = Kind::Diagnostic, .description = "seconds without progress before the hang watchdog writes its report (default 15)" },
 		{ .name = "CS_HAVOK_TIMING", .kind = Kind::Diagnostic, .description = "1: the ragdoll loop's timings in the [Physics] segment tables, for baselines" },
 		{ .name = "CS_HOLDERS_STRESS", .kind = Kind::Test, .description = "<frames>: a world's end holds back what it lets go of on the frame lane, and the scene it took from the post, for that many render frames, so the late orders the holder table's settle check guards happen every run (src/Snapshot/Holders.h)" },
