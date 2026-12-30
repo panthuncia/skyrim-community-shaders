@@ -17,7 +17,7 @@ namespace SceneRenderer::Scene
 		};
 		ankerl::unordered_dense::map<const void*, RootMark> rootMarks;
 
-		std::uint32_t vetoHeld = 0, vetoObserved = 0;
+		ankerl::unordered_dense::set<const RE::BSGeometry*> vetoed;  // every entry with a veto, for the claims
 		std::vector<Api::ObservedState> observedSlots;
 		std::vector<std::uint32_t> requeued;
 		std::vector<std::uint8_t> componentCommitLive;

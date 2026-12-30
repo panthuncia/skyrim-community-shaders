@@ -422,7 +422,7 @@ namespace DCLF::Features::Water::Native
 		 */
 		struct SceneShapes
 		{
-			std::vector<SceneShape> shapes;      // neither claimed nor waiting to be
+			std::vector<SceneShape> shapes;      // neither claimed, waiting to be, nor kept out by a LOD gate
 			std::vector<SceneShape> stamps;      // claimed, with a water-type bit that a wading shape above may test (Stamps)
 			std::deque<MaterialCopy> materials;  // one per material: a lake's tiles share theirs. The shapes point into it.
 		};
@@ -490,7 +490,7 @@ namespace DCLF::Features::Water::Native
 			std::vector<const void*> tracked;
 			std::uint64_t version = 0;
 			std::shared_ptr<const SetSnapshot> claims;  // held, so no other set can take its address
-			std::vector<const void*> undrawn;           // neither claimed nor waiting to be
+			std::vector<const void*> undrawn;           // neither claimed, waiting to be, nor kept out by a LOD gate
 			std::vector<const void*> drawn;             // members of the main phase
 
 			void Update(std::shared_ptr<const SetSnapshot> a_claims)
@@ -504,6 +504,8 @@ namespace DCLF::Features::Water::Native
 				drawn.clear();
 				for (const void* entry : tracked) {
 					const auto* geometry = static_cast<const RE::BSGeometry*>(entry);  // lifetime-ok: a key, only looked up
+					if (claims->vetoed.contains(geometry))
+						continue;
 					if (!(claims->ClaimedPhasesOf(geometry) & kSetMain))
 						undrawn.push_back(entry);
 					else if (claims->PhasesOf(geometry) & kSetMain)

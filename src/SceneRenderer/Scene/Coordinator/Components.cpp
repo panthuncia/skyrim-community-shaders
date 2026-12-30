@@ -401,10 +401,11 @@ namespace SceneRenderer::Scene
 		auto& entry = it->second;
 		const std::uint8_t before = entry.veto;
 		if (before != a_veto) {
-			if (before)
-				--(before == Api::kVetoHold ? vetoHeld : vetoObserved);
 			if (a_veto)
-				++(a_veto == Api::kVetoHold ? vetoHeld : vetoObserved);
+				vetoed.insert(it->first);
+			else
+				vetoed.erase(it->first);
+			setSnapshotDirty = true;
 			entry.veto = a_veto;
 		}
 		// Ready only by an evaluation under this Observe.
@@ -458,7 +459,7 @@ namespace SceneRenderer::Scene
 		for (const std::uint8_t live : componentCommitLive)
 			if (live)
 				return true;
-		return vetoHeld != 0 || vetoObserved != 0;
+		return !vetoed.empty();
 	}
 
 	void Coordinator::ComponentsStacked(Api::EngineChannelId a_channel, const Api::Stacked& a_event)

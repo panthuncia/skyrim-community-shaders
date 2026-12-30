@@ -44,7 +44,7 @@ namespace SceneRenderer::Scene
 		org::async::ReplayPool<SetSnapshot, ClaimsTraits> claimsPool;
 		std::size_t claimsPublished = ~std::size_t(0);
 		bool claimsFresh = false;      // made by this publication. One shared from the last is never written
-		bool setSnapshotDirty = true;  // setBuilding changed since
+		bool setSnapshotDirty = true;  // setBuilding or the vetoes changed since
 		using PendingMap = ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint8_t>;
 		PendingMap setPending;
 		bool setPendingDirty = true;
