@@ -4,6 +4,7 @@
 // main path pre-fills with its own answer.
 
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Readback/CountReadback.h"
 #include "SceneRenderer/Render/Resources/IndexRanges.h"
 #include "Snapshot/ShadowCameras.h"
 
@@ -18,16 +19,15 @@ namespace DCLF::Diagnostics
 		const Draws::MainPayload& payload;
 		bool afterDepth;
 		bool depthOnly;
-		IndirectDrawStats& stats;
 	};
 
 	/** @brief The colour commit's culling latch. */
 	struct CullLatchWritten
 	{
 		const Draws::BuildDrawsLatch& latch;
-		// The count readback's region for this run (kNoRegion for none), and what the region's last run counted, or null.
-		std::uint32_t countRegion = org::RunReadback::kNoRegion;
-		const std::array<std::uint32_t, Draws::kCountWords>* lastCounts = nullptr;
+		// The last colour run whose counts this commit read, and the counts, or null when it read none.
+		Draws::CountReadback::Run counted;
+		const Draws::CountReadback::Words* counts = nullptr;
 	};
 
 	/** @brief Render thread. */

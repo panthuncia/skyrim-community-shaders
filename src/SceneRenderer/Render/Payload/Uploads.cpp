@@ -23,6 +23,7 @@
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
+#include "State.h"
 #include "Utils/Zones.h"
 
 #include "RenderGraph/Fatal.h"
@@ -530,13 +531,18 @@ namespace SceneRenderer
 		const auto& foliage = a_commit.resources->scene->foliage;
 		CountReadback::Words words;
 		CountReadback::Committed counts;
-		if (conditions.cpuPipeline)
+		if (conditions.cpuPipeline) {
 			a_commit.resources->countReadback->Drop();
-		else
-			counts = a_commit.resources->countReadback->Commit(a_latchRun, { a_latch.visibilityStamp, foliage && !conditions.interior }, words);
+			a_commit.stats.counts = {};
+		} else {
+			counts = a_commit.resources->countReadback->Commit(a_latchRun,
+				{ .stamp = a_latch.visibilityStamp, .foliage = foliage && !conditions.interior, .inputs = a_latch.drawCount, .renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0 }, words);
+		}
+		if (counts.read)
+			a_commit.stats.NoteCounts(words);
 		if (foliage && counts.read && counts.last.foliage)
 			foliage->demand->Note(words[kCountFoliagePoseGroupsWord]);
-		DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, counts.region, counts.read ? &words : nullptr });
+		DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, counts.last, counts.read ? &words : nullptr });
 	}
 
 	// The bucket map that routes every colour draw. Without a plan every colour draw is dropped.

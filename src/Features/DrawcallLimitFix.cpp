@@ -59,8 +59,8 @@
 #include "ShaderCache.h"
 #include "ShaderTools/StartupStages.h"
 #include "Utils/FileSystem.h"
-#include "Utils/Switches.h"
 #include "Utils/NativeHooks.h"
+#include "Utils/Switches.h"
 #include "Utils/VersionedRelocation.h"
 
 #include "RenderGraph/MemoryWindow.h"
@@ -248,7 +248,7 @@ DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()
 		counts.otherViews = std::accumulate(sets.begin(), sets.end(), of(ViewType::SkyOccluder) + of(ViewType::PrecipOccluder));
 	} else {
 		const auto& stats = SceneRenderer::IndirectDraws::Get().GetStats();
-		counts.main = stats.cullDrawn;
+		counts.main = stats.counts[SceneRenderer::Draws::kCountDrawnWord];
 		counts.decals = stats.decalsDrawn;
 	}
 	return counts;

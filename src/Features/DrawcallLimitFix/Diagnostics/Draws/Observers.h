@@ -22,9 +22,8 @@ namespace DCLF::Diagnostics
 
 	void InstallDraws();
 
-	// Culling counters, every run.
-	void NoteCullLatch(const CullLatchWritten& a_written);
-	void ReadCullCounters(const MainEpochDone& a_epoch);
+	// The cull counts per frame, every run (CullCounters.cpp).
+	void InstallCullCounters();
 	// Every build but a release profile (LeaseCheck.cpp).
 	void CheckGeometryLeases(const GeometryPosted& a_posted);
 	void CheckMeshLease(const MeshRowSent& a_sent);

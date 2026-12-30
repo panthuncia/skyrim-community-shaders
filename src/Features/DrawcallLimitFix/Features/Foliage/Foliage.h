@@ -14,4 +14,6 @@ namespace DCLF::Features::Foliage
 	Api::Feature Feature();
 
 	void RegisterPasses(Api::InstallContext& a_context);
+	/** @brief With CS_DCLF_FOLIAGE_CHECK: compares the counts of each frame (Diagnostics/FoliageCheck.cpp). */
+	void InstallCheck();
 }

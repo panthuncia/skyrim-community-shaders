@@ -42,28 +42,35 @@ namespace DCLF::Reports
 		Extensions::ReportLinesAt(Api::ReportPoint::OwnedRoots, a_frame);
 		LogLines(CpuPipelineLine());
 		const auto& draws = IndirectDraws::Get().GetStats();
-		if (draws.cullDrawn || draws.cullRejected || draws.cullOccluded) {
-			const std::uint32_t rejected = draws.cullRejected + draws.cullOccluded;
+		const auto faults = IndirectDraws::Get().TakeCountedFaults();
+		const auto counted = [&](std::uint32_t a_word) { return draws.counts[a_word]; };
+		const std::uint32_t drawn = counted(Draws::kCountDrawnWord), tested = counted(Draws::kCountTestedWord);
+		if (drawn || tested) {
+			const std::uint32_t culled = counted(Draws::kCountCulledWord), occluded = counted(Draws::kCountOccludedWord), rejected = culled + occluded;
 			logger::info("[DCLF] culling: {} draws written, {} of {} tested were rejected ({:.1f}%: {} outside the frustum, {} occluded)",
-				draws.cullDrawn, rejected, draws.cullTested,
-				draws.cullTested ? 100.0 * rejected / draws.cullTested : 0.0,
-				draws.cullRejected, draws.cullOccluded);
-			if (draws.cullDrawnPhaseTwo || draws.cullRetests)
-				logger::info("[DCLF] two-phase culling: phase 2 ran over the {} inputs phase 1 left to retest, and wrote {} depth draws", draws.cullRetests, draws.cullDrawnPhaseTwo);
+				drawn, rejected, tested, tested ? 100.0 * rejected / tested : 0.0, culled, occluded);
+			if (const auto retests = counted(Draws::kCountRetestsWord))
+				logger::info("[DCLF] two-phase culling: phase 2 ran over the {} inputs phase 1 left to retest, and wrote {} depth draws", retests,
+					counted(Draws::kCountDrawnPhaseTwoWord));
 			const auto* impl = Diagnostics::DrawsView::Find();
 			const auto* scene = impl ? impl->scene.get() : nullptr;
-			if (draws.foliageNumbers) {
+			if (const auto numbered = counted(Draws::kCountFoliageNumbersWord))
 				logger::info("[DCLF] foliage IDs: {} draws numbered, {} pose groups of {}, {} objects drawn as before for want of room; {} pixels lit from IDs, {} of draws not lit so",
-					draws.foliageNumbers, draws.foliagePoseGroups, scene && scene->foliage ? Draws::NamedUnits(impl->Adopted(), scene->foliage->posed) : 0, draws.foliageRaster, draws.foliagePixels, draws.foliageUnlit);
-				if (draws.foliageBadIds)
-					logger::error("[DCLF] foliage IDs: {} pixels name no draw or vertex, one of them {:08X} {:08X} of {} draws, its draw with {} vertices", draws.foliageBadIds,
-						draws.foliageBadId[0], draws.foliageBadId[1], draws.foliageBadId[2], draws.foliageBadId[3]);
-			}
+					numbered, counted(Draws::kCountFoliagePoseGroupsWord), scene && scene->foliage ? Draws::NamedUnits(impl->Adopted(), scene->foliage->posed) : 0,
+					counted(Draws::kCountFoliageRasterWord), counted(Draws::kCountFoliagePixelsWord), counted(Draws::kCountFoliageUnlitWord));
 			if (scene && scene->pool)
 				logger::info("[DCLF] index pool: {} indices held of {} ({:.0f} of {:.0f} MB)", scene->pool->indicesHeld,
 					Draws::NamedUnits(impl->Adopted(), scene->pool->indices), scene->pool->indicesHeld * 2.0 / 1048576.0,
 					Draws::NamedUnits(impl->Adopted(), scene->pool->indices) * 2.0 / 1048576.0);
 		}
+		// Every colour run since the last report.
+		if (faults.foliageBadIds)
+			logger::error("[DCLF] foliage IDs: {} pixels name no draw or vertex, one of them {:08X} {:08X} of {} draws, its draw with {} vertices", faults.foliageBadIds,
+				faults.foliageBadId[0], faults.foliageBadId[1], faults.foliageBadId[2], faults.foliageBadId[3]);
+		if (faults.unplannedDraws || faults.bucketOverflow)
+			logger::warn("[DCLF] plain buckets: {} colour draws without a bucket, {} past their bucket's capacity <- BUCKET DROP", faults.unplannedDraws, faults.bucketOverflow);
+		if (faults.deferredDropped)
+			logger::warn("[DCLF] deferred ranges: {} draws dropped (no bucket or no room) <- DEFERRED DROP", faults.deferredDropped);
 		logger::info("[DCLF] {}", GpuTextures::Get().DescribeFailures());
 		auto& timing = FrameDriver::Get().ReportCounters().timing;
 		if (!FullStatistics()) {
@@ -145,11 +152,6 @@ namespace DCLF::Reports
 				shadow.setWaitingFirst.empty() ? "" : " (first: " + shadow.setWaitingFirst + ")", shadow.faceUploads);
 			IndirectDraws::Get().ResetShadowStats();
 		}
-		if (indirect.main.ready)
-			logger::info("[DCLF] plain buckets (sampled frame): {} colour draws without a bucket, {} past their bucket's capacity{}", draws.unplannedDraws,
-				draws.bucketOverflow, draws.unplannedDraws || draws.bucketOverflow ? " <- BUCKET DROP" : " <- OK");
-		if (draws.deferredDropped)
-			logger::info("[DCLF] deferred ranges (sampled frame): {} draws dropped (no bucket or no room) <- DEFERRED DROP", draws.deferredDropped);
 		if (draws.residentInputs || draws.residentResyncs)
 			logger::info(
 				"[DCLF] persistent draws (last frame, colour): {} kept inputs, {} sequences, {} not drawable; since the start {} region "

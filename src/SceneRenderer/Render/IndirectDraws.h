@@ -430,6 +430,7 @@ namespace SceneRenderer
 		void ResetShadowStats() { shadowStats = {}; }
 
 		const Stats& GetStats() const { return stats; }
+		CountedFaults TakeCountedFaults() { return std::exchange(stats.faults, {}); }
 
 		~IndirectDraws();
 

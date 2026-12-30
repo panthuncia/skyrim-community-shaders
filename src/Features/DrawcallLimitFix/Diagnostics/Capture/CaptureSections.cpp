@@ -8,7 +8,6 @@
 #include "Diagnostics/Sections/Sections.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix.h"
-#include "Features/DrawcallLimitFix/Diagnostics/Draws/CullHistory.h"
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCapture.h"
 #include "Features/DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Reports/FrameSummary.h"
@@ -461,12 +460,6 @@ namespace DCLF::CaptureSections
 
 		// The surface pictures of screen/ are read against the poses of the anchor frame.
 		Capture::Register({ .name = "poses/poses.bin", .stage = Stage::AsPlayed }, std::make_unique<Poses>());
-		// It reaches back before the capture's start.
-		Capture::RegisterRing({ .name = "cull/" }, [](const Capture::Keys& a_start, const Capture::Keys& a_end) {
-			Files files;
-			AddFiles(files, "cull/", Diagnostics::CullHistory::Files(a_start.frame, a_end.frame));
-			return files;
-		});
 
 		// The mesh check adds the object picture to the anchor frame, which frame/contents takes before these begin.
 		Diagnostics::MeshCapture::Install(&Installed);

@@ -1,9 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
 
+#include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 
 namespace SceneRenderer
@@ -18,6 +20,16 @@ namespace SceneRenderer
 		Count
 	};
 	inline constexpr std::array<const char*, static_cast<std::size_t>(CommitPart::Count)> kCommitPartNames{ "frame textures and patches", "frame blocks", "payload uploads", "rest" };
+
+	/** @brief The count words that must stay 0, summed. */
+	struct CountedFaults
+	{
+		// Colour draws dropped: no bucket for their set index, or the bucket was full.
+		std::uint64_t unplannedDraws = 0, bucketOverflow = 0;
+		std::uint64_t deferredDropped = 0;            // deferred range draws dropped for want of a bucket or room
+		std::uint64_t foliageBadIds = 0;              // pixels that name no draw or vertex
+		std::array<std::uint32_t, 4> foliageBadId{};  // one of them: its words, the draws numbered, the vertices of its draw
+	};
 
 	/** @brief The main epochs' counters, per report interval unless noted. */
 	struct IndirectDrawStats
@@ -34,21 +46,10 @@ namespace SceneRenderer
 		// Frame textures (t16 up) a record reads that were not bound at the commit, last epoch.
 		std::uint32_t frameTexturesMissing = 0;
 		std::array<std::uint64_t, 2> frameTexturesMissingRegisters{};  // as a bit set
-		std::uint32_t cullDrawn = 0;                                   // sequences BuildDraws wrote, last sampled epoch
-		std::uint32_t cullRejected = 0;                                // draws its culling rejected (CS_DCLF_CULL)
-		std::uint32_t cullTested = 0;                                  // 0 means the culling did not run
-		std::uint32_t cullOccluded = 0;                                // rejected by the HZB rather than by the frustum
-		// Phase two re-tests what phase one rejected against the rebuilt HZB.
-		std::uint32_t cullDrawnPhaseTwo = 0;  // depth draws it added
-		std::uint32_t cullRetests = 0;        // left OccludedRetest by phase 1
-		// The foliage visibility path (GpuLayouts.h, kCountFoliageNumbersWord on).
-		std::uint32_t foliageNumbers = 0, foliagePoseGroups = 0, foliageRaster = 0, foliagePixels = 0, foliageBadIds = 0, foliageUnlit = 0;
-		std::array<std::uint32_t, 4> foliageBadId{};  // one of them: its words, the draws numbered, the vertices of its draw
-		std::uint32_t decalsDrawn = 0;                // submitted to the second colour pass
-		// Colour draws dropped: no bucket for their set index, or the bucket was full.
-		std::uint32_t unplannedDraws = 0, bucketOverflow = 0;
-		// Deferred range draws dropped for want of a bucket or room.
-		std::uint32_t deferredDropped = 0;
+		// BuildDraws' count words (GpuLayouts.h) of the newest colour run read back. All 0 while the CPU culls.
+		std::array<std::uint32_t, Draws::kCountWords> counts{};
+		CountedFaults faults;           // of every colour run read since the last report
+		std::uint32_t decalsDrawn = 0;  // submitted to the second colour pass
 		// Persistent resident draws. Last epoch, except the resync counts, which run since the start.
 		std::uint32_t residentInputs = 0, residentDraws = 0, residentUndrawable = 0;
 		std::uint64_t residentEpochs = 0, residentResyncs = 0;
@@ -62,6 +63,17 @@ namespace SceneRenderer
 			std::uint32_t used = 0;
 		};
 		std::array<Async, 3> async{};
+
+		void NoteCounts(const std::array<std::uint32_t, Draws::kCountWords>& a_words)
+		{
+			counts = a_words;
+			faults.unplannedDraws += a_words[Draws::kCountUnplannedWord];
+			faults.bucketOverflow += a_words[Draws::kCountBucketOverflowWord];
+			faults.deferredDropped += a_words[Draws::kCountDeferredDroppedWord];
+			faults.foliageBadIds += a_words[Draws::kCountFoliageBadIdsWord];
+			if (a_words[Draws::kCountFoliageBadIdsWord])
+				std::copy_n(a_words.begin() + Draws::kCountFoliageBadIdWord, faults.foliageBadId.size(), faults.foliageBadId.begin());
+		}
 	};
 
 	enum class ShadowViewNotReady : std::uint32_t

@@ -11,9 +11,7 @@ namespace DCLF::Diagnostics
 	void InstallDraws()
 	{
 		const auto& o = Observe();
-		// The order after a main epoch is culling counters, then set parity. Features add theirs after.
-		Subscribe<CullLatchWritten>(&NoteCullLatch);
-		Subscribe<MainEpochDone>(&ReadCullCounters);
+		InstallCullCounters();
 #if !defined(CS_RELEASE_PROFILE)
 		Subscribe<GeometryPosted>(&CheckGeometryLeases);
 		Subscribe<MeshRowSent>(&CheckMeshLease);

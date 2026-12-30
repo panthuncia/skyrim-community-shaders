@@ -264,7 +264,7 @@ namespace SceneRenderer
 		// Both epochs write the same count buffer.
 		if (ok && committed) {
 			const bool afterDepth = !a_depthOnly && impl->committedFrame[kAsyncZPrepass] == Scene::FrameView::Get().SceneStep() && impl->committedPayload[kAsyncZPrepass] == committed;
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, afterDepth, a_depthOnly, stats });
+			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, afterDepth, a_depthOnly });
 		}
 		stats.cpuMs = MillisecondsSince(start);
 	}

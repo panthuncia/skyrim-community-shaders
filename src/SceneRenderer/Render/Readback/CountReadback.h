@@ -28,14 +28,15 @@ namespace SceneRenderer::Draws
 		/** @brief A colour run, as its commit knows it. */
 		struct Run
 		{
-			std::uint32_t stamp = 0;  // the culling latch's
-			bool foliage = false;     // its cell can light trees from IDs
+			std::uint32_t stamp = 0;        // the culling latch's
+			bool foliage = false;           // its cell can light trees from IDs
+			std::uint32_t inputs = 0;       // the draws it culls
+			std::uint32_t renderFrame = 0;  // State::frameCountAtomic
 		};
 		struct Committed
 		{
-			std::uint32_t region = org::RunReadback::kNoRegion;  // the committed run's
-			Run last;                                            // the region's last run
-			bool read = false;                                   // whether the words hold the last run's counts
+			Run last;           // the last run in the committed run's region
+			bool read = false;  // whether the words hold its counts
 		};
 
 		CountReadback();
