@@ -50,8 +50,8 @@ python tools/capture/capture.py memory <zip>           who holds the system memo
 
 ## The window
 
-Before the window starts, the capture takes one frame as the game played it. Then it turns on the timing of every pass and the main passes' pipeline
-statistics, which records the kept recordings again. The window starts once an epoch timed that way has completed, or after 10 s; the manifest's
+Before the window starts, the capture takes one frame as the game played it. Then it turns on the timing of every pass,
+which records the kept recordings again. The window starts once an epoch timed that way has completed, or after 10 s; the manifest's
 `gpu timing` says which.
 
 A second frame, the **anchor**, is recorded with copies of what its passes wrote. The screenshot, object picture, camera and poses belong to it, so
