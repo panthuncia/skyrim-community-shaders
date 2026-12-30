@@ -203,6 +203,8 @@ namespace SceneRenderer
 			std::uint64_t bytes = 0, dstOffset = 0;
 		};
 		std::vector<ScatterPiece> scatterPieces;
+		// Values sent instead of the rows there, by buffer. A piece covers each of them.
+		std::array<std::vector<org::StreamingUploadRange>, kFrameValueBuffers> scatterPatches;
 		std::vector<org::StreamingUploadRange> gatherRanges;
 		using ResourceOwners = std::vector<std::shared_ptr<const void>>;
 		std::shared_ptr<ResourceOwners> frameFieldOwners;
@@ -832,7 +834,7 @@ namespace SceneRenderer
 		// The late copies' rows and the ranges they overrode in the last send, which the next build marks changed.
 		LatePoses::Rows lateRows;
 		std::vector<std::pair<std::uint32_t, std::uint32_t>> lateDirtyPlacements, lateDirtyPalettes;
-		std::vector<org::StreamingUploadRange> overrideRanges, splicedRanges;
+		std::vector<org::StreamingUploadRange> overrideRanges;
 		void BuildLateRows(const Job& a_job);
 		/** @brief After a failed upload. */
 		void MarkLateDirty();
@@ -1034,7 +1036,7 @@ namespace SceneRenderer
 		void GatherPool(const Job& a_job, std::size_t a_pool, std::uint64_t a_contentEpoch, const void* a_view, Api::FrameRowSetProducer::EmitRowsFn a_emit);
 		/** @brief The oldest content the version holds, or nullopt when it is written whole next. */
 		std::optional<std::uint64_t> HeldEpoch(const Job& a_job, std::size_t a_buffer) const;
-		/** @brief The rows a_buffer's version lacks, as scatter pieces. a_overrides are sorted, disjoint ranges sent instead of the rows there. */
+		/** @brief The rows a_buffer's version lacks, as scatter pieces. a_overrides are sorted, disjoint ranges of a_rows sent instead of the rows there. */
 		template <class T>
 		void Gather(const Job& a_job, FrameValueBuffer a_buffer, const KeptWholeArray<T>& a_rows, std::span<const org::StreamingUploadRange> a_overrides = {});
 		/** @brief Queues gatherRanges as a buffer's scatter pieces. */

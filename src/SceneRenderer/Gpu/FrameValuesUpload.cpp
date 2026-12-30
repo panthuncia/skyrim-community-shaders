@@ -2,6 +2,7 @@
 // FrameValuesBlend.cpp) and writes what each version lacks to the scatter's staging.
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
+#include "SceneRenderer/Gpu/ScatterRuns.h"
 #include "Utils/AtomicStats.h"
 
 namespace SceneRenderer
@@ -179,32 +180,6 @@ namespace SceneRenderer
 		EndTurn(a_job.chain);
 	}
 
-	namespace
-	{
-		/** @brief Replaces the bytes of a_ranges that a_overrides cover. Both sorted, the overrides disjoint. */
-		void SpliceOverrides(std::vector<org::StreamingUploadRange>& a_ranges, std::span<const org::StreamingUploadRange> a_overrides,
-			std::vector<org::StreamingUploadRange>& a_spliced)
-		{
-			a_spliced.clear();
-			for (const auto& range : a_ranges) {
-				std::size_t at = range.dstOffset;
-				const std::size_t end = range.dstOffset + range.size;
-				const auto piece = [&](std::size_t a_from, std::size_t a_to) {
-					if (a_from < a_to)
-						a_spliced.push_back({ static_cast<const std::byte*>(range.data) + (a_from - range.dstOffset), a_to - a_from, a_from });
-				};
-				auto it = std::ranges::upper_bound(a_overrides, at, std::less{}, [](const org::StreamingUploadRange& a_range) { return a_range.dstOffset + a_range.size; });
-				for (; it != a_overrides.end() && it->dstOffset < end; ++it) {
-					piece(at, std::min(end, it->dstOffset));
-					at = std::max(at, it->dstOffset + it->size);
-				}
-				piece(at, end);
-			}
-			a_spliced.insert(a_spliced.end(), a_overrides.begin(), a_overrides.end());
-			a_ranges.swap(a_spliced);
-		}
-	}
-
 	std::optional<std::uint64_t> FrameValues::Impl::HeldEpoch(const Job& a_job, std::size_t a_buffer) const
 	{
 		const auto& held = confirmed[a_buffer];
@@ -265,7 +240,8 @@ namespace SceneRenderer
 		ranges.clear();
 		a_rows.Emit(from, [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { ranges.push_back({ a_data, a_bytes, a_offset }); }, static_cast<std::size_t>(target.units));
 		if (!a_overrides.empty())
-			SpliceOverrides(ranges, a_overrides, splicedRanges);
+			ScatterRuns::Join(ranges, a_overrides, reinterpret_cast<const std::byte*>(a_rows.Get().data()), org::async::kKeptMergeGapBytes);
+		scatterPatches[b].assign(a_overrides.begin(), a_overrides.end());
 		QueueGathered(a_job, b, builtInSent[b % kBuiltInPools], a_rows.ContentEpoch());
 	}
 
@@ -470,6 +446,7 @@ namespace SceneRenderer
 			std::size_t part = 0;
 			std::uint64_t at = layout->dataAt;
 			std::size_t c = 0;
+			std::array<std::size_t, kFrameValueBuffers> nextPatch{};
 			for (const auto& piece : scatterPieces) {
 				for (std::uint64_t copied = 0; copied < piece.bytes; copied += kChunkBytes) {
 					const std::uint64_t bytes = (std::min<std::uint64_t>)(kChunkBytes, piece.bytes - copied);
@@ -484,6 +461,8 @@ namespace SceneRenderer
 					}
 					const auto* region = regions[part];
 					std::memcpy(region->mapped + at, static_cast<const std::byte*>(piece.data) + copied, bytes);
+					if (piece.buffer < kFrameValueBuffers)
+						ScatterRuns::Patch(region->mapped + at, piece.dstOffset + copied, bytes, std::span<const org::StreamingUploadRange>(scatterPatches[piece.buffer]), nextPatch[piece.buffer]);
 					table[c++] = { .target = piece.buffer, .dstByte = static_cast<std::uint32_t>(piece.dstOffset + copied), .srcByte = static_cast<std::uint32_t>(region->offset + at), .bytes = static_cast<std::uint32_t>(bytes), .view = region->srvIndex };
 					at += padded;
 				}
@@ -588,6 +567,8 @@ namespace SceneRenderer
 	void FrameValues::Impl::GatherAll(const Job& a_job)
 	{
 		scatterPieces.clear();
+		for (auto& patches : scatterPatches)
+			patches.clear();
 		gathered = 0;
 		{
 			DCLF_ZONE("CS.DCLF.FrameValues.Send.placements");
