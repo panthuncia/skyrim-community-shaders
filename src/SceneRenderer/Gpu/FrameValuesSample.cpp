@@ -164,7 +164,8 @@ namespace SceneRenderer
 					markKey(geometry);
 			objectsVersionSeen = objects->version;
 		}
-		// The same for what the rows read of the scene. A geometry with an actor's or object's row is due by its record.
+		// The same for what the rows read of the scene. A geometry with an actor's or object's row is due by its record, unless its palette comes from
+		// its placement: an object's record has none, and does not change while only the bones move (a hung fish).
 		ScenePublish::SinceSeen(
 			a_job.scene->number, sceneSeen, *a_job.scene,
 			[&](const ScenePublish::SceneTable& a_table) {
@@ -173,8 +174,13 @@ namespace SceneRenderer
 				const auto* actors = WriterPublish::ReadActors(a_job.sim.get());
 				const auto* objects = WriterPublish::ReadObjects(a_job.sim.get());
 				for (const void* geometry : *a_table.placed) {
-					const auto* published = actors ? actors->Find(static_cast<const RE::BSGeometry*>(geometry)) : nullptr;             // lifetime-ok: a key to look up
-					if (!(published && published->rows) && !(objects && objects->Find(static_cast<const RE::BSGeometry*>(geometry))))  // lifetime-ok: a key to look up
+					const ScenePublish::Placement* placement = nullptr;
+					(void)a_table.PlacementOf(geometry, placement);
+					const bool skinned = placement && placement->palette;
+					const auto* key = static_cast<const RE::BSGeometry*>(geometry);  // lifetime-ok: a key to look up
+					const auto* published = actors ? actors->Find(key) : nullptr;
+					const bool byActor = published && published->rows && (published->paletteRows || !skinned);
+					if (!byActor && (skinned || !(objects && objects->Find(key))))
 						markKey(geometry);
 				}
 			},
