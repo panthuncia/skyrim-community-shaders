@@ -7,6 +7,7 @@
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
+#include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Shadow/ShadowTechniques.h"
 #include "Utils/Zones.h"
@@ -146,6 +147,30 @@ namespace SceneRenderer
 			return bytes;
 		}
 
+		/** @brief Kept for the session, since a stage serves many pipelines and reading a DXIL module takes about a millisecond. a_copy gives the bytes. */
+		const SpirvReflection& Reflection(const StageBinary& a_copy) const
+		{
+			std::call_once(reflected, [&] {
+				if (!reflection.Parse(a_copy.Bytes()))
+					throw std::runtime_error("a compiled stage's declarations can't be read");
+			});
+			return reflection;
+		}
+		/** @brief The same for a pixel stage's effect on the depth test. DXC disassembles the whole module for it. */
+		bool DefersDepth(const StageBinary& a_copy) const
+		{
+			std::call_once(depthRead, [&] {
+				const auto bytes = a_copy.Bytes();
+				if (org::services::IsDxil(bytes)) {
+					defersDepth = org::services::DxilFragment(bytes).defersDepth;
+				} else {
+					const auto facts = org::services::SpirvFragment(bytes);
+					defersDepth = !facts.known || facts.discards || facts.writesMemory || facts.exportsDepth || facts.exportsSampleMask;
+				}
+			});
+			return defersDepth;
+		}
+
 		const std::size_t size;
 		const std::uint64_t hash;
 
@@ -154,6 +179,9 @@ namespace SceneRenderer
 		std::shared_ptr<const std::vector<std::byte>> kept;
 		mutable std::mutex mutex;
 		mutable std::weak_ptr<const std::vector<std::byte>> loaded;
+		mutable std::once_flag reflected, depthRead;
+		mutable SpirvReflection reflection;
+		mutable bool defersDepth = true;
 	};
 
 	std::size_t StageBinary::size() const { return module ? module->size : 0; }
@@ -175,6 +203,10 @@ namespace SceneRenderer
 			bytes = module->Load();
 		return *bytes;
 	}
+
+	std::uint64_t StageBinary::Hash() const { return module->hash; }
+	const SpirvReflection& StageBinary::Reflection() const { return module->Reflection(*this); }
+	bool StageBinary::DefersDepth() const { return module->DefersDepth(*this); }
 
 	namespace
 	{

@@ -24,7 +24,6 @@
 
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "SceneRenderer/Gpu/Pipelines/DxilStages.h"
 #include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Shading/EngineShaders.h"
@@ -45,14 +44,6 @@ namespace SceneRenderer
 {
 	inline namespace DrawPipelinesDetail
 	{
-		/** @brief Whether the program discards or writes depth, sample mask or memory. Such shadow pipelines draw after the others. */
-		inline bool DefersDepth(std::span<const std::byte> a_module)
-		{
-			if (DxilStages::IsDxil(a_module))
-				return DxilStages::Fragment(a_module).defersDepth;
-			const auto facts = org::services::SpirvFragment(a_module);
-			return !facts.known || facts.discards || facts.writesMemory || facts.exportsDepth || facts.exportsSampleMask;
-		}
 		inline constexpr std::uint32_t kMaxLoggedFailures = 8;
 
 		inline constexpr std::uint32_t kRecordAddressBinding = kDrawPushBinding;
@@ -150,7 +141,7 @@ namespace SceneRenderer
 		/** @brief Pipeline slots with equal keys share a depth pipeline, bucket and draw call. */
 		struct ZPipelineKey
 		{
-			std::uint64_t vertex = 0, pixel = 0;  // hashes of the modules, pixel 0 without a pixel stage
+			std::uint64_t vertex = 0, pixel = 0;  // the modules' hashes, pixel 0 without a pixel stage
 			std::uint32_t vertexBytes = 0, pixelBytes = 0;
 			std::uint32_t cull = 0, depthWrite = 0, depthFunc = 0;
 			std::uint32_t depthBias = 0, depthBiasClamp = 0, slopeScaledDepthBias = 0;  // the floats' bits
@@ -1212,19 +1203,6 @@ namespace SceneRenderer
 			}
 		};
 
-		static std::uint64_t ModuleHash(std::span<const std::byte> a_module) { return ankerl::unordered_dense::detail::wyhash::hash(a_module.data(), a_module.size()); }
-
-		/** @brief Throws if one does not parse. */
-		template <std::size_t N>
-		static std::array<SpirvReflection, N> Parse(const std::array<std::span<const std::byte>, N>& a_modules)
-		{
-			std::array<SpirvReflection, N> out;
-			for (std::size_t i = 0; i < N; ++i)
-				if (!out[i].Parse(a_modules[i]))
-					throw std::runtime_error("not SPIR-V");
-			return out;
-		}
-
 		/** @brief A depth pipeline and one colour pipeline per colour program. */
 		static org::services::PipelinePayload BuildDrawFamily(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::DrawProgram* a_program,
 			std::uint8_t a_colours, bool a_visibility, TargetFormats a_targets, rhi::BlendState a_blend, bool a_frontCCW, std::string_view a_label);
@@ -1252,7 +1230,7 @@ namespace SceneRenderer
 		/** @brief The pipelines of a key drawn as foliage IDs. Throws on failure. */
 		static void BuildFoliage(rhi::Device a_device, const ShaderPrograms::Program& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built);
 		/** @brief a_colour in the Z-prepass layout with the pulled stages, for plain draws. Throws on failure. */
-		static void BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, std::span<const std::byte> a_vertex, std::span<const std::byte> a_pixel,
+		static void BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const StageBinary& a_vertex, const StageBinary& a_pixel,
 			const PipelineDesc& a_colour, std::string_view a_name, Built& a_built, rhi::PipelinePtr Built::* a_into = &Built::pulledColour);
 
 		static org::services::PipelinePayload Build(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key,

@@ -216,14 +216,12 @@ namespace SceneRenderer
 		const bool second = a_colours == 2;
 		if (second != !a_program->vertex2.empty() || second != !a_program->pixel2.empty())
 			throw std::runtime_error(fmt::format("its program's second colour stages do not match its {} colour programs", a_colours));
-		auto stages = Parse<4>({ a_program->vertex, a_program->pixel, a_program->depthVertex, a_program->depthPixel });
-		for (std::size_t i = 0; i < stages.size(); ++i)
-			CheckPulledBindings(stages[i], i % 2 == 1);
-		if (second) {
-			const auto stages2 = Parse<2>({ a_program->vertex2, a_program->pixel2 });
-			CheckPulledBindings(stages2[0], false);
-			CheckPulledBindings(stages2[1], true);
-		}
+		for (const auto* stage : { &a_program->vertex, &a_program->depthVertex, &a_program->vertex2 })
+			if (!stage->empty())
+				CheckPulledBindings(stage->Reflection(), false);
+		for (const auto* stage : { &a_program->pixel, &a_program->depthPixel, &a_program->pixel2 })
+			if (!stage->empty())
+				CheckPulledBindings(stage->Reflection(), true);
 		struct Made
 		{
 			std::span<const std::byte> vertex;

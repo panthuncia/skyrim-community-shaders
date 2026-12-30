@@ -520,12 +520,11 @@ namespace SceneRenderer
 		++l.setSerial;
 	}
 
-	void DrawPipelines::Impl::BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, std::span<const std::byte> a_vertex,
-		std::span<const std::byte> a_pixel, const PipelineDesc& a_colour, std::string_view a_name, Built& a_built, rhi::PipelinePtr Built::* a_into)
+	void DrawPipelines::Impl::BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const StageBinary& a_vertex,
+		const StageBinary& a_pixel, const PipelineDesc& a_colour, std::string_view a_name, Built& a_built, rhi::PipelinePtr Built::* a_into)
 	{
-		auto [vertex, pixel] = Parse<2>({ a_vertex, a_pixel });
-		CheckPulledBindings(vertex, false);
-		CheckPulledBindings(pixel, true, true);
+		CheckPulledBindings(a_vertex.Reflection(), false);
+		CheckPulledBindings(a_pixel.Reflection(), true, true);
 		PipelineDesc plain(a_zLayout, a_vertex, a_pixel, DXGI_FORMAT_UNKNOWN);
 		plain.depthFormat = a_colour.depthFormat;
 		plain.raster = a_colour.raster;
@@ -543,7 +542,7 @@ namespace SceneRenderer
 		// BuildDeferred builds these (TryRequestDeferred).
 		if (Extensions::FamilyRules(a_key.rasterFlags).deferredRanges)
 			throw std::runtime_error(fmt::format("{} key: a deferred range key reached the forward and decal build", a_keyName));
-		auto [vertex, pixel] = Parse<2>({ a_program->vertex, a_program->pixel });
+		const auto &vertex = a_program->vertex.Reflection(), &pixel = a_program->pixel.Reflection();
 		const std::uint32_t decalGroup = RasterDecalGroup(a_key.rasterFlags);
 		if (!a_state.valid || (!RasterForward(a_key.rasterFlags) && decalGroup != 1 && decalGroup != 2))
 			throw std::runtime_error(fmt::format("an {} key without the forward or a decal group's state", a_keyName));
@@ -559,9 +558,9 @@ namespace SceneRenderer
 		CheckConstantPlaces({ &vertex }, false, a_key);
 		CheckConstantPlaces({ &pixel }, true, a_key);
 		built->reflection = std::move(reflection);
-		built->zKey.vertex = ModuleHash(a_program->vertex) ^ a_slot.zSalt;  // never shared with a Lighting pipeline
+		built->zKey.vertex = a_program->vertex.Hash() ^ a_slot.zSalt;  // never shared with a Lighting pipeline
 		built->zKey.vertexBytes = static_cast<std::uint32_t>(a_program->vertex.size());
-		built->zKey.pixel = ModuleHash(a_program->pixel);
+		built->zKey.pixel = a_program->pixel.Hash();
 		built->zKey.pixelBytes = static_cast<std::uint32_t>(a_program->pixel.size());
 		const bool test = (a_key.rasterFlags & kRasterForwardDepthTest) != 0, write = (a_key.rasterFlags & kRasterForwardDepthWrite) != 0;
 		for (std::uint32_t variant = 0; variant < kVariantCount; ++variant) {
@@ -677,11 +676,10 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::BuildFoliage(rhi::Device a_device, const ShaderPrograms::Program& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built)
 	{
 		const auto& impl = *DrawPipelines::Get().impl;
-		auto [idVertex, idPixel, pose, light] = Parse<4>({ a_program.foliageIdVertex, a_program.foliageIdPixel, a_program.foliagePose, a_program.foliageLight });
-		CheckPulledBindings(idVertex, false);
-		CheckPulledBindings(idPixel, true);
-		CheckPulledBindings(pose, false);
-		CheckPulledBindings(light, true);
+		CheckPulledBindings(a_program.foliageIdVertex.Reflection(), false);
+		CheckPulledBindings(a_program.foliageIdPixel.Reflection(), true);
+		CheckPulledBindings(a_program.foliagePose.Reflection(), false);
+		CheckPulledBindings(a_program.foliageLight.Reflection(), true);
 		std::span<const std::byte> idPixelStage = a_program.foliageIdPixel;
 		std::vector<std::uint32_t> perVertex;
 		if (!::RenderGraph::Backend::IsD3D12()) {
@@ -710,7 +708,7 @@ namespace SceneRenderer
 		};
 		compute(a_program.foliagePose, impl.foliagePoseLayout, a_built.foliagePose, "pose");
 		compute(a_program.foliageLight, impl.foliageLightLayout, a_built.foliageLight, "lighting");
-		a_built.zKey.foliage = ModuleHash(a_program.foliageIdVertex) ^ std::rotl(ModuleHash(a_program.foliageIdPixel), 1);
+		a_built.zKey.foliage = a_program.foliageIdVertex.Hash() ^ std::rotl(a_program.foliageIdPixel.Hash(), 1);
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::Build(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key,
@@ -720,21 +718,15 @@ namespace SceneRenderer
 			return BuildForwardOrDecal(ProgramFamilySlotOf(family), Extensions::ProgramFamilyOf(family).keyName, a_device, a_layout, a_zLayout, a_key, a_program, a_targets, a_state,
 				a_frontCCW);
 		DCLF_ZONE("CS.DCLF.Pipelines.BuildMain");
-		auto [vertex, pixel, depthPixel, pulledVertex, pulledDepthPixel] = [&] {
-			DCLF_ZONE("CS.DCLF.Pipelines.BuildMain.Parse");
-			return Parse<5>({ a_program->vertex, a_program->pixel, a_program->depthPixel, a_program->pulledVertex, a_program->pulledDepthPixel });
-		}();
-		{
-			DCLF_ZONE("CS.DCLF.Pipelines.BuildMain.Check");
-			CheckBindings(vertex, false);
-			CheckBindings(pixel, true);
-			CheckBindings(depthPixel, true);
-			CheckPulledBindings(pulledVertex, false);
-			CheckPulledBindings(pulledDepthPixel, true);
-		}
+		const auto &vertex = a_program->vertex.Reflection(), &pixel = a_program->pixel.Reflection(), &depthPixel = a_program->depthPixel.Reflection();
+		CheckBindings(vertex, false);
+		CheckBindings(pixel, true);
+		CheckBindings(depthPixel, true);
+		CheckPulledBindings(a_program->pulledVertex.Reflection(), false);
+		CheckPulledBindings(a_program->pulledDepthPixel.Reflection(), true);
 		CheckVertexAttributes(a_program->vertexAttributes, a_key.vertexLayout);
 		auto built = std::make_shared<Built>();
-		const bool pulledPixel = DefersDepth(a_program->pulledDepthPixel);
+		const bool pulledPixel = a_program->pulledDepthPixel.DefersDepth();
 		auto reflection = std::make_shared<PipelineReflection>();
 		AddUsage(vertex, false, reflection->usage[kColorVariant]);
 		AddUsage(pixel, true, reflection->usage[kColorVariant]);
@@ -806,11 +798,11 @@ namespace SceneRenderer
 			// texture indices (ShaderStageSpec::depthTex).
 			const auto& zVertex = pulledPixel ? a_program->pulledDepthTexVertex : (!a_program->pulledDepthVertex.empty() ? a_program->pulledDepthVertex : a_program->pulledVertex);
 			if (&zVertex != &a_program->pulledVertex)
-				CheckPulledBindings(Parse<1>({ zVertex })[0], false);
+				CheckPulledBindings(zVertex.Reflection(), false);
 			auto& zKey = built->zKey;
-			zKey.vertex = ModuleHash(zVertex);
+			zKey.vertex = zVertex.Hash();
 			zKey.vertexBytes = static_cast<std::uint32_t>(zVertex.size());
-			zKey.pixel = pulledPixel ? ModuleHash(a_program->pulledDepthPixel) : 0;
+			zKey.pixel = pulledPixel ? a_program->pulledDepthPixel.Hash() : 0;
 			zKey.pixelBytes = pulledPixel ? static_cast<std::uint32_t>(a_program->pulledDepthPixel.size()) : 0;
 			zKey.cull = static_cast<std::uint32_t>(raster.cull);
 			zKey.depthWrite = depth.depthWrite ? 1u : 0u;
@@ -1034,15 +1026,12 @@ namespace SceneRenderer
 		auto built = std::make_shared<Built>();
 		auto reflection = std::make_shared<PipelineReflection>();
 		built->reflection = reflection;
+		CheckConstantPlaces({ &own.vertex.Reflection() }, false, a_key);
+		CheckConstantPlaces({ &own.pixel.Reflection() }, true, a_key);
 		// A Z key that no bucket ever takes.
-		{
-			auto [vertex, pixel] = Parse<2>({ own.vertex, own.pixel });
-			CheckConstantPlaces({ &vertex }, false, a_key);
-			CheckConstantPlaces({ &pixel }, true, a_key);
-		}
-		built->zKey.vertex = ModuleHash(own.vertex) ^ a_slot.zSalt;
+		built->zKey.vertex = own.vertex.Hash() ^ a_slot.zSalt;
 		built->zKey.vertexBytes = static_cast<std::uint32_t>(own.vertex.size());
-		built->zKey.pixel = ModuleHash(own.pixel);
+		built->zKey.pixel = own.pixel.Hash();
 		built->zKey.pixelBytes = static_cast<std::uint32_t>(own.pixel.size());
 		built->deferredStencil = Extensions::DeferredDrawsOf(a_key).stencilRef;
 		for (std::uint32_t r = 0; r < Api::kDeferredRanges; ++r) {
@@ -1051,10 +1040,10 @@ namespace SceneRenderer
 				continue;
 			const auto& name = Extensions::DeferredRanges()[r].name;
 			const auto create = [&](const ShaderPrograms::Program& a_from, rhi::PipelinePtr& a_into, std::string_view a_use) {
-				auto [vertex, pixel, pulledVertex, pulledPixel] = Parse<4>({ a_from.vertex, a_from.pixel, a_from.pulledVertex, a_from.pulledPixel });
+				const auto &vertex = a_from.vertex.Reflection(), &pixel = a_from.pixel.Reflection(), &pulledPixel = a_from.pulledPixel.Reflection();
 				CheckBindings(vertex, false);
 				CheckBindings(pixel, true);
-				CheckPulledBindings(pulledVertex, false);
+				CheckPulledBindings(a_from.pulledVertex.Reflection(), false);
 				CheckPulledBindings(pulledPixel, true);
 				CheckVertexAttributes(a_from.vertexAttributes, a_key.vertexLayout);
 				// The unpulled stages bind the registers the pulled ones read, so the commit resolves them for both.

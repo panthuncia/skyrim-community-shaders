@@ -189,9 +189,8 @@ namespace SceneRenderer
 	org::services::PipelinePayload DrawPipelines::Impl::BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
 		const ShaderPrograms::ShadowProgram* a_program, ShadowRasterState a_state)
 	{
-		auto [vertex, pixel] = Parse<2>({ a_program->vertex, a_program->pixel });
-		CheckBindings(vertex, false);
-		CheckBindings(pixel, true);
+		CheckBindings(a_program->vertex.Reflection(), false);
+		CheckBindings(a_program->pixel.Reflection(), true);
 		auto built = std::make_shared<Built>();
 		// The vertex stage pulls its attributes.
 		PipelineDesc desc(a_layout, a_program->vertex, a_program->pixel, a_state.depthFormat);
@@ -206,7 +205,7 @@ namespace SceneRenderer
 		desc.depth.ds.depthWrite = true;
 		desc.depth.ds.depthFunc = rhi::CompareOp::Less;
 		desc.Create(a_device, built->pipelines[kColorVariant], "shadow");
-		built->discards = DefersDepth(a_program->pixel);
+		built->discards = a_program->pixel.DefersDepth();
 		return built;
 	}
 

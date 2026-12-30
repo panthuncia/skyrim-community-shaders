@@ -184,9 +184,8 @@ namespace SceneRenderer
 	org::services::PipelinePayload DrawPipelines::Impl::BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderPrograms::ShadowProgram* a_program,
 		DXGI_FORMAT a_format, DXGI_FORMAT a_depthFormat, std::uint8_t a_writeMask, bool a_frontCCW, bool a_lines)
 	{
-		auto stages = Parse<2>({ a_program->vertex, a_program->pixel });
-		CheckBindings(stages[0], false);
-		CheckBindings(stages[1], true);
+		CheckBindings(a_program->vertex.Reflection(), false);
+		CheckBindings(a_program->pixel.Reflection(), true);
 		auto built = std::make_shared<rhi::PipelinePtr>();
 		PipelineDesc desc(a_layout, a_program->vertex, a_program->pixel, a_depthFormat);
 		desc.raster.rs.cull = rhi::CullMode::None;
@@ -205,9 +204,8 @@ namespace SceneRenderer
 	org::services::PipelinePayload DrawPipelines::Impl::BuildForward(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::ForwardProgram* a_program,
 		ForwardTargets a_targets, rhi::CullMode a_cull, bool a_frontCCW, bool a_lines)
 	{
-		auto stages = Parse<2>({ a_program->vertex, a_program->pixel });
-		CheckPulledBindings(stages[0], false);
-		CheckPulledBindings(stages[1], true, true);
+		CheckPulledBindings(a_program->vertex.Reflection(), false);
+		CheckPulledBindings(a_program->pixel.Reflection(), true, true);
 		auto built = std::make_shared<rhi::PipelinePtr>();
 		PipelineDesc desc(a_zLayout, a_program->vertex, a_program->pixel, a_targets.depth);
 		desc.raster.rs.cull = a_cull;

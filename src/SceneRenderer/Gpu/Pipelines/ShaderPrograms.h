@@ -77,6 +77,7 @@ namespace SceneRenderer
 	using ProgramDescriptorsHash = BytesHash<ProgramDescriptors>;
 
 	class StageModule;
+	struct SpirvReflection;
 
 	/**
 	 * @brief A compiled stage's binary (SPIR-V or DXIL), as programs hold it: its size and where its bytes are. Most stages wait long for
@@ -105,6 +106,16 @@ namespace SceneRenderer
 		std::span<const std::byte> Bytes() const;
 		operator std::span<const std::byte>() const { return Bytes(); }
 		const std::byte* data() const { return Bytes().data(); }
+
+		/** @brief The module's hash. The stage is not empty. */
+		std::uint64_t Hash() const;
+		/**
+		 * @brief What the module declares: its bindings, its outputs and the rows' block members. Read from the bytes by the first build that asks,
+		 * so only a ForBuild copy can ask. Throws when it can't be read.
+		 */
+		const SpirvReflection& Reflection() const;
+		/** @brief Whether the pixel stage discards, or writes depth, sample mask or memory. For a ForBuild copy. */
+		bool DefersDepth() const;
 
 	private:
 		std::shared_ptr<const StageModule> module;
