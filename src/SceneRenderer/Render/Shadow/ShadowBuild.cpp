@@ -195,9 +195,8 @@ namespace SceneRenderer::Draws
 				if (fresh) {
 					std::uint32_t slot;
 					if (!k.freeSlots.empty()) {
-						std::pop_heap(k.freeSlots.begin(), k.freeSlots.end(), std::greater<>());
-						slot = k.freeSlots.back();
-						k.freeSlots.pop_back();
+						slot = *k.freeSlots.begin();
+						k.freeSlots.erase(k.freeSlots.begin());
 					} else {
 						slot = k.AddSlot();
 					}
@@ -225,8 +224,7 @@ namespace SceneRenderer::Draws
 					}
 					if (slot < k.transformWatchBuild.size())
 						k.transformWatchBuild[slot] = 0;
-					k.freeSlots.push_back(slot);
-					std::push_heap(k.freeSlots.begin(), k.freeSlots.end(), std::greater<>());
+					k.freeSlots.insert(slot);
 				}
 				k.objectRecord[o] = ShadowKept::kNoRecord;
 				k.objectMaterial[o] = nullptr;

@@ -246,7 +246,6 @@ namespace SceneRenderer::Draws
 			void RegionSetDraws(std::uint32_t i, std::uint16_t a_draws);
 			void RegionRemove(std::uint32_t o);
 			/** @brief The caller has merged its main part already. */
-			void RegionWrite(std::uint32_t i, const DrawInput& a_entry);
 			/** @brief A decal's zero-count input, which names no row past the scene's buffers. */
 			DrawInput DecalBlank(std::uint32_t o) const;
 			void RegionUpsert(std::uint32_t o);
@@ -966,17 +965,6 @@ namespace SceneRenderer::Draws
 			o < tables.drawnRanges.size() ? tables.drawnRanges[o] : 0u };
 	}
 
-	void MainBuild::RegionWrite(std::uint32_t i, const DrawInput& a_entry)
-	{
-		auto& r = region;
-		if (org::async::keptStorageOptions.reuseStorage)
-			r.inputs.Set(i, a_entry);
-		else {
-			r.inputs.Mutable()[i] = a_entry;
-			r.inputs.Mark(i);
-		}
-	}
-
 	void MainBuild::RegionRemove(std::uint32_t o)
 	{
 		auto& r = region;
@@ -995,7 +983,7 @@ namespace SceneRenderer::Draws
 			r.sideOf[i] = kSideShadow;
 			DrawInput entry = r.inputs.Get()[i];
 			ClearMainPart(entry);
-			RegionWrite(i, entry);
+			r.inputs.Set(i, entry);
 			return;
 		}
 		r.RemoveEntry(o);
@@ -1032,7 +1020,7 @@ namespace SceneRenderer::Draws
 		RegionSetDraws(i, RegionEntry(o, fresh));
 		DrawInput entry = r.inputs.Get()[i];
 		SetMainPart(entry, fresh);
-		RegionWrite(i, entry);
+		r.inputs.Set(i, entry);
 		r.touched.push_back(o);
 	}
 
@@ -1595,7 +1583,7 @@ namespace SceneRenderer::Draws
 		} else {
 			// Slot order, so the rows taken don't depend on chunk order.
 			static std::vector<std::uint32_t> slots;  // the builds run one at a time (the snapshot builder's)
-			slots.assign(dirty.slots.begin(), dirty.slots.end());
+			slots.assign(dirty.list.begin(), dirty.list.end());
 			std::sort(slots.begin(), slots.end());
 			for (const std::uint32_t m : slots)
 				assign(m);
@@ -1625,7 +1613,7 @@ namespace SceneRenderer::Draws
 				dirty.Mark(m);
 		}
 		dirty.cursor.Advance(tables.materialLog);
-		Extensions::BuildPayloadProducts({ rows, tables, dirty.slots, dirty.every, nullptr, in.tablesGeneration }, rows.products, body.products);
+		Extensions::BuildPayloadProducts({ rows, tables, dirty.list, dirty.every, nullptr, in.tablesGeneration }, rows.products, body.products);
 		rows.products = body.products;
 		dirty.Clear();
 		TracyCZoneEnd(textureListZone);

@@ -12,7 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -74,7 +74,7 @@ namespace SceneRenderer::Draws
 		{
 			std::vector<std::uint32_t> slotOf;  // per animated row: its material slot, ~0u free
 			std::vector<std::uint32_t> rowOf;   // per material slot: its animated row, ~0u none
-			std::vector<std::uint32_t> free;    // a min-heap of the free rows, stale entries skipped as taken
+			std::set<std::uint32_t> free;       // below slotOf's end, reused lowest first so the rows stay dense
 
 			static bool Animated(const MaterialState& a_state)
 			{
@@ -87,17 +87,12 @@ namespace SceneRenderer::Draws
 			{
 				if (const std::uint32_t held = RowOf(a_slot); held != ~0u)
 					return held;
-				std::uint32_t row = ~0u;
-				while (!free.empty() && row == ~0u) {
-					std::pop_heap(free.begin(), free.end(), std::greater<>{});
-					const std::uint32_t candidate = free.back();
-					free.pop_back();
-					if (candidate < slotOf.size() && slotOf[candidate] == ~0u)
-						row = candidate;
-				}
-				if (row == ~0u) {
-					row = static_cast<std::uint32_t>(slotOf.size());
+				std::uint32_t row = static_cast<std::uint32_t>(slotOf.size());
+				if (free.empty()) {
 					slotOf.push_back(~0u);
+				} else {
+					row = *free.begin();
+					free.erase(free.begin());
 				}
 				slotOf[row] = a_slot;
 				if (rowOf.size() <= a_slot)
@@ -112,12 +107,10 @@ namespace SceneRenderer::Draws
 					return;
 				rowOf[a_slot] = ~0u;
 				slotOf[row] = ~0u;
-				if (row + 1 == slotOf.size()) {
-					while (!slotOf.empty() && slotOf.back() == ~0u)
-						slotOf.pop_back();
-				} else {
-					free.push_back(row);
-					std::push_heap(free.begin(), free.end(), std::greater<>{});
+				free.insert(row);
+				while (!slotOf.empty() && slotOf.back() == ~0u) {
+					slotOf.pop_back();
+					free.erase(static_cast<std::uint32_t>(slotOf.size()));
 				}
 			}
 			void Clear()
@@ -145,22 +138,14 @@ namespace SceneRenderer::Draws
 		};
 		std::vector<TablesHashOf> tablesHashes;
 		/** @brief Material slots whose payload products may have moved since the last build. Builder thread only. */
-		struct ProductDirty
+		struct ProductDirty : MarkedList
 		{
-			std::vector<std::uint32_t> slots;  // unique, in marking order
-			std::vector<std::uint8_t> marked;  // per material slot: in slots
 			bool every = true;
 			LogCursor cursor;  // the tables' material log
 			void Mark(std::uint32_t a_slot)
 			{
-				if (every)
-					return;
-				if (marked.size() <= a_slot)
-					marked.resize(std::size_t(a_slot) + 1, 0);
-				if (!marked[a_slot]) {
-					marked[a_slot] = 1;
-					slots.push_back(a_slot);
-				}
+				if (!every)
+					Add(a_slot);
 			}
 			void MarkEvery()
 			{
@@ -169,9 +154,7 @@ namespace SceneRenderer::Draws
 			}
 			void Clear()
 			{
-				for (const std::uint32_t slot : slots)
-					marked[slot] = 0;
-				slots.clear();
+				MarkedList::Clear();
 				every = false;
 			}
 		} productDirty;
