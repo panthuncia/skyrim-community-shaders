@@ -226,6 +226,7 @@ namespace SceneRenderer
 		next->layout = rv.layout;
 		next->builds = producer.inputs.dclfBuilds;
 		next->frameVersions = producer.inputs.frameVersionsSerial;
+		next->poolRows = producer.inputs.poolRows;
 		if (rv.made)
 			next->shapes = rv.made->shapes;
 		// A recording belongs to its versions and its graph build, so with new ones every epoch records again. No older recording is looked

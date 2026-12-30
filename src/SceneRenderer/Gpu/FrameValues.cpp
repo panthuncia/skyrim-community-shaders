@@ -525,6 +525,8 @@ namespace SceneRenderer
 
 	std::uint64_t FrameValues::SettledSample() const { return impl->settledSample.load(std::memory_order_acquire); }
 
+	void FrameValues::NoteFieldsWaiting(std::uint64_t a_values) { impl->fieldsWaiting.fetch_add(a_values, std::memory_order_relaxed); }
+
 	void FrameValues::LeaveWorld()
 	{
 		auto& s = *impl;

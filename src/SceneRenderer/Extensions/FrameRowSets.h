@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace SceneRenderer
@@ -122,4 +123,8 @@ namespace SceneRenderer::Extensions
 	std::uint32_t FrameRowSetIndex(Api::FrameRowSetId a_pool);
 	// Render thread. By registration, 0 without a postRows.
 	void PostFrameRowSetRows(std::vector<std::uint32_t>& a_out);
+	// Render thread. The posted rows that the adopted scene's buffers were sized from.
+	void AdoptFrameRowSetRows(std::span<const std::uint32_t> a_rows);
+	// Any thread. The last adopted scene's posted rows of a_pool. While postRows never falls, every scene adopted later holds them too.
+	std::uint32_t FrameRowSetRoom(Api::FrameRowSetId a_pool);
 }

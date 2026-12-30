@@ -1,4 +1,5 @@
 #include "SceneRenderer/Extensions/ShadingFields.h"
+#include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Runtime/KeptState.h"
@@ -82,19 +83,24 @@ namespace SceneRenderer::Extensions
 		for (const auto& item : a_view.ShadingChanges())
 			changedObjects.push_back(item.slot);
 		const std::uint64_t sample = FrameValues::Get().NextSample(), settled = FrameValues::Get().SettledSample();
+		std::uint64_t waiting = 0;
 		for (const auto& entry : ShadingFields()) {
 			DCLF_ZONE("CS.DCLF.ShadingField");
 			ZoneText(entry.name.data(), entry.name.size());
 			const StallProbe::SlowScope slow(entry.name.data(), nullptr, 1000);
-			Api::ShadingFieldCapture capture{ entry.field, geometry, values, changedObjects, freedObjects, sample, settled };
+			Api::ShadingFieldCapture capture{ entry.field, geometry, values, changedObjects, freedObjects, sample, settled,
+				entry.rowsOf ? FrameRowSetRoom(entry.rowsOf) : 0u };
 			// Zero first, so a slot that left and rejoined takes its new owner's value from the capture.
 			if (entry.members != Api::EntryClass::None)
 				for (const auto slot : members[static_cast<std::size_t>(entry.members)].left)
 					capture.Put(slot, {});
 			entry.capture(capture);
+			waiting += capture.waiting;
 		}
 		for (auto& mine : members)
 			mine.left.clear();
+		if (waiting)
+			FrameValues::Get().NoteFieldsWaiting(waiting);
 		return values;
 	}
 }

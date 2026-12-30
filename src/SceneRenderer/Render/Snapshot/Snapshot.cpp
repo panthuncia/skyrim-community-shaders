@@ -7,6 +7,7 @@
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/TapErrors.h"
 #include "SceneRenderer/Api/VertexStreams.h"
+#include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Gpu/FrameValueStaging.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
@@ -47,6 +48,8 @@ namespace SceneRenderer
 		if (const auto& main = s.AheadMain(); main && main->scene) {
 			DCLF_ZONE("CS.DCLF.Ahead.PostFit");
 			s.PostFit();
+			if (const auto& scene = s.adoptedSnapshot; scene && scene->revision)
+				Extensions::AdoptFrameRowSetRows(scene->revision->poolRows);
 		}
 		// Every frame, since the lookup inputs posted just before and the changes made while the snapshot was copied wake no pass themselves.
 		WakeScenePass(SceneWake::FrameInput);

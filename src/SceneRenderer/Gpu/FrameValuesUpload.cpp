@@ -140,12 +140,10 @@ namespace SceneRenderer
 			if (a_job.latePlan)
 				BuildLateRows(a_job);
 			EndStep(Step::Late);
-			ReleaseFields(a_job);
 			// Before the rows are sent: what waits for this goes on meanwhile, and the GPU waits for them anyway.
 			FollowChanges(a_job);
 			Upload(a_job);
-			if (heldFields.empty())
-				settledSample.store(drawn.applied, std::memory_order_release);
+			settledSample.store(drawn.applied, std::memory_order_release);
 			EndStep(Step::Write);
 			uploadUs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 		} catch (const std::exception& e) {
@@ -352,35 +350,6 @@ namespace SceneRenderer
 		lateDirtyPalettes.clear();
 	}
 
-	void FrameValues::Impl::ReleaseFields(const Job& a_job)
-	{
-		std::erase_if(heldFields, [&](const auto& a_entry) {
-			const auto& held = a_entry.second;
-			const std::size_t b = kFrameValueBuffers + held.pool;
-			if (b >= a_job.targets.size() || held.row >= a_job.targets[b].units)
-				return false;
-			// The version holds the row now, so the value goes out, again if an earlier upload sent the held bytes.
-			if (const std::uint64_t slot = a_entry.first / Extensions::kShadingRowFields; held.sent && slot < drawn.shading.Size())
-				drawn.shading.Mark(static_cast<std::size_t>(slot));
-			return true;
-		});
-	}
-
-	void FrameValues::Impl::HoldFields(const Job& a_job, std::vector<org::StreamingUploadRange>& a_overrides)
-	{
-		const std::uint64_t shadingUnits = a_job.targets[static_cast<std::size_t>(FrameValueBuffer::Shading)].units;
-		for (auto& [key, held] : heldFields) {
-			const std::uint64_t slot = key / Extensions::kShadingRowFields;
-			++fieldsHeld;
-			const auto& range = kShadingFieldRanges[key % Extensions::kShadingRowFields];
-			if (slot < drawn.shading.Size() && slot < shadingUnits) {
-				a_overrides.push_back({ held.previous.data(), range.bytes, static_cast<std::size_t>(slot) * sizeof(BindlessShading) + range.offset });
-				held.sent = true;
-			}
-		}
-		std::ranges::sort(a_overrides, {}, &org::StreamingUploadRange::dstOffset);
-	}
-
 	void FrameValues::Impl::Upload(const Job& a_job)
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.Upload");
@@ -433,14 +402,12 @@ namespace SceneRenderer
 		}
 		{
 			DCLF_ZONE("CS.DCLF.FrameValues.Send.shading");
-			overrides.clear();
-			HoldFields(a_job, overrides);
 			auto owners = std::make_shared<ResourceOwners>();
 			owners->reserve(fieldOwners.size());
 			for (const auto& [key, owner] : fieldOwners)
 				owners->push_back(owner);
 			a_job.fieldResources->push_back(owners);
-			Gather(a_job, FrameValueBuffer::Shading, drawn.shading, overrides);
+			Gather(a_job, FrameValueBuffer::Shading, drawn.shading);
 			pendingOwners = std::move(owners);
 		}
 		// Tracy zone names are static.

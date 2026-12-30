@@ -117,6 +117,8 @@ namespace SceneRenderer
 		std::uint64_t NextSample() const;
 		/** @brief Any thread. A sampling job whose shading values, or later ones, every later upload sends whole. */
 		std::uint64_t SettledSample() const;
+		/** @brief Any thread. a_values shading field values wait for a row of their row set. */
+		void NoteFieldsWaiting(std::uint64_t a_values);
 		/**
 		 * @brief Game half, when the world ends. Lets go of everything that holds the world's objects, since the main menu kicks no job whose
 		 * plan would replace them. The kept set is cleared in a turn of the chain.
@@ -228,8 +230,8 @@ namespace SceneRenderer
 			// Rows and blocks a repeated render drew still, still blocks dropped because theirs was retired or reshaped, uploads that sent a later
 			// ticket's rows, and uploads that held them back. From here on, counts of rows and blocks are sums over uploads.
 			T stillRows{ 0 }, stillBlocks{ 0 }, staleBlocks{ 0 }, aheadUploads{ 0 }, heldBack{ 0 };
-			// Field values that waited for a row set's row, and rows past their buffer's version.
-			T fieldsHeld{ 0 }, rowsPastVersion{ 0 };
+			// Field values that waited for a row set's row, summed over the captures, and rows past their buffer's version.
+			T fieldsWaiting{ 0 }, rowsPastVersion{ 0 };
 			// The presentation blend. Breaks drew a newest sample unblended.
 			T blendRows{ 0 }, blendBlocks{ 0 }, blendMade{ 0 }, blendBreaks{ 0 }, blendUs{ 0 };
 			// The rows under billboards.

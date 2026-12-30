@@ -56,8 +56,8 @@ namespace SceneRenderer::Api
 	 * - members: None means the capture tracks geometry itself and clears its own retired slots.
 	 * - membership: the game half, once per publication with changes, in publication order.
 	 * - capture: the game half. A value stays until the next put, or until the slot leaves the class.
-	 * - rowsOf: the row set whose row the value names, as a uint in float rowWord. The GPU does not check that row, so the slot keeps its
-	 *   earlier value until the frame's version of the row set holds it.
+	 * - rowsOf: the row set whose row the value names. The GPU does not check that row, so the capture gives rows out through NamedRows,
+	 *   and the row set posts their demand.
 	 */
 	struct ShadingFieldContribution
 	{
@@ -67,6 +67,5 @@ namespace SceneRenderer::Api
 		void (*membership)(const ShadingFieldMembership& a_membership) = nullptr;
 		void (*capture)(ShadingFieldCapture& a_capture) = nullptr;
 		FrameRowSetId rowsOf;
-		std::uint32_t rowWord = 0;
 	};
 }

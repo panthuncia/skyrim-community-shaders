@@ -237,6 +237,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const MainLayout> layout;
 		SegmentBuilds builds{};           // RevisionInputs::dclfBuilds
 		std::uint64_t frameVersions = 0;  // RevisionInputs::frameVersionsSerial
+		std::vector<std::uint32_t> poolRows;  // RevisionInputs::poolRows, which its versions were sized from
 		// By epoch. One that shares a shape holds its source's.
 		std::array<EpochShape, kMaxEpochs> shapes;
 		std::array<std::shared_ptr<const RevisionRecordings>, kMaxEpochs> recordings;  // null for an epoch that records nothing

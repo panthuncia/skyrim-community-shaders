@@ -121,13 +121,6 @@ namespace SceneRenderer
 			{ offsetof(BindlessShading, waterMaterial), sizeof(BindlessShading::waterMaterial) },
 		} };
 
-		inline const Api::ShadingFieldContribution* FieldEntryOf(Api::ShadingRowField a_field)
-		{
-			for (const auto& entry : Extensions::ShadingFields())
-				if (entry.field == a_field)
-					return &entry;
-			return nullptr;
-		}
 		static_assert(sizeof(BindlessShading::skinPerGeometry) <= sizeof(ShadingFieldValue::value));
 	}
 
@@ -225,16 +218,6 @@ namespace SceneRenderer
 		// Producer-owned, for the CPU rows.
 		std::unordered_map<std::uint64_t, std::shared_ptr<const void>> fieldOwners;
 		std::vector<ShadingFieldValue> pendingFieldValues;
-		// Chain. Field values that name a pool row (ShadingFieldContribution::rowsOf), by slot * kShadingRowFields + field, held until the
-		// frame's version of the row set holds the row. Meanwhile the upload sends the earlier bytes (HoldFields).
-		struct HeldField
-		{
-			std::uint32_t pool = 0, row = 0;
-			std::array<float, Api::kShadingFieldValueFloats> previous{};
-			bool sent = false;  // an upload sent previous, so the value must go out again
-		};
-		std::unordered_map<std::uint64_t, HeldField> heldFields;
-
 		std::unique_ptr<Registered[]> registered;
 		std::size_t registeredCount = 0;
 		// Render thread: each pool's descriptor this frame.
@@ -729,7 +712,7 @@ namespace SceneRenderer
 		std::shared_ptr<org::VersionedBuffer> frameWaitBuffer;
 		std::once_flag frameWaitBufferMade;
 		std::atomic<std::uint64_t> sampledSeq{ 0 };
-		// The newest sampling job applied by an upload that held no field back. Uploads never go back to an older ticket's rows.
+		// The newest sampling job an upload applied. Uploads never go back to an older ticket's rows.
 		std::atomic<std::uint64_t> settledSample{ 0 };
 		void NoteSampleDone(std::uint64_t a_seq) { sampledSeq.store(a_seq, std::memory_order_release); }
 
@@ -1002,10 +985,6 @@ namespace SceneRenderer
 		void Upload(const Job& a_job);
 		/** @brief Every buffer's pieces for the scatter, in send order. */
 		void GatherAll(const Job& a_job);
-		/** @brief Lets go the held fields whose pool rows this upload's versions hold. Before FollowChanges, which reports the rows it marks. */
-		void ReleaseFields(const Job& a_job);
-		/** @brief Overrides the held fields whose rows the job's versions lack. Drawn builds open. */
-		void HoldFields(const Job& a_job, std::vector<org::StreamingUploadRange>& a_overrides);
 		/** @brief Gather for a registered row set, through its emit. */
 		void GatherPool(const Job& a_job, std::size_t a_pool, std::uint64_t a_contentEpoch, const void* a_view, Api::FrameRowSetProducer::EmitRowsFn a_emit);
 		/** @brief The oldest content the version holds, or nullopt when it is written whole next. */
