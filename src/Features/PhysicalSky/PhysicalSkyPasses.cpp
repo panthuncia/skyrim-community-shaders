@@ -98,8 +98,8 @@ namespace
 	/** @brief What the last Prepass found for the AP shadow. The Prepass client's key resolves the shadow map. */
 	struct ShadowSeen
 	{
-		ShadowInputs inputs;                     // without the shadow map
-		std::optional<std::uint32_t> shadowMap;  // its depth target
+		ShadowInputs inputs;     // without the shadow map
+		bool shadowMap = false;  // the sun's cascades are drawn
 
 		bool operator==(const ShadowSeen&) const = default;
 
@@ -107,7 +107,7 @@ namespace
 		{
 			auto resolved = inputs;
 			if (shadowMap)
-				resolved.shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(*shadowMap));
+				resolved.shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM));
 			return resolved;
 		}
 	};
@@ -545,7 +545,7 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 	auto& inputs = seen.inputs;
 	ShadowLatch latch{};
 	if (!globals::state->isMapMenuOpen) {
-		const auto shadow = Deferred::LatchDirectionalShadow();
+		const auto& shadow = Deferred::Sun();
 		latch.light = shadow.light;
 		latch.lightCount = shadow.lit ? 1u : 0u;
 		seen.shadowMap = shadow.map;

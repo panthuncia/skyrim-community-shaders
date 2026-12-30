@@ -360,7 +360,7 @@ namespace
 	{
 		PhysicalSkyPasses::ShadowLatch light{};
 		if (!globals::state->isMapMenuOpen) {
-			const auto shadow = Deferred::LatchDirectionalShadow();
+			const auto& shadow = Deferred::Sun();
 			light.light = shadow.light;
 			light.lightCount = shadow.lit ? 1u : 0u;
 			seen.shadowMap = shadow.map;

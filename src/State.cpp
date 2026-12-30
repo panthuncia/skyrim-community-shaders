@@ -110,11 +110,11 @@ void State::UpdateSkyShaderPermutation(std::uint32_t a_skyObjectType, const void
 	}
 }
 
-void State::OnShadowMaskDraw(std::uint32_t a_shadowMap)
+void State::OnShadowMaskDraw()
 {
 	if (globals::features::volumetricShadows.loaded)
 		globals::features::volumetricShadows.OnShadowMaskDraw();
-	globals::deferred->CaptureDirectionalShadowMap(a_shadowMap);
+	Deferred::NoteSunMask();
 	if (globals::features::skylighting.loaded)
 		globals::features::skylighting.sunMaskDrawn = true;
 }

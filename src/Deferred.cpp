@@ -1,6 +1,5 @@
 #include "Deferred.h"
 #include "Features/ViewAtmosphere.h"
-#include "Snapshot/EngineReads.h"
 
 #include "ShaderCache.h"
 #include "State.h"
@@ -31,15 +30,6 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/WorldPass.h"
-
-namespace
-{
-	/** A depth target's view, or null before the engine made it. */
-	ID3D11ShaderResourceView* DepthViewOf(std::uint32_t a_target)
-	{
-		return REX::W32::AsReal(globals::game::renderer->GetDepthStencilData().depthStencils[a_target].depthSRV);
-	}
-}
 
 struct BlendStates
 {
@@ -110,6 +100,39 @@ void Deferred::ReflectionsPrepasses()
 	}
 }
 
+namespace
+{
+	Deferred::SunShadow g_sunShadow;
+
+	/** @brief Keeps the light set's sun, once the shadow maps are rendered. */
+	void LatchSunShadow()
+	{
+		ZoneScoped;
+		const auto* set = DCLF::Features::Shadows::Native::RenderSet();
+		g_sunShadow.lit = set && set->sun.light;
+		// A sunlit interior can draw the cascades without drawing a shadow mask.
+		g_sunShadow.map = g_sunShadow.lit && Util::IsInterior() && globals::state->HasDirectionalShadows();
+		if (!g_sunShadow.lit)
+			return;
+		const auto& sun = set->sun;
+		auto& light = g_sunShadow.light;
+		light = {};
+		light.EndSplitDistances = float2{ sun.end[0], sun.end[1] };
+		light.StartSplitDistances = float2{ sun.start[0], sun.start[1] };
+		const auto transform = [&](std::size_t a_index) { return reinterpret_cast<const DirectX::XMFLOAT4X4*>(sun.descriptors[a_index].lightTransform.data()); };
+		constexpr std::size_t distant = std::extent_v<decltype(light.ShadowProj)>;
+		for (std::size_t i = 0; i < std::min(sun.descriptors.size(), distant); i++) {
+			const auto proj = DirectX::XMLoadFloat4x4(transform(i));
+			DirectX::XMStoreFloat4x4(&light.ShadowProj[i], proj);
+			DirectX::XMStoreFloat4x4(&light.InvShadowProj[i], DirectX::XMMatrixInverse(nullptr, proj));
+		}
+		if (sun.maps > distant && sun.descriptors.size() > distant) {
+			light.DistantEndSplit = sun.end[distant];
+			light.DistantShadowProj = *transform(distant);
+		}
+	}
+}
+
 void Deferred::EarlyPrepasses()
 {
 	ZoneScoped;
@@ -121,7 +144,7 @@ void Deferred::EarlyPrepasses()
 
 	globals::state->UpdateSharedData(false);
 
-	CopyShadowLightData();
+	LatchSunShadow();
 
 	Feature::ForEachLoadedFeature("EarlyPrepass", [](Feature* feature) { feature->EarlyPrepass(); }, &Feature::FrameCallbacks::earlyPrepass);
 	FrameAnchors::Run(FrameAnchors::Anchor::EarlyPrepass);
@@ -313,112 +336,11 @@ void Deferred::ResetBlendStates()
 	}
 }
 
-namespace
+const Deferred::SunShadow& Deferred::Sun() { return g_sunShadow; }
+
+void Deferred::NoteSunMask()
 {
-	/** @brief a_transform gives a descriptor's light transform. */
-	Deferred::DirectionalShadowLightData CascadeRecord(const float* a_start, const float* a_end, std::size_t a_descriptors, std::size_t a_maps, auto&& a_transform)
-	{
-		Deferred::DirectionalShadowLightData dd{};
-		dd.EndSplitDistances = float2{ a_end[0], a_end[1] };
-		dd.StartSplitDistances = float2{ a_start[0], a_start[1] };
-		constexpr std::size_t distant = std::extent_v<decltype(dd.ShadowProj)>;
-		for (std::size_t i = 0; i < std::min(a_descriptors, distant); i++) {
-			const auto proj = DirectX::XMLoadFloat4x4(a_transform(i));
-			DirectX::XMStoreFloat4x4(&dd.ShadowProj[i], proj);
-			DirectX::XMStoreFloat4x4(&dd.InvShadowProj[i], DirectX::XMMatrixInverse(nullptr, proj));
-		}
-		if (a_maps > distant && a_descriptors > distant) {
-			dd.DistantEndSplit = a_end[distant];
-			dd.DistantShadowProj = *a_transform(distant);
-		}
-		return dd;
-	}
-}
-
-bool Deferred::GetDirectionalShadowLightData(DirectionalShadowLightData& a_out)
-{
-	ZoneScoped;
-	// Made on the game side after the maps' bookkeeping.
-	if (const auto* set = DCLF::Features::Shadows::Native::RenderSet(); set && !Snapshot::EngineReads::InCapture()) {
-		if (!set->sun.light)
-			return false;
-		const auto& sun = set->sun;
-		a_out = CascadeRecord(sun.start.data(), sun.end.data(), sun.descriptors.size(), sun.maps,
-			[&](std::size_t i) { return reinterpret_cast<const DirectX::XMFLOAT4X4*>(sun.descriptors[i].lightTransform.data()); });
-		return true;
-	}
-	auto* shadowSceneNode = CS_ENGINE_READ(ShaderManagerState, RecordTime, globals::game::smState)->shadowSceneNode[0];
-	if (!shadowSceneNode)
-		return false;
-
-	auto* sunShadowLight = shadowSceneNode->GetRuntimeData().sunShadowDirLight;
-	if (!sunShadowLight)
-		return false;
-
-	const auto& splits = sunShadowLight->GetShadowDirectionalLightRuntimeData();
-	const auto& descriptors = sunShadowLight->GetRuntimeData().shadowmapDescriptors;
-	a_out = CascadeRecord(splits.startSplitDistances, splits.endSplitDistances, descriptors.size(), sunShadowLight->shadowMapCount,
-		[&](std::size_t i) { return reinterpret_cast<const DirectX::XMFLOAT4X4*>(&descriptors[static_cast<std::uint32_t>(i)].lightTransform); });
-	return true;
-}
-
-Deferred::DirectionalShadowLatch Deferred::LatchDirectionalShadow()
-{
-	DirectionalShadowLatch latch;
-	if (!globals::deferred || !globals::deferred->GetDirectionalShadowLightData(latch.light))
-		return latch;
-	latch.lit = true;
-	latch.map = globals::deferred->GetDirectionalShadowMap();
-	return latch;
-}
-
-namespace
-{
-	Deferred::DirectionalShadowLightData g_lastDirectionalShadow{};
-}
-
-const Deferred::DirectionalShadowLightData& Deferred::LastDirectionalShadowLightData() { return g_lastDirectionalShadow; }
-
-void Deferred::CopyShadowLightData()
-{
-	ZoneScoped;
-	if (DirectionalShadowLightData dd{}; GetDirectionalShadowLightData(dd)) {
-		g_lastDirectionalShadow = dd;
-		directionalShadowDataFrame = globals::state->frameCount;
-	} else
-		directionalShadowDataFrame = UINT32_MAX;
-}
-
-void Deferred::CaptureDirectionalShadowMap(std::uint32_t a_shadowMap)
-{
-	directionalShadowMap.reset();
-	directionalShadowMapFrame = UINT32_MAX;
-	if (!globals::state->HasDirectionalShadows())
-		return;
-
-	auto* view = DepthViewOf(a_shadowMap);
-	if (!view)
-		return;
-
-	D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
-	view->GetDesc(&desc);
-	if (desc.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE2DARRAY || desc.Texture2DArray.ArraySize < 2)
-		return;
-
-	directionalShadowMap = a_shadowMap;
-	directionalShadowMapFrame = globals::state->frameCount;
-}
-
-std::optional<std::uint32_t> Deferred::GetDirectionalShadowMap() const
-{
-	const auto frame = globals::state->frameCount;
-	if (directionalShadowDataFrame != frame || !globals::state->HasDirectionalShadows())
-		return std::nullopt;
-	if (directionalShadowMapFrame == frame)
-		return directionalShadowMap;
-	// Sunlit interiors can render cascades without drawing the vanilla shadow mask.
-	constexpr std::uint32_t kCascades = RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM;
-	return Util::IsInterior() && DepthViewOf(kCascades) ? std::optional(kCascades) : std::nullopt;
+	g_sunShadow.map = g_sunShadow.lit && globals::state->HasDirectionalShadows();
 }
 
 std::vector<std::pair<const char*, const char*>> Deferred::CompositeDefines(bool a_interior, bool a_ssgiSpecular)

@@ -685,10 +685,10 @@ bool ExponentialHeightFogPasses::Prepass()
 
 	LatchData data{};
 	// There is a map only when this frame has directional shadows.
-	const auto shadow = Deferred::LatchDirectionalShadow();
+	const auto& shadow = Deferred::Sun();
 	data.directionalShadow = shadow.light;
 	if (shadow.map) {
-		seen.inputs[kDirectionalShadowMap] = ShadowMap(*shadow.map);
+		seen.inputs[kDirectionalShadowMap] = ShadowMap(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM);
 		if (!seen.inputs[kDirectionalShadowMap])
 			Fatal("the directional shadow map has no graph slot");
 		inputs.directionalShadow = true;

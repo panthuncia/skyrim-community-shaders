@@ -63,8 +63,8 @@ namespace
 	Shadows MakeShadows(const Skylighting& a_feature)
 	{
 		Shadows shadows{};
-		Deferred::DirectionalShadowLightData light{};
-		if (a_feature.sunMaskDrawn && globals::deferred->GetDirectionalShadowLightData(light)) {
+		if (const auto& sun = Deferred::Sun(); a_feature.sunMaskDrawn && sun.lit) {
+			const auto& light = sun.light;
 			std::memcpy(shadows.shadowProj, &light.ShadowProj, sizeof(shadows.shadowProj));
 			shadows.splitDistances = float4{ light.EndSplitDistances.x, light.EndSplitDistances.y, light.StartSplitDistances.x, light.StartSplitDistances.y };
 		}

@@ -118,10 +118,7 @@ namespace DCLF::Features::Water
 			Family::Owners owners;
 			// Claimed water reads none of these inputs, so a missing one only costs the draws computed here.
 			if (Native::SceneHasPasses(inputs) && ReadInputs(view, run, inputs.depthFormat)) {
-				static Deferred::DirectionalShadowLightData directionalShadow{};
-				if (globals::deferred)
-					globals::deferred->GetDirectionalShadowLightData(directionalShadow);
-				inputs.directionalShadow = &directionalShadow;
+				inputs.directionalShadow = &Deferred::Sun().light;
 				inputs.physSky = run.physSky;
 				std::string why;
 				if (const auto built = Native::BuildScene(inputs, draws, owners, why); built != Family::PassResult::Drawn) {

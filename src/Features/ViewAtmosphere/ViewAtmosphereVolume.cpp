@@ -146,7 +146,7 @@ namespace
 	/** @brief What the last Prepass found that is not a frame variable. */
 	struct Seen
 	{
-		std::optional<std::uint32_t> shadowMap;  // its depth target
+		bool shadowMap = false;  // the sun's cascades are drawn
 		bool engineShadows = false;
 		std::string terrain;
 		std::string cloudLayer;
@@ -270,7 +270,7 @@ ViewAtmosphereVolume::Inputs ViewAtmosphereVolume::KeyAt(const RenderGraph::Fram
 	Inputs inputs;
 	if (const auto* seen = impl->observed.Get(a_in)) {
 		if (seen->shadowMap)
-			inputs.shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(*seen->shadowMap));
+			inputs.shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM));
 		if (seen->engineShadows)
 			inputs.engineShadows = FrameAnchors::EngineTexture(FrameAnchors::Depth(ExponentialHeightFog::kEngineLocalShadowMaps));
 		inputs.terrain = seen->terrain;
@@ -403,7 +403,7 @@ void ViewAtmosphereVolume::RegisterResources(org::RenderGraph& a_graph) const
 void ViewAtmosphereVolume::Observe()
 {
 	Seen seen;
-	seen.shadowMap = Deferred::LatchDirectionalShadow().map;
+	seen.shadowMap = Deferred::Sun().map;
 	auto& lights = globals::features::lightLimitFix;
 	if (lights.loaded) {
 		seen.localShadows = lights.IsLocalShadowCacheActive() && lights.LocalShadowsOnGraph();
@@ -450,13 +450,13 @@ ViewAtmosphere::Parameters ViewAtmosphereVolume::Stage()
 	auto& lights = globals::features::lightLimitFix;
 	auto& ibl = globals::features::ibl;
 	auto& cubemaps = globals::features::dynamicCubemaps;
-	const auto shadow = Deferred::LatchDirectionalShadow();
+	const auto& shadow = Deferred::Sun();
 	staged.latch.light = shadow.light;
 	const bool localLights = useFog && fog.settings.volumetricFogEnabled && lights.loaded;
 	const bool engineShadows = localLights && ExponentialHeightFog::HasEngineLocalShadowMaps();
 	if (engineShadows)
 		staged.latch.engineShadows = lights.DrawnShadowLights();
-	parameters.flags.z = ViewAtmosphere::InputFlags{ .directionalShadow = shadow.map.has_value(),
+	parameters.flags.z = ViewAtmosphere::InputFlags{ .directionalShadow = shadow.map,
 		.ibl = useFog && ibl.loaded && ibl.settings.EnableIBL && !ibl.IsDisabledForCurrentScene(),
 		.probes = globals::features::skylighting.loaded,
 		.localLights = localLights,

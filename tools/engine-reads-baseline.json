@@ -1,6 +1,5 @@
 {
   "src/Compat/ImprovedCamera.cpp": 1,
-  "src/Deferred.cpp": 1,
   "src/EnginePorts/ImageSpace/ChainSteps.cpp": 3,
   "src/EnginePorts/ImageSpace/MenuSteps.cpp": 2,
   "src/EnginePorts/ImageSpace/NativePost.cpp": 6,
