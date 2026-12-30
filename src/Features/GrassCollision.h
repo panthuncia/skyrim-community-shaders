@@ -82,30 +82,16 @@ public:
 
 	virtual void SetupResources() override;
 
-	/** @brief Stages the frame for the anchor that runs right after. */
-	virtual void EarlyPrepass() override;
-
 	/** @brief Draws the ImGui settings UI for grass collision options. */
 	virtual void DrawSettings() override;
 	/** @brief Draws the Wind section of the settings page. */
 	void DrawWindSettings();
 
-	/** @brief What changed since the last submitted update. */
-	PerFrame NextPerFrame(const RE::NiPoint3& a_eye, const Colliders& a_colliders);
-
-	/** @brief A dropped stage leaves its changes to the next. */
-	void NoteUpdated();
-
-	struct Placement
-	{
-		float2 cellID{ 0, 0 };
-		float eyeZ = 0.0f;
-	};
-	Placement staged;
-	std::optional<Placement> updated;      // the last submitted update
-	float unspentTime = 0.0f;              // the game time since that update
-	std::optional<PerFrame> drawn;         // the constants of the last staged frame, for the grass draws of the same render
-	Snapshot::UpdateTick steppedSnapshot;  // a snapshot drawn again does not step the decay
+	/**
+	 * @brief The constants of the newest update, for the depth commit's grass, later in the render. They place the texture's cells, so with an
+	 * older render's values the grass would bend ahead of a moving player. Render thread.
+	 */
+	std::optional<PerFrame> drawn;
 
 	using GrassWindCB = GrassShared::WindConstants;
 	/** @brief Steps the wind. Once per drawn frame. */

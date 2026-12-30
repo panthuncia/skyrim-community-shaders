@@ -5,11 +5,10 @@
 
 #include <cstdint>
 #include <memory>
-#include <span>
 #include <string_view>
 
 /**
- * @brief Grass Collision's update at EarlyPrepass, before every main-view grass draw. Render thread.
+ * @brief Grass Collision's update at EarlyPrepass, before every main-view grass draw. Off clears the texture once. Render thread.
  */
 class GrassCollisionPasses : public RenderGraph::Port<GrassCollisionPasses>
 {
@@ -17,9 +16,6 @@ public:
 	static constexpr std::string_view kName = "Grass Collision";
 
 	void Setup(std::uint32_t a_maxBoxes, std::uint32_t a_maxShapes);
-
-	/** @brief Before each EarlyPrepass run, which updates nothing without it. Off clears the texture. */
-	void Stage(const GrassCollision::PerFrame& a_perFrame, std::span<const GrassCollision::BoundingBoxPacked> a_boxes, std::span<const float4> a_shapes, bool a_on);
 
 	~GrassCollisionPasses();
 

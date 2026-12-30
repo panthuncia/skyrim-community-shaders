@@ -562,53 +562,6 @@ const GrassCollision::Colliders& GrassCollision::DrawnColliders()
 	return drawn;
 }
 
-GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye, const Colliders& a_colliders)
-{
-	PerFrame perFrameData{};
-
-	auto eyePos = float2{ a_eye.x, a_eye.y };
-
-	float worldSize = 4096.0f;
-	uint textureArrayDims = 512;
-
-	float cellSize = worldSize / textureArrayDims;
-
-	auto cellID = eyePos / cellSize;
-	cellID = float2{ round(cellID.x), round(cellID.y) };
-	auto cellOrigin = cellID * cellSize;
-
-	staged = { cellID, a_eye.z };
-	// A move of the whole texture or more leaves no cell valid.
-	const float dims = static_cast<float>(textureArrayDims);
-	const float2 cellIDDiff = updated ? updated->cellID - cellID : float2{ dims, dims };
-	const bool left = std::abs(cellIDDiff.x) >= dims || std::abs(cellIDDiff.y) >= dims;
-
-	perFrameData.PosOffset = cellOrigin - eyePos;
-
-	perFrameData.ArrayOrigin = {
-		((int)cellID.x - textureArrayDims / 2) % textureArrayDims,
-		((int)cellID.y - textureArrayDims / 2) % textureArrayDims
-	};
-
-	perFrameData.ValidMargin = left ? DirectX::XMINT2((int)textureArrayDims, (int)textureArrayDims) : DirectX::XMINT2((int)cellIDDiff.x, (int)cellIDDiff.y);
-
-	// The grass springs back in game time, stepped once per new snapshot.
-	unspentTime += Snapshot::StepOnce(steppedSnapshot);
-	perFrameData.TimeDelta = unspentTime;
-
-	perFrameData.CameraHeightDelta = updated ? updated->eyeZ - a_eye.z : 0.0f;
-
-	perFrameData.BoundingBoxCount = (uint)a_colliders.boxes.size();
-
-	return perFrameData;
-}
-
-void GrassCollision::NoteUpdated()
-{
-	updated = staged;
-	unspentTime = 0.0f;
-}
-
 void GrassCollision::LoadSettings(json& o_json)
 {
 	settings = o_json;
@@ -637,22 +590,6 @@ void GrassCollision::PostPostLoad()
 {
 	Snapshot::RegisterCapture(&GrassCollision::PruneBodies);
 	SceneRenderer::WriterPublish::SetBodiesSampler(&SampleBodies);
-}
-
-void GrassCollision::EarlyPrepass()
-{
-	auto& graph = GrassCollisionPasses::Get();
-	if (!graph.IsActive() || !Snapshot::Current() || !Snapshot::FrameCamera::View().valid)
-		return;
-	const auto& colliders = DrawnColliders();
-	const RE::NiPoint3 eye = Snapshot::FrameCamera::DrawnEye();
-	const PerFrame perFrameData = NextPerFrame(eye, colliders);
-
-	graph.Stage(perFrameData, colliders.boxes, colliders.spheres, settings.EnableGrassCollision.Adopted());
-
-	// DCLF's grass reads these at the depth commit, later on this thread. They place the texture's cells, so with an older frame's values the
-	// grass would bend ahead of a moving player.
-	drawn = perFrameData;
 }
 
 void GrassCollision::SetupResources()
