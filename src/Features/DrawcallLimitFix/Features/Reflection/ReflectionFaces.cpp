@@ -17,6 +17,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -103,6 +105,24 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			return log;
 		}
 
+		/** @brief As TESWaterReflections' constructor builds an exterior water's, with no water material. */
+		RE::TESWaterReflections* CreateDynamicReflections()
+		{
+			auto* reflections = RE::malloc<RE::TESWaterReflections>();
+			if (!reflections)
+				return nullptr;
+			std::memset(static_cast<void*>(reflections), 0, sizeof(RE::TESWaterReflections));
+			*reinterpret_cast<std::uintptr_t*>(reflections) = RE::VTABLE_TESWaterReflections[0].address();
+			stl::atomic_ref objectCount{ *RE::NiRefObject::GetTotalObjectCount() };
+			++objectCount;
+
+			reflections->flags.set(RE::TESWaterReflections::Flags::kDynamicCubemap);
+			for (std::uint32_t side = 0; side < std::size(reflections->cubeMapSides); ++side)
+				reflections->cubeMapSides[side] = { side, 0.0f };
+			reflections->IncRefCount();
+			return reflections;
+		}
+
 		void NoteLeft(std::string a_why)
 		{
 			auto& report = FrameState().report;
@@ -153,10 +173,25 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 		return { lower.red * state->invFrameBufferRange, lower.green * state->invFrameBufferRange, lower.blue * state->invFrameBufferRange, 0.0f };
 	}
 
-	void UpdateReflection(RE::TESWaterReflections* a_reflection)
+	void UpdateExterior(bool a_mapOpen)
 	{
+		const auto sky = CS_ENGINE_READ(Sky, globals::game::sky);
+		if (!sky || sky->mode.get() != RE::Sky::Mode::kFull || a_mapOpen)
+			return;
+
+		const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
+		const auto waterSystem = CS_ENGINE_READ(Water, RE::TESWaterSystem::GetSingleton());
+		if (!player || !player->GetParentCell() || !waterSystem)
+			return;
+
+		static RE::TESWaterReflections* exteriorReflections = CreateDynamicReflections();  // for the session
+		if (!exteriorReflections)
+			return;
+
+		// TESWaterSystem::Update holds this lock while it updates the water's own reflections
+		RE::BSSpinLockGuard guard(waterSystem->lock);
 		updateLodRoots = 0;
-		a_reflection->UpdateActor();
+		exteriorReflections->UpdateActor();
 	}
 
 	void ReleaseRoots(RE::NiCamera* a_camera)

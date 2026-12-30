@@ -107,7 +107,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		Displacement displacement;
 		std::vector<FlowCopy> copies;
 		std::optional<UnderwaterMask> mask;
-		bool clearCube = false;  // for Water Reflection Cubemap Fix, when the scene changed
+		bool clearCube = false;  // the scene changed
 	};
 
 	/** @brief At load, before EngineZones installs (its stubs then call what this writes). */
@@ -127,6 +127,9 @@ namespace RenderGraph::Engine::Native::WaterEffects
 
 	/** @brief Render owner, at CS's frame start point: draws the queued water work up to the adopted snapshot, in order. */
 	void Render();
+
+	/** @brief Clears the reflection cube's faces. Render side. */
+	void ClearReflectionCube();
 
 	/** @brief The displacement pair's newest texture as drawn so far. Render thread and its recorders. */
 	std::int32_t DisplacementTarget();

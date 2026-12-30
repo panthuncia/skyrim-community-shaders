@@ -9,7 +9,6 @@
 namespace RE
 {
 	class NiCamera;
-	class TESWaterReflections;
 }
 
 namespace RenderGraph::Engine::Native::WaterEffects
@@ -28,8 +27,11 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 	/** @brief Before any hook is written. */
 	void Preflight();
 
-	/** @brief For a reflection CS owns, which no hooked call runs. */
-	void UpdateReflection(RE::TESWaterReflections* a_reflection);
+	/**
+	 * @brief Updates the reflection cube on a sky-lit exterior frame: Dynamic Cubemaps and IBL read it every frame, but the engine renders it only
+	 * for water with a dynamic cubemap. Game side, when no water reflection rendered a face that frame.
+	 */
+	void UpdateExterior(bool a_mapOpen);
 
 	/** @brief The roots an update adds, by bReflectLODLand, bReflectLODObjects and bReflectLODTrees. None with flag bit 12 or without LOD. */
 	enum LodRoots : std::uint32_t
