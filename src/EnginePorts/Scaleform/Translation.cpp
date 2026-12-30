@@ -92,7 +92,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			Count().lost.fetch_add(1, std::memory_order_relaxed);
 			NoteRefused(a_reason);
 			if (UiTrace::On())
-				UiTrace::RefusedDisplay(a_reason);
+				UiTrace::BeginDisplay(a_reason);
 		}
 	}
 
@@ -109,7 +109,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		bool lagged = false;
 		const bool drawn = Passes::Submit(capture.display, reason, lagged);
 		if (UiTrace::On())
-			UiTrace::Segment(capture.display, drawn, reason ? reason : (drawn ? nullptr : "the graph did not draw a segment"), lagged);
+			UiTrace::Segment(drawn ? nullptr : (reason ? reason : "the graph did not draw a segment"));
 		if (drawn) {
 			capture.scratchFilled |= scratchBit;
 			if (reason)
@@ -226,7 +226,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			}
 			const auto [index, added] = AddTexture(raw);
 			if (added && UiTrace::On())
-				UiTrace::Texture(index, a_texture, info);
+				UiTrace::Texture(index, info);
 			return index;
 		}
 
@@ -714,7 +714,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		if (!a_state.videoModeSet) {
 			Count().graph.fetch_add(1, std::memory_order_relaxed);
 			if (UiTrace::On())
-				UiTrace::RefusedDisplay("no video mode set (the engine's renderer draws nothing either)");
+				UiTrace::BeginDisplay("no video mode set (the engine's renderer draws nothing either)");
 			return;
 		}
 
@@ -738,7 +738,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		capture.boundVertexKind = 1;
 		ComputeView(a_state, a_viewport, a_x0, a_x1, a_y0, a_y1);
 		if (UiTrace::On())
-			UiTrace::BeginDisplay(capture.display, a_state.videoModeSet);
+			UiTrace::BeginDisplay();
 		if (foreignLayer)
 			EmitForeignLayer(foreignLayer.get());
 

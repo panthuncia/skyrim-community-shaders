@@ -709,8 +709,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				// Other plugins' draws: a texture both devices share, read by its own descriptor.
 				std::uint32_t layerIndex = 0;
 				if (std::shared_ptr<const void> layerOwner; Tripwire::ForeignDraws::ResolveNativeUiLayer(view, layerIndex, layerOwner)) {
-					if (tracing)
-						UiTrace::Resolved(i, "a foreign UI layer", layerIndex, {});
 					textures[i] = layerIndex;
 					frame->owners.push_back(std::move(layerOwner));
 					continue;
@@ -732,7 +730,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				if (reads[i] && engineTarget) {
 					declared.reset();
 					if (tracing)
-						UiTrace::Resolved(i, readKind, ~0u, added ? "a new engine target read, declared from the next build" : "");
+						UiTrace::Resolved(i, readKind, added ? "a new engine target read, declared from the next build" : "");
 					if (added) {
 						state.partialReason = "a draw of a new engine target read (drawn once the UI stage's build declares it)";
 						waiting[i] = true;
@@ -744,7 +742,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				declared.reset();
 				if (!outcome.Ready()) {
 					if (tracing)
-						UiTrace::Resolved(i, readKind, ~0u, ::DCLF::GpuTextures::DescribeFailure(view, 0, outcome));
+						UiTrace::Resolved(i, readKind, ::DCLF::GpuTextures::DescribeFailure(view, 0, outcome));
 					if (outcome.Waits()) {
 						state.partialReason = "a draw of a texture that is still loading";
 						waiting[i] = true;
@@ -765,7 +763,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 					continue;
 				}
 				if (tracing)
-					UiTrace::Resolved(i, readKind, kept->index, {});
+					UiTrace::Resolved(i, readKind);
 				textures[i] = kept->index;
 				frame->owners.push_back(kept->owner);
 				frame->owners.push_back(kept->view);  // GFx may release its own before the GPU is done
@@ -1436,10 +1434,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		Surface* surface = SurfaceFor(state, a_display, UiTargetOf(a_display), needsDepth, a_reason);
 		if (!surface)
 			return false;
-		if (UiTrace::On())
-			UiTrace::Surface(RoleName(surface->role), surface->scratch, static_cast<std::uint32_t>(surface->colourFormat),
-				needsDepth ? static_cast<std::uint32_t>(surface->depthFormat) : 0u, surface->Width(), surface->Height(), needsDepth);
-
 		// The render thread never builds a pipeline. Until a revision with it is adopted the whole segment waits, since a missing fill or
 		// mask would show wrong shapes. A missing texture leaves out only its own draws: it can take long, and the text around it is useful.
 		state.pendingPrograms.assign(a_display.commands.size(), nullptr);

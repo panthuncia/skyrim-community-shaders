@@ -75,15 +75,13 @@
 			}
 			auto* texture = reinterpret_cast<Texture*>(CreateTexture(renderer));
 			const bool init = TextureInitExternal(texture, pluginTexture.get());
-			const auto made = texture->made;
 			const bool view = texture->view != nullptr;
-			const auto failure = texture->failed;
 			const bool watched = texture->sideWatch != 0;
-			logger::info("[ORG] Scaleform: side-texture test: plugin texture {} a handle; init {}, made {}, view {}, watched {}, failure \"{}\"",
-				Tripwire::IsHandle(pluginTexture.get()) ? "is" : "is not", init, made, view, watched, FailureName(failure));
+			logger::info("[ORG] Scaleform: side-texture test: plugin texture {} a handle; init {}, view {}, watched {}",
+				Tripwire::IsHandle(pluginTexture.get()) ? "is" : "is not", init, view, watched);
 			if (!init || !view) {
 				Release(texture);
-				return ::Testing::Refuse(a_error, "the texture got no view: {}", FailureName(failure));
+				return ::Testing::Refuse(a_error, "the texture got no view");
 			}
 			// The plugin writes new contents, on the engine's context as plugins do: it reaches the side immediate context.
 			Release(std::exchange(s_held.texture, texture));

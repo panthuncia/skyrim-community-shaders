@@ -3,8 +3,6 @@
 #include "EnginePorts/Scaleform/Display.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Scaleform/UiResources.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/FileSystem.h"
@@ -13,8 +11,6 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <rhi_helpers.h>
-
-#include <DirectXTex.h>
 
 #include <algorithm>
 #include <map>
@@ -25,47 +21,15 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 {
 	namespace
 	{
-		// Rows past the cap are counted, dumps past theirs are listed.
 		constexpr std::size_t kMaxDraws = 40000;
-		constexpr std::size_t kMaxDumps = 32;
-		constexpr std::uint32_t kMaxDumpEdge = 4096;
-		constexpr std::uint64_t kMaxDumpBytes = 128ull << 20;
 
-		const char* StencilName(Stencil a_stencil)
-		{
-			static constexpr const char* kNames[] = { "off", "clear", "increment", "decrement", "test" };
-			return kNames[static_cast<std::size_t>(a_stencil)];
-		}
-
-		std::string TextureSlot(std::int32_t a_texture)
-		{
-			if (a_texture == kNoTexture)
-				return {};
-			if (const auto scratch = ScratchOf(a_texture); scratch >= 0)
-				return fmt::format("scratch{}", scratch);
-			return std::to_string(a_texture);
-		}
-
-		/** @brief One display texture of a segment. */
+		/** @brief A texture the traced draws read. */
 		struct TextureRow
 		{
-			std::int32_t index = 0;
-			const RE::GTexture* key = nullptr;
-			TextureInfo info;
-			bool resolvedSeen = false;
-			std::string read;
-			std::uint32_t binding = ~0u;
+			TextureInfo info;  // holds the view, so its address names one texture for the whole trace
+			std::string read = "not committed";
 			std::string failure;
-		};
-
-		/** @brief A view the traced draws read, kept for its image dump. */
-		struct Viewed
-		{
-			winrt::com_ptr<ID3D11ShaderResourceView> view;
-			const RE::GTexture* key = nullptr;
-			TextureInfo info;
-			std::uint32_t draws = 0;
-			bool unresolved = false;  // its binding failed or its draws were left out
+			std::size_t pendingUploads = 0;  // the most a commit found
 		};
 
 		struct Recording
@@ -73,206 +37,88 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			std::uint32_t presentsLeft = 0;
 			std::uint32_t present = 0;
 			bool finished = false;
-			// Where the replay is.
-			std::uint64_t stream = 0;
 			std::uint32_t display = 0;
 			std::uint32_t segment = 0;
-			std::size_t command = 0;
-			UiOp op = UiOp::BeginDisplay;
-			// The segment being built.
-			std::vector<TextureRow> textures;
-			std::uint32_t segmentDraws = 0;
-			std::uint32_t segmentLeftOut = 0;
-			std::string surface;
-			std::string streams, displays, draws, textureRows, segments;
+			// The segment's rows of draws.csv, without their result.
+			std::vector<std::string> pending;
+			std::unordered_map<std::int32_t, std::size_t> indices;  // the segment's texture index to its row of textures
+			std::string draws;
 			std::size_t drawRows = 0, drawsDropped = 0;
-			// Totals for summary.txt.
-			std::uint64_t drawn = 0, leftOut = 0, segmentsDrawn = 0, segmentsRefused = 0, segmentsLagged = 0, unresolved = 0, displaysRefused = 0;
-			std::map<std::string, std::uint64_t> leftOutReasons, refusedReasons, unresolvedReasons, displayReasons;
-			std::unordered_map<ID3D11ShaderResourceView*, Viewed> viewed;
+			std::vector<TextureRow> textures;
+			std::unordered_map<ID3D11ShaderResourceView*, std::size_t> textureOf;
+			std::map<std::string, std::uint64_t> results;  // rows by result
 		};
 
 		std::mutex g_mutex;
 		Recording g_recording;
 
-		Recording& Rec() { return g_recording; }
-
-		void ResetRecording()
+		/** @brief Counts a_result, and adds a_row with it to draws.csv while there is room. */
+		void AddRow(const std::string& a_row, const std::string& a_result)
 		{
-			g_recording = Recording{};
-		}
-
-		/** @brief Counts a row of draws.csv. False past the cap. */
-		bool TakeDrawRow(Recording& a_rec)
-		{
-			const bool room = a_rec.drawRows < kMaxDraws;
-			++(room ? a_rec.drawRows : a_rec.drawsDropped);
-			return room;
-		}
-
-		std::string Facts(ID3D11ShaderResourceView* a_view, winrt::com_ptr<ID3D11Texture2D>* a_texture = nullptr)
-		{
-			Native::ResourceFacts facts{};
-			winrt::com_ptr<ID3D11Resource> resource;
-			if (a_view)
-				a_view->GetResource(resource.put());
-			const bool native = resource && Native::DescribeFacts(resource.get(), facts);
-			// A native handle wraps nothing; a handle that wraps an object hands out another device's texture.
-			const bool wraps = resource && Tripwire::WrappedOf(resource.get());
-			if (a_texture && resource)
-				*a_texture = resource.try_as<ID3D11Texture2D>();
-			return fmt::format("{:#x},{},{},{},{:#x},{},{},{},{},{},{},{},{:#010x}", reinterpret_cast<std::uintptr_t>(resource.get()), wraps ? 1 : 0, native ? 1 : 0,
-				facts.serial, facts.bindFlags, facts.usage, facts.initialData ? 1 : 0, facts.written ? 1 : 0, facts.ownership, facts.promoted ? 1 : 0,
-				facts.storedFormat, facts.viewFormat, facts.components);
-		}
-
-		constexpr const char* kTextureHeader =
-			"present,stream,display,segment,index,gtexture,cs_texture,cs_serial,made,init_failure,plain,has_view,has_data,format,width,height,view,"
-			"updates,unmaps,last_upload_stream,upload_after_stream,pending_uploads,read,binding,resolve_failure,"
-			"resource,tripwire_wraps,native,native_serial,native_bind,native_usage,native_initial_data,native_written,native_ownership,native_promoted,"
-			"native_stored_format,native_view_format,native_swizzle\n";
-
-		/** @brief Writes the segment's texture rows and starts the next one empty. */
-		void FinishSegment(Recording& a_rec)
-		{
-			for (const auto& row : a_rec.textures) {
-				UiResources::TextureState state{};
-				const bool live = UiResources::ReadTextureState(row.key, state);
-				winrt::com_ptr<ID3D11Texture2D> texture;
-				const auto facts = Facts(row.info.view.get(), &texture);
-				const std::size_t pending = texture ? UiResources::PendingUploads(texture.get()) : 0;
-				const bool unresolved = row.resolvedSeen && row.binding == ~0u && row.read != "engine target";
-				if (unresolved) {
-					++a_rec.unresolved;
-					++a_rec.unresolvedReasons[row.failure.empty() ? std::string("no binding") : row.failure];
-				}
-				if (auto found = a_rec.viewed.find(row.info.view.get()); found != a_rec.viewed.end() && unresolved)
-					found->second.unresolved = true;
-				a_rec.textureRows += fmt::format("{},{},{},{},{},{:#x},{},{},{},{},{},{},{},{},{},{},{:#x},{},{},{},{},{},{},{},{},{}\n", a_rec.present, a_rec.stream,
-					a_rec.display, a_rec.segment, row.index, reinterpret_cast<std::uintptr_t>(row.key), live ? 1 : 0, state.serial, live ? state.made : 0,
-					Util::CsvField(live ? UiResources::FailureName(state.failed) : ""), row.info.plain ? 1 : 0, row.info.hasView ? 1 : 0, row.info.hasData ? 1 : 0,
-					row.info.format, row.info.width, row.info.height, reinterpret_cast<std::uintptr_t>(row.info.view.get()), state.updates, state.unmaps,
-					state.lastUploadSequence, state.lastUploadSequence > a_rec.stream ? 1 : 0, pending, Util::CsvField(row.resolvedSeen ? row.read : "not committed"),
-					row.binding == ~0u ? std::string() : std::to_string(row.binding), Util::CsvField(row.failure), facts);
+			auto& rec = g_recording;
+			++rec.results[a_result];
+			if (rec.drawRows >= kMaxDraws) {
+				++rec.drawsDropped;
+				return;
 			}
-			a_rec.textures.clear();
-			a_rec.surface.clear();
-			a_rec.segmentDraws = a_rec.segmentLeftOut = 0;
+			++rec.drawRows;
+			rec.draws += a_row + Util::CsvField(a_result) + '\n';
 		}
 
-		std::string FormatSupportLines()
+		std::string RowStart()
+		{
+			return fmt::format("{},{},{},", g_recording.present, g_recording.display, g_recording.segment);
+		}
+
+		/** @brief A row without a draw's state. */
+		std::string EmptyRow() { return RowStart() + ",,,,,,,,,,,"; }
+
+		std::string TextureName(std::int32_t a_texture)
+		{
+			if (a_texture == kNoTexture)
+				return {};
+			if (const auto scratch = ScratchOf(a_texture); scratch >= 0)
+				return fmt::format("scratch{}", scratch);
+			const auto found = g_recording.indices.find(a_texture);
+			return found != g_recording.indices.end() ? std::to_string(found->second) : std::string("foreign layer");
+		}
+
+		void EndSegment(const std::string& a_result)
+		{
+			for (const auto& row : g_recording.pending)
+				AddRow(row, a_result);
+			g_recording.pending.clear();
+			g_recording.indices.clear();
+		}
+
+		std::string GlyphFormatSupport()
 		{
 			auto* host = RenderGraphRuntime::Get().Host();
-			if (!host)
-				return "  no graph host\n";
-			std::string out;
-			const std::pair<const char*, DXGI_FORMAT> formats[] = { { "A8_UNORM (glyph caches)", DXGI_FORMAT_A8_UNORM }, { "R8G8B8A8_UNORM", DXGI_FORMAT_R8G8B8A8_UNORM },
-				{ "BC1_UNORM", DXGI_FORMAT_BC1_UNORM }, { "BC2_UNORM", DXGI_FORMAT_BC2_UNORM }, { "BC3_UNORM", DXGI_FORMAT_BC3_UNORM } };
-			for (const auto& [name, format] : formats) {
-				rhi::FormatSupport support{};
-				if (org::host::Device(*host).QueryFormatSupport(rhi::helpers::ToRHI(format), support) != rhi::Result::Ok) {
-					out += fmt::format("  {}: no support reported\n", name);
-					continue;
-				}
-				out += fmt::format("  {}: usage {:#x}, stored as {} (0: itself), backend format {}, view swizzle {:#x}\n", name, support.usage,
-					static_cast<int>(support.storedAs), support.backendFormat, static_cast<std::uint32_t>(support.srvSwizzle));
-			}
-			return out;
+			rhi::FormatSupport support{};
+			if (!host || org::host::Device(*host).QueryFormatSupport(rhi::helpers::ToRHI(DXGI_FORMAT_A8_UNORM), support) != rhi::Result::Ok)
+				return "no support reported";
+			return fmt::format("usage {:#x}, stored as {} (0: itself), backend format {}, view swizzle {:#x}", support.usage, static_cast<int>(support.storedAs),
+				support.backendFormat, static_cast<std::uint32_t>(support.srvSwizzle));
 		}
 
-		/** @brief The top level of a_texture as an 8-bit PNG: A8 as grey from its alpha, BC decompressed. Empty on success, else why not. */
-		std::string DumpTexture(ID3D11Texture2D* a_texture, const std::filesystem::path& a_path, std::uint64_t& a_bytes)
-		{
-			D3D11_TEXTURE2D_DESC desc{};
-			a_texture->GetDesc(&desc);
-			if (desc.Width > kMaxDumpEdge || desc.Height > kMaxDumpEdge)
-				return fmt::format("larger than {} px", kMaxDumpEdge);
-			if (desc.SampleDesc.Count > 1 || (desc.BindFlags & D3D11_BIND_DEPTH_STENCIL))
-				return "a multisampled or depth texture";
-			const std::uint64_t bytes = std::uint64_t(desc.Width) * desc.Height * 4;
-			if (a_bytes + bytes > kMaxDumpBytes)
-				return "past the dumps' size cap";
-			auto* device = UiResources::Device();
-			auto* context = UiResources::Context();
-			if (!device || !context)
-				return "no UI device";
-			DirectX::ScratchImage captured;
-			if (const auto hr = DirectX::CaptureTexture(device, context, a_texture, captured); FAILED(hr))
-				return fmt::format("read back failed ({:#x})", static_cast<std::uint32_t>(hr));
-			const DirectX::Image* top = captured.GetImage(0, 0, 0);
-			if (!top)
-				return "no image read back";
-			DirectX::ScratchImage converted;
-			const DirectX::Image* out = top;
-			if (top->format == DXGI_FORMAT_A8_UNORM) {
-				// PNG has no alpha-only format: the alpha is written as grey.
-				if (FAILED(converted.Initialize2D(DXGI_FORMAT_R8_UNORM, top->width, top->height, 1, 1)))
-					return "out of memory";
-				const auto* grey = converted.GetImage(0, 0, 0);
-				for (std::size_t y = 0; y < top->height; ++y)
-					std::memcpy(grey->pixels + y * grey->rowPitch, top->pixels + y * top->rowPitch, top->width);
-				out = grey;
-			} else if (DirectX::IsCompressed(top->format)) {
-				if (FAILED(DirectX::Decompress(*top, DXGI_FORMAT_R8G8B8A8_UNORM, converted)))
-					return "decompression failed";
-				out = converted.GetImage(0, 0, 0);
-			} else if (top->format != DXGI_FORMAT_R8G8B8A8_UNORM && top->format != DXGI_FORMAT_B8G8R8A8_UNORM) {
-				if (FAILED(DirectX::Convert(*top, DXGI_FORMAT_R8G8B8A8_UNORM, DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, converted)))
-					return fmt::format("format {} not converted", static_cast<int>(top->format));
-				out = converted.GetImage(0, 0, 0);
-			}
-			if (FAILED(DirectX::SaveToWICFile(*out, DirectX::WIC_FLAGS_FORCE_SRGB, DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG), a_path.c_str())))
-				return "the PNG could not be written";
-			a_bytes += bytes;
-			return {};
-		}
-
-		constexpr std::string_view kReadme = R"(The UI trace: what became of every menu and HUD draw over a few presents
-
-The capture recorded the UI replays of its first presents. Each table names the present (0, 1, ...), the UI stream
-(stream sequence), the display (one more per BeginDisplay), the segment (a run of draws onto one target; the display
-texture indices start again in each) and the stream command the replay was at.
-
+		constexpr std::string_view kGuide = R"(
 Files
-- summary.txt: totals, left-out and refused reasons, unresolved textures, the device's support of the formats GFx uses
-  (A8_UNORM is the glyph caches' format; "stored as" another with a swizzle means the device lacks it), and the census
-  since start.
-- streams.csv: each stream replayed: its commands, draw commands, texture names, the uploads applied before it and the
-  upload sequences (an upload belongs to the stream open when GFx made it, or the next).
-- displays.csv: each display: its target, depth, viewport, the buffer size GFx laid it out for, or why it was refused.
-- draws.csv: every draw the replay turned into a graph draw ("drawn", filters included, with their filter column), every
-  stencil clear ("stencil clear"), and every draw it left out with the reason. State:
-  vertex and pixel kind (Scaleform/FillVS.hlsl VS_KIND, FillPS.hlsl PS_KIND), blend (1 normal ... 7 no colour write: masks),
-  stencil mode and reference, the display texture index per stage (scratchN: a GFx render target drawn into scratch image N).
-- textures.csv: per segment, each display texture: the GFx texture (gtexture, cs_serial: its line in resources.csv), what
-  the stream named (format, size, view), its uploads (updates: glyph cache rectangles; last_upload_stream against the
-  stream: 1 in upload_after_stream means its last write belongs to a later stream; pending_uploads: queued, not applied),
-  how the commit read it (read: tracked, promoted, engine target, untracked) with its descriptor index or the resolve
-  failure (untracked is normal for a texture made with its data and never written since: it is read by its own index), and what native knows of the D3D11 texture behind it (native=0: native did not make it, a texture of
-  another device; ownership 0 host-made, 1 tracked, 2 exempt; stored/view format and swizzle as the backend sees them).
-- segments.csv: each segment: draws, textures, the surface it drew onto, whether the graph drew it or why not (lagged=1
-  is schedule lag, drawn a later frame).
-- resources.csv: every live CS UI texture (GFx's textures are CS objects): how it was made, why its last
-  init failed, size, format, usage, references, uploads, and native's facts.
-- textures/: PNGs of the textures the traced draws read, top level only (A8 written as grey from its alpha). Named
-  <number>-<cs_serial>-<width>x<height>-f<format>.png; dumps.csv lists every candidate and why one was not written.
+- draws.csv: every draw and stencil clear of the menus over a few presents, and what became of it ("drawn", "left out: why" or
+  "refused: why"). display and segment count from the trace's start; a segment is a run of draws onto one target. vertex_kind and
+  pixel_kind are VS_KIND and PS_KIND of Scaleform/FillVS.hlsl and FillPS.hlsl, filter is FILTER of FilterPS.hlsl. blend is 1 for normal
+  and 7 for no colour write (masks). texture0 and texture1 name rows of textures.csv, or a scratch image a filter drew into.
+- textures.csv: every texture those draws read, as the last draw found it.
 
-Tracing a missing element or a white box
-1. Find the menu's draws in draws.csv (the present with the menu on screen; the largest stream).
-2. A "left out" row gives the reason: the draw never reached the GPU.
-3. A drawn row: look up its texture index in textures.csv for the same present, stream, display and segment.
-   - resolve_failure or no binding: the segment was refused (segments.csv) and nothing of it drew.
-   - native=0 or tripwire_wraps=1: the texture is not native's (a plain object, or a handle wrapping another device's
-     texture), so the graph reads nothing.
-   - pending_uploads > 0 or upload_after_stream=1 on a glyph cache (format 65, A8_UNORM, updates > 0): its glyphs were
-     not written when the draw read it. Open its PNG: missing glyphs are empty or the 0x40 fill (dark grey).
-   - format 65 with a native_swizzle other than 0 and white boxes: the alpha-only format is stored as R8 on this device;
-     check that the view's swizzle gives alpha from red. native_swizzle is a byte per channel, a in the top byte, in
-     VkComponentSwizzle numbers (0 identity, 1 zero, 2 one, 3 r, 4 g, 5 b, 6 a): 0x03010101 is (0, 0, 0, r). The summary's
-     "view swizzle" is D3D12's shader component mapping (3 bits per channel from bit 0, 4 = zero, 5 = one, 0-3 = r-a, bit
-     12 set): 0x1124 is (0, 0, 0, r).
-4. segments.csv: a refused segment drops all its draws; "a surface made again" and "pipeline still building" are lag.
-5. White = a texture read as opaque white or a solid fill: check pixel_kind (1 is a solid colour) and blend.
+A missing element or a white box
+1. Find the menu's draws in draws.csv. A "left out" or "refused" row gives the reason. A refused segment loses all its draws; "a surface
+   made again" and "a pipeline is still building" are drawn some frames later.
+2. For a drawn row look up its textures in textures.csv:
+   - failure: the graph could not read the texture.
+   - native 0: the texture is another device's, so the graph reads nothing.
+   - pending_uploads above 0 on a glyph cache (format 65, A8_UNORM): its glyphs were not written when the draw read it.
+   - format 65 with a swizzle other than 0: the device has no alpha-only format and stores it as R8. The swizzle has a byte per channel, alpha
+     in the top byte, in VkComponentSwizzle numbers. 0x03010101 is right: (0, 0, 0, red).
+3. White also comes from a solid fill: pixel_kind 1.
 )";
 	}
 
@@ -281,14 +127,9 @@ Tracing a missing element or a white box
 		if (a_presents == 0)
 			return;
 		std::scoped_lock lock(g_mutex);
-		ResetRecording();
-		auto& rec = Rec();
-		rec.presentsLeft = a_presents;
-		rec.streams = "present,stream,commands,draw_commands,texture_commands,targets,uploads_applied_now,upload_sequence_now,applied_through\n";
-		rec.displays = "present,stream,display,command,result,target,target_format,depth,depth_format,viewport_x,viewport_y,viewport_w,viewport_h,layout_w,layout_h,video_mode\n";
-		rec.draws = "present,stream,display,segment,command,op,result,reason,vertex_kind,pixel_kind,blend,stencil,stencil_ref,filter,lines,no_colour,vertices,tex0,sampler0,tex1,sampler1\n";
-		rec.textureRows = kTextureHeader;
-		rec.segments = "present,stream,display,segment,draws,left_out,textures,target,scratch,surface,result,reason,lagged\n";
+		g_recording = {};
+		g_recording.presentsLeft = a_presents;
+		g_recording.draws = "present,display,segment,kind,vertex_kind,pixel_kind,blend,stencil,stencil_ref,filter,lines,vertices,texture0,texture1,result\n";
 		Detail::on.store(true, std::memory_order_relaxed);
 	}
 
@@ -297,274 +138,128 @@ Tracing a missing element or a white box
 		if (!On())
 			return false;
 		std::scoped_lock lock(g_mutex);
-		auto& rec = Rec();
-		++rec.present;
-		if (--rec.presentsLeft > 0)
+		++g_recording.present;
+		if (--g_recording.presentsLeft > 0)
 			return false;
 		Detail::on.store(false, std::memory_order_relaxed);
-		FinishSegment(rec);
-		rec.finished = true;
+		g_recording.finished = true;
 		return true;
 	}
 
 	bool Finished()
 	{
 		std::scoped_lock lock(g_mutex);
-		return Rec().finished;
+		return g_recording.finished;
 	}
 
 	void Cancel()
 	{
 		Detail::on.store(false, std::memory_order_relaxed);
 		std::scoped_lock lock(g_mutex);
-		ResetRecording();
+		g_recording = {};
 	}
 
-	void Stream(const UiStream& a_stream, std::size_t a_applied)
+	void BeginDisplay(const char* a_refused)
 	{
 		std::scoped_lock lock(g_mutex);
-		auto& rec = Rec();
-		rec.stream = a_stream.sequence;
-		std::size_t draws = 0, textures = 0;
-		for (const auto& command : a_stream.commands) {
-			switch (command.op) {
-			case UiOp::DrawIndexedTriList:
-			case UiOp::DrawLineStrip:
-			case UiOp::DrawBitmaps:
-			case UiOp::DrawBlurRect:
-			case UiOp::DrawColorMatrixRect:
-				++draws;
-				break;
-			case UiOp::Texture:
-				++textures;
-				break;
-			default:
-				break;
-			}
-		}
-		rec.streams += fmt::format("{},{},{},{},{},{},{},{},{}\n", rec.present, a_stream.sequence, a_stream.commands.size(), draws, textures, a_stream.targets.size(),
-			a_applied, UiResources::UploadSequence(), UiResources::AppliedSequence());
-	}
-
-	void At(std::size_t a_index, UiOp a_op)
-	{
-		auto& rec = Rec();
-		rec.command = a_index;
-		rec.op = a_op;
-	}
-
-	void BeginDisplay(const Display& a_display, bool a_videoMode)
-	{
-		std::scoped_lock lock(g_mutex);
-		auto& rec = Rec();
-		++rec.display;
-		D3D11_TEXTURE2D_DESC target{};
-		if (a_display.target)
-			a_display.target->GetDesc(&target);
-		rec.displays += fmt::format("{},{},{},{},captured,{:#x} {}x{},{},{:#x},{},{},{},{},{},{},{},{}\n", rec.present, rec.stream, rec.display, rec.command,
-			reinterpret_cast<std::uintptr_t>(a_display.target), target.Width, target.Height, static_cast<int>(a_display.targetFormat),
-			reinterpret_cast<std::uintptr_t>(a_display.depth), static_cast<int>(a_display.depthFormat), a_display.viewport[0], a_display.viewport[1], a_display.viewport[2],
-			a_display.viewport[3], a_display.layout[0], a_display.layout[1], a_videoMode ? 1 : 0);
-	}
-
-	void RefusedDisplay(const char* a_reason)
-	{
-		std::scoped_lock lock(g_mutex);
-		auto& rec = Rec();
-		++rec.display;
-		++rec.displaysRefused;
-		++rec.displayReasons[a_reason];
-		rec.displays += fmt::format("{},{},{},{},{},,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.command, Util::CsvField(fmt::format("refused: {}", a_reason)));
-	}
-
-	void Texture(std::int32_t a_index, const RE::GTexture* a_key, const TextureInfo& a_info)
-	{
-		std::scoped_lock lock(g_mutex);
-		auto& rec = Rec();
-		rec.textures.push_back({ .index = a_index, .key = a_key, .info = a_info });
-		auto& viewed = rec.viewed[a_info.view.get()];
-		if (!viewed.view) {
-			viewed.view = a_info.view;
-			viewed.key = a_key;
-			viewed.info = a_info;
-		}
-	}
-
-	void Draw(const Command& a_command)
-	{
-		std::scoped_lock lock(g_mutex);
-		auto& rec = Rec();
-		++rec.drawn;
-		++rec.segmentDraws;
-		if (!TakeDrawRow(rec))
-			return;
-		if (a_command.kind == Command::Kind::ClearStencil) {
-			rec.draws += fmt::format("{},{},{},{},{},{},stencil clear,,,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, magic_enum::enum_name(rec.op));
-			return;
-		}
-		const auto& s = a_command.state;
-		for (const auto texture : a_command.textures)
-			if (texture >= 0)
-				for (auto& row : rec.textures)
-					if (row.index == texture)
-						if (auto found = rec.viewed.find(row.info.view.get()); found != rec.viewed.end())
-							++found->second.draws;
-		rec.draws += fmt::format("{},{},{},{},{},{},drawn,,{},{},{},{},{},{},{},{},{},{},{},{},{}\n", rec.present, rec.stream, rec.display, rec.segment, rec.command,
-			magic_enum::enum_name(rec.op), s.vertexKind, s.pixelKind, s.blend, StencilName(s.stencil), a_command.stencilRef, s.filter, s.lines, a_command.noColour ? 1 : 0,
-			a_command.vertexCount, TextureSlot(a_command.textures[0]), a_command.samplers[0], TextureSlot(a_command.textures[1]), a_command.samplers[1]);
-	}
-
-	void LeftOut(const char* a_reason)
-	{
-		std::scoped_lock lock(g_mutex);
-		auto& rec = Rec();
-		++rec.leftOut;
-		++rec.segmentLeftOut;
-		++rec.leftOutReasons[a_reason];
-		if (!TakeDrawRow(rec))
-			return;
-		rec.draws += fmt::format("{},{},{},{},{},{},left out,{},,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, magic_enum::enum_name(rec.op), Util::CsvField(a_reason));
-	}
-
-	void Surface(const char* a_name, std::int32_t a_scratch, std::uint32_t a_colourFormat, std::uint32_t a_depthFormat, std::uint32_t a_width, std::uint32_t a_height,
-		bool a_masks)
-	{
-		std::scoped_lock lock(g_mutex);
-		Rec().surface = fmt::format("{} {}x{} colour {} depth {}{}", a_scratch >= 0 ? fmt::format("scratch {}", a_scratch) : std::string(a_name), a_width, a_height,
-			a_colourFormat, a_depthFormat, a_masks ? " (mask pass)" : "");
-	}
-
-	void Resolved(std::size_t a_index, const char* a_read, std::uint32_t a_binding, std::string a_failure)
-	{
-		std::scoped_lock lock(g_mutex);
-		for (auto& row : Rec().textures)
-			if (row.index == static_cast<std::int32_t>(a_index)) {
-				row.resolvedSeen = true;
-				row.read = a_read;
-				row.binding = a_binding;
-				row.failure = std::move(a_failure);
-			}
-	}
-
-	void Segment(const Display& a_display, bool a_drawn, const char* a_reason, bool a_lagged)
-	{
-		std::scoped_lock lock(g_mutex);
-		auto& rec = Rec();
-		if (a_drawn)
-			++rec.segmentsDrawn;
-		else {
-			++rec.segmentsRefused;
-			if (a_lagged)
-				++rec.segmentsLagged;
-			++rec.refusedReasons[a_reason ? a_reason : "?"];
-		}
-		rec.segments += fmt::format("{},{},{},{},{},{},{},{:#x},{},{},{},{},{}\n", rec.present, rec.stream, rec.display, rec.segment, rec.segmentDraws,
-			rec.segmentLeftOut, a_display.textures.size(), reinterpret_cast<std::uintptr_t>(a_display.target), a_display.scratch, Util::CsvField(rec.surface),
-			a_drawn ? "drawn" : "refused", Util::CsvField(a_reason ? a_reason : ""), a_lagged ? 1 : 0);
-		if (!a_drawn)
-			for (const auto& row : rec.textures)
-				if (auto found = rec.viewed.find(row.info.view.get()); found != rec.viewed.end())
-					found->second.unresolved = true;
-		FinishSegment(rec);
+		++g_recording.display;
+		if (a_refused)
+			AddRow(EmptyRow(), fmt::format("refused: {}", a_refused));
 	}
 
 	void NewSegment()
 	{
 		std::scoped_lock lock(g_mutex);
-		auto& rec = Rec();
-		// For a segment with nothing to draw, which never reached Segment.
-		FinishSegment(rec);
-		++rec.segment;
+		EndSegment("not submitted");
+		++g_recording.segment;
+	}
+
+	void Texture(std::int32_t a_index, const TextureInfo& a_info)
+	{
+		std::scoped_lock lock(g_mutex);
+		auto& rec = g_recording;
+		const auto [found, added] = rec.textureOf.try_emplace(a_info.view.get(), rec.textures.size());
+		if (added)
+			rec.textures.push_back({ .info = a_info });
+		rec.indices[a_index] = found->second;
+	}
+
+	void Draw(const Command& a_command)
+	{
+		std::scoped_lock lock(g_mutex);
+		if (a_command.kind == Command::Kind::ClearStencil) {
+			g_recording.pending.push_back(RowStart() + "stencil clear,,,,,,,,,,,");
+			return;
+		}
+		const auto& s = a_command.state;
+		g_recording.pending.push_back(RowStart() + fmt::format("draw,{},{},{},{},{},{},{},{},{},{},", s.vertexKind, s.pixelKind, s.blend, magic_enum::enum_name(s.stencil),
+																	 a_command.stencilRef, s.filter, s.lines, a_command.vertexCount, TextureName(a_command.textures[0]), TextureName(a_command.textures[1])));
+	}
+
+	void LeftOut(const char* a_reason)
+	{
+		std::scoped_lock lock(g_mutex);
+		AddRow(EmptyRow(), fmt::format("left out: {}", a_reason));
+	}
+
+	void Resolved(std::size_t a_index, const char* a_read, std::string a_failure)
+	{
+		std::scoped_lock lock(g_mutex);
+		const auto found = g_recording.indices.find(static_cast<std::int32_t>(a_index));
+		if (found == g_recording.indices.end())
+			return;  // a foreign layer
+		auto& row = g_recording.textures[found->second];
+		row.read = a_read;
+		row.failure = std::move(a_failure);
+		winrt::com_ptr<ID3D11Resource> resource;
+		row.info.view->GetResource(resource.put());
+		row.pendingUploads = (std::max)(row.pendingUploads, UiResources::PendingUploads(resource.get()));
+	}
+
+	void Segment(const char* a_refused)
+	{
+		std::scoped_lock lock(g_mutex);
+		EndSegment(a_refused ? fmt::format("refused: {}", a_refused) : std::string("drawn"));
 	}
 
 	std::vector<std::pair<std::string, std::string>> Write(const std::filesystem::path& a_dir)
 	{
-		std::vector<std::pair<std::string, std::string>> notes;
 		Recording rec;
 		{
 			std::scoped_lock lock(g_mutex);
 			Detail::on.store(false, std::memory_order_relaxed);
-			FinishSegment(Rec());
-			rec = std::move(Rec());
-			ResetRecording();
+			EndSegment("not submitted");
+			rec = std::exchange(g_recording, {});
 		}
-		// WIC writes the PNGs and needs COM on this thread. Already initialised in another mode is fine too.
-		const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+		std::string textures = "texture,format,width,height,read,failure,pending_uploads,native,initial_data,written,ownership,stored_format,view_format,swizzle\n";
+		for (std::size_t i = 0; i < rec.textures.size(); ++i) {
+			const auto& row = rec.textures[i];
+			winrt::com_ptr<ID3D11Resource> resource;
+			row.info.view->GetResource(resource.put());
+			Native::ResourceFacts facts{};
+			const bool native = Native::DescribeFacts(resource.get(), facts);
+			textures += fmt::format("{},{},{},{},{},{},{},{},{},{},{},{},{},{:#010x}\n", i, row.info.format, row.info.width, row.info.height, Util::CsvField(row.read),
+				Util::CsvField(row.failure), row.pendingUploads, native ? 1 : 0, facts.initialData ? 1 : 0, facts.written ? 1 : 0, facts.ownership, facts.storedFormat,
+				facts.viewFormat, facts.components);
+		}
+		std::string summary = fmt::format("UI trace over {} presents{}: {} textures read, {} rows past the cap not kept\n", rec.present,
+			rec.finished ? "" : " (the window ended first)", rec.textures.size(), rec.drawsDropped);
+		for (const auto& [result, count] : rec.results)
+			summary += fmt::format("  {} x {}\n", count, result);
+		summary += "the device's support of the glyph caches' format (A8_UNORM): " + GlyphFormatSupport() + '\n';
+		summary += "since start:\n" + DescribeCensus();
+		summary += kGuide;
+
 		std::error_code error;
-		std::filesystem::create_directories(a_dir / "textures", error);
+		std::filesystem::create_directories(a_dir, error);
+		std::vector<std::pair<std::string, std::string>> notes;
 		const auto write = [&](std::string_view a_name, std::string_view a_text) {
 			const bool written = Util::FileHelpers::WriteFileAtomically(a_dir / a_name, a_text, "capture");
 			notes.emplace_back(fmt::format("ui/{}", a_name), written ? "ok" : "failed: could not write the file");
 		};
-		write("README.txt", kReadme);
-		write("streams.csv", rec.streams);
-		write("displays.csv", rec.displays);
-		write("draws.csv", rec.draws);
-		write("textures.csv", rec.textureRows);
-		write("segments.csv", rec.segments);
-		write("resources.csv", UiResources::CensusCsv());
-
-		// Glyph caches (A8) first, then textures with unresolved reads, then by draws.
-		std::vector<Viewed*> order;
-		for (auto& [view, viewed] : rec.viewed)
-			if (viewed.view)
-				order.push_back(&viewed);
-		std::ranges::sort(order, [](const Viewed* a, const Viewed* b) {
-			const bool glyphA = a->info.format == DXGI_FORMAT_A8_UNORM, glyphB = b->info.format == DXGI_FORMAT_A8_UNORM;
-			if (glyphA != glyphB)
-				return glyphA;
-			if (a->unresolved != b->unresolved)
-				return a->unresolved;
-			return a->draws > b->draws;
-		});
-		std::string dumps = "file,gtexture,cs_serial,format,width,height,draws,unresolved,result\n";
-		std::uint64_t bytes = 0;
-		std::size_t written = 0, number = 0;
-		const bool owner = FrameAnchors::IsRenderOwner();
-		for (const auto* viewed : order) {
-			UiResources::TextureState state{};
-			const bool live = UiResources::ReadTextureState(viewed->key, state);
-			// The number tells the views of one GFx texture apart, which has the same serial for each.
-			const auto name = fmt::format("{}-{}-{}x{}-f{}.png", number++, live ? state.serial : 0, viewed->info.width, viewed->info.height, viewed->info.format);
-			std::string result;
-			if (!owner)
-				result = "skipped: not on the render owner";
-			else if (written >= kMaxDumps)
-				result = fmt::format("skipped: past {} dumps", kMaxDumps);
-			else {
-				winrt::com_ptr<ID3D11Resource> resource;
-				viewed->view->GetResource(resource.put());
-				const auto texture = resource.try_as<ID3D11Texture2D>();
-				result = texture ? DumpTexture(texture.get(), a_dir / "textures" / name, bytes) : "not a 2D texture";
-				if (result.empty()) {
-					result = "ok";
-					++written;
-				}
-			}
-			dumps += fmt::format("{},{:#x},{},{},{},{},{},{},{}\n", name, reinterpret_cast<std::uintptr_t>(viewed->key), live ? state.serial : 0, viewed->info.format,
-				viewed->info.width, viewed->info.height, viewed->draws, viewed->unresolved ? 1 : 0, Util::CsvField(result));
-		}
-		write("textures/dumps.csv", dumps);
-
-		const auto reasons = [](const std::map<std::string, std::uint64_t>& a_map) {
-			std::string out;
-			for (const auto& [reason, count] : a_map)
-				out += fmt::format("  {} x {}\n", count, reason);
-			return out.empty() ? std::string("  none\n") : out;
-		};
-		std::string summary = fmt::format("UI trace over {} presents{}\n\n", rec.present, rec.finished ? "" : " (the window ended first)");
-		summary += fmt::format("draws: {} drawn, {} left out; {} rows past the cap not kept\n", rec.drawn, rec.leftOut, rec.drawsDropped);
-		summary += "left out, by reason:\n" + reasons(rec.leftOutReasons);
-		summary += fmt::format("displays refused at BeginDisplay: {}\n", rec.displaysRefused) + reasons(rec.displayReasons);
-		summary += fmt::format("segments: {} drawn, {} refused ({} of them schedule lag)\n", rec.segmentsDrawn, rec.segmentsRefused, rec.segmentsLagged);
-		summary += "refused, by reason:\n" + reasons(rec.refusedReasons);
-		summary += fmt::format("display textures without a binding at the commit: {}\n", rec.unresolved) + reasons(rec.unresolvedReasons);
-		summary += fmt::format("texture dumps: {} written of {} textures read ({} KiB)\n\n", written, order.size(), bytes / 1024);
-		summary += "the device's format support (rhi::FormatSupport):\n" + FormatSupportLines() + '\n';
-		summary += "since start:\n" + DescribeCensus() + '\n';
 		write("summary.txt", summary);
-		if (SUCCEEDED(com))
-			CoUninitialize();
+		write("draws.csv", rec.draws);
+		write("textures.csv", textures);
 		return notes;
 	}
 }

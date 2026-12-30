@@ -2,10 +2,8 @@
 
 #include <d3d11.h>
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <string>
 
 namespace RE
 {
@@ -46,13 +44,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		std::uint8_t* mapped;  // Map's CPU copy of every level, null when not mapped
 		std::uint32_t mappedSize;
 		std::uint64_t sideWatch;  // ForeignDraws' watch of the side texture a SideCopy texture follows, 0 for none
-		// For the capture's ui/ folder.
-		std::uint64_t serial;                           // creation order
-		std::uint8_t made;                              // TextureMade
-		std::uint8_t failed;                            // TextureFailure
-		std::atomic<std::uint32_t> updates;             // Update rectangles queued as uploads
-		std::atomic<std::uint32_t> unmaps;              // Unmap level uploads
-		std::atomic<std::uint64_t> lastUploadSequence;  // the stream the last upload belongs to, 0 for none
 	};
 	static_assert(offsetof(Texture, desc) == 0x38 && offsetof(Texture, renderer) == 0x68 && offsetof(Texture, view) == 0x78);
 
@@ -109,50 +100,13 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 	/** @brief The recorder opens and closes stream a_sequence. Uploads made between streams belong to the next one. UI producer. */
 	void OpenStream(std::uint64_t a_sequence);
 	void CloseStream(std::uint64_t a_sequence);
-	/** @brief Applies every queued upload of streams up to a_sequence, in call order, and returns how many. Render owner. */
-	std::size_t ApplyUploads(std::uint64_t a_sequence);
-
-	/** @brief How a CS texture's data was last made. */
-	enum class TextureMade : std::uint8_t
-	{
-		None,
-		Image,     // InitTexture from a GImage
-		Dynamic,   // InitDynamicTexture (the glyph cache, filter and render targets)
-		External,  // InitTexture from an engine texture
-		SideCopy,  // InitTexture from another plugin's side-device texture, kept as a native copy of its contents
-	};
-
-	/** @brief Why a CS texture's last Init made no data. */
-	enum class TextureFailure : std::uint8_t
-	{
-		None,
-		NoDevice,       // before SetDependentVideoMode, or without a renderer
-		NoImage,        // InitTexture with no image or no image data
-		Format,         // a GImage or dynamic format the D3D1x renderer does not take either
-		CreateTexture,  // the device's CreateTexture2D failed
-		CreateView,     // the device's CreateShaderResourceView failed
-	};
-
-	const char* FailureName(std::uint8_t a_failure);
+	/** @brief Applies every queued upload of streams up to a_sequence, in call order. Render owner. */
+	void ApplyUploads(std::uint64_t a_sequence);
 
 	// Diagnostics for the capture's ui/ folder. Any thread.
 
-	struct TextureState
-	{
-		std::uint64_t serial = 0;
-		std::uint8_t made = 0, failed = 0;
-		std::uint32_t updates = 0, unmaps = 0;
-		std::uint64_t lastUploadSequence = 0;
-	};
-
-	/** @brief a_texture's state if it is a live CS texture, else false. */
-	bool ReadTextureState(const void* a_texture, TextureState& a_out);
-
-	/** @brief Every live CS texture as a CSV table (ui/resources.csv). */
-	std::string CensusCsv();
-
 	/** @brief The uploads queued for a_texture and not applied yet. */
-	std::size_t PendingUploads(ID3D11Texture2D* a_texture);
+	std::size_t PendingUploads(ID3D11Resource* a_texture);
 
 	/** @brief The highest stream sequence ApplyUploads has run for. */
 	std::uint64_t AppliedSequence();

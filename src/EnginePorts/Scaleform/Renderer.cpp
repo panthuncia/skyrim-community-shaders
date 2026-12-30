@@ -10,7 +10,6 @@
 #include "EnginePorts/Scaleform/Passes.h"
 #include "EnginePorts/Scaleform/UiResources.h"
 #include "EnginePorts/Scaleform/UiStream.h"
-#include "EnginePorts/Scaleform/UiTrace.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/Upscaling.h"
@@ -217,9 +216,7 @@ namespace RenderGraph::Engine::Scaleform
 			auto& replay = Replayer();
 			if (replay.stream != a_stream)
 				StartReplay(replay, a_stream);
-			const auto applied = UiResources::ApplyUploads(a_stream->sequence);
-			if (UiTrace::On() && replay.cursor == 0)
-				UiTrace::Stream(*a_stream, applied);
+			UiResources::ApplyUploads(a_stream->sequence);
 			replay.state.stream = a_stream.get();
 			replay.state.textures = &replay.textures;
 			// A stream drawn display by display is still being recorded, so its payload may have moved since the arrays were set.
@@ -229,8 +226,6 @@ namespace RenderGraph::Engine::Scaleform
 				replay.state.indexData = a_stream->payload.data() + *replay.indexAt;
 			while (replay.cursor < a_stream->commands.size()) {
 				const auto& command = a_stream->commands[replay.cursor++];
-				if (UiTrace::On())
-					UiTrace::At(replay.cursor - 1, command.op);
 				ReplayCommand(replay, *a_stream, command);
 				if (a_oneDisplay && command.op == UiOp::EndDisplay)
 					break;
