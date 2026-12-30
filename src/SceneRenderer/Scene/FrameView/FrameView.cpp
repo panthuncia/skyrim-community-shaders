@@ -54,7 +54,6 @@ namespace SceneRenderer::Scene
 		CaptureLightingShader();
 		CaptureProjectedTextures();
 		frameGlobals = FrameGlobals::Capture();
-		SceneCapture::SetMainThread(::GetCurrentThreadId());
 		captureNs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - captureStart).count());
 		++captureFrames;
 		PostFrameInputs();

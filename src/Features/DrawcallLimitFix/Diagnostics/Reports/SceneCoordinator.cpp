@@ -249,12 +249,8 @@ namespace DCLF::Diagnostics
 				f.records, f.followed);
 			f = {};
 		}
-		if (const auto c = SceneCapture::TakeCounters(); c.attaches || c.outOfWorld || c.materialsFreed || c.materialsUncounted)
-			text += fmt::format(
-				"[DCLF] scene capture: {} attaches in the world captured ({} records, {:.1f} us in all; {} on the main thread, {:.1f} us), {} out of the "
-				"world left to their world attach; materials not read: {} freed{}, {} with count zero\n",
-				c.attaches, c.records, static_cast<double>(c.ns) / 1000.0, c.mainThread, static_cast<double>(c.mainThreadNs) / 1000.0, c.outOfWorld, c.materialsFreed,
-				c.materialsFreed ? " <- FREED MATERIAL" : "", c.materialsUncounted);
+		if (const auto c = SceneCapture::TakeMaterialsNotRead(); c.freed || c.uncounted)
+			text += fmt::format("[DCLF] scene capture: materials not read: {} freed{}, {} with count zero\n", c.freed, c.freed ? " <- FREED MATERIAL" : "", c.uncounted);
 		if (s.subtreesUnmirrored || s.geometriesUnmirrored || s.categoryChildrenMissing) {
 			text += fmt::format(
 				"[DCLF] unmirrored (the coordinator's): {} category walk subtrees with a record missing, {} tracked geometries with no "
