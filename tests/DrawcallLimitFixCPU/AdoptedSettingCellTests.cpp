@@ -49,9 +49,7 @@ namespace
 				in[i] = static_cast<unsigned char>(i + 1);
 			out.fill(0xCC);
 			CS::AdoptedSettingCell cell;
-			Require(cell.Size() == 0, "a new cell has a size");
 			cell.Store(in.data(), size);
-			Require(cell.Size() == size, "the stored size");
 			cell.Load(out.data(), size);
 			for (std::size_t i = 0; i < out.size(); ++i)
 				Require(out[i] == (i < size ? in[i] : 0xCC), "the bytes of an odd size");

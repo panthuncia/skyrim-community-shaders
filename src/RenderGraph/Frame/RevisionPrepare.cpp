@@ -191,8 +191,8 @@ namespace RenderGraph::Frame::Revision
 			const auto& adopted = Vars::Lane::Adopted();
 			if (!adopted)
 				return false;
-			return Vars::Lane::ValueIn(*a_next, Vars::DisplaySize()) != Vars::Lane::ValueIn(*adopted, Vars::DisplaySize()) ||
-			       Vars::Lane::ValueIn(*a_next, Vars::RenderSize()) != Vars::Lane::ValueIn(*adopted, Vars::RenderSize());
+			return a_next->Get(Vars::DisplaySize()) != adopted->Get(Vars::DisplaySize()) ||
+			       a_next->Get(Vars::RenderSize()) != adopted->Get(Vars::RenderSize());
 		}
 
 		/** @brief Starts the work outside the frame that the variable changes need. */

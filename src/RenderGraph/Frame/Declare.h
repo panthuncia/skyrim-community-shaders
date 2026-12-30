@@ -11,7 +11,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -50,23 +49,23 @@ namespace FrameAnchors
 */
 namespace RenderGraph::Frame
 {
+	/** @brief What a declaration depends on. kNoVariable for a setting that is not bound, which a declaration refuses. */
 	struct Dependency
 	{
-		std::string_view frameVariable;  // a Vars::Var name, or empty
-		CS::SettingVariableId setting = 0;
-		std::size_t settingSize = 0;
+		std::uint32_t variable = org::services::kNoVariable;
 	};
 
 	template <class T>
 	Dependency DependencyOf(Vars::Var<T> a_variable)
 	{
-		return { a_variable.name, 0, 0 };
+		return { a_variable.index };
 	}
 
 	template <class T>
 	Dependency DependencyOf(const CS::Setting<T>& a_setting)
 	{
-		return { {}, a_setting.Id(), sizeof(T) };
+		static_assert(CS::kNoSetting == org::services::kNoVariable);
+		return { a_setting.Id() };
 	}
 
 	using Dependencies = std::vector<Dependency>;
@@ -83,9 +82,12 @@ namespace RenderGraph::Frame
 	{
 	public:
 		template <class T>
-		T Get(Vars::Var<T> a_variable) const;
+		T Get(Vars::Var<T> a_variable) const
+		{
+			const T* value = Find(a_variable);
+			return value ? *value : Vars::Written(a_variable);
+		}
 
-		/** @brief The setting must fit Vars::Lane::SettingValue (32 bytes). */
 		template <class T>
 		T Get(const CS::Setting<T>& a_setting) const
 		{
@@ -96,29 +98,35 @@ namespace RenderGraph::Frame
 		template <class T>
 		T SettingById(CS::SettingVariableId a_id) const
 		{
-			T value{};
-			ReadSetting(a_id, &value, sizeof(T));
-			return value;
+			return Get(Vars::Var<CS::SettingValue>{ a_id }).template As<T>();
 		}
 
-		/** @brief An org::services::VariableSnapshot, or null for the newest written values. */
-		explicit Inputs(const void* a_snapshot) :
+		/** @brief Null when the values are the newest written ones, or were taken before the variable was declared. */
+		template <class T>
+		const T* Find(Vars::Var<T> a_variable) const
+		{
+			CheckRead(a_variable.index);
+			return snapshot && a_variable.index < snapshot->Size() ? &snapshot->Get(a_variable) : nullptr;
+		}
+
+		/** @brief Null for the newest written values. */
+		explicit Inputs(const org::services::VariableSnapshot* a_snapshot) :
 			snapshot(a_snapshot) {}
 
 		/**
 		 * @brief For a declaration's own functions. Reading a variable outside a_declared is logged as an error under a_reader, since its
 		 * change would not evaluate the declaration again. Both must outlive the Inputs.
 		 */
-		Inputs(const void* a_snapshot, const std::vector<std::uint32_t>& a_declared, std::string_view a_reader) :
+		Inputs(const org::services::VariableSnapshot* a_snapshot, const std::vector<std::uint32_t>& a_declared, std::string_view a_reader) :
 			snapshot(a_snapshot), declared(&a_declared), reader(a_reader) {}
 
-		const void* Snapshot() const { return snapshot; }
+		const org::services::VariableSnapshot* Snapshot() const { return snapshot; }
 
 	private:
-		void ReadSetting(CS::SettingVariableId a_id, void* a_out, std::size_t a_size) const;
-		void CheckDeclared(std::uint32_t a_index, std::string_view a_variable) const;
+		/** @brief Fatal for a setting that is not bound. */
+		void CheckRead(std::uint32_t a_index) const;
 
-		const void* snapshot = nullptr;
+		const org::services::VariableSnapshot* snapshot = nullptr;
 		const std::vector<std::uint32_t>* declared = nullptr;
 		std::string_view reader;
 	};
@@ -539,21 +547,25 @@ namespace RenderGraph::Frame
 
 	namespace Detail
 	{
-		Vars::Var<std::uint32_t> DeriveFromSetting(std::string_view a_name, const Dependency& a_setting, std::function<std::uint32_t(const void*)> a_fn);
+		/** @brief Fatal when a_index names no variable, which is a setting that is not bound. */
+		void RequireBound(std::uint32_t a_index, std::string_view a_reader);
 	}
 
 	/**
-	* @brief Render thread, at setup. A frame variable computed from one bound setting. It fires only when the result changes, so a
-	* declaration on it ignores edits that keep the result. Declaring a name again returns the first variable.
+	* @brief At setup. A frame variable computed from one bound setting. It fires only when the result changes, so a declaration on it
+	* ignores edits that keep the result. Declaring a name again returns the first variable.
 	*/
 	template <class T>
 	Vars::Var<std::uint32_t> DeriveFromSetting(std::string_view a_name, const CS::Setting<T>& a_setting, std::function<std::uint32_t(const T&)> a_fn)
 	{
-		return Detail::DeriveFromSetting(a_name, DependencyOf(a_setting), [fn = std::move(a_fn)](const void* a_bytes) {
-			T value{};
-			std::memcpy(&value, a_bytes, sizeof(T));
-			return fn(value);
-		});
+		auto name = "Derived." + std::string(a_name);
+		auto& store = Vars::Store();
+		if (const auto known = store.Find(name); known != org::services::kNoVariable)
+			return { known };
+		Detail::RequireBound(a_setting.Id(), name);
+		const Vars::Var<CS::SettingValue> setting{ a_setting.Id() };
+		return store.Derive<std::uint32_t>(std::move(name), { setting.index },
+			[setting, fn = std::move(a_fn)](const org::services::VariableSnapshot& a_values) { return fn(a_values.Get(setting).As<T>()); });
 	}
 
 	/** @brief What the frame reads: the adopted revision's variables, and the declared textures as they are bound. */

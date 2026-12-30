@@ -1,4 +1,4 @@
-// Toggles: the seeds, the packed active set, and its writes through a setting.
+// Toggles: the seeds, the packed active set, and its writes through a frame variable.
 #include "SceneRenderer/Settings/Toggles.h"
 
 #include "RenderGraph/Frame/Variables.h"
@@ -76,14 +76,14 @@ namespace SceneRenderer
 	Toggles::Toggles() :
 		seeded(FromSwitches())
 	{
-		requested = Pack(seeded);
-		requested.Bind(CS::SettingRegistry::Declare("DCLF.Toggles"));
+		namespace Vars = RenderGraph::Frame::Vars;
+		Vars::Set(Vars::SceneToggles(), Pack(seeded), "the switches");
 		active.store(Pack(seeded), std::memory_order_relaxed);
 		frame.store(active.load(std::memory_order_relaxed), std::memory_order_relaxed);
 		gameFrame.store(active.load(std::memory_order_relaxed), std::memory_order_relaxed);
 		// The revision that carries a new requested set makes it the active one at its adoption.
-		RenderGraph::Frame::Vars::OnAdopted(requested, std::function<void(const std::uint64_t&, const std::uint64_t&)>(
-														   [this](const std::uint64_t&, const std::uint64_t& a_now) { ApplyAdopted(a_now); }));
+		Vars::OnAdopted(Vars::SceneToggles(), std::function<void(const std::uint64_t&, const std::uint64_t&)>(
+												  [this](const std::uint64_t&, const std::uint64_t& a_now) { ApplyAdopted(a_now); }));
 	}
 
 	std::uint64_t Toggles::Pack(const ToggleSet& a_set)
@@ -103,13 +103,16 @@ namespace SceneRenderer
 		return set;
 	}
 
+	ToggleSet Toggles::Requested() const
+	{
+		return Unpack(RenderGraph::Frame::Vars::Written(RenderGraph::Frame::Vars::SceneToggles()));
+	}
+
 	void Toggles::Commit(const ToggleSet& a_set, std::string_view a_writer)
 	{
 		const auto word = Pack(a_set);
-		if (word == requested.Get())
-			return;
-		requested = word;
-		logger::info("[DCLF] toggles: {} asked for {:#x}; they apply with the frame revision that carries them", a_writer, word);
+		if (RenderGraph::Frame::Vars::Set(RenderGraph::Frame::Vars::SceneToggles(), word, a_writer))
+			logger::info("[DCLF] toggles: {} asked for {:#x}; they apply with the frame revision that carries them", a_writer, word);
 	}
 
 	ToggleSet Toggles::Frame() const

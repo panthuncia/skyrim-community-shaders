@@ -2,12 +2,13 @@
 
 #include "EnginePorts/Targets/TargetRef.h"
 #include "RenderGraph/Frame/PresentationConfig.h"
-#include "Utils/Setting.h"
+
+#include <ORGModuleServices/Variables.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <format>
 #include <functional>
 #include <iterator>
@@ -22,7 +23,7 @@
 * revision lane and logs a line; writing the same value does nothing, so writers may write every frame. The frame reads the values
 * of the revision it adopted last, never the newest written ones.
 *
-* Features include this header, so it includes nothing of ORG or OMS.
+* Features include this header. Of ORG and OMS it includes only OMS's Variables.h, which needs no more than the standard library.
 */
 namespace RenderGraph::Frame::Vars
 {
@@ -109,17 +110,9 @@ namespace RenderGraph::Frame::Vars
 		friend bool operator==(const SurfaceFormat&, const SurfaceFormat&) = default;
 	};
 
-	/** @brief For a variable with no row in kTable, such as one derived from a setting. */
-	inline constexpr std::uint32_t kNoTableIndex = UINT32_MAX;
-
 	/** @brief A frame-wide variable, as declarations, readers and writers name it. */
 	template <class T>
-	struct Var
-	{
-		std::string_view name;
-		std::uint32_t index = kNoTableIndex;
-		bool sizes = true;  // false: no texture or buffer may be sized by it
-	};
+	using Var = org::services::Variable<T>;
 
 	namespace Detail
 	{
@@ -129,9 +122,8 @@ namespace RenderGraph::Frame::Vars
 		{
 			using Type = T;
 			std::string_view name;
-			bool sizes = true;
-			// Computed from earlier rows when a revision takes the values (Variables.cpp, DeclareDerived).
-			bool derived = false;
+			bool sizes = true;     // false: no texture or buffer may be sized by it
+			bool derived = false;  // computed from earlier rows when a revision takes the values (Detail::Derive)
 		};
 	}
 
@@ -162,6 +154,7 @@ namespace RenderGraph::Frame::Vars
 		Detail::Row<::RenderGraph::Engine::Targets::ShapeTable>{ "EngineTargetShapes", true, true },
 		Detail::Row<Extent3D>{ "VolumetricLightingSize" },
 		Detail::Row<std::uint32_t>{ "MemoryDemands" },
+		Detail::Row<std::uint64_t>{ "SceneToggles", false },
 	};
 
 	inline constexpr std::size_t kTableSize = std::tuple_size_v<std::remove_cvref_t<decltype(kTable)>>;
@@ -175,17 +168,9 @@ namespace RenderGraph::Frame::Vars
 		template <class T, std::size_t... I>
 		consteval Var<T> TableVar(std::string_view a_name, std::index_sequence<I...>)
 		{
-			Var<T> found{ a_name };
-			bool typed = false;
-			const auto match = [&](std::uint32_t a_index, std::string_view a_row, bool a_sizes, bool a_typed) {
-				if (a_row != a_name)
-					return;
-				found.index = a_index;
-				found.sizes = a_sizes;
-				typed = a_typed;
-			};
-			(match(static_cast<std::uint32_t>(I), std::get<I>(kTable).name, std::get<I>(kTable).sizes, std::is_same_v<T, RowType<I>>), ...);
-			if (found.index == kNoTableIndex || !typed)
+			Var<T> found;
+			((std::is_same_v<T, RowType<I>> && std::get<I>(kTable).name == a_name ? void(found.index = static_cast<std::uint32_t>(I)) : void()), ...);
+			if (found.index == org::services::kNoVariable)
 				throw "no row of kTable has this name and type";
 			return found;
 		}
@@ -246,6 +231,8 @@ namespace RenderGraph::Frame::Vars
 	constexpr Var<Extent3D> VolumetricLightingSize() { return Detail::TableVar<Extent3D>("VolumetricLightingSize"); }
 	/** @brief A bit for each use whose on-demand memory exists. Only Frame/MemoryDemand.h writes and reads it. */
 	constexpr Var<std::uint32_t> MemoryDemands() { return Detail::TableVar<std::uint32_t>("MemoryDemands"); }
+	/** @brief The scene renderer's requested toggles, packed. Only SceneRenderer::Toggles writes and reads it. */
+	constexpr Var<std::uint64_t> SceneToggles() { return Detail::TableVar<std::uint64_t>("SceneToggles"); }
 
 	/** @brief TAA and none render at the display size. */
 	constexpr bool UpscalesFromRenderSize(Upscaler a_method)
@@ -269,49 +256,94 @@ namespace RenderGraph::Frame::Vars
 		return { static_cast<std::uint32_t>(static_cast<float>(a_display.width) * scale), static_cast<std::uint32_t>(static_cast<float>(a_display.height) * scale) };
 	}
 
-	/** @brief Any thread. Returns whether the value changed. */
-	template <class T>
-	bool Set(Var<T> a_variable, const T& a_value, std::string_view a_writer);
-
-	/** @brief Any thread. Adds one to a serial. A client's own serial is a CS::Setting. */
-	void Raise(Var<std::uint64_t> a_variable, std::string_view a_writer);
-
-	/** @brief Any thread. The newest written value, for writers that change one field. */
-	template <class T>
-	T Written(Var<T> a_variable);
-
-	/** @brief Render thread. The last adopted value, or T{}. Copy it to keep it past the frame. */
-	template <class T>
-	const T& Adopted(Var<T> a_variable);
-
 	/**
-	* @brief Any thread. a_listener runs inside the adoption point of every revision that changes the variable, in the order added, once the
-	* variables are the frame's and before its versions are. For work outside the frame use Revision::RegisterInputProducer.
+	* @brief The set that holds the rows of kTable, the settings (CS::SettingRegistry) and what features observe (Observed). Made with its
+	* rows on first use, so a feature's constructor may already bind a setting. Any thread; only the revision lane takes snapshots of it.
 	*/
-	template <class T>
-	void OnAdopted(Var<T> a_variable, std::function<void(const T& a_before, const T& a_now)> a_listener);
+	org::services::VariableSet& Store();
 
 	namespace Detail
 	{
-		/** @brief Type-erased: a_listener takes the value's bytes. */
-		void OnSettingAdopted(CS::SettingVariableId a_id, std::size_t a_size, std::function<void(const void* a_before, const void* a_now)> a_listener);
+		/** @brief The value of each derived row, from a snapshot or the set. One derived row per type. */
+		template <class Values>
+		Upscaler Derive(Var<Upscaler>, const Values& a_values)
+		{
+			return a_values.Get(UpscalerOptionsVar()).method;
+		}
+
+		template <class Values>
+		Extent2D Derive(Var<Extent2D>, const Values& a_values)
+		{
+			return RenderSizeFor(a_values.Get(DisplaySize()), a_values.Get(UpscalerOptionsVar()));
+		}
+
+		template <class Values>
+		::RenderGraph::Engine::Targets::ShapeTable Derive(Var<::RenderGraph::Engine::Targets::ShapeTable>, const Values& a_values)
+		{
+			const auto display = a_values.Get(DisplaySize());
+			const auto render = RenderSizeFor(display, a_values.Get(UpscalerOptionsVar()));
+			return ::RenderGraph::Engine::Targets::WorldShapes(a_values.Get(EngineTargetRecordedShapes()), { display.width, display.height }, { render.width, render.height });
+		}
+
+		inline constexpr auto kDerivedRows = std::apply([](const auto&... a_rows) { return std::array{ a_rows.derived... }; }, kTable);
+
+		/** @brief Counts and logs a write that changed a variable. Any thread. */
+		void NoteWrite(std::uint32_t a_index, std::string_view a_change, std::string_view a_writer);
+
+		/** @brief Null before the first adoption. Render thread. */
+		const org::services::VariableSnapshot* AdoptedValues();
+
+		/** @brief a_listener takes null for the values before the first adoption. */
+		void AddListener(std::uint32_t a_row, std::function<void(const org::services::VariableSnapshot*, const org::services::VariableSnapshot&)> a_listener);
 	}
 
-	/** @brief The same for a setting, which must be bound. */
+	/** @brief Any thread. Returns whether the value changed. */
 	template <class T>
-	void OnAdopted(const CS::Setting<T>& a_setting, std::function<void(const T& a_before, const T& a_now)> a_listener)
+	bool Set(Var<T> a_variable, const T& a_value, std::string_view a_writer)
 	{
-		static_assert(sizeof(T) <= CS::kAdoptedSettingCapacity, "a frame variable carries settings of 32 bytes or fewer");
-		Detail::OnSettingAdopted(a_setting.Id(), sizeof(T), [listener = std::move(a_listener)](const void* a_before, const void* a_now) {
-			T before{}, now{};
-			std::memcpy(&before, a_before, sizeof(T));
-			std::memcpy(&now, a_now, sizeof(T));
-			listener(before, now);
+		const T old = Store().Get(a_variable);
+		if (!Store().Set(a_variable, a_value))
+			return false;
+		Detail::NoteWrite(a_variable.index, std::format("{} -> {}", old, a_value), a_writer);
+		return true;
+	}
+
+	/** @brief Any thread. The newest written value, for writers that change one field. */
+	template <class T>
+	T Written(Var<T> a_variable)
+	{
+		// The set holds the last revision's value of a derived row, so derive it from the newest writes.
+		if constexpr (requires { Detail::Derive(a_variable, Store()); })
+			if (a_variable.index < kTableSize && Detail::kDerivedRows[a_variable.index])
+				return Detail::Derive(a_variable, Store());
+		return Store().Get(a_variable);
+	}
+
+	/** @brief Render thread. The last adopted value, or T{}. Copy it to keep it past the frame. */
+	template <class T>
+	const T& Adopted(Var<T> a_variable)
+	{
+		static const T s_initial{};
+		const auto* adopted = Detail::AdoptedValues();
+		return adopted ? adopted->Get(a_variable) : s_initial;
+	}
+
+	/**
+	* @brief Any thread. a_listener runs inside the adoption point of every revision that changes the variable, a row of kTable, in the order
+	* added, once the variables and the settings are the frame's and before its versions are. For work outside the frame use
+	* Revision::RegisterInputProducer.
+	*/
+	template <class T>
+	void OnAdopted(Var<T> a_variable, std::function<void(const T& a_before, const T& a_now)> a_listener)
+	{
+		Detail::AddListener(a_variable.index, [a_variable, listener = std::move(a_listener)](const org::services::VariableSnapshot* a_before,
+												  const org::services::VariableSnapshot& a_now) {
+			const T before = a_before ? a_before->Get(a_variable) : T{};
+			const T& now = a_now.Get(a_variable);
+			if (!(before == now))
+				listener(before, now);
 		});
 	}
-
-	/** @brief Any thread. One event on a setting's variable. Settings are told apart by id. Matches CS::SettingRegistry::RaiseHook. */
-	void RaiseSetting(std::uint32_t a_settingId, std::string_view a_name, const void* a_bytes, std::size_t a_size);
 
 	/** @brief Logs the "[ORG] variables:" line, events per variable, and resets the window. */
 	void LogStats();

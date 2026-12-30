@@ -8,7 +8,7 @@
 
 namespace CS
 {
-	/// The largest value a setting's adopted copy holds. A frame variable carries no more (Vars::Lane::SettingValue::kCapacity).
+	/// The largest value a setting's adopted copy holds. A frame variable carries no more (SettingValue).
 	inline constexpr std::size_t kAdoptedSettingCapacity = 32;
 
 	/**
@@ -19,15 +19,11 @@ namespace CS
 	class AdoptedSettingCell
 	{
 	public:
-		/** @brief 0 before the first store. Under the registry's lock. */
-		std::size_t Size() const noexcept { return size; }
-
 		/** @brief Stores a_size bytes (kAdoptedSettingCapacity or fewer). Under the registry's lock. */
 		void Store(const void* a_bytes, std::size_t a_size) noexcept
 		{
 			std::array<std::uint64_t, kWords> from{};
 			std::memcpy(from.data(), a_bytes, a_size);
-			size = a_size;
 			if (a_size <= sizeof(std::uint64_t)) {
 				words[0].store(from[0], std::memory_order_release);
 				return;
@@ -66,6 +62,5 @@ namespace CS
 
 		std::array<std::atomic<std::uint64_t>, kWords> words{};
 		std::atomic<std::uint32_t> sequence{ 0 };
-		std::size_t size = 0;
 	};
 }

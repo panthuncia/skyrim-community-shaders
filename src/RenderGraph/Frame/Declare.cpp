@@ -44,30 +44,6 @@ namespace RenderGraph::Frame
 					a_what, ::GetCurrentThreadId());
 		}
 
-		const org::services::VariableSnapshot* DeclaredSnapshotOf(const void* a_snapshot)
-		{
-			return static_cast<const org::services::VariableSnapshot*>(a_snapshot);
-		}
-
-		std::uint32_t IndexOfDependency(const Dependency& a_dependency, std::string_view a_owner)
-		{
-			if (!a_dependency.frameVariable.empty()) {
-				const auto index = Vars::Lane::IndexOf(a_dependency.frameVariable);
-				if (index == UINT32_MAX)
-					Refuse("{} depends on {}, which is no frame variable", a_owner, a_dependency.frameVariable);
-				return index;
-			}
-			if (!a_dependency.setting)
-				Refuse("{} depends on a setting that is not bound (CS::Setting::Bind)", a_owner);
-			std::vector<std::byte> bytes(a_dependency.settingSize);
-			if (!CS::SettingRegistry::RaisedBytes(a_dependency.setting, bytes.data(), bytes.size()))
-				Refuse("{} depends on the setting {}, whose binding is not {} bytes", a_owner, CS::SettingRegistry::Name(a_dependency.setting),
-					a_dependency.settingSize);
-			if (bytes.size() > Vars::Lane::SettingValue::kCapacity)
-				Refuse("{} depends on the setting {}, which is too big to travel with a revision", a_owner, CS::SettingRegistry::Name(a_dependency.setting));
-			return Vars::Lane::SettingIndex(a_dependency.setting, CS::SettingRegistry::Name(a_dependency.setting), bytes.data(), bytes.size());
-		}
-
 		struct DependencyState
 		{
 			std::vector<std::uint32_t> indices;
@@ -75,8 +51,10 @@ namespace RenderGraph::Frame
 
 			void Resolve(const Dependencies& a_dependencies, std::string_view a_owner)
 			{
-				for (const auto& dependency : a_dependencies)
-					indices.push_back(IndexOfDependency(dependency, a_owner));
+				for (const auto& dependency : a_dependencies) {
+					Detail::RequireBound(dependency.variable, a_owner);
+					indices.push_back(dependency.variable);
+				}
 				serials.assign(indices.size(), 0);
 			}
 
@@ -108,20 +86,19 @@ namespace RenderGraph::Frame
 			}
 
 			/** @brief For the declaration a_owner's functions, which may read only these dependencies. */
-			Inputs ValuesOf(const void* a_snapshot, std::string_view a_owner) const { return Inputs(a_snapshot, indices, a_owner); }
+			Inputs ValuesOf(const org::services::VariableSnapshot* a_snapshot, std::string_view a_owner) const { return Inputs(a_snapshot, indices, a_owner); }
 		};
 
 		using DeclaredExtent = std::array<unsigned int, 3>;
 
 		/** @brief Fatal when a size depends on a variable that holds constants only, such as the shader generation. */
-		void RequireSizes(const Dependencies& a_dependencies, const DependencyState& a_state, std::string_view a_owner)
+		void RequireSizes(const DependencyState& a_state, std::string_view a_owner)
 		{
-			for (std::size_t i = 0; i < a_state.indices.size() && i < a_dependencies.size(); ++i)
-				if (!a_dependencies[i].frameVariable.empty() && Vars::Lane::ConstantsOnly(a_state.indices[i]))
-					Refuse(
-						"{} depends on {}, which holds constants only and may not size a texture or a buffer; size it by a "
-						"sizing variable such as RenderSize or DisplaySize",
-						a_owner, a_dependencies[i].frameVariable);
+			try {
+				org::services::RequireSizes(Vars::Store(), a_state.indices, a_owner);
+			} catch (const std::invalid_argument& a_error) {
+				Refuse("{}; size it by a sizing variable such as RenderSize or DisplaySize", a_error.what());
+			}
 		}
 	}
 
@@ -247,7 +224,7 @@ namespace RenderGraph::Frame
 		/** @brief The newest key given for the same serials. Asks the key function only for values no revision start evaluated. */
 		Detail::ErasedKey KeyAt(const Detail::ProgramDeclaration& a_program, const Inputs& a_values)
 		{
-			if (const auto* values = DeclaredSnapshotOf(a_values.Snapshot())) {
+			if (const auto* values = a_values.Snapshot()) {
 				const auto serials = a_program.dependencies.SerialsIn(*values);
 				for (auto it = a_program.keys.rbegin(); it != a_program.keys.rend(); ++it)
 					if (it->serials == serials)
@@ -339,7 +316,7 @@ namespace RenderGraph::Frame
 			auto declaration = std::make_shared<Detail::TextureDeclaration>();
 			declaration->name = a_name;
 			declaration->dependencies.Resolve(a_dependencies, a_name);
-			RequireSizes(a_dependencies, declaration->dependencies, a_name);
+			RequireSizes(declaration->dependencies, a_name);
 			// Versions are what a revision changes.
 			a_options.versioned = true;
 			// A Transient's memory may be shared within a frame, so its first writer of each frame fills it, and no birth may. An export has a
@@ -464,7 +441,7 @@ namespace RenderGraph::Frame
 				Refuse("client {} was refused by the frame anchors", a_client.id);
 			a_client.registered = true;
 			a_client.adoptPending = a_client.functions.adopted || a_client.functions.makeState;
-			const auto* values = DeclaredSnapshotOf(a_values.Snapshot());
+			const auto* values = a_values.Snapshot();
 			a_client.registeredSerial = values ? values->Serial() : 0;
 			a_client.key = std::move(key);
 			logger::info("[ORG] frame declaration: client {} registered for the next revision", a_client.id);
@@ -483,62 +460,24 @@ namespace RenderGraph::Frame
 		}
 	}
 
-	void Inputs::CheckDeclared([[maybe_unused]] std::uint32_t a_index, [[maybe_unused]] std::string_view a_variable) const
+	void Detail::RequireBound(std::uint32_t a_index, std::string_view a_reader)
 	{
+		if (a_index == org::services::kNoVariable)
+			Refuse("{} depends on a setting that is not bound (CS::Setting::Bind)", a_reader);
+	}
+
+	void Inputs::CheckRead(std::uint32_t a_index) const
+	{
+		Detail::RequireBound(a_index, declared ? reader : std::string_view("a read of a revision's values"));
 #ifndef CS_RELEASE_PROFILE
 		if (!declared || std::ranges::contains(*declared, a_index))
 			return;
 		// Render owner only.
-		static std::set<std::pair<std::string, std::string>> s_logged;
-		if (s_logged.emplace(reader, a_variable).second)
-			logger::error("[ORG] frame declaration: {} reads {}, which it does not declare: a change of it leaves the old result in place", reader, a_variable);
+		static std::set<std::pair<std::string, std::uint32_t>> s_logged;
+		if (s_logged.emplace(reader, a_index).second)
+			logger::error("[ORG] frame declaration: {} reads {}, which it does not declare: a change of it leaves the old result in place", reader,
+				Vars::Store().Name(a_index));
 #endif
-	}
-
-	template <class T>
-	T Inputs::Get(Vars::Var<T> a_variable) const
-	{
-		// Only a derived variable has no table index.
-		const auto index = a_variable.index != Vars::kNoTableIndex ? a_variable.index : Vars::Lane::IndexOf(a_variable.name);
-		if (index == UINT32_MAX)
-			Refuse("{} is no frame variable", a_variable.name);
-		CheckDeclared(index, a_variable.name);
-		const org::services::Variable<T> variable{ index };
-		if (const auto* values = DeclaredSnapshotOf(snapshot); values && index < values->Size())
-			return values->Get(variable);
-		if (a_variable.index != Vars::kNoTableIndex)
-			return Vars::Written(a_variable);
-		return Vars::Lane::Set().Get(variable);
-	}
-
-	template Vars::Extent2D Inputs::Get(Vars::Var<Vars::Extent2D>) const;
-	template Vars::Extent3D Inputs::Get(Vars::Var<Vars::Extent3D>) const;
-	template Vars::Upscaler Inputs::Get(Vars::Var<Vars::Upscaler>) const;
-	template bool Inputs::Get(Vars::Var<bool>) const;
-	template Vars::ShadowMapShape Inputs::Get(Vars::Var<Vars::ShadowMapShape>) const;
-	template Vars::CubemapShape Inputs::Get(Vars::Var<Vars::CubemapShape>) const;
-	template Vars::HeightMapIdentity Inputs::Get(Vars::Var<Vars::HeightMapIdentity>) const;
-	template Vars::ImageSpaceShape Inputs::Get(Vars::Var<Vars::ImageSpaceShape>) const;
-	template Vars::SurfaceFormat Inputs::Get(Vars::Var<Vars::SurfaceFormat>) const;
-	template std::uint32_t Inputs::Get(Vars::Var<std::uint32_t>) const;
-	template ::RenderGraph::Engine::Targets::ShapeTable Inputs::Get(Vars::Var<::RenderGraph::Engine::Targets::ShapeTable>) const;
-
-	void Inputs::ReadSetting(CS::SettingVariableId a_id, void* a_out, std::size_t a_size) const
-	{
-		if (!a_id)
-			Refuse("a read of a setting that is not bound (CS::Setting::Bind)");
-		const auto index = Vars::Lane::SettingIndex(a_id, {}, nullptr, 0);
-		CheckDeclared(index, CS::SettingRegistry::Name(a_id));
-		if (const auto* values = DeclaredSnapshotOf(snapshot); values && index != UINT32_MAX && index < values->Size()) {
-			const auto& value = values->Get(org::services::Variable<Vars::Lane::SettingValue>{ index });
-			if (value.size != a_size)
-				Refuse("the setting {} holds {} bytes in its revision, not {}", CS::SettingRegistry::Name(a_id), value.size, a_size);
-			std::memcpy(a_out, value.bytes.data(), a_size);
-			return;
-		}
-		// Not in a revision yet.
-		if (!CS::SettingRegistry::RaisedBytes(a_id, a_out, a_size))
-			Refuse("the setting {} is not bound at {} bytes", CS::SettingRegistry::Name(a_id), a_size);
 	}
 
 	DeclaredTexture2D DeclareTexture2D(std::string a_name, Dependencies a_dependencies, Texture2DDescFn a_desc, const GraphResources::Options& a_options,
@@ -582,7 +521,7 @@ namespace RenderGraph::Frame
 			return { DependsOn(a_size), [a_size, a_desc, divisor](const Inputs& a_inputs) {
 						const auto size = a_inputs.Get(a_size);
 						if (!size.width || !size.height)
-							Refuse("{} is zero; the engine target set writes the display size before the first declaration", a_size.name);
+							Refuse("{} is zero; the engine target set writes the display size before the first declaration", Vars::Store().Name(a_size.index));
 						auto desc = a_desc;
 						desc.Width = (std::max)(size.width / divisor, 1u);
 						desc.Height = (std::max)(size.height / divisor, 1u);
@@ -637,7 +576,7 @@ namespace RenderGraph::Frame
 			// A dependency that is no variable is fatal here.
 			DependencyState state;
 			state.Resolve(a_dependencies, a_name);
-			RequireSizes(a_dependencies, state, a_name);
+			RequireSizes(state, a_name);
 			auto declaration = std::make_shared<Detail::TransientDeclaration>();
 			declaration->name = std::move(a_name);
 			declaration->resolved = std::move(state);
@@ -744,7 +683,7 @@ namespace RenderGraph::Frame
 		auto declaration = std::make_shared<Detail::BufferDeclaration>();
 		declaration->name = a_name;
 		declaration->dependencies.Resolve(a_dependencies, a_name);
-		RequireSizes(a_dependencies, declaration->dependencies, a_name);
+		RequireSizes(declaration->dependencies, a_name);
 		const auto desc = a_desc(declaration->dependencies.ValuesOf(nullptr, declaration->name));
 		if (!(desc.MiscFlags & D3D11_RESOURCE_MISC_BUFFER_STRUCTURED) || !desc.StructureByteStride)
 			Refuse("{} is no structured buffer", a_name);
@@ -853,28 +792,6 @@ namespace RenderGraph::Frame
 	Detail::ErasedProgram Detail::AdoptedProgram(const ProgramDeclaration* a_program)
 	{
 		return a_program ? a_program->adopted : nullptr;
-	}
-
-	Vars::Var<std::uint32_t> Detail::DeriveFromSetting(std::string_view a_name, const Dependency& a_setting, std::function<std::uint32_t(const void*)> a_fn)
-	{
-		// A Var holds a view of its name, so the names live for the process.
-		static std::deque<std::string> s_names;
-		const auto name = fmt::format("Derived.{}", a_name);
-		for (const auto& known : s_names)
-			if (known == name)
-				return { known };
-		if (!a_fn)
-			Refuse("{} has no function", name);
-		const auto setting = IndexOfDependency(a_setting, name);
-		const auto size = a_setting.settingSize;
-		const auto& stored = s_names.emplace_back(name);
-		Vars::Lane::DeriveUint(stored, setting, [fn = std::move(a_fn), setting, size, label = std::string_view(stored)](const org::services::VariableSnapshot& a_values) {
-			const auto& value = a_values.Get(org::services::Variable<Vars::Lane::SettingValue>{ setting });
-			if (value.size != size)
-				Refuse("{} reads a setting of {} bytes, which holds {}", label, size, value.size);
-			return fn(value.bytes.data());
-		});
-		return { stored };
 	}
 
 	Inputs AdoptedRevision::Values() const
@@ -1062,7 +979,7 @@ namespace RenderGraph::Frame
 					auto key = KeyAt(*program, inputs);
 					if (const auto* found = FindProgram(*program, key)) {
 						program->adopted = *found;
-						program->adoptedKey = Detail::ProgramKeyAt{ program->dependencies.SerialsIn(*DeclaredSnapshotOf(adopted.get())), std::move(key) };
+						program->adoptedKey = Detail::ProgramKeyAt{ program->dependencies.SerialsIn(*adopted), std::move(key) };
 					}
 				}
 			// A registration is the frame's once the adopted values give its key. Only values as new as the registration's are asked: the

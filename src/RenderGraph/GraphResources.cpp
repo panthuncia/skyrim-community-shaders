@@ -1072,7 +1072,7 @@ namespace GraphResources
 					if (!down && !up)
 						continue;
 					logger::error("[ORG] graph resources: {} ({}x{}) has the size of {} over {} but is not declared on it, so it would keep it after a resize",
-						a_name, a_desc.Width, a_desc.Height, variable.name, divisor);
+						a_name, a_desc.Width, a_desc.Height, Vars::Store().Name(variable.index), divisor);
 					return;
 				}
 			}

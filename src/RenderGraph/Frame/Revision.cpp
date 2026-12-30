@@ -50,7 +50,7 @@ namespace RenderGraph::Frame::Revision
 	{
 		auto& coordinator = GetCoordinator();
 		coordinator.installed = true;
-		CS::SettingRegistry::SetRaiseHook(&Vars::RaiseSetting);  // bound settings raise their variable from here on
+		CS::SettingRegistry::StartAdopting();
 #if !defined(CS_RELEASE_PROFILE)
 		Testing::RegisterExitReport([] { LogStats(); });
 #endif

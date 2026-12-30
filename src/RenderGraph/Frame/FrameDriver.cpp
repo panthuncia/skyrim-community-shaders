@@ -329,9 +329,9 @@ namespace RenderGraph::Frame::Driver
 			auto unraised = CS::SettingRegistry::Unraised();
 			for (const auto id : unraised)
 				if (std::ranges::contains(unraisedBefore, id) && reported.insert(id).second) {
-					logger::error("[ORG] missed settings writer: {} changed with no event", CS::SettingRegistry::Name(id));
+					logger::error("[ORG] missed settings writer: {} changed with no event", Vars::Store().Name(id));
 					NoteTapError(TapError::MissedSettingsWriter, SegmentId::Count,
-						fmt::format("the setting {} changed with no settings event", CS::SettingRegistry::Name(id)));
+						fmt::format("{} changed with no settings event", Vars::Store().Name(id)));
 				}
 			unraisedBefore = std::move(unraised);
 #endif
