@@ -145,7 +145,7 @@ namespace SceneRenderer::Extensions
 
 	// Every call below except PostSceneResourceInputs runs the vertex stream's resources first, then the rest in registration order.
 
-	// Render thread. If the vertex stream's gives no state, the rest are skipped.
+	// Render thread.
 	SceneResourceStates SetUpSceneResources(rhi::Device a_device);
 	// Render thread.
 	void RegisterSceneResources(org::RenderGraph& a_graph, const SceneResourceStates& a_states);

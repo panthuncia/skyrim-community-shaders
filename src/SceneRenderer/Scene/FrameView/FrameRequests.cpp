@@ -41,22 +41,7 @@ namespace SceneRenderer::Scene
 {
 	namespace
 	{
-		// The Actor node is walked whatever the actors' toggle says, since ClassifyFrame decides that live.
 		constexpr std::array<std::uint32_t, 4> kDrawnCategories{ 0 /*Actor*/, 3 /*Static*/, 4 /*Dynamic*/, 5 /*MultiBound*/ };
-
-		constexpr std::uint32_t kObjectClasses = static_cast<std::uint32_t>(Api::ObjectClass::Count);
-
-		/** @brief One bit per object class taken that lists a category root. */
-		std::uint32_t RootListing()
-		{
-			const auto& roots = Extensions::RegisteredCategoryRoots();
-			const auto& gathers = Extensions::RegisteredCategoryRootGathers();
-			std::uint32_t listing = 0;
-			for (std::uint32_t c = 0; c < kObjectClasses; ++c)
-				if ((roots[c] || gathers[c]) && Extensions::ObjectClassOn(static_cast<Api::ObjectClass>(c)))
-					listing |= 1u << c;
-			return listing;
-		}
 
 		/** @brief Skips null. */
 		template <class Sink, class AddFn>
@@ -76,14 +61,12 @@ namespace SceneRenderer::Scene
 		};
 
 		template <class AddFn>
-		void ForEachGatheredRoot(std::uint32_t a_listing, AddFn&& a_add)
+		void ForEachGatheredRoot(AddFn&& a_add)
 		{
-			const auto& gathers = Extensions::RegisteredCategoryRootGathers();
-			for (std::uint32_t c = 0; c < kObjectClasses; ++c)
-				if ((a_listing & (1u << c)) && gathers[c]) {
-					RootVisitor<Api::CategoryRootSink, std::remove_reference_t<AddFn>> visitor(a_add);
-					gathers[c](visitor);
-				}
+			RootVisitor<Api::CategoryRootSink, std::remove_reference_t<AddFn>> visitor(a_add);
+			for (const auto& roots : Extensions::RegisteredCategoryRoots())
+				if (roots.gather)
+					roots.gather(visitor);
 		}
 
 		/** @brief Only inside UnheldRootsScope. */
@@ -150,14 +133,14 @@ namespace SceneRenderer::Scene
 		{
 			Util::Fnv1a hash;
 			const auto& views = Extensions::Views();
-			std::uint32_t listing = RootListing();
+			std::uint32_t listing = 0;
 			for (std::uint32_t i = 0; i < views.rootCount; ++i)
-				listing |= Extensions::ViewRegistered(views.rootViews[i]) ? 1u << (kObjectClasses + i) : 0u;
+				listing |= Extensions::ViewRegistered(views.rootViews[i]) ? 1u << i : 0u;
 			hash.Mix(listing);
-			for (const auto root : Extensions::RegisteredCategoryRoots())
-				if (root)
-					hash.Mix(root());
-			ForEachGatheredRoot(listing, [&hash](RE::NiNode* a_root) { hash.Mix(a_root); });
+			for (const auto& roots : Extensions::RegisteredCategoryRoots())
+				if (roots.root)
+					hash.Mix(roots.root());
+			ForEachGatheredRoot([&hash](RE::NiNode* a_root) { hash.Mix(a_root); });
 			if (const auto& unheld = Extensions::RegisteredUnheldRoots(); unheld.owner)
 				hash.Mix(unheld.owner());
 			if (auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton())) {
@@ -229,13 +212,10 @@ namespace SceneRenderer::Scene
 					hash.Mix(objRoot->GetChildren().size());
 				mix(tes->objRoot);
 				watch(tes->objRoot);
-				const std::uint32_t rootListing = RootListing();
-				const auto& roots = Extensions::RegisteredCategoryRoots();
-				for (std::uint32_t c = 0; c < kObjectClasses; ++c)
-					if (roots[c])
-						mix(rootListing & (1u << c) ? roots[c]() : nullptr);
-				ForEachGatheredRoot(rootListing, [&mix](RE::NiNode* a_root) { mix(a_root); });
-				hash.Mix(rootListing);
+				for (const auto& roots : Extensions::RegisteredCategoryRoots())
+					if (roots.root)
+						mix(roots.root());
+				ForEachGatheredRoot([&mix](RE::NiNode* a_root) { mix(a_root); });
 				MixViewRootInputs(mix);
 				mix(tes->interiorCell);
 				mixGraph(WorldspaceGraph(*tes));
@@ -348,17 +328,13 @@ namespace SceneRenderer::Scene
 							current.insert(multiBound);
 					}
 				}
-				// Two classes may list one root.
-				if (const std::uint32_t rootListing = RootListing()) {
-					const auto& roots = Extensions::RegisteredCategoryRoots();
-					for (std::uint32_t c = 0; c < kObjectClasses; ++c)
-						if ((rootListing & (1u << c)) && roots[c])
-							if (auto* root = roots[c]()) {
-								current.insert(root);
-								a_capture.classRoots[c] = root;
-							}
-					ForEachGatheredRoot(rootListing, [&current](RE::NiNode* a_root) { current.insert(a_root); });
+				for (const auto& roots : Extensions::RegisteredCategoryRoots()) {
+					auto* root = roots.root ? roots.root() : nullptr;
+					if (root)
+						current.insert(root);
+					a_capture.listedRoots.push_back(root);
 				}
+				ForEachGatheredRoot([&current](RE::NiNode* a_root) { current.insert(a_root); });
 				addGraph(WorldspaceGraph(*tes));
 				Engine::ForEachLoadedCell(*tes, addCell);
 			}
@@ -385,7 +361,7 @@ namespace SceneRenderer::Scene
 		void DeriveUnheldCapture(const CategoryCapture& a_previous, CategoryCapture& a_out)
 		{
 			a_out.viewRoots = a_previous.viewRoots;
-			a_out.classRoots = a_previous.classRoots;
+			a_out.listedRoots = a_previous.listedRoots;
 			a_out.mapHidden = a_previous.mapHidden;
 			GatherUnheldRoots(a_out);
 			for (auto* node : a_previous.nodes)

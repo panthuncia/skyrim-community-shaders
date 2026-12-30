@@ -1,6 +1,7 @@
 #include "Features/DrawcallLimitFix/Features/Faces/Faces.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/BufferRefs.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Extensions/VertexStreams.h"
@@ -70,7 +71,6 @@ namespace DCLF::Features::Faces
 			return created;
 		}
 
-		// Null without a buffer view ref, and the scene's tables are then not made.
 		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
 		{
 			auto state = std::make_shared<FacePositions>();
@@ -79,7 +79,7 @@ namespace DCLF::Features::Faces
 				{ .extent = { 0, Draws::kStreamVertexBytes, 0 } });
 			// Readers use each sealed version's ref.
 			if (!RenderGraph::DeclaredRefOf(a_setup.device, *state->positions->Get()))
-				return nullptr;
+				RenderGraph::Fatal("DCLF face positions", "cs.dclf.face-positions has no buffer view");
 			return state;
 		}
 

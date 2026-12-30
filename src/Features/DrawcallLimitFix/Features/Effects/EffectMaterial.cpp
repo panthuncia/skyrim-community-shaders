@@ -150,7 +150,6 @@ namespace DCLF::Features::Effects
 		static const Api::MaterialPortContribution port{
 			.name = "effect",
 			.shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Effect),
-			.objectClass = Api::ObjectClass::Effect,
 			.propertyRtti = []() -> const void* { return REL::Relocation<const RE::NiRTTI*>{ RE::BSEffectShaderProperty::Ni_RTTI }.get(); },
 			.materialVtable = []() -> const void* { return reinterpret_cast<const void*>(RE::VTABLE_BSEffectShaderMaterial[0].address()); },
 			.materialBytes = kEffectMaterialBytes,

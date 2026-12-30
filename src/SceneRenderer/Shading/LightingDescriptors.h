@@ -24,22 +24,16 @@ namespace SceneRenderer
 	{
 		None,
 		NotTriShape,        // BSDynamicTriShape, LOD shapes, ...
-		Skinned,            // has a skin instance
 		NoRendererData,     // no GPU buffers yet
 		NotLightingShader,  // effect, water, sky, grass, ...
 		Technique,          // technique outside the supported set
 		AlphaBlend,
-		Decal,
-		UnsupportedParent,
 		Hidden,
-		Actor,
-		Lod,                // object or landscape LOD
 		UnstableBuffer,     // a buffer the render graph cannot make stable (the game can map it)
-		SkinShape,          // a skin the skinned path does not take: dismember instance, several partitions, too many bones
-		Billboard,          // the main cull turns it to the camera
+		SkinShape,          // a skin the skinned path does not take, such as one with too many bones
+		Billboard,          // under an NiBillboardNode. Only a parent reason, never a verdict.
 		Switch,             // under an NiSwitchNode that does not select it
 		MultiIndex,         // BSMultiIndexTriShape: its main pass is the engine's (the snow layer), its shadow a tri-shape's
-		EffectOpaque,       // an effect without a blending alpha property
 		EffectVariant,      // an effect permutation not ported
 		WaterVariant,       // water the port does not draw: wading, a bad stencil bit, lights without Light Limit Fix
 		EmptyOverlay,       // a RaceMenu overlay layer with nothing on it, whose draw changes no pixel
@@ -49,22 +43,16 @@ namespace SceneRenderer
 	constexpr std::array<std::string_view, static_cast<std::size_t>(Ineligible::Count)> kIneligibleNames{
 		"eligible",
 		"not-trishape",
-		"skinned",
 		"no-renderer-data",
 		"not-lighting-shader",
 		"technique",
 		"alpha-blend",
-		"decal",
-		"unsupported-parent",
 		"hidden",
-		"actor",
-		"lod",
 		"unstable-buffer",
 		"skin-shape",
 		"billboard",
 		"switch",
 		"multi-index",
-		"effect-opaque",
 		"effect-variant",
 		"water-variant",
 		"empty-overlay",

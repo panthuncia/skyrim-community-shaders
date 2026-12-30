@@ -130,8 +130,9 @@ namespace SceneRenderer
 			return 0;
 		}
 		// Before any view is captured, since the views take their placements' states.
-		const auto culling = Extensions::FrameCasterCulling();
-		engine.ApplyCasterStates({ .windowClip = Extensions::SunWindowClip(), .unculledReady = culling.ready, .unculled = culling.ready && culling.unculled });
+		const auto& casters = Extensions::SunCasters();
+		const auto culling = casters.culling ? casters.culling() : Extensions::CasterCulling{};
+		engine.ApplyCasterStates({ .windowClip = casters.windowClip, .unculledReady = culling.ready, .unculled = culling.ready && culling.unculled });
 		// The engine target set keeps the maps' textures for the session.
 		if (Scene::FrameView::Get().NotDrawingYet())
 			return 0;

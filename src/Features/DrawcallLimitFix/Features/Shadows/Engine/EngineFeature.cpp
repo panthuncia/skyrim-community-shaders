@@ -6,9 +6,7 @@ namespace DCLF::Features::Shadows::Engine
 	{
 		void Install(Api::InstallContext& a_context)
 		{
-			// No setup, so their place among the registrations changes no order.
 			RegisterPasses(a_context);
-			RegisterShadowEpochs(a_context);
 			InstallCasterHooks();
 		}
 	}

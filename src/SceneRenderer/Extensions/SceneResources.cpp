@@ -24,12 +24,8 @@ namespace SceneRenderer::Extensions
 		const auto registered = RegisteredSceneResources();
 		SceneResourceStates states(registered.size());
 		const Api::SceneResourcesSetup setup{ a_device };
-		// The vertex stream's comes first. Without its buffer the scene's tables are not made, so nothing else is set up.
-		for (const std::uint32_t i : SceneResourcesOrder()) {
+		for (const std::uint32_t i : SceneResourcesOrder())
 			states[i] = registered[i].setup(setup);
-			if (!states[i] && VertexStreamResources(i))
-				break;
-		}
 		return states;
 	}
 

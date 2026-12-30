@@ -194,7 +194,7 @@ namespace SceneRenderer
 			else
 				objects = a_sealed.Of(a_resources.casterFirsts).units;
 			Extensions::FrameBindingValuesOf(a_sealed, scene, a_frame, a_out.frameBindings, false);
-			a_out.streamBuffer = Extensions::VertexStreamTaken() ? RefOf(a_sealed.Of(scene.vertexStream)) : RenderGraph::BufferRef{};
+			a_out.streamBuffer = RefOf(a_sealed.Of(scene.vertexStream));
 			a_out.fit = SceneFitOf(a_sealed, scene, objects);
 		}
 

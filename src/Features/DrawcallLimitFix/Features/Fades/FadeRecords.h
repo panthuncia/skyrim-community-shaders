@@ -15,7 +15,6 @@ namespace DCLF
 		std::int32_t counter = 0;
 		float deltaTime = 0.0f;
 		std::uint32_t valid = 0;
-		std::uint32_t varied = 0;  // a later update in the batch had other inputs, but the first update's are used for all
 	};
 
 	/**

@@ -25,7 +25,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstddef>
-#include <cstring>
 #include <memory>
 #include <utility>
 
@@ -41,9 +40,8 @@ namespace DCLF::Features::Fades
 		constexpr std::size_t kNodeBoundZ = 0xEC;                                                           // NiAVObject::worldBound.center.z
 		constexpr std::size_t kProcessCameraUpdates = 0x11C;                                                // byte: NiCullingProcess::cameraRelatedUpdates
 
-		// The animation job's fade updates. All calls of one animation update have the same inputs: the first caller publishes them, and the
-		// others set animatedVaried if theirs differ. Only the game half drains the queue (TakeAnimatedPart), after the update's jobs. A
-		// late update of the list jobs goes to the next ticket.
+		// The animation job's fade updates. All calls of one animation update have the same inputs: the first caller publishes them. Only the
+		// game half drains the queue (TakeAnimatedPart), after the update's jobs. A late update of the list jobs goes to the next ticket.
 		RenderGraph::Frame::EventQueue<AnimatedFadeRoot> animatedNodes;
 		enum : std::uint32_t
 		{
@@ -53,10 +51,8 @@ namespace DCLF::Features::Fades
 		};
 		std::atomic<std::uint32_t> animatedState{ kAnimatedEmpty };
 		AnimatedFadeInputs animatedInputs{};  // written by the claimer only, read once published
-		std::atomic<std::uint32_t> animatedVaried{ 0 };
-		RenderGraph::Frame::EventQueue<AnimatedFadeInputs, 64> animatedUnpublished;  // inputs seen before the claimer published, compared at drain
-		std::uint64_t batchSerial = 0;                                               // game thread
-		std::atomic<std::uint64_t> takenSerial{ 0 };                                 // render side: the newest batch a render took
+		std::uint64_t batchSerial = 0;                // game thread
+		std::atomic<std::uint64_t> takenSerial{ 0 };  // render side: the newest batch a render took
 		// Published at Main::Update's entry. The main pass's readers end before the next entry. The overlapped lane's tail (lists 5-7 on job
 		// threads) runs across it, so tables replaced meanwhile are kept until the tail is joined (retiredTables).
 		std::atomic<const void*> fadeWriterTables{ nullptr };
@@ -116,20 +112,11 @@ namespace DCLF::Features::Fades
 			// a_camera is the world root camera's position and lodAdjust.
 			if (!a_camera)
 				return written;
-			const AnimatedFadeInputs inputs{ { a_camera[0], a_camera[1], a_camera[2] }, a_camera[3], Global<std::int32_t>(Address::kFadeFrameCounter), Global<float>(Address::kFadeStepTime), 1u };
 			std::uint32_t state = animatedState.load(std::memory_order_acquire);
 			if (state == kAnimatedEmpty && animatedState.compare_exchange_strong(state, kAnimatedWriting, std::memory_order_acquire)) {
-				animatedInputs = inputs;
+				animatedInputs = { { a_camera[0], a_camera[1], a_camera[2] }, a_camera[3], Global<std::int32_t>(Address::kFadeFrameCounter), Global<float>(Address::kFadeStepTime), 1u };
 				animatedState.store(kAnimatedPublished, std::memory_order_release);
-				return written;
 			}
-			if (state == kAnimatedPublished) {
-				if (std::memcmp(&inputs, &animatedInputs, offsetof(AnimatedFadeInputs, valid)) != 0)
-					animatedVaried.store(1, std::memory_order_relaxed);
-				return written;
-			}
-			// Claimed but not published yet, so compared at the drain.
-			animatedUnpublished.Push(inputs);
 			return written;
 		}
 
@@ -294,15 +281,8 @@ namespace DCLF::Features::Fades
 		void DrainAnimatedFades(AnimatedBatch& a_batch)
 		{
 			animatedNodes.Drain([&](AnimatedFadeRoot&& a_root) { a_batch.roots.push_back(a_root); });
-			if (animatedState.load(std::memory_order_acquire) == kAnimatedPublished) {
+			if (animatedState.load(std::memory_order_acquire) == kAnimatedPublished)
 				a_batch.inputs = animatedInputs;
-				a_batch.inputs.varied = animatedVaried.load(std::memory_order_relaxed);
-			}
-			animatedUnpublished.Drain([&](AnimatedFadeInputs&& a_inputs) {
-				if (a_batch.inputs.valid && std::memcmp(&a_inputs, &a_batch.inputs, offsetof(AnimatedFadeInputs, valid)) != 0)
-					a_batch.inputs.varied = 1;
-			});
-			animatedVaried.store(0, std::memory_order_relaxed);
 			animatedState.store(kAnimatedEmpty, std::memory_order_release);
 		}
 
@@ -352,8 +332,6 @@ namespace DCLF::Features::Fades
 				folded->roots = std::move(roots);
 				if (!folded->inputs.valid)
 					folded->inputs = fresh.inputs;
-				else
-					folded->inputs.varied |= fresh.inputs.varied;
 			}
 			folded->serial = ++batchSerial;
 			return folded;

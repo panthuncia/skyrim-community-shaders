@@ -38,7 +38,6 @@
 #include <ORGModuleServices/Async/SerializedTaskPump.h>
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "RenderGraph/Async/Lanes.h"

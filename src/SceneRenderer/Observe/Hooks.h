@@ -1,45 +1,61 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
-#include <cstdint>
 #include <vector>
-
-namespace RE
-{
-	class BSRenderPass;
-}
 
 namespace DCLF::Diagnostics
 {
 	/**
+	 * @brief Turns the observers that were subscribed with it on and off together. One thread at a time sets it. Observers of one event that
+	 * have an arm share it.
+	 */
+	class Arm
+	{
+	public:
+		bool On() const { return on.load(std::memory_order_relaxed); }
+		/** @brief A Notify under way on another thread may still reach the observers. */
+		void Set(bool a_on)
+		{
+			on.store(a_on, std::memory_order_release);
+			for (auto* event : events)
+				event();
+		}
+
+		/** @brief Install only, by Subscribe. */
+		void Serve(void (*a_rearm)()) { events.push_back(a_rearm); }
+
+	private:
+		std::atomic<bool> on{ false };
+		std::vector<void (*)()> events;  // each updates its event's armed flag
+	};
+
+	/**
 	 * @brief Hook points where the main path announces what happened, for parity checks and the compatibility monitor. The main path reaches
-	 * diagnostics only through Observe(), Policy:: questions and these. It never reads a parity switch.
+	 * diagnostics only through Observe() and these.
 	 *
 	 * Observers subscribe at Install, before DCLF's threads start, and the registry is read-only after that, so Notify takes no lock. An
-	 * observer runs on its Notify's thread and must not change what the main path does. Such a change is a Policy question. Switchable
-	 * observers run only while SetSwitchableArmed has them on, and a recorder only while it records (SetRecording).
+	 * observer runs on its Notify's thread and must not change what the main path does.
 	 */
 	namespace Detail
 	{
 		template <class Event>
-		inline std::atomic<bool> armed{ false };
+		struct Observer
+		{
+			void (*run)(const Event&);
+			const Arm* arm;  // null: always on
+
+			bool On() const { return !arm || arm->On(); }
+		};
 		template <class Event>
-		inline std::vector<void (*)(const Event&)> observers;
+		inline std::vector<Observer<Event>> observers;
 		template <class Event>
-		inline std::atomic<bool> switchableArmed{ false };
-		template <class Event>
-		inline std::vector<void (*)(const Event&)> switchableObservers;
-		template <class Event>
-		inline std::atomic<bool> recording{ false };
-		template <class Event>
-		inline std::vector<void (*)(const Event&)> recorders;
-		inline std::vector<void (*)(bool)> switchableArms;
+		inline std::atomic<bool> armed{ false };  // an observer is on
 
 		template <class Event>
 		void Rearm()
 		{
-			armed<Event>.store(!observers<Event>.empty() || switchableArmed<Event>.load(std::memory_order_relaxed) || recording<Event>.load(std::memory_order_relaxed),
-				std::memory_order_relaxed);
+			armed<Event>.store(std::ranges::any_of(observers<Event>, &Observer<Event>::On), std::memory_order_relaxed);
 		}
 	}
 
@@ -53,16 +69,20 @@ namespace DCLF::Diagnostics
 	template <class Event>
 	inline void Notify(const Event& a_event)
 	{
-		if (Detail::armed<Event>.load(std::memory_order_relaxed)) [[unlikely]] {
-			for (auto* observer : Detail::observers<Event>)
-				observer(a_event);
-			if (Detail::switchableArmed<Event>.load(std::memory_order_relaxed))
-				for (auto* observer : Detail::switchableObservers<Event>)
-					observer(a_event);
-			if (Detail::recording<Event>.load(std::memory_order_relaxed))
-				for (auto* recorder : Detail::recorders<Event>)
-					recorder(a_event);
-		}
+		if (Armed<Event>()) [[unlikely]]
+			for (const auto& observer : Detail::observers<Event>)
+				if (observer.On())
+					observer.run(a_event);
+	}
+
+	/** @brief Install only. With an arm the observer runs only while that is on. */
+	template <class Event>
+	void Subscribe(void (*a_observer)(const Event&), Arm* a_arm = nullptr)
+	{
+		Detail::observers<Event>.push_back({ a_observer, a_arm });
+		if (a_arm)
+			a_arm->Serve(&Detail::Rearm<Event>);
+		Detail::Rearm<Event>();
 	}
 
 	/** @brief A hook point that carries only which point it is. Observers read what they need from the modules. */
@@ -79,66 +99,9 @@ namespace DCLF::Diagnostics
 	}
 
 	/** @brief Install only. */
-	template <class Event>
-	void Subscribe(void (*a_observer)(const Event&))
-	{
-		Detail::observers<Event>.push_back(a_observer);
-		Detail::armed<Event>.store(true, std::memory_order_relaxed);
-	}
-
-	/** @brief Install only. Runs while the switchable observers are armed. */
-	template <class Event>
-	void SubscribeSwitchable(void (*a_observer)(const Event&))
-	{
-		if (Detail::switchableObservers<Event>.empty())
-			Detail::switchableArms.push_back([](bool a_on) {
-				Detail::switchableArmed<Event>.store(a_on, std::memory_order_relaxed);
-				Detail::Rearm<Event>();
-			});
-		Detail::switchableObservers<Event>.push_back(a_observer);
-	}
-
-	/** @brief Install only. Runs while SetRecording has it on. An event has one recorder's owner. */
-	template <class Event>
-	void SubscribeRecorder(void (*a_recorder)(const Event&))
-	{
-		Detail::recorders<Event>.push_back(a_recorder);
-	}
-
-	/** @brief Render thread. A Notify under way on another thread may still reach them. */
-	template <class Event>
-	void SetRecording(bool a_on)
-	{
-		Detail::recording<Event>.store(a_on, std::memory_order_relaxed);
-		Detail::Rearm<Event>();
-	}
-
-	/** @brief Install only. Runs while the switchable observers are armed. */
-	template <auto Point>
-	void SubscribeSwitchable(void (*a_observer)(const On<Point>&))
-	{
-		SubscribeSwitchable<On<Point>>(a_observer);
-	}
-
-	/** @brief Render thread, frame start. */
-	inline void SetSwitchableArmed(bool a_on)
-	{
-		for (auto* arm : Detail::switchableArms)
-			arm(a_on);
-	}
-
-	/** @brief Install only. */
 	template <auto Point>
 	void Subscribe(void (*a_observer)(const On<Point>&))
 	{
 		Subscribe<On<Point>>(a_observer);
 	}
-
-	// Frame events, render thread, in frame order.
-
-	/** @brief Main::Draw's early hook, every frame. */
-	struct FrameBegin
-	{
-	};
-
 }

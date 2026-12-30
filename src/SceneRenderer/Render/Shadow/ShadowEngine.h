@@ -21,7 +21,7 @@ namespace SceneRenderer
 	struct ShadowHost
 	{
 		virtual void PostRevisionInputs() = 0;
-		/** @brief Render thread. Null when the scene buffers have no device address. */
+		/** @brief Render thread. Makes the scene's tables on the first call. */
 		virtual std::shared_ptr<SceneBuffers> ShadowSceneBuffers(rhi::Device a_device) = 0;
 		/** @brief Render thread. The main resources can sample the shadow maps from now on. */
 		virtual void ShadowResourcesMade(const std::shared_ptr<ShadowResources>& a_shadow) = 0;

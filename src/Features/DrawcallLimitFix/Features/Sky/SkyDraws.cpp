@@ -501,12 +501,8 @@ namespace DCLF::Features::Sky::SkyDraws
 				if (client->queries && client->queries->Commit(latchRun, std::span<const std::int32_t>(&run->query, 1)))
 					client->readbacks->Observe(client->queries->Readbacks().size());
 			};
-			a_desc.executed = [client = a_client](const FrameAnchors::Point&) {
-				if (client->queries)
-					client->queries->Executed();
-				if (client->CountExecuted())
-					logger::info("[DCLF] sky: the first {} run drawn by the graph", client->id);
-			};
+			if (a_client->queries)
+				a_desc.executed = [queries = a_client->queries](const FrameAnchors::Point&) { queries->Executed(); };
 			if (a_client->instances > 1) {
 				a_desc.maxInstances = a_client->instances;
 				// The engine decides late how many faces it draws. Unused instances stay closed.
@@ -590,13 +586,6 @@ namespace DCLF::Features::Sky::SkyDraws
 		a_run->latchBytes = static_cast<std::uint32_t>(bytes);
 		a_run->revision = a_run->Hash();
 		return GetState().clients.Submit(view, std::move(a_run));
-	}
-
-	std::string Status()
-	{
-		const auto& state = GetState();
-		return fmt::format("{} runs ({} drawn), {} draws, {} programs; occlusion queries: {}", state.clients.Runs(), state.clients.Executed(), state.clients.Draws(),
-			state.programs.Built() + state.effects.Built(), ::RenderGraph::Engine::OcclusionQueries::Status());
 	}
 }
 

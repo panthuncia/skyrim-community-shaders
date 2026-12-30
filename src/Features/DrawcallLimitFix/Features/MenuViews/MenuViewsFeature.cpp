@@ -134,14 +134,6 @@ namespace DCLF::Features::MenuViews
 		}
 	}
 
-	namespace
-	{
-		std::string Status()
-		{
-			return fmt::format("menu scenes: {}", Scenes::SceneDraws::Status());
-		}
-	}
-
 	void DrawWorldMembranes()
 	{
 		Scenes::Native::RenderWorldMembranes();
@@ -154,6 +146,6 @@ namespace DCLF::Features::MenuViews
 
 	Api::Feature Feature()
 	{
-		return { .name = "menu views", .install = &Install, .status = &Status };
+		return { .name = "menu views", .install = &Install };
 	}
 }

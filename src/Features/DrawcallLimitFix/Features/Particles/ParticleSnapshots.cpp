@@ -11,6 +11,7 @@
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <ORGModuleServices/Async/TripleSlots.h>
 
@@ -373,7 +374,7 @@ namespace DCLF::Features::Particles
 				record->writing.store(false, std::memory_order_release);
 				captures.fetch_add(1, std::memory_order_relaxed);
 				// So the scene pass's light path takes the system only when it moves.
-				if (Extensions::GeometryTypeOn(static_cast<std::uint8_t>(a_system.GetType().get())))
+				if (ParticleGeometryType(static_cast<std::uint8_t>(a_system.GetType().get())))
 					Extensions::PushReservedMove(moveWriter, &a_system, Api::MoveReach::ScenePass);
 				// The update moves the nearest BSOrderedNode's bound, by which the blended leaves beside it sort. Fires and waterfalls rely on this.
 				static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };

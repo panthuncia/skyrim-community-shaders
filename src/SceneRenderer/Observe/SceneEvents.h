@@ -2,7 +2,6 @@
 
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/Observe/MirrorEvents.h"
-#include "SceneRenderer/Observe/RootViewEvents.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "Snapshot/ShadowCameras.h"
 

@@ -138,7 +138,6 @@ namespace DCLF::Features::TreeLod
 	void RegisterFamily(Api::InstallContext& a_context)
 	{
 		a_context.RegisterDrawFamily({ .family = Api::DrawFamily::TreeInstances,
-			.objectClass = Api::ObjectClass::TreeLod,
 			.resources = TablesId(),
 			.colourRange = "cs.dclf.colour.tree-lod",
 			.frame = { .serve = &Serve, .decide = &Decide, .programSource = &ProgramSource },

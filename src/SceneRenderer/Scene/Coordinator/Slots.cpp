@@ -104,7 +104,7 @@ namespace SceneRenderer::Scene
 	{
 		stats.slotViolations = 0;
 		for (std::size_t o = 0; o < tables.objects.size(); ++o) {
-			auto& object = tables.objects[o];
+			const auto& object = tables.objects[o];
 			if (object.flags & kObjectNoBindings)
 				continue;
 			const char* what = nullptr;
@@ -119,22 +119,14 @@ namespace SceneRenderer::Scene
 			if (!what)
 				continue;
 			++stats.slotViolations;
-			{
-				// A dangling slot is a defect: fatal in development builds. Release counts it and repairs the record below.
-				const auto* geometry = tables.objectGeometry[o];
-				::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::SceneMismatch, ::RenderGraph::Frame::SegmentId::Count,
-					fmt::format("slot check: object {} '{}' {} (geometry {} written {}, pipeline {} used {}, material {} used {}, member {}, scene frame {})", o,
-						NameOf(geometry), what, object.geometryIndex,
-						object.geometryIndex < tables.geometryLastUsed.size() ? tables.geometryLastUsed[object.geometryIndex] : ~0u, object.pipelineIndex,
-						tables.PipelineUsed(object.pipelineIndex), object.materialIndex, tables.MaterialUsed(object.materialIndex),
-						IsResidentSlot(static_cast<std::uint32_t>(o)), sceneFrame));
-			}
-			// Nothing downstream may draw from slots no member holds. The next delta walk writes it again.
-			pendingEvaluation.push_back(tables.objectGeometry[o]);
-			DropResidentSlot(static_cast<std::uint32_t>(o), false, "slot check");
-			object.flags = (object.flags & ~(kObjectMember | kObjectSunTest)) | kObjectNoBindings;
-			object.geometryIndex = object.pipelineIndex = object.materialIndex = 0;
-			tables.NoteChange(static_cast<std::uint32_t>(o), kChangeBindings | kChangeGeometry);
+			// A dangling slot is a defect: fatal in development builds. Release counts it.
+			const auto* geometry = tables.objectGeometry[o];
+			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::SceneMismatch, ::RenderGraph::Frame::SegmentId::Count,
+				fmt::format("slot check: object {} '{}' {} (geometry {} written {}, pipeline {} used {}, material {} used {}, member {}, scene frame {})", o,
+					NameOf(geometry), what, object.geometryIndex,
+					object.geometryIndex < tables.geometryLastUsed.size() ? tables.geometryLastUsed[object.geometryIndex] : ~0u, object.pipelineIndex,
+					tables.PipelineUsed(object.pipelineIndex), object.materialIndex, tables.MaterialUsed(object.materialIndex),
+					IsResidentSlot(static_cast<std::uint32_t>(o)), sceneFrame));
 		}
 	}
 

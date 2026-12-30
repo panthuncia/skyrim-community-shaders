@@ -16,8 +16,6 @@ namespace DCLF::Diagnostics
 		Subscribe<CullLatchWritten>(&NoteCullLatch);
 		Subscribe<MainEpochDone>(&ReadCullCounters);
 		Subscribe<MainGraphPasses>(&AppendCullCounterPass);
-		Subscribe<FadeInputsVaried>(&LogFadeInputsVaried);
-		Subscribe<MainCullingSetup>(&LogCullingSetup);
 #if !defined(CS_RELEASE_PROFILE)
 		Subscribe<GeometryPosted>(&CheckGeometryLeases);
 		Subscribe<MeshRowSent>(&CheckMeshLease);

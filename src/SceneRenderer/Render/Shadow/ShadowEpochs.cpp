@@ -137,7 +137,7 @@ namespace SceneRenderer
 			LatchWrite(a_latchBlock, "shadow view blocks", a_latchRun, offset, std::as_bytes(std::span(a_view.viewBlock)));
 			// DCLFDepthRange in PerTechnique c3, which the shader applies under a [0, 1] viewport, so a change needs no new recording. z and w are
 			// the caster clip texture and its texels per pixel of the view (Utility.hlsl, INTERIOR_WINDOW_CASTER).
-			const auto clip = Extensions::SunCasterClipTexture(a_slot);
+			const auto clip = Extensions::SunCasters().ClipOf(a_slot);
 			const float depthRange[4] = { a_view.minDepth, a_view.maxDepth - a_view.minDepth, std::bit_cast<float>(clip.index), clip.scale };
 			LatchWrite(a_latchBlock, "shadow view blocks", a_latchRun, offset + static_cast<std::uint32_t>(sizeof(a_view.viewBlock)), std::as_bytes(std::span(depthRange)));
 			LatchWrite(a_latchBlock, "shadow per-frame view data", a_latchRun, offset + static_cast<std::uint32_t>(kShadowPerFrameOffset), std::span(a_view.perFrame.data(), a_view.perFrameBytes));
@@ -216,7 +216,7 @@ namespace SceneRenderer
 				auto& uploads = a_commit.uploads;
 				auto& scene = *a_commit.resources.scene;
 				shadowStats.faceUploads += Extensions::UploadVertexStream(adopted, payload.streamRows, scene, uploads);
-				Extensions::ResetFrameSunCasterExclusions();
+				Extensions::SunCasters().BeginCommit();
 				Extensions::RunCommitHooks({ Api::CommitKind::Shadow, adopted, Scene::FrameView::Get().GetTables(), Scene::FrameView::Get().SceneStep(), scene, uploads, nullptr,
 					a_frameOwners, &a_commit.pending });
 				shadowStats.records = static_cast<std::uint32_t>(payload.materialRows.Count());
@@ -280,7 +280,7 @@ namespace SceneRenderer
 						}
 					latch.viewBits = ShadowViewBits(view.modeIndex, view.sunView);
 					if (view.sunView)
-						latch.viewExcludedFeatureBits = Extensions::FrameSunCasterExclusions();
+						latch.viewExcludedFeatureBits = Extensions::SunCasters().excludedCasters;
 					// The latch stores root + 1, and an unlisted target draws nothing.
 					if (view.focus) {
 						const auto root = view.focusTarget ? roots.Find(view.focusTarget) : kNoFadeRoot;
@@ -561,7 +561,7 @@ namespace SceneRenderer
 			const bool clipPayload = payload.inputs.modeRasterStates[kSunShadowMode] == engine.readyStates[kSunShadowMode];
 			const bool twins = engine.casterStates.windowClip || engine.casterStates.unculledReady;
 			engine.sunWindowWaits = !twins ? 0u : clipPayload ? payload.deferredPipelines : std::max(payload.deferredPipelines, 1u);
-			if (Extensions::SunWindowMapsPending())
+			if (Extensions::SunCasters().mapsPending)
 				engine.sunWindowWaits = std::max(engine.sunWindowWaits, 1u);
 			if (twins && !engine.sunWindowWaits && !engine.sunWindowReadyLogged) {
 				engine.sunWindowReadyLogged = true;

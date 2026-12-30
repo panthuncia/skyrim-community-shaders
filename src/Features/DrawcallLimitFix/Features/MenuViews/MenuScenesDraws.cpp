@@ -486,10 +486,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 					return;
 				CommitRun(client->id, client->draws[instance], run, latchRun);
 			};
-			a_desc.executed = [client = a_client](const FrameAnchors::Point&) {
-				if (client->CountExecuted())
-					logger::info("[DCLF] menu scenes: the first {} run drawn by the graph", client->id);
-			};
 			logger::info("[DCLF] menu scenes: the {} client is made", a_client->id);
 			return true;
 		}
@@ -626,13 +622,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 		auto& state = GetState();
 		const auto run = std::exchange(state.firstPersonStaged, nullptr);
 		CommitRun(state.firstPerson->id, state.firstPerson->draws[0], run, org::host::CurrentRun(*RenderGraphRuntime::Get().Host()));
-	}
-
-	std::string Status()
-	{
-		const auto& state = GetState();
-		return fmt::format("{} runs ({} drawn), {} draws, {} Utility, {} Lighting, {} Effect and {} Water programs", state.clients.Runs(), state.clients.Executed(),
-			state.clients.Draws(), state.utility.Built(), state.lighting.Built(), state.effect.Built(), state.water.Built());
 	}
 }
 

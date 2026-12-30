@@ -38,6 +38,11 @@ namespace SceneRenderer::Extensions
 		std::uint32_t first = 0;
 	};
 
+	struct FrameConstantRowEntry : Api::FrameConstantRow
+	{
+		std::uint32_t first = 0;  // with a capture, its floats in FrameGlobals::features
+	};
+
 	// In registration order, where an index is the extension's id.
 	std::span<const Api::FrameRowSet> RegisteredRowSets();
 	std::span<const Api::PayloadProduct> RegisteredProducts();
@@ -45,7 +50,7 @@ namespace SceneRenderer::Extensions
 	std::span<const Api::CommitHook> RegisteredCommitHooks();
 	std::span<const Api::FrameBinding> RegisteredFrameBindings();
 	// In ascending row order.
-	std::span<const Api::FrameConstantRow> RegisteredFrameConstantRows();
+	std::span<const FrameConstantRowEntry> RegisteredFrameConstantRows();
 	std::span<const Api::FrameTexture> RegisteredFrameTextures();
 	std::span<const Api::FrameData> RegisteredFrameData();
 	std::span<const Api::ReportLines> RegisteredReportLines();

@@ -318,6 +318,7 @@ namespace DCLF::Diagnostics
 
 		void OnProbePoint(const On<ScenePoint::MirrorProbePoint>&)
 		{
+			PlayerParity::TakeRequest();
 			PlayerParity::NameOffenders();
 			auto& m = MirrorState();
 			// The newest slice alone.
@@ -407,18 +408,13 @@ namespace DCLF::Diagnostics
 	void InstallMirrorParity()
 	{
 		// Without CS_DCLF_PARITY the probe is the compatibility monitor's, and runs while the player has that on.
-		const auto subscribe = []<class Event>(void (*a_observer)(const Event&)) {
-			if (Observe().parity)
-				Subscribe<Event>(a_observer);
-			else
-				SubscribeSwitchable<Event>(a_observer);
-		};
-		subscribe(OnCaptureApplied);
-		subscribe(OnDetached);
-		subscribe(OnUpdateApplied);
-		subscribe(OnEventsCollecting);
-		subscribe(OnEventsApplied);
-		subscribe(OnCheckPoint);
+		Arm* const arm = Observe().parity ? nullptr : &PlayerParity::Monitor();
+		Subscribe(OnCaptureApplied, arm);
+		Subscribe(OnDetached, arm);
+		Subscribe(OnUpdateApplied, arm);
+		Subscribe(OnEventsCollecting, arm);
+		Subscribe(OnEventsApplied, arm);
+		Subscribe<On<ScenePoint::MirrorCheckPoint>>(OnCheckPoint, arm);
 		// Always on, so a slice asked for just before the monitor went off still lets go of its geometries.
 		Subscribe<On<ScenePoint::MirrorProbePoint>>(OnProbePoint);
 	}

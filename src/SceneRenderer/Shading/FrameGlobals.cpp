@@ -16,8 +16,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
-#include "SceneRenderer/Observe/Hooks.h"
-#include "SceneRenderer/Observe/RootViewEvents.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/MembershipPass.h"
@@ -93,7 +91,12 @@ namespace SceneRenderer
 			a_list.swap(sortScratch);
 		}
 
-		using SubtreeNode = RootSubtreeNode;
+		/** @brief A node of the subtree, with its hidden bit now and at the engine's last culls of the view. */
+		struct SubtreeNode
+		{
+			const RE::NiAVObject* key = nullptr;
+			bool geometry = false, hidden = false, culled = false, saved = false;
+		};
 
 		/**
 		 * @brief The first-person subtree's bits, kept up to date by its events. The live tree is walked only when membership changed. A detached key
@@ -109,7 +112,6 @@ namespace SceneRenderer
 			bool edited = false;                                                 // an attach or detached key since the last walk
 			bool culled = false;                                                 // the culls were seen for this root
 			std::uint64_t changes = 0;                                           // of bits or membership
-			std::uint64_t walks = 0;
 			std::uint64_t capturedChanges = ~0ull;                             // changes as capturedBits was taken
 			std::vector<std::pair<const RE::NiAVObject*, bool>> capturedBits;  // as the last capture listed them, in node order
 		} subtree;
@@ -161,7 +163,6 @@ namespace SceneRenderer
 			subtree.geometry = std::move(geometry);
 			subtree.edited = false;
 			++subtree.changes;
-			++subtree.walks;
 			// For the hidden stores, since the hooks' threads do not read their objects' parents.
 			std::vector<const void*> members;
 			members.reserve(subtree.nodes.size());
@@ -228,12 +229,6 @@ namespace SceneRenderer
 			return true;
 		}
 
-		/** @brief For the root view's diagnostics. */
-		void NoteSubtreeSynced(const char* a_moment, bool a_frameStart)
-		{
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::RootSubtreeSynced{ a_moment, a_frameStart, subtree.root, subtree.nodes, subtree.culled, subtree.walks, subtree.changes });
-		}
-
 		std::shared_ptr<const FrameGlobals> latest = std::make_shared<FrameGlobals>();
 		thread_local const FrameGlobals* scoped = nullptr;
 		// On the game thread (BeginGameHalf).
@@ -255,8 +250,6 @@ namespace SceneRenderer
 			subtree.nodes[i].saved = false;
 		subtree.saved.clear();
 		subtree.culled = a_root != nullptr;
-		if (a_root)
-			NoteSubtreeSynced("at the culls", false);
 	}
 
 	void FrameGlobals::NoteFirstPersonBit(const RE::NiAVObject& a_object, bool a_hidden)
@@ -290,7 +283,8 @@ namespace SceneRenderer
 			g->accumulatorDeferredShadow = accumulator[kAccumulatorDeferredShadow];
 		}
 		g->noSunShadowDir = Global<std::uint8_t>(Engine::Address::kNoSunShadowDir);
-		g->sunlitInterior = g->noSunShadowDir && Extensions::SunlitInterior();
+		const auto sunlitInterior = Extensions::SunCasters().sunlitInterior;
+		g->sunlitInterior = g->noSunShadowDir && sunlitInterior && sunlitInterior();
 		g->screenDoorFades = Global<std::uint8_t>(Engine::Address::kScreenDoorFades);
 		g->fadesOn = Global<std::uint8_t>(Engine::Address::kFadesOn);
 		g->fadeLodUpdates = Global<std::uint8_t>(Engine::Address::kFadeLodUpdates);
@@ -357,7 +351,6 @@ namespace SceneRenderer
 				}
 				std::inplace_merge(g->cullHidden.begin(), g->cullHidden.begin() + listed, g->cullHidden.end());
 				g->firstPersonGeometry = subtree.geometry;
-				NoteSubtreeSynced("at the frame's start", true);
 			}
 		}
 		g->viewRootBits = rootBitsSerial;

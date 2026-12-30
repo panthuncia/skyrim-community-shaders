@@ -21,8 +21,6 @@ namespace DCLF::Integrations::ExtendedTranslucency
 
 		// Set at install, before any join.
 		Api::GeometryExtraId materialExtra;
-		// "Skinned Mesh Only". A key keeps the answer of its join, so a change has to make every object join again.
-		Api::ClassifyInputId skinnedOnly;
 
 		std::uint32_t TranslucencyModelOf(const Api::LightingJoinView& a_view)
 		{
@@ -33,7 +31,7 @@ namespace DCLF::Integrations::ExtendedTranslucency
 				return Model::DescriptorDisabled;
 			const auto value = a_view.Extra(materialExtra);
 			if (value == SceneCapture::GeometryRecord::kNoExtra)
-				return !Extensions::ClassifyInputOn(skinnedOnly) || a_view.Skinned() ? Model::DescriptorUseDefault : Model::DescriptorDisabled;
+				return !Extensions::ClassifyInputOn(Api::ClassifyInput::SkinnedTranslucency) || a_view.Skinned() ? Model::DescriptorUseDefault : Model::DescriptorDisabled;
 			if (value == SceneCapture::GeometryRecord::kWrongExtra)
 				return Model::DescriptorDisabled;
 			const auto material = static_cast<std::uint32_t>(value) & ::ExtendedTranslucency::ExtraFeatureDescriptorMask;
@@ -59,7 +57,8 @@ namespace DCLF::Integrations::ExtendedTranslucency
 		void Install(Api::InstallContext& a_context)
 		{
 			materialExtra = a_context.DeclareGeometryExtra("AnisotropicAlphaMaterial");
-			skinnedOnly = a_context.RegisterClassifyInput({ .name = "extended translucency skinned only", .sample = [] { return globals::features::extendedTranslucency.settings.SkinnedOnly; } });
+			// "Skinned Mesh Only". A key keeps the answer of its join, so a change has to make every object join again.
+			a_context.RegisterClassifyInput({ .input = Api::ClassifyInput::SkinnedTranslucency, .sample = [] { return globals::features::extendedTranslucency.settings.SkinnedOnly; } });
 			a_context.RegisterLightingKeyBits({ .keyBits = &KeyBits, .permutation = &Permutation });
 		}
 	}

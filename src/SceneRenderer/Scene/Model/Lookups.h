@@ -13,7 +13,6 @@
 #include <ankerl/unordered_dense.h>
 
 #include "EnginePorts/Textures/HeightBounds.h"
-#include "SceneRenderer/Observe/ParityCounter.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"

@@ -110,8 +110,8 @@ namespace SceneRenderer
 		casterTwins.clear();
 		twoSidedStates.clear();
 		// Without caster clip textures or a culling rule there are no twins.
-		const bool clips = !Extensions::SunCasterClipIds().empty();
-		const bool unculls = Extensions::HasCasterCullingRule();
+		const bool clips = !Extensions::SunCasters().clipIds.empty();
+		const bool unculls = Extensions::SunCasters().culling != nullptr;
 		for (const auto& placement : shadowPlacements) {
 			placementStates.push_back(placement.rasterState);
 			auto twins = std::ranges::find_if(casterTwins,

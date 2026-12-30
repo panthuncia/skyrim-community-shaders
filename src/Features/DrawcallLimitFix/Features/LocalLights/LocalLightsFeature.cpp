@@ -12,12 +12,10 @@ namespace DCLF::Features::LocalLights
 {
 	namespace
 	{
-		Api::ClassifyInputId lightLimitFix;
-
 		// Without Light Limit Fix the Lighting draws use the frame's point light table. Fixed for the session.
 		bool PointLightsActive()
 		{
-			return !Extensions::ClassifyInputOn(lightLimitFix);
+			return !Extensions::ClassifyInputOn(Api::ClassifyInput::LightLimitFix);
 		}
 
 		void Sample(Api::LightVolumeSink& a_sink)
@@ -41,7 +39,6 @@ namespace DCLF::Features::LocalLights
 		void Install(Api::InstallContext& a_context)
 		{
 			RegisterLightContexts(a_context);
-			lightLimitFix = a_context.NeedClassifyInput("light limit fix");
 			a_context.RegisterLightVolumes({ .name = "local shadow lights",
 				.landscapeFlags = kLandscapeFlags,
 				.sample = &Sample,

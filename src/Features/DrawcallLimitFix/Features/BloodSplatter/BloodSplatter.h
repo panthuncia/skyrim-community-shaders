@@ -132,6 +132,5 @@ namespace DCLF::Features::BloodSplatter
 		bool Submit(std::shared_ptr<Run> a_run);
 		/** @brief How the client reads a published target (the flare's adapted luminance). */
 		Family::InputResult ReadPublished(std::string_view a_id, std::uint32_t& a_index);
-		std::string Status();
 	}
 }

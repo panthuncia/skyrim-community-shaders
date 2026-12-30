@@ -1,21 +1,23 @@
 #pragma once
 
 #include <cstdint>
-#include <string_view>
-
-#include "SceneRenderer/Api/RegistrationId.h"
 
 namespace SceneRenderer::Api
 {
-	using ClassifyInputId = RegistrationId<struct ClassifyInputTag>;
+	/** @brief A world fact that classification reads. One feature samples each, and a fact without its feature is false. */
+	enum class ClassifyInput : std::uint8_t
+	{
+		LightLimitFix,          // loaded: its clusters light the effects, and its rooms key the room index
+		ParticleSpritesHidden,  // the particle light sprites are not drawn
+		SkinnedTranslucency,    // Extended Translucency's default model is for skinned meshes only
+		TerrainHeld,            // Terrain Blending draws the terrain after the opaque objects
+		Count
+	};
 
-	/**
-	 * @brief A world fact that classification reads, such as whether Terrain Blending is holding terrain back. sample may run on any thread
-	 * and reads only the feature's own state. A change drops the classification caches.
-	 */
+	/** @brief sample may run on any thread and reads only the feature's own state. A change drops the classification caches. */
 	struct ClassifyInputContribution
 	{
-		std::string_view name;
+		ClassifyInput input = ClassifyInput::Count;
 		bool (*sample)() = nullptr;
 	};
 }

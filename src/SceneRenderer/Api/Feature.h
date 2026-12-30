@@ -22,12 +22,10 @@
 #include "SceneRenderer/Api/ObjectContributors.h"
 #include "SceneRenderer/Api/Passes.h"
 #include "SceneRenderer/Api/Payload.h"
-#include "SceneRenderer/Api/PrimaryView.h"
 #include "SceneRenderer/Api/Reports.h"
 #include "SceneRenderer/Api/RootStates.h"
 #include "SceneRenderer/Api/SceneResources.h"
 #include "SceneRenderer/Api/ShadingFields.h"
-#include "SceneRenderer/Api/ShadowEpochs.h"
 #include "SceneRenderer/Api/ShadowViews.h"
 #include "SceneRenderer/Api/SunVolume.h"
 #include "SceneRenderer/Api/TableFamilies.h"
@@ -53,9 +51,7 @@ namespace SceneRenderer::Api
 		virtual SceneResourcesId RegisterSceneResources(const SceneResources& a_resources) = 0;
 		virtual void RegisterCommitHook(const CommitHook& a_hook) = 0;
 		virtual void RegisterFrameBinding(const FrameBinding& a_binding) = 0;
-		virtual ClassifyInputId RegisterClassifyInput(const ClassifyInputContribution& a_input) = 0;
-		/** @brief Looks up a classify input by name, from any feature. It reads false until every install has run. */
-		virtual ClassifyInputId NeedClassifyInput(std::string_view a_name) = 0;
+		virtual void RegisterClassifyInput(const ClassifyInputContribution& a_input) = 0;
 		virtual void RegisterReportLines(const ReportLines& a_lines) = 0;
 		/** @brief Returns false, and never calls the observer, when the entry ownership failed to install. */
 		virtual bool RegisterOwnedRootsObserver(const OwnedRootsObserver& a_observer) = 0;
@@ -68,22 +64,14 @@ namespace SceneRenderer::Api
 		virtual void RegisterNodeCapture(const NodeCaptureContribution& a_capture) = 0;
 		/** @brief Early hooks use Extensions::ReserveMoveWriter instead, because they have no context. */
 		virtual MoveWriterId ReserveMoveWriter(std::string_view a_name) = 0;
-		/**
-		 * @brief Declares that the feature writes every material row's frame variables each frame, such as TexcoordOffset.
-		 * Captures that only move those bytes then rewrite no record.
-		 */
-		virtual void RegisterFrameVSVariablePatch() = 0;
 		virtual TableFamilyId RegisterTableFamily(const TableFamily& a_family) = 0;
 		virtual CoordinatorComponentId RegisterCoordinatorComponent(const CoordinatorComponent& a_component) = 0;
 		virtual void RegisterTechnique(const TechniqueContribution& a_technique) = 0;
 		virtual void RegisterGeometryType(const GeometryTypeContribution& a_type) = 0;
-		virtual void RegisterParent(const ParentContribution& a_parent) = 0;
-		virtual void RegisterObjectClass(const ObjectClassContribution& a_class) = 0;
+		virtual CategoryRootId RegisterCategoryRoots(const CategoryRootsContribution& a_roots) = 0;
 		virtual void RegisterUnheldRoots(const UnheldRootsContribution& a_roots) = 0;
 		virtual void RegisterGeometryRoot(const GeometryRootContribution& a_root) = 0;
 		virtual void RegisterGeometryClaim(const GeometryClaimContribution& a_claim) = 0;
-		/** @brief ownMotion requires everyFrame. */
-		virtual void RegisterEntryClass(const EntryClassContribution& a_class) = 0;
 		virtual void RegisterShading(const ShadingContribution& a_shading) = 0;
 		/** @brief All registrations share Extensions::kFrameGlobalsFloats floats. */
 		virtual FrameGlobalsSlot RegisterFrameGlobals(const FrameGlobalsContribution& a_globals) = 0;
@@ -120,8 +108,6 @@ namespace SceneRenderer::Api
 		virtual void RegisterMainCullInput(const MainCullInputContribution& a_input) = 0;
 		virtual void RegisterCullBinding(const CullBinding& a_binding) = 0;
 		virtual void RegisterDepthPyramid(const DepthPyramidContribution& a_pyramid) = 0;
-		virtual void RegisterPrimaryView(const PrimaryViewContribution& a_view) = 0;
-		virtual void RegisterShadowEpochs(const ShadowEpochsContribution& a_epochs) = 0;
 		/** @brief The states' table family must be registered first. */
 		virtual void RegisterRootStates(const RootStatesContribution& a_states) = 0;
 		virtual void RegisterMaterialContributor(const MaterialContributor& a_contributor) = 0;
@@ -153,7 +139,7 @@ namespace SceneRenderer::Api
 		void (*install)(InstallContext& a_context) = nullptr;
 		void (*earlyHooks)() = nullptr;
 		void (*preflight)() = nullptr;
-		/** @brief Optional, any thread. One short line on whether the feature is in use now. */
+		/** @brief Optional, any thread. One short line on whether the integration's feature is in use now. */
 		std::string (*status)() = nullptr;
 	};
 }

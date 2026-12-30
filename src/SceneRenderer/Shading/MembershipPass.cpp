@@ -52,22 +52,17 @@ namespace SceneRenderer
 				hint = kLayerHint;
 			} else if (flags & 0x8004ull) {
 				// One Utility RENDER_NORMAL pass, hint 4, whatever the alpha.
-				if (!Extensions::ObjectClassOn(Api::ObjectClass::Refraction) ||
-					!Extensions::ObjectClassOn(Api::ObjectClass::Forward))
-					return false;
 				hint = 4;
 			} else if (flags & 0xc000000ull) {
 				// A fading node's opaque decals are blended while the fade lasts.
 				fading = !a_settled && DecalFading(a_leaf, lighting);
 				hint = translucent || fading ? 3 : 2;
-			} else if (!a_settled && BlendFading(a_leaf, lighting) && Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
+			} else if (!a_settled && BlendFading(a_leaf, lighting)) {
 				// The engine's fading pass (hint 9), drawn by the forward epoch. Translucent, so no shadow bits.
 				hint = kFadingHint;
 				fading = true;
 				sun = 0;
-			} else if (translucent && !Extensions::ObjectClassOn(Api::ObjectClass::Forward))
-				return false;
-			else if (translucent)
+			} else if (translucent)
 				hint = 1;  // the blended group, drawn by the forward epoch
 			else if (flags & 0x8000000600000000ull)
 				hint = (~static_cast<std::uint32_t>(flags >> 33) & 1u) | 6u;
@@ -93,7 +88,7 @@ namespace SceneRenderer
 			MembershipPass answer;
 			answer.derived = a_cached;
 			const auto* lighting = SceneCapture::LeafView::Lighting(a_leaf.property);
-			if (const auto* port = lighting ? nullptr : SceneCapture::LeafView::Port(a_leaf.property); port && Extensions::PortOn(port->port)) {
+			if (const auto* port = lighting ? nullptr : SceneCapture::LeafView::Port(a_leaf.property); port) {
 				std::uint32_t derived = kNotDerived;
 				answer.ok = PortPass(a_leaf, *port, answer.pass, &derived);
 				answer.derived = { port->key, port->material, port->flags, false, derived };

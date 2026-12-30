@@ -15,6 +15,4 @@ namespace DCLF::Features::MainView
 	Api::Feature Feature();
 
 	void RegisterPasses(Api::InstallContext& a_context);
-
-	void RegisterPrimaryView(Api::InstallContext& a_context);
 }

@@ -43,13 +43,6 @@ namespace SceneRenderer
 		std::array<float, 3> colourClamp{ 1.0f, 1.0f, 1.0f };  // fLightingOutputColourClampPost{Lit,Env,Spec}
 	};
 
-	/** @brief A node of a root view's subtree, such as first person's, with its hidden bit now and at the engine's last culls of the view. */
-	struct RootSubtreeNode
-	{
-		const RE::NiAVObject* key = nullptr;
-		bool geometry = false, hidden = false, culled = false, saved = false;
-	};
-
 	/**
 	 * @brief The engine's frame globals the scene reads, captured once per game update by the frame start's game half, after the engine's
 	 * update and before the culls. Scene work reads the capture its frame carries, and the render thread its ticket's.
@@ -67,7 +60,7 @@ namespace SceneRenderer
 		// For StaticShadowBits: whether the main accumulator exists, and its deferred-shadow byte at +0x178.
 		bool accumulator = false;
 		std::uint8_t accumulatorDeferredShadow = 0, noSunShadowDir = 0, screenDoorFades = 0;
-		// The sun lights this interior (Extensions::SunlitInterior), though the engine gives no pass ShadowDir there.
+		// The sun lights this interior (Extensions::SunCasterRules::sunlitInterior), though the engine gives no pass ShadowDir there.
 		bool sunlitInterior = false;
 		// The fade update's constants.
 		std::uint8_t fadesOn = 0, fadeLodUpdates = 0;

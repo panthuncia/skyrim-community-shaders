@@ -180,9 +180,13 @@ namespace SceneRenderer
 			std::uint32_t* a_drawn, std::array<std::uint64_t, 2>* a_nullTextures);
 		/** @brief What an epoch drawing a_payloads must keep alive until it retires. False without a cleanup lane. */
 		ExecutionOwners EpochOwners(std::span<const MainPayload* const> a_payloads);
-		/** @brief Render thread. False when the scene buffers have no device address. */
-		bool EnsureSceneBuffers(rhi::Device a_device);
-		std::shared_ptr<SceneBuffers> ShadowSceneBuffers(rhi::Device a_device) override { return EnsureSceneBuffers(a_device) ? scene : nullptr; }
+		/** @brief Render thread. Makes the tables of the scene on the first call. */
+		void EnsureSceneBuffers(rhi::Device a_device);
+		std::shared_ptr<SceneBuffers> ShadowSceneBuffers(rhi::Device a_device) override
+		{
+			EnsureSceneBuffers(a_device);
+			return scene;
+		}
 		void ShadowResourcesMade(const std::shared_ptr<ShadowResources>& a_shadow) override
 		{
 			if (resources)

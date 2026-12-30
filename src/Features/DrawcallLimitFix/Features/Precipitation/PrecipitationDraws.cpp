@@ -204,10 +204,6 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 				client->draws.Commit(client->id, latchRun, client->Current(), [](const Draw& a_draw) -> const DrawLatch& { return a_draw.latch; });
 			};
 			a_desc.repeats = true;
-			a_desc.executed = [client = a_client](const FrameAnchors::Point&) {
-				if (client->CountExecuted())
-					logger::info("[DCLF] precipitation: the first precipitation run drawn by the graph");
-			};
 			const auto late = a_client->inputs.Unregistered();
 			logger::info("[DCLF] precipitation: the {} client is made (published inputs it may read: {}{})", kClientId, a_client->inputs.Describe(),
 				late.empty() ? std::string() : std::format("; not published yet: {}", late));
@@ -260,12 +256,5 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 	bool Submit(std::shared_ptr<Run> a_run)
 	{
 		return GetState().clients.Submit(0, std::move(a_run));
-	}
-
-	std::string Status()
-	{
-		const auto& state = GetState();
-		return fmt::format("{} runs ({} drawn), {} draws, {} programs", state.clients.Runs(), state.clients.Executed(), state.clients.Draws(),
-			state.programs.Built());
 	}
 }

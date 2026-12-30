@@ -141,6 +141,5 @@ namespace DCLF::Features::ShadowMask
 		void Keep(Family::Owners&& a_owners);
 		/** @brief Runs a_run's view at the anchor. A run that cannot be drawn is logged. */
 		void Submit(std::shared_ptr<Run> a_run);
-		std::string Status();
 	}
 }

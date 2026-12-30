@@ -383,7 +383,7 @@ namespace SceneRenderer
 		// Every draw family this session draws, whether a manifest lists it or not. A line adds the engine state its pipelines build with, for which
 		// they otherwise wait until a world frame reads it.
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
-			job->families[f] = Extensions::DrawFamilyOn(static_cast<Api::DrawFamily>(f)) && impl->drawFamilySource[f].load(std::memory_order_relaxed);
+			job->families[f] = impl->drawFamilySource[f].load(std::memory_order_relaxed);
 		std::uint32_t malformed = 0, newRasterStates = 0;
 		enum class Line : std::uint8_t
 		{
@@ -399,7 +399,7 @@ namespace SceneRenderer
 				if (!Impl::ShadowFromManifest(identity, key, raster))
 					return Line::Malformed;
 				// While no feature clips the sun's casters, the lines with window-clip states are skipped too.
-				if ((raster.depthFormat != input.shadowFormat && raster.depthFormat != input.occlusionFormat) || (raster.windowClip && Extensions::SunCasterClipIds().empty()))
+				if ((raster.depthFormat != input.shadowFormat && raster.depthFormat != input.occlusionFormat) || (raster.windowClip && Extensions::SunCasters().clipIds.empty()))
 					return Line::OtherTargets;
 				// A shadow view with this state later gets the same id.
 				bool added = false;

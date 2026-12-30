@@ -307,11 +307,11 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			SetWindows(panes != 0 || openings.wanted);
 			// The sun cascades draw with window-clip pipelines while the cell has panes, from the next frame's views. An opening has no
 			// glass to cut its casters at.
-			if (Extensions::SunWindowClip() != (panes != 0))
-				Extensions::SetSunWindowClip(panes != 0);
+			auto& casters = Extensions::SunCasters();
+			casters.windowClip = panes != 0;
 			// Until the revision that makes the maps is adopted they are one texel, so nothing can draw and the sun is not shut in.
 			const bool made = Vars::Adopted(Vars::InteriorSunWindows());
-			Extensions::SetSunWindowMapsPending((panes != 0 && !made) || (openings.wanted && !openings.ready));
+			casters.mapsPending = (panes != 0 && !made) || (openings.wanted && !openings.ready);
 			RenderGraph::TestSupport::GraphFrames::Note("cs.interior-sun.window-entries", resources->drawnFrame.load(std::memory_order_relaxed));
 			if (panes != panesSeen) {
 				panesSeen = panes;
@@ -359,13 +359,13 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 				return;
 			// The panes' own casters would cover the openings they let the sun through.
 			if (!data->panes.empty())
-				Extensions::ExcludeSunCasters(kFeaturePaneCaster);
+				casters.excludedCasters |= kFeaturePaneCaster;
 			if (!host)
 				return;
 			// Each sun cascade's window-clip casters discard where they lie sunward of a pane in the cascade's own map.
 			for (std::uint32_t c = 0; c < kCascades; ++c)
 				if (std::uint32_t index = 0; !data->panes.empty() && data->cascades[c].valid && Extensions::PublishedIndex(kEntryIds[c], index))
-					Extensions::SetSunCasterClipTexture(data->cascades[c].slot, { index, 1.0f / static_cast<float>(data->step) });
+					casters.clipTextures.emplace_back(data->cascades[c].slot, Extensions::CasterClipTexture{ index, 1.0f / static_cast<float>(data->step) });
 			resources->runs.Store(org::host::CurrentRun(*host), std::move(data));
 			entriesThisFrame = true;
 		}
@@ -740,7 +740,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 	void Install(Api::InstallContext& a_context)
 	{
 		a_context.RegisterCommitHook({ .name = "interior sun window entries", .commit = &Commit });
-		Extensions::SetSunCasterClipIds(kEntryIds);
+		Extensions::SunCasters().clipIds = kEntryIds;
 		a_context.RegisterFrameTexture({ .name = "window entries near", .textureRegister = 34, .faces = true, .graphResources = { kEntryIds[0] }, .graphId = &EntriesId<0> });
 		a_context.RegisterFrameTexture({ .name = "window entries far", .textureRegister = 40, .faces = true, .graphResources = { kEntryIds[1] }, .graphId = &EntriesId<1> });
 		a_context.RegisterFrameTexture({ .name = "window entries distant", .textureRegister = 41, .faces = true, .graphResources = { kEntryIds[2] }, .graphId = &EntriesId<2> });

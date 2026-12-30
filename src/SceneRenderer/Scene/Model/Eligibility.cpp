@@ -36,16 +36,11 @@ namespace SceneRenderer::Eligibility
 		Ineligible BufferVerdict(const SceneCapture::GeometryRecord& g)
 		{
 			if (g.skin) {
-				if (!Extensions::ObjectClassOn(Api::ObjectClass::Skinned))
-					return Ineligible::Skinned;
 				// NiSkinInstance and BSDismemberSkinInstance are the engine's only two.
 				static const REL::Relocation<const RE::NiRTTI*> niSkinInstance{ RE::NiSkinInstance::Ni_RTTI };
-				const bool dismember = IsDismember(g);
-				if (g.skinRtti != niSkinInstance.get() && !dismember)
+				if (g.skinRtti != niSkinInstance.get() && !IsDismember(g))
 					return Ineligible::SkinShape;
 				if (!g.skinPartition || !g.skinData || !SkinPalettes::Fits(g.boneCount * SkinPalettes::kRowsPerBone))
-					return Ineligible::SkinShape;
-				if ((dismember || (g.mesh && g.mesh->Partitions() > 1)) && !Extensions::ObjectClassOn(Api::ObjectClass::SkinPartitions))
 					return Ineligible::SkinShape;
 				if (g.ownBuffers)
 					return g.rendererData && g.vertexBuffer && g.indexBuffer ? Ineligible::None : Ineligible::NoRendererData;
@@ -58,21 +53,20 @@ namespace SceneRenderer::Eligibility
 		}
 	}
 
-	Ineligible Static(const SceneCapture::LeafView& a_leaf, LightingDescriptors* a_descriptors, const AccumulatedPass* a_accumulated, bool a_rootAdmitted)
+	Ineligible Static(const SceneCapture::LeafView& a_leaf, LightingDescriptors* a_descriptors, const AccumulatedPass* a_accumulated)
 	{
 		if (!a_leaf)
 			return Ineligible::NotTriShape;
 		const auto& g = *a_leaf.geometry;
-		// A taken entry class such as a face shape gets the same checks. Its positions come from its component, bound as the second stream.
-		const auto entryClass = a_leaf.parent ? Extensions::EntryClassOf(g.type, a_leaf.parent->kind) : Api::EntryClass::None;
-		const bool entryShape = entryClass != Api::EntryClass::None && Extensions::EntryClassTaken(entryClass);
+		// An entry class's shape, such as a face, gets the same checks. Its positions come from its component, bound as the second stream.
+		const bool entryShape = a_leaf.parent && Extensions::EntryClassOf(g.type, a_leaf.parent->kind) != Api::EntryClass::None;
 		// A multi-index shape draws every pass as a tri-shape except its main-pass layer (hint 12), which draws from the second index list,
 		// or a skin's own partitions (Coordinator::ResolveLayerGeometrySlot), as DCLF's layer object. Shadow modes register only the main property's passes (AE 106576), so it casts as a tri-shape.
 		const bool multiIndex = MultiIndexGeometryType(g.type);
 		const auto layerVerdict = [&] {
 			if (!g.layerProperty || EmptyLayer(a_leaf))
 				return Ineligible::None;  // nothing but its own passes: a tri-shape
-			return Extensions::ObjectClassOn(Api::ObjectClass::Layer) && Layer(a_leaf, nullptr, nullptr) == Ineligible::None ? Ineligible::None : Ineligible::MultiIndex;
+			return Layer(a_leaf, nullptr, nullptr) == Ineligible::None ? Ineligible::None : Ineligible::MultiIndex;
 		};
 		const auto portVerdict = [&](const auto& a_port) {
 			LightingDescriptors descriptors;
@@ -81,18 +75,10 @@ namespace SceneRenderer::Eligibility
 				*a_descriptors = descriptors;
 			return reason;
 		};
-		// A shape of a type a contribution takes by its property flags, such as object LOD's BSSubIndexTriShape, or without them under the
-		// contribution's class root, such as DynDOLOD's tree LOD in the same blocks, waits for the contribution. Any other shape of the
-		// type is drawn as it is.
-		if (const auto& flagged = Extensions::GeometryTypeContributionOf(g.type); flagged.propertyFlags) {
-			const auto* flaggedProperty = SceneCapture::LeafView::Lighting(a_leaf.property);
-			if (!flagged.ported && flaggedProperty && ((flaggedProperty->flags & flagged.propertyFlags) || a_rootAdmitted))
-				return Ineligible::Lod;
-		}
 		if (!IndexedGeometryType(g.type)) {
 			// A particle geometry with a material port's property is that port's to classify. It has no renderer data, its vertices come from
 			// its palette block: ParticleSnapshots, or a type that sizes its own block (GeometryTypeContribution::paletteUnits).
-			if ((ParticleGeometryType(g.type) || Extensions::GeometryTypeContributionOf(g.type).paletteUnits) && Extensions::GeometryTypeOn(g.type)) {
+			if (ParticleGeometryType(g.type) || Extensions::GeometryTypeContributionOf(g.type).paletteUnits) {
 				const auto* port = SceneCapture::LeafView::Port(a_leaf.property);
 				if (!port || !Extensions::PortTakesParticles(port->port))
 					return Ineligible::NotLightingShader;
@@ -108,16 +94,12 @@ namespace SceneRenderer::Eligibility
 		const auto* property = SceneCapture::LeafView::Lighting(a_leaf.property);
 		if (!property) {
 			const auto* port = SceneCapture::LeafView::Port(a_leaf.property);
-			if (!port || !Extensions::PortOn(port->port))
+			if (!port)
 				return Ineligible::NotLightingShader;
 			if (g.Layer() && layerVerdict() != Ineligible::None)
 				return Ineligible::MultiIndex;
 			return portVerdict(*port);
 		}
-
-		// GetRenderPasses treats material alpha below one as transparent.
-		if (property->materialAlpha < 1.0f && !Extensions::ObjectClassOn(Api::ObjectClass::Forward))
-			return Ineligible::AlphaBlend;
 
 		const Ineligible reason = DeriveInto(a_descriptors, *property, a_leaf, a_accumulated, false);
 		return reason == Ineligible::None && multiIndex ? layerVerdict() : reason;
@@ -134,13 +116,6 @@ namespace SceneRenderer::Eligibility
 
 	bool Owned(const EntryVerdict& a_entry, const SceneCapture::LeafView& a_leaf)
 	{
-		if (!a_entry.record || !a_entry.classified || a_entry.reason != Ineligible::None || !a_leaf.property)
-			return false;
-		const bool decal = (a_leaf.property->flags & 0xc000000ull) != 0;
-		if (decal && !Extensions::ObjectClassOn(Api::ObjectClass::Decal))
-			return false;
-		if (Extensions::ObjectClassOn(Api::ObjectClass::Forward))
-			return true;
-		return decal || !a_leaf.AlphaBlending();
+		return a_entry.record && a_entry.classified && a_entry.reason == Ineligible::None && a_leaf.property;
 	}
 }

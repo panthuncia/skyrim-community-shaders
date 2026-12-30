@@ -41,7 +41,7 @@ namespace SceneRenderer::Scene
 		{
 			RE::BSGeometry* geometry = nullptr;
 			Ineligible reason = Ineligible::None;               // what the nodes up to the category node make of it
-			const RE::TESObjectREFR* ownerReference = nullptr;  // Extensions::OwnerClassOf, or null
+			const RE::TESObjectREFR* ownerReference = nullptr;  // the actor (Extensions::ActorOwned), or null
 			const void* ancestorKey = nullptr;
 			const RE::NiNode* source = nullptr;  // its entry class's held parent, such as a face shape's head (EntryRule::holdsParent)
 			bool mirrored = false;

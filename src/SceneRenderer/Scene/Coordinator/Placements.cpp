@@ -118,8 +118,7 @@ namespace SceneRenderer::Scene
 	bool Coordinator::IsPlacedMover(const Tracked& a_tracked) const
 	{
 		// An actor's skeleton moves with no controller or body on its chain, through Havok's behaviour graph.
-		return a_tracked.perFrame &&
-		       ((a_tracked.lightTraits & (kTraitMoves | kTraitRootMoves | kTraitSkin)) || ((a_tracked.lightTraits & kTraitOwnerClass) && a_tracked.owner.ownMotion)) &&
+		return a_tracked.perFrame && (a_tracked.lightTraits & (kTraitMoves | kTraitRootMoves | kTraitSkin | kTraitActor)) &&
 		       a_tracked.geometry && a_tracked.slot != kNoObjectSlot && a_tracked.objectStamp == objectStamp && a_tracked.slot < tables.objects.size();
 	}
 

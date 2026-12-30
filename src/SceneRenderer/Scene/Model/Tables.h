@@ -298,12 +298,12 @@ namespace SceneRenderer
 		/** @brief Also clears a_slot in every other published class. */
 		void SetClassMembers(std::uint32_t a_slot, Api::EntryClass a_class, std::uint64_t a_group, std::uint64_t a_identity)
 		{
-			for (const auto c : Extensions::PublishedEntryClasses())
+			for (const auto c : Extensions::kListedEntryClasses)
 				classMembers[static_cast<std::size_t>(c)].changes.push_back({ a_slot, c == a_class ? a_group : 0, a_identity, false });
 		}
 		void ClearClassMembers()
 		{
-			for (const auto c : Extensions::PublishedEntryClasses())
+			for (const auto c : Extensions::kListedEntryClasses)
 				classMembers[static_cast<std::size_t>(c)].changes.assign(1, { 0, 0, 0, true });
 		}
 		bool ClassMemberChangesPending() const

@@ -26,7 +26,7 @@ namespace PoseCapture
 		namespace WP = SceneRenderer::WriterPublish;
 		namespace Events = DCLF::Diagnostics;
 
-		std::atomic<bool> g_recording{ false };
+		Events::Arm g_recording;
 
 		// poses.bin: the header, then chunks of a tag byte, a u32 payload length and the payload. docs/development/diagnostic-capture.md
 		// documents every tag. Tags 10 to 13 and bit 6 of BlockFlags mean something else in older files of this version: don't reuse them.
@@ -671,23 +671,15 @@ namespace PoseCapture
 			++s.renders;
 			s.renderBlocksTotal += count;
 		}
-
-		void SetRecording(bool a_on)
-		{
-			g_recording.store(a_on, std::memory_order_release);
-			Events::SetRecording<Events::ActorPoseSampled>(a_on);
-			Events::SetRecording<Events::PaletteBlockSampled>(a_on);
-			Events::SetRecording<Events::PalettesDrawn>(a_on);
-		}
 	}
 
-	bool Recording() noexcept { return g_recording.load(std::memory_order_relaxed); }
+	bool Recording() noexcept { return g_recording.On(); }
 
 	void Install()
 	{
-		Events::SubscribeRecorder<Events::ActorPoseSampled>(&OnRecord);
-		Events::SubscribeRecorder<Events::PaletteBlockSampled>(&OnBlock);
-		Events::SubscribeRecorder<Events::PalettesDrawn>(&OnDrawn);
+		Events::Subscribe<Events::ActorPoseSampled>(&OnRecord, &g_recording);
+		Events::Subscribe<Events::PaletteBlockSampled>(&OnBlock, &g_recording);
+		Events::Subscribe<Events::PalettesDrawn>(&OnDrawn, &g_recording);
 		Snapshot::RegisterCapture(&OnCapture);
 	}
 
@@ -701,12 +693,12 @@ namespace PoseCapture
 			Put(s.out, kVersion);
 			Put(s.out, std::uint32_t{ 0 });
 		}
-		SetRecording(true);
+		g_recording.Set(true);
 	}
 
 	void Cancel()
 	{
-		SetRecording(false);
+		g_recording.Set(false);
 		auto& s = S();
 		std::scoped_lock lock(s.lock);
 		Reset(s);
@@ -714,7 +706,7 @@ namespace PoseCapture
 
 	Result End()
 	{
-		SetRecording(false);
+		g_recording.Set(false);
 		auto& s = S();
 		std::vector<std::byte> out;
 		std::string summary;

@@ -45,7 +45,6 @@ namespace DCLF::Features::Effects
 			const bool translucent = a_property.materialAlpha < 1.0f;
 			// Opaque effects such as forge coals draw through decal group 1. When a fade drops their alpha below one the engine blends them, but DCLF
 			// keeps them opaque (dclf-architecture.md, "Opaque effects").
-			const bool opaqueEffects = Extensions::ObjectClassOn(Api::ObjectClass::OpaqueEffect);
 			a_draw.opaque = !a_draw.blending && !a_draw.decal && !translucent;
 			// GetRenderPasses makes an unblended Falloff or particle pass hint 1, and a sky object's pass outside the sky hint 0x12 (geometry group 13,
 			// with the clouds). Both go to the forward epoch, drawn unblended.
@@ -56,10 +55,6 @@ namespace DCLF::Features::Effects
 			// The decal group tests and writes depth, so other passes go to the forward epoch, unblended, with their own depth state.
 			if (!depthTestAndWrite)
 				a_draw.opaque = false;
-			if (a_draw.opaque && (!opaqueEffects || !Extensions::ObjectClassOn(Api::ObjectClass::Decal)))
-				return Ineligible::EffectOpaque;
-			if (!a_draw.opaque && !a_draw.decal && !Extensions::ObjectClassOn(Api::ObjectClass::Forward))
-				return Ineligible::AlphaBlend;
 			a_draw.blendMode = a_draw.blending ? DrawnBlendModeOf(*alpha) : (translucent && !a_draw.decal) ? 1u :
 			                                                                                                 0u;
 			return Ineligible::None;
@@ -170,8 +165,6 @@ namespace DCLF::Features::Effects
 	std::uint32_t ParticleRejectionOf(const SceneCapture::LeafView& a_leaf)
 	{
 		// Always hint 1. The engine gives an unblended one the blend mode 0, so it replaces what is behind it.
-		if (!Extensions::GeometryTypeOn(a_leaf.Type()))
-			return kEffectVariantParticle;
 		const auto* g = a_leaf.geometry;
 		if (!g || !ParticleGeometryType(a_leaf.Type()) || !g->particles.system || a_leaf.Skinned())
 			return kEffectVariantParticleClass;
@@ -188,12 +181,8 @@ namespace DCLF::Features::Effects
 		} else if (!IndexedGeometryType(a_leaf.Type()) && !DynamicGeometryType(a_leaf.Type())) {
 			variants |= kEffectVariantShape;
 		}
-		// A skin instance without the Skinned bit is a rigid skin, which the engine draws per partition with the unskinned shader.
-		if (a_leaf.Skinned() && !Extensions::ObjectClassOn(Api::ObjectClass::Skinned))
-			variants |= kEffectVariantSkinned;
 		// kTempRefraction with kDynamicDecal registers no pass in the engine.
-		if ((f & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal))) &&
-			(!Extensions::ObjectClassOn(Api::ObjectClass::Decal) || ((f & Bit(Flag::kTempRefraction)) && (f & Bit(Flag::kDynamicDecal)))))
+		if ((f & Bit(Flag::kTempRefraction)) && (f & Bit(Flag::kDynamicDecal)))
 			variants |= kEffectVariantDecal;
 		return variants;
 	}

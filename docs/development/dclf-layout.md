@@ -75,7 +75,7 @@ contract's header documents its thread and lifetime.
 
 | Header in `Api/`                                                   | What a feature can add                                                                                                         |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `ObjectContributors.h`                                             | the objects DCLF takes: techniques, geometry types, object classes, roots, entry classes, and material ports for other shaders |
+| `ObjectContributors.h`                                             | the objects DCLF takes: techniques, geometry types, category roots, entry classes, and material ports for other shaders        |
 | `Materials.h`, `MaterialWrites.h`                                  | a CS feature's part of `SetupMaterial`, and notes that a material was written in place                                         |
 | `EngineEvents.h`                                                   | event channels for its engine hooks, move writers, node captures, vetoes on show writes                                        |
 | `CoordinatorComponents.h`, `TableFamilies.h`                       | state on the scene lane that follows the members, and columns of its own in the tables                                         |
@@ -93,9 +93,8 @@ contract's header documents its thread and lifetime.
 | `DrawFamilies.h`                                                   | an instanced draw family (tree LOD, grass), or the shader programs of a material port                                          |
 | `MainRanges.h`, `DeferredRanges.h`                                 | an ordered range after the opaque draws (decals), or objects that a CS stage draws later (water)                               |
 | `Views.h`, `ViewCommon.h`                                          | a view of the scene ([below](#the-view-contract))                                                                              |
-| `ShadowViews.h`, `ShadowEpochs.h`, `SunVolume.h`, `LightVolumes.h` | shadow views and light volumes ([below](#the-shadow-view-contract))                                                            |
+| `ShadowViews.h`, `SunVolume.h`, `LightVolumes.h`                   | shadow views and light volumes ([below](#the-shadow-view-contract))                                                            |
 | `CullInputs.h`, `DepthPyramid.h`, `RootStates.h`                   | the inputs of the main cull: portal programs, the depth pyramid, fade states. One producer each                                |
-| `PrimaryView.h`                                                    | the handlers at the main pass's points                                                                                         |
 | `LatePoses.h`                                                      | a scene graph whose parts a plugin hides between the shadow maps and the later views                                           |
 | `Reports.h`                                                        | lines in the periodic report                                                                                                   |
 
@@ -165,7 +164,7 @@ Some code names a feature's subject and still belongs to the core:
 
 - **The cull shader.** `package/Shaders/SceneRenderer/BuildDrawsCS.hlsl` holds every feature's cull logic: portals, fades, light masks, cascades, decal order. It is
   one dispatch per view and phase. A cull pass per feature would walk the scene list again.
-- **The slot enums** (`ObjectClass`, `DrawFamily`, `ProgramFamily`, `OcclusionMap`, `ShadowSource`): the core's vocabulary, which features fill. A new slot is a
+- **The slot enums** (`DrawFamily`, `ProgramFamily`, `OcclusionMap`, `ShadowSource`): the core's vocabulary, which features fill. A new slot is a
   change of the core.
 - **Refraction's pipeline**, which the pipeline lane builds beside the others.
 - **Billboards' turn and skins as one mesh**: they are part of every row's sampling and of every skin's geometry slot.

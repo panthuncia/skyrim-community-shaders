@@ -32,7 +32,7 @@ namespace DCLF::Diagnostics::PlayerParity
 	namespace
 	{
 		std::atomic<bool> requested{ false };  // the menu's
-		std::atomic<bool> active{ false };     // the game half's
+		Arm active;                            // set by the game half
 		std::atomic<bool> resetPending{ false };
 		std::atomic<bool> clearPending{ false };
 
@@ -100,34 +100,35 @@ namespace DCLF::Diagnostics::PlayerParity
 				name && *name ? " '" : "", name && *name ? name : "", name && *name ? "'" : "");
 			return named;
 		}
+	}
 
-		void OnFrameBegin(const FrameBegin&)
-		{
-			const bool want = requested.load(std::memory_order_relaxed);
-			if (want == active.load(std::memory_order_relaxed))
-				return;
-			active.store(want, std::memory_order_relaxed);
-			if (want)
-				resetPending.store(true, std::memory_order_release);
-			SetSwitchableArmed(want);
-			logger::info("[DCLF] compatibility monitor {}", want ? "on: watching for engine state other plugins change with no hook DCLF sees" : "off");
-		}
+	Arm& Monitor() { return active; }
+
+	void TakeRequest()
+	{
+		const bool want = requested.load(std::memory_order_relaxed);
+		if (want == active.On())
+			return;
+		if (want)
+			resetPending.store(true, std::memory_order_release);
+		active.Set(want);
+		logger::info("[DCLF] compatibility monitor {}", want ? "on: watching for engine state other plugins change with no hook DCLF sees" : "off");
 	}
 
 	void Install()
 	{
-		Subscribe<FrameBegin>(OnFrameBegin);
 		// One offender per class of the subtree's root: rtti is static data.
-		SubscribeSwitchable<MirrorEvicted>([](const MirrorEvicted& a_event) {
+		Subscribe<MirrorEvicted>([](const MirrorEvicted& a_event) {
 			NoteMissed(a_event.rtti, 0, kEvicted, 0, fmt::format("a {} with {} records under it, {}", a_event.rtti ? a_event.rtti : "?", a_event.records, a_event.what));
-		});
+		},
+			&active);
 		if (::Switches::On("CS_DCLF_PLAYER_PARITY"))
 			requested.store(true, std::memory_order_relaxed);
 	}
 
 	void Request(bool a_on) { requested.store(a_on, std::memory_order_relaxed); }
 	bool Requested() { return requested.load(std::memory_order_relaxed); }
-	bool Active() { return active.load(std::memory_order_relaxed); }
+	bool Active() { return active.On(); }
 
 	bool TakeReset()
 	{

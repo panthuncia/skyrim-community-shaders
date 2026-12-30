@@ -129,6 +129,5 @@ namespace DCLF::Features::Precipitation
 		void Keep(Family::Owners&& a_owners);
 		/** @brief False means the draws were not drawn. Logged. */
 		bool Submit(std::shared_ptr<Run> a_run);
-		std::string Status();
 	}
 }

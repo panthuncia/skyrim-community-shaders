@@ -154,7 +154,7 @@ namespace SceneRenderer
 			std::uint64_t attachedEvents = 0;
 			std::uint64_t detachedEvents = 0;
 			std::uint64_t detachMoves = 0;  // attached again in the same batch, so kept
-			std::uint64_t validationDrops = 0;
+			std::uint64_t missedDetaches = 0;  // that CS_DCLF_PARITY found
 			std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> ineligible{};
 			std::array<std::uint32_t, 16> notTriShapeByType{};
 			// Screen-door fade bindings, summed until TakeFadingDrawn.
@@ -540,7 +540,7 @@ namespace SceneRenderer
 		/** @brief From the mirror's chain, as a key only. */
 		RE::NiNode* FindCategoryNode(RE::NiAVObject* a_object, Ineligible* a_parentReason, bool* a_unmirrored = nullptr) const;
 		/** @brief The object must be alive. */
-		RE::NiNode* FindCategoryNodeLive(RE::NiAVObject* a_object, Ineligible* a_parentReason) const;
+		RE::NiNode* FindCategoryNodeLive(RE::NiAVObject* a_object) const;
 		Api::ViewSetId ViewRootOf(const void* a_node) const
 		{
 			for (std::size_t v = 0; v < viewRoots.size(); ++v)
@@ -779,8 +779,7 @@ namespace SceneRenderer
 		std::int32_t NearestFadeNodeBsx(const SceneCapture::LeafView& a_leaf) const;
 		Ineligible ClassifyFrame(const Tracked& a_tracked) const;
 		/**
-		 * @brief Whether the object is taken without its property flags, for hanging under its type's class root
-		 * (Api::GeometryTypeContribution::rootClass). The engine's shadow and occlusion culls never reach that root, so it never casts.
+		 * @brief Whether the object hangs under its type's category root (Api::GeometryTypeContribution::categoryRoot). The engine's shadow and occlusion culls never reach that root, so it never casts.
 		 */
 		bool RootAdmitted(const Tracked& a_tracked, std::uint8_t a_type) const;
 		/** @brief Focus shadows register the target's whole subtree, so a hidden actor part still casts there and nowhere else. */
@@ -808,7 +807,7 @@ namespace SceneRenderer
 		/** @brief Releases the slot without a_member or a layer. */
 		void WriteLayer(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, Tracked& a_tracked, std::uint32_t a_base, bool a_member, bool a_keepMember,
 			PartTimer& a_timer);
-		std::uint32_t PerFrameTraitsOf(bool a_entryClassTrait, bool a_ownerClassTrait, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
+		std::uint32_t PerFrameTraitsOf(bool a_entryClassTrait, bool a_actorOwned, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
 		/** @brief Without a_full it only moved. */
 		void Schedule(RE::BSGeometry* a_geometry, Tracked& a_tracked, bool a_full = true);
 		bool KeepSkin(Tracked& a_tracked, const EvalResult& a_result);

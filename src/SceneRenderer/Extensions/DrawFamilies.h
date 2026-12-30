@@ -187,8 +187,6 @@ namespace SceneRenderer::Extensions
 	Api::DrawFamily DrawFamilyOfShader(std::uint8_t a_shaderType);
 	// Bytes of a trees view's face latch values, rounded to 256.
 	std::uint32_t DrawFamilyFaceBytes();
-	// Whether a_family is taken and its object class is DCLF's.
-	bool DrawFamilyOn(Api::DrawFamily a_family);
 	inline bool DrawFamilyHasFaces(Api::DrawFamily a_family)
 	{
 		const auto& entry = DrawFamilyOf(a_family);

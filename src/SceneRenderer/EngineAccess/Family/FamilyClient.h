@@ -11,7 +11,6 @@
 #include <ORGModuleServices/Async/PublishedValue.h>
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -36,13 +35,9 @@ namespace SceneRenderer::Family
 		org::async::PublishedValue<const Run> run;
 		// What run reads, for the commits of its submission. Null outside Client::Submit. Render thread.
 		std::shared_ptr<const Owners> owners;
-		std::atomic<std::uint64_t> executed{ 0 };  // runs submitted with this client's passes
 
 		/** @brief Any thread. The run the next commit takes. */
 		std::shared_ptr<const Run> Current() const { return run.Load(); }
-
-		/** @brief The host's thread. True for the first run, which the family logs. */
-		bool CountExecuted() { return executed.fetch_add(1, std::memory_order_relaxed) == 0; }
 	};
 
 	/** @brief For a client whose registration depends on nothing that changes: its targets are imported once at setup. */
@@ -51,7 +46,7 @@ namespace SceneRenderer::Family
 		bool operator==(const NoKey&) const = default;
 	};
 
-	/** @brief Run needs draws and owners. State derives from ClientState<Run>. kCount is the number of client slots, one per view. */
+	/** @brief Run needs owners. State derives from ClientState<Run>. kCount is the number of client slots, one per view. */
 	template <class Run, class State, std::size_t kCount = 1>
 	class Client
 	{
@@ -107,26 +102,10 @@ namespace SceneRenderer::Family
 				return false;
 			client->owners = std::make_shared<const Owners>(std::move(a_run->owners));
 			RecentOwners::Add(client->owners);
-			++runs;
-			draws += a_run->draws.size();
 			client->run.Publish(std::move(a_run));
 			const bool ran = Family::RunClient(family, client->id);
 			client->owners.reset();
 			return ran;
-		}
-
-		std::uint64_t Runs() const { return runs; }
-
-		std::uint64_t Draws() const { return draws; }
-
-		/** @brief Any thread. */
-		std::uint64_t Executed() const
-		{
-			std::uint64_t executed = 0;
-			for (const auto& client : clients)
-				if (client)
-					executed += client->executed.load(std::memory_order_relaxed);
-			return executed;
 		}
 
 	private:
@@ -139,6 +118,5 @@ namespace SceneRenderer::Family
 		std::string_view family;
 		std::array<std::shared_ptr<State>, kCount> clients{};
 		std::array<::RenderGraph::Frame::DeclaredClient, kCount> declarations{};
-		std::uint64_t runs = 0, draws = 0;
 	};
 }

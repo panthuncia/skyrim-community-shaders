@@ -1,10 +1,6 @@
-// Also an always-on log of depth commits that left a hole.
-
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
-#include "Features/DrawcallLimitFix/Features/Grass/Diagnostics/GrassEvents.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -16,19 +12,6 @@ namespace DCLF::Features::Grass
 {
 	namespace
 	{
-		// Render thread only.
-		std::uint32_t missedCommits = 0;
-
-		void LogMissed(const GrassMissed& a_missed)
-		{
-			if (missedCommits++ < 8)
-				logger::warn(
-					"[DCLF] grass: frame {}: the depth commit could not draw (tables {} of {} instance slots, {} of {} bucket "
-					"slots, {} of {} shape slots, {} of {} mesh slots)",
-					a_missed.frame, a_missed.instanceSlots, a_missed.bufferInstances, a_missed.bucketSlots, a_missed.bufferBuckets, a_missed.shapeSlots,
-					a_missed.bufferShapes, a_missed.meshSlots, a_missed.bufferMeshes);
-		}
-
 		void CullLine(GrassCounts& a_counts, std::string& a_text)
 		{
 			const auto frames = a_counts.frames.exchange(0, std::memory_order_relaxed);
@@ -52,7 +35,7 @@ namespace DCLF::Features::Grass
 			if (!tables || !tables->uploads)
 				return;
 			const auto& adopted = impl->Adopted();
-			const auto missed = missedCommits;
+			const auto missed = tables->missedCommits;
 			a_text += fmt::format(
 				"[DCLF] grass draws: {} ({} depth commits, {} shape slots and {} buckets sent; tables {} of {} instance, {} shape, {} bucket and {} mesh "
 				"slots; {} buckets waiting for a texture, {} drawing the tables' last changes while they grow; {} commits "
@@ -89,7 +72,5 @@ namespace DCLF::Features::Grass
 		// After tree LOD's lines, which register first.
 		a_context.RegisterReportLines({ .name = "grass draws", .point = Api::ReportPoint::AsyncWorkFamilies, .text = &DrawsText });
 		a_context.RegisterReportLines({ .name = "grass mirror", .point = Api::ReportPoint::SceneFrame, .text = &MirrorText });
-		// Logged whatever the observers.
-		Diagnostics::Subscribe<GrassMissed>(&LogMissed);
 	}
 }
