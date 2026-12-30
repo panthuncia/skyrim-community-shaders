@@ -239,7 +239,7 @@ namespace SceneRenderer
 		// DecideCoverage has checked the revision and payload. A payload built for other main resources names their buffers.
 		const auto revision = impl->RevisionOf(EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(a_depthOnly ? kDepthShape : kColourShape)));
 		const auto* draws = impl->InstalledDraws();
-		std::shared_ptr<MainPayload> ahead = draws ? draws->payloads[jobIndex] : nullptr;
+		std::shared_ptr<const MainPayload> ahead = draws ? draws->main : nullptr;
 		if (!revision || !ahead || ahead->inputs.addresses.identity != resources.get()) {
 			// Only resources made at this frame's Setup lead here. A payload adopted mid-frame would not match the claims, so a later Begin adopts
 			// a matching snapshot. Anything else is a defect.
@@ -276,8 +276,8 @@ namespace SceneRenderer
 		++stats.epochs;
 		// Both epochs write the same count buffer.
 		if (ok && committed) {
-			const MainPayload* depth = !a_depthOnly && impl->committedFrame[kAsyncZPrepass] == Scene::FrameView::Get().SceneStep() ? impl->committedPayload[kAsyncZPrepass] : nullptr;
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, depth, a_depthOnly, stats });
+			const bool afterDepth = !a_depthOnly && impl->committedFrame[kAsyncZPrepass] == Scene::FrameView::Get().SceneStep() && impl->committedPayload[kAsyncZPrepass] == committed;
+			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, afterDepth, a_depthOnly, stats });
 		}
 		stats.cpuMs = MillisecondsSince(start);
 	}

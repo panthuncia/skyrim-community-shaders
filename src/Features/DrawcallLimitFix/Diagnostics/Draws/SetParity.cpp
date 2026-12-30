@@ -75,7 +75,7 @@ namespace DCLF::Diagnostics
 				b.generation == a_generation ? "current" : fmt::format("{} (stale, the row's is {})", b.generation, a_generation), live);
 		}
 
-		/** @brief What an object is to a build, from the build's MainBody::objectState. */
+		/** @brief What an object is to a build, from MainPayload::objectState. */
 		std::uint8_t BuildStateOf(const std::vector<std::uint8_t>& a_states, std::size_t a_object)
 		{
 			return a_object < a_states.size() ? a_states[a_object] : kObjectStateAbsent;
@@ -109,9 +109,16 @@ namespace DCLF::Diagnostics
 	void ReadSetParityCopies(const CullLatchWritten& a_written)
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
-		if (a_written.depthOnly || !host)
-			return;
 		auto& diagnostics = DrawsState::Get();
+		if (a_written.depthOnly) {
+			float folded[16];
+			Draws::FoldCullEye(a_written.latch.viewProj, a_written.latch.cullEye, folded);
+			std::copy(std::begin(folded), std::end(folded), diagnostics.depthViewProj.begin());
+			diagnostics.depthCulled = a_written.latch.cullFlags != 0;
+			return;
+		}
+		if (!host)
+			return;
 		const auto run = org::host::CurrentRun(*host);
 		for (auto& waiting : diagnostics.setParityFrames) {
 			if (!waiting.ticket || waiting.ticket->lease != run.lease)
@@ -129,10 +136,8 @@ namespace DCLF::Diagnostics
 
 	void CheckSetParity(const MainEpochDone& a_epoch)
 	{
-		if (a_epoch.depthOnly || !a_epoch.depth)
+		if (!a_epoch.afterDepth)
 			return;
-		const MainPayload& a_depth = *a_epoch.depth;
-		const MainPayload& a_colour = a_epoch.payload;
 		auto& diagnostics = DrawsState::Get();
 		auto& setParityFrames = diagnostics.setParityFrames;
 		auto& gapHistory = diagnostics.gapHistory;
@@ -180,7 +185,7 @@ namespace DCLF::Diagnostics
 				// The GPU builds no forward object, since the CPU draws that family in either pipeline. Its word says nothing.
 				const bool forward = snapshot.tables && o < snapshot.tables->objects.size() && (snapshot.tables->objects[o].flags & kObjectForward);
 				// A deferred range's object is in the colour segment only, like a decal.
-				const bool colourOnly = BuildStateOf(snapshot.colourState, o) == kObjectStateDecal || forward || (flags & 16);
+				const bool colourOnly = BuildStateOf(snapshot.objectState, o) == kObjectStateDecal || forward || (flags & 16);
 				// Phase 1 stamps the objects it found inside the frustum, with the fade drop in the top bit. Without the stamp the frustum rejected
 				// the object. With it and no drop, the HZB did.
 				const std::uint32_t frustumWord = frustum && o < frustumWords ? frustum[o] : 0u;
@@ -242,13 +247,13 @@ namespace DCLF::Diagnostics
 							const auto& live = geometry->worldBound;
 							logger::info(
 								"[DCLF] set parity, frame {}: rejected in view ({}) - object {} '{}'{} of {} '{}': bound at the snapshot ({:.0f} {:.0f} {:.0f}) r {:.0f}, "
-								"now ({:.0f} {:.0f} {:.0f}) r {:.0f}; fade root {} '{}' (bits {:#x}, currentFade {:.3f}); colour build {}",
+								"now ({:.0f} {:.0f} {:.0f}) r {:.0f}; fade root {} '{}' (bits {:#x}, currentFade {:.3f}); build {}",
 								snapshot.frame, fadeHidden ? "the fade test" : "the frustum", o, geometry->name.c_str(), skinned ? " (skinned)" : "",
 								base ? RE::FormTypeToString(base->GetFormType()) : "no ref", base && base->GetName() ? base->GetName() : "", b[0], b[1], b[2], b[3], live.center.x,
 								live.center.y, live.center.z, live.radius, root == kNoFadeRoot ? -1 : static_cast<std::int64_t>(root),
 								rootNode ? rootNode->name.c_str() : "", root < roots.Size() ? roots.rows[root].bits : 0u,
 								fadeNode ? fadeNode->GetRuntimeData().currentFade : -1.0f,
-								StateName(snapshot.colourState, o));
+								StateName(snapshot.objectState, o));
 							if (!fadeHidden && cpuVerdict != -2) {
 								const auto* input = Extensions::MainCullInput();
 								logger::info("[DCLF] set parity, frame {}:   the CPU's program verdict: {} (program {}{}){}", snapshot.frame,
@@ -364,9 +369,9 @@ namespace DCLF::Diagnostics
 				damaged = true;
 				if (counts.samples++ < 40) {
 					static constexpr const char* kVerdicts[] = { "occluded (retest)", "visible", "rejected", "no verdict" };
-					logger::info("[DCLF] set parity, frame {}: {} - object {} '{}'{}: verdict {}, depth build {}, colour build {}, {}{}{}", snapshot.frame, kind, o,
+					logger::info("[DCLF] set parity, frame {}: {} - object {} '{}'{}: verdict {}, build {}, {}{}{}", snapshot.frame, kind, o,
 						GeometryName(geometry), alpha ? " (alpha tested)" : "", current ? kVerdicts[verdict] : "not this frame's",
-						StateName(snapshot.depthState, o), StateName(snapshot.colourState, o),
+						StateName(snapshot.objectState, o),
 						(flags & 2) ? "bound" : "not bound", member ? ", in the set" : "", (flags & 8) ? ", RECORD DISAGREES" : "");
 				}
 			}
@@ -410,15 +415,14 @@ namespace DCLF::Diagnostics
 			}
 		}
 
-		// Keep this frame's CPU side until its words are in, only when the depth build is this frame's too.
-		if (&a_depth == &a_colour || setParityFrames.size() >= 8)
+		// Keep this frame's CPU side until its words are in.
+		if (setParityFrames.size() >= 8)
 			return;
 		SetParityFrame snapshot;
 		// The frame the epochs drew, not the one the payloads were built in ahead.
 		snapshot.frame = Scene::FrameView::Get().SceneStep();
 		snapshot.render = Scene::FrameView::Get().RenderSerial();
-		snapshot.depthState = a_depth.body->objectState;
-		snapshot.colourState = a_colour.body->objectState;
+		snapshot.objectState = a_epoch.payload.objectState;
 		// The scene the draws were built from. While a newer scene's builds are prepared, the frame's own tables are ahead of it.
 		// Only a publication's tables: the coordinator's own are not the render thread's to hold.
 		snapshot.tables = Scene::FrameView::Get().AcceptedTables();
@@ -428,7 +432,7 @@ namespace DCLF::Diagnostics
 			snapshot.otherTables = draws->tables.get() != snapshot.tables.get();
 			snapshot.tables = draws->tables;
 		}
-		snapshot.cullViewProj = a_depth.cullViewProj;
+		snapshot.cullViewProj = diagnostics.depthViewProj;
 		snapshot.ticket = std::exchange(diagnostics.setParityTicket, std::nullopt);
 		if (!snapshot.ticket && !Draws::CpuFrame())
 			++counts.skipped;
@@ -455,7 +459,7 @@ namespace DCLF::Diagnostics
 			snapshot.flags[o] = flags;
 		}
 		// The engine's frustum verdict per member, using the same corner test as BuildDrawsCS's Culled.
-		if (a_depth.culled) {
+		if (diagnostics.depthCulled) {
 			snapshot.inView.assign(objects, 0);
 			if (const auto* cull = Extensions::MainCullInput(); cull && cull->programWords) {
 				const auto words = cull->programWords();

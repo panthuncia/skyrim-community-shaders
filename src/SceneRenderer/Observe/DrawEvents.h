@@ -11,12 +11,12 @@ namespace DCLF::Diagnostics
 {
 	// The main epochs, on the render thread.
 
-	/** @brief depth is the frame's Z-prepass payload, for the colour epoch only. */
+	/** @brief afterDepth: a colour epoch whose frame's Z-prepass drew the same payload. */
 	struct MainEpochDone
 	{
 		const std::shared_ptr<Draws::Resources>& resources;
 		const Draws::MainPayload& payload;
-		const Draws::MainPayload* depth;  // or null
+		bool afterDepth;
 		bool depthOnly;
 		IndirectDrawStats& stats;
 	};

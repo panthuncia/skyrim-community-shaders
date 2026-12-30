@@ -7,12 +7,13 @@
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "Snapshot/Holders.h"
-#include "Utils/SoleOwner.h"
 
-// The main build's types, the scene list and the build cache. The builds run on DCLF's pool, one at a time.
+// The main build's types and the scene list. The builds run on DCLF's pool, one at a time.
 
 namespace SceneRenderer::Draws
 {
+	struct EpochMasks;
+
 	/** @brief A material and pipeline pair's verdict for one build: its rows, or why it cannot draw. */
 	struct ResolvedBindings
 	{
@@ -137,7 +138,6 @@ namespace SceneRenderer::Draws
 	struct ResidentRegion : KeptRegion
 	{
 		LogCursor cursor;                   // the change log, and the tables generation it was read from
-		std::uint8_t segments = 0;          // the segments its pairs' verdicts are of
 		std::vector<std::uint64_t> pairOf;  // per entry
 		// Per entry, its sequences: 0 when it cannot draw this frame, kRegionDecal for a drawable decal.
 		std::vector<std::uint16_t> drawsOf;
@@ -225,31 +225,16 @@ namespace SceneRenderer::Draws
 		}
 	};
 
-	/** @brief What the main build keeps across publications. */
-	struct BuildCache
-	{
-		ResidentRegion region;
-		// Held by their payloads. A body no payload holds is reused by the next build.
-		std::vector<std::shared_ptr<MainBody>> bodies;
-
-		void ResetIdleBodies()
-		{
-			for (auto& body : bodies)
-				if (Util::SoleOwner(body))
-					body->Reset();
-		}
-	};
-
 	/**
-	 * @brief Builds both main segments' draws from one list, so a member draws in both or neither. An entry not resolved yet defers its
+	 * @brief Builds the main payload, whose one list both segments draw, so a member draws in both or neither. An entry not resolved yet defers its
 	 * draw. The commit patches the frame's own textures. Call Run, then Finish, which alone reads the stream views, so they can be made
 	 * while Run runs.
 	 */
 	class MainBuildStages
 	{
 	public:
-		MainBuildStages(const std::array<const MainInputs*, 2>& a_in, const SceneTables& a_tables, const Lookups& a_lookups,
-			const std::array<MainPayload*, 2>& a_out, MainRows& a_rows, BuildCache& a_cache);
+		MainBuildStages(const MainInputs& a_in, const std::array<EpochMasks, 2>& a_masks, const SceneTables& a_tables, const Lookups& a_lookups, MainPayload& a_out,
+			MainRows& a_rows, ResidentRegion& a_region);
 		~MainBuildStages();
 		MainBuildStages(const MainBuildStages&) = delete;
 		MainBuildStages& operator=(const MainBuildStages&) = delete;

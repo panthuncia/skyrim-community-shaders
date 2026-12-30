@@ -136,7 +136,7 @@ namespace SceneRenderer
 		const auto shape = revision ? revision->shapes[epoch].view : nullptr;
 		const auto& scene = impl->adoptedSnapshot;
 		const auto draws = scene ? scene->draws.Shared() : nullptr;
-		if (!impl->EpochCovered(epoch) || !shape || !draws || !draws->payloads[kAsyncZPrepass] || !draws->tables)
+		if (!impl->EpochCovered(epoch) || !shape || !draws || !draws->main || !draws->tables)
 			return nullptr;
 		const auto map = shape->map;
 		if (!map)
@@ -164,7 +164,7 @@ namespace SceneRenderer
 	bool IndirectDraws::VisitViewDraws(const ViewDrawsCapture& a_draws, std::uint32_t a_objectFlags, ViewBounds& a_bounds, const std::function<void(const ViewDraw&)>& a_visit)
 	{
 		DCLF_ZONE("CS.DCLF.View.VisitDraws");
-		const auto& payload = *a_draws.scene->draws->payloads[kAsyncZPrepass];
+		const auto& payload = *a_draws.scene->draws->main;
 		const auto& tables = *a_draws.scene->draws->tables;
 		const auto& map = *a_draws.map;
 		const std::uint32_t flags = a_objectFlags | kInputDrawable;
@@ -224,7 +224,7 @@ namespace SceneRenderer
 		if (!main || !impl->scene || depthCommit.frame != frameNumber || depthCommit.adoptedSerial != impl->Adopted().Serial())
 			return ViewInputsTaken::Stale;
 		const auto* draws = impl->InstalledDraws();
-		const MainPayload* listed = impl->InstalledPayload() && draws ? draws->payloads[kAsyncZPrepass].get() : nullptr;
+		const MainPayload* listed = impl->InstalledPayload() && draws ? draws->main.get() : nullptr;
 		if (!listed)
 			return ViewInputsTaken::Stale;
 		// Without the shadow frame inputs after the main part.

@@ -218,8 +218,8 @@ namespace SceneRenderer::Draws
 	void ResolveShadowLookups(const SceneTables& a_tables, const PipelineCatalog* a_catalog, const ShadowLookupInputs& a_inputs, LookupsResolveState& a_state,
 		Lookups& a_lookups);
 
-	// Resync reasons for the resident region, in order: log, segment, shrunk, fit.
-	constexpr std::size_t kResyncReasons = 4;
+	// Resync reasons for the resident region, in order: log, shrunk, fit.
+	constexpr std::size_t kResyncReasons = 3;
 	constexpr std::size_t kAsyncColour = 0;
 	constexpr std::size_t kAsyncZPrepass = 1;
 	constexpr std::size_t kAsyncShadow = 2;

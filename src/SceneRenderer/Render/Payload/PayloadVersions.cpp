@@ -167,9 +167,9 @@ namespace SceneRenderer::Draws
 			case PayloadPart::Geometries:
 				return a_source.geometries->ContentEpoch();
 			case PayloadPart::MaterialRows:
-				return a_source.main->body->materialRows.ContentEpoch();
+				return a_source.main->materialRows.ContentEpoch();
 			case PayloadPart::PipelineRows:
-				return a_source.main->body->pipelineRows.ContentEpoch();
+				return a_source.main->pipelineRows.ContentEpoch();
 			case PayloadPart::Inputs:
 				return a_source.region->ContentEpoch();
 			case PayloadPart::ShadowRows:
@@ -202,11 +202,11 @@ namespace SceneRenderer::Draws
 				return RunsOf(a_source.geometries->slots.changes, sizeof(GeometryDraw), a_source.geometries->SlotCount(), a_from);
 			case PayloadPart::MaterialRows:
 				{
-					const auto& rows = a_source.main->body->materialRows;
+					const auto& rows = a_source.main->materialRows;
 					return RunsOf(rows.changes, sizeof(MaterialRow) / kMaterialRowParts, rows.Count() * kMaterialRowParts, a_from);
 				}
 			case PayloadPart::PipelineRows:
-				return RunsOf(a_source.main->body->pipelineRows.changes, sizeof(PipelineRow), a_source.main->body->pipelineRows.Count(), a_from);
+				return RunsOf(a_source.main->pipelineRows.changes, sizeof(PipelineRow), a_source.main->pipelineRows.Count(), a_from);
 			case PayloadPart::Inputs:
 				return RunsOf(a_source.region->changes, sizeof(DrawInput), a_source.region->Count(), a_from);
 			case PayloadPart::ShadowRows:
@@ -248,13 +248,13 @@ namespace SceneRenderer::Draws
 				}
 			case PayloadPart::MaterialRows:
 				{
-					const auto& rows = a_source.main->body->materialRows;
+					const auto& rows = a_source.main->materialRows;
 					EmitMainRowParts(rows, kMaterialRowParts, from, rows.Count(), sink);
 					break;
 				}
 			case PayloadPart::PipelineRows:
 				{
-					const auto& rows = a_source.main->body->pipelineRows;
+					const auto& rows = a_source.main->pipelineRows;
 					EmitMainRows(rows, from, rows.Count(), sink);
 					break;
 				}
@@ -305,9 +305,9 @@ namespace SceneRenderer::Draws
 			out->main = a_main;
 			out->shadow = a_shadow;
 			if (a_main)
-				out->products = a_main->body->products;
+				out->products = a_main->products;
 			// Both payloads share the geometry table.
-			out->geometries = a_main ? &a_main->body->geometryDraws : &a_shadow->geometries;
+			out->geometries = a_main ? &a_main->geometryDraws : &a_shadow->geometries;
 			// The scene list is the region, then the shadow frame inputs.
 			out->region = a_main ? &a_main->resident : &a_shadow->regionInputs;
 			out->shadowList = a_shadow ? &a_shadow->inputList : nullptr;
@@ -316,8 +316,8 @@ namespace SceneRenderer::Draws
 			units[Part(PayloadPart::Objects)] = a_views.objects.Count();
 			units[Part(PayloadPart::Extras)] = a_views.extras.Rows();
 			units[Part(PayloadPart::Geometries)] = out->geometries->Count();
-			units[Part(PayloadPart::MaterialRows)] = a_main ? a_main->body->materialRows.Count() : 0;
-			units[Part(PayloadPart::PipelineRows)] = a_main ? a_main->body->pipelineRows.Count() : 0;
+			units[Part(PayloadPart::MaterialRows)] = a_main ? a_main->materialRows.Count() : 0;
+			units[Part(PayloadPart::PipelineRows)] = a_main ? a_main->pipelineRows.Count() : 0;
 			units[Part(PayloadPart::Inputs)] = out->regionCount + (out->shadowList ? out->shadowList->size() : 0);
 			units[Part(PayloadPart::ShadowRows)] = a_shadow ? a_shadow->materialRows.Count() : 0;
 			auto& made = Parts().sourcesMade;

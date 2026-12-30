@@ -137,7 +137,7 @@ namespace SceneRenderer
 	{
 		const Capture& capture;
 		const MainInputs& in;
-		MainPayload& payload;
+		const MainPayload& payload;
 		const std::shared_ptr<Resources>& resources;
 		IndirectDraws::Stats& stats;
 		std::vector<std::shared_ptr<const void>>& bindingOwners;
@@ -237,12 +237,14 @@ namespace SceneRenderer
 			const bool depthOnly = a_commit.depthOnly;
 			stats.residentInputs = static_cast<std::uint32_t>(payload.resident.Count());
 			if (!depthOnly) {
-				stats.residentDraws = payload.body->residentDraws;
-				stats.residentPairs = payload.body->residentPairs;
-				stats.residentUndrawable = payload.body->residentUndrawable;
+				stats.residentDraws = payload.residentDraws;
+				stats.residentPairs = payload.residentPairs;
+				stats.residentUndrawable = payload.residentUndrawable;
 			}
 			stats.residentEpochs += payload.resident.ContentEpoch() != stats.residentLastEpoch[depthOnly ? 0 : 1] ? 1 : 0;
 			stats.residentLastEpoch[depthOnly ? 0 : 1] = payload.resident.ContentEpoch();
+			if (depthOnly)
+				return;
 			stats.residentResyncs += payload.residentResyncs;
 			for (std::size_t k = 0; k < stats.residentResyncBy.size(); ++k)
 				stats.residentResyncBy[k] += (payload.residentResyncReasons >> k) & 1u;
@@ -253,15 +255,15 @@ namespace SceneRenderer
 		{
 			const auto& payload = a_commit.payload;
 			auto& stats = a_commit.stats;
-			stats.skipped = payload.body->skipped;
-			stats.missingTextures = payload.body->missingTextures;
-			stats.missingVertexConstants = payload.body->missingVertexConstants;
-			stats.missingPixelConstants = payload.body->missingPixelConstants;
+			stats.skipped = payload.skipped;
+			stats.missingTextures = payload.missingTextures;
+			stats.missingVertexConstants = payload.missingVertexConstants;
+			stats.missingPixelConstants = payload.missingPixelConstants;
 			if (!a_commit.depthOnly)
-				stats.decalsDrawn = payload.body->decalsDrawn;
+				stats.decalsDrawn = payload.decalsDrawn;
 			// PayloadVersions counts the snapshot builder's own uploads.
 			stats.uploadBytes = (payload.materialRowsWritten * sizeof(MaterialRow)) + (payload.pipelineRowsWritten * sizeof(PipelineRow));
-			stats.records = static_cast<std::uint32_t>(payload.body->materialRows.Count());
+			stats.records = static_cast<std::uint32_t>(payload.materialRows.Count());
 		}
 
 		struct MainCullInputs
@@ -294,8 +296,8 @@ namespace SceneRenderer
 			const auto& payload = a_commit.payload;
 			const auto& shape = a_commit.shape;
 			const bool depthOnly = a_commit.depthOnly;
-			const std::uint32_t drawCount = payload.body->residentDraws;
-			const auto decalCount = depthOnly ? std::array<std::uint32_t, kDecalGroups>{} : payload.body->decalCount;
+			const std::uint32_t drawCount = payload.residentDraws;
+			const auto decalCount = depthOnly ? std::array<std::uint32_t, kDecalGroups>{} : payload.decalCount;
 			// Cull-only candidates included.
 			a_cull.inputCount = static_cast<std::uint32_t>(payload.resident.Count());
 			// The revision sized the sequences for the scene's draw bound.
@@ -349,11 +351,6 @@ namespace SceneRenderer
 				a_latch.hzbUvScalePacked = scale(shape.width, resources->hzbWidth * 2) | (scale(shape.height, resources->hzbHeight * 2) << 16);
 			}
 			LatchCullCamera(a_latch, a_cull.viewProj, a_commit.capture.eye);
-			// For set parity, which projects absolute bounds.
-			float foldedViewProj[16];
-			FoldCullEye(a_latch.viewProj, a_latch.cullEye, foldedViewProj);
-			std::copy(std::begin(foldedViewProj), std::end(foldedViewProj), a_commit.payload.cullViewProj.begin());
-			a_commit.payload.culled = a_latch.cullFlags != 0;
 			LatchMapHide(a_latch);
 			if (depthOnly) {
 				// Captured at frame start (Features/Fades).
@@ -476,10 +473,10 @@ namespace SceneRenderer
 		const auto& adopted = a_commit.adopted;
 		const auto& epochResources = a_commit.resources;
 		const bool depthOnly = a_commit.depthOnly;
-		Extensions::UploadVertexStream(adopted, a_commit.payload.body->streamRows, *epochResources->scene, a_commit.uploads);
+		Extensions::UploadVertexStream(adopted, a_commit.payload.streamRows, *epochResources->scene, a_commit.uploads);
 		Extensions::RunCommitHooks({ depthOnly ? Api::CommitKind::Depth : Api::CommitKind::Colour, adopted, Scene::FrameView::Get().GetTables(),
 			Scene::FrameView::Get().SceneStep(), *epochResources->scene, a_commit.uploads, &a_commit.latched, a_commit.bindingOwners, nullptr, a_commit.parts[Draws::PayloadPart::MaterialRows].ref, adoptedSnapshot->publication->lookups,
-			a_commit.payload.body->streamRows });
+			a_commit.payload.streamRows });
 	}
 
 	void IndirectDraws::Impl::ZeroCommitCounts(const MainCommit& a_commit)
@@ -594,7 +591,7 @@ namespace SceneRenderer
 		a_latch.plainMapOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + layout.PlainMapOffset();
 	}
 
-	bool IndirectDraws::Impl::CommitMainPayload(const Capture& a_capture, const FrameBlocks& a_blocks, const MainInputs& a_frame, MainPayload& a_payload,
+	bool IndirectDraws::Impl::CommitMainPayload(const Capture& a_capture, const FrameBlocks& a_blocks, const MainInputs& a_frame, const MainPayload& a_payload,
 		const std::shared_ptr<Resources>& a_resources, IndirectDraws::Stats& a_stats,
 		std::vector<std::shared_ptr<const void>>& a_bindingOwners, const EpochRevision& a_revision)
 	{
@@ -636,7 +633,8 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.CMP.ResolveFrameTextures");
 			ResolveFrameTextures(commit, frameTextures);
 		}
-		{
+		// The prepass's programs read only what ResolveFrameTextures gives a depth commit.
+		if (!depthOnly) {
 			DCLF_ZONE("CS.DCLF.CMP.CountMissingFrameTextures");
 			CountMissingFrameTextures(commit, frameTextures, frameTextureBindings);
 		}

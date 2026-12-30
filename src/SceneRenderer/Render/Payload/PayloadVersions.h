@@ -62,7 +62,7 @@ namespace SceneRenderer::Draws
 		mutable ::Snapshot::VersionHolds::Held<void, "payload source"> keep;
 		const StreamViews* views = nullptr;
 		const GeometryDrawsOut* geometries = nullptr;  // the main payload's geometryDraws, else the shadow payload's geometries
-		const MainPayload* main = nullptr;             // NewestMainPayload, or null
+		const MainPayload* main = nullptr;             // or null
 		const ShadowPayload* shadow = nullptr;         // or null
 		const KeptView<DrawInput>* region = nullptr;   // the main payload's resident, else the shadow payload's regionInputs
 		const std::vector<DrawInput>* shadowList = nullptr;

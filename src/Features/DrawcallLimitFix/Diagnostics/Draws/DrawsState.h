@@ -45,9 +45,9 @@ namespace DCLF::Diagnostics
 			std::optional<ColourCopies::Ticket> ticket;  // the copy still out
 			// The GPU's visibility words, by object. Empty when the CPU drew the frame, or when its copy was lost.
 			std::vector<std::uint32_t> words;
-			std::uint32_t frame = 0;                            // the scene step, which the GPU's words carry
-			std::uint64_t render = 0;                           // the render's ordinal: steps skip the numbers game halves take, so only this tells consecutive renders
-			std::vector<std::uint8_t> depthState, colourState;  // MainBody::objectState of the two builds
+			std::uint32_t frame = 0;                // the scene step, which the GPU's words carry
+			std::uint64_t render = 0;               // the render's ordinal: steps skip the numbers game halves take, so only this tells consecutive renders
+			std::vector<std::uint8_t> objectState;  // MainPayload::objectState
 			// Per object. Bit 0 in the main set, bit 1 bound, bit 2 alpha tested, bit 3 kObjectMember disagrees with the set,
 			// bit 4 a deferred range's object, which only the colour segment culls.
 			std::vector<std::uint8_t> flags;
@@ -58,7 +58,7 @@ namespace DCLF::Diagnostics
 			std::vector<std::uint32_t> frustumWords;
 			// The queries the GPU's cull answered, by object (PortalQueries.hlsli): the bound, program and flags it really used.
 			std::vector<std::uint32_t> queries;
-			std::array<float, 16> cullViewProj{};
+			std::array<float, 16> cullViewProj{};  // DrawsState::depthViewProj
 			// The draws were built from an older scene than the frame's, whose claims say nothing of them.
 			bool otherTables = false;
 			std::vector<std::uint8_t> inView;
@@ -70,6 +70,9 @@ namespace DCLF::Diagnostics
 		};
 		std::deque<SetParityFrame> setParityFrames;
 		std::optional<ColourCopies::Ticket> setParityTicket;  // the committed epoch's copy
+		// The last depth epoch's culling camera with the eye folded in, since set parity projects absolute bounds, and whether it culled.
+		std::array<float, 16> depthViewProj{};
+		bool depthCulled = false;
 		struct SetParityCounts
 		{
 			std::uint32_t frames = 0, framesWithDamage = 0, skipped = 0;

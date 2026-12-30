@@ -88,7 +88,7 @@ namespace SceneRenderer
 		};
 		std::array<FrameTextureBinding, kTextureRegisters> frameTextureBindings{};
 		std::vector<std::shared_ptr<org::runtime::StagedUploadBatch>> commitStagedPool;
-		BuildCache mainCache;
+		ResidentRegion mainRegion;
 		void PostFit();
 		/** @brief Render thread. Brings aheadInputs up to date in place, so a frame that changes nothing allocates nothing. */
 		void UpdateAheadInputs();
@@ -193,7 +193,7 @@ namespace SceneRenderer
 		ExtrasStore extrasStore;
 		GeometryStore geometryStore;
 		/**
-		 * @brief The snapshot builder, at each pass. The stream views of an idle payload or body would keep a publication's tables, and
+		 * @brief The snapshot builder, at each pass. The stream views of an idle payload would keep a publication's tables, and
 		 * those their time's meshes.
 		 */
 		void ResetIdlePayloads()
@@ -201,7 +201,6 @@ namespace SceneRenderer
 			for (auto& payload : payloadPool)
 				if (Util::SoleOwner(payload))
 					payload->Reset();
-			mainCache.ResetIdleBodies();
 			shadowEngine->ResetIdleShadowPayloads();
 		}
 		std::shared_ptr<MainPayload> AcquirePayload()
@@ -212,7 +211,7 @@ namespace SceneRenderer
 					return payload;
 			return payloadPool.emplace_back(std::make_shared<MainPayload>());
 		}
-		// The payloads this frame's main epochs committed. Forward and first person draw the colour one's.
+		// What this frame's main epochs committed. Forward and first person draw the colour one's.
 		std::array<const MainPayload*, 2> committedPayload{};
 		std::array<std::uint32_t, 2> committedFrame{};
 		MainRows mainRows;
@@ -224,7 +223,7 @@ namespace SceneRenderer
 
 		std::array<EpochMasks, 2> epochMasks;
 		AheadInputs aheadInputs;  // the render thread's, as they are now
-		bool CommitMainPayload(const Draws::Capture& a_capture, const FrameBlocks& a_blocks, const MainInputs& a_frame, MainPayload& a_payload,
+		bool CommitMainPayload(const Draws::Capture& a_capture, const FrameBlocks& a_blocks, const MainInputs& a_frame, const MainPayload& a_payload,
 			const std::shared_ptr<Resources>& a_resources, IndirectDraws::Stats& a_stats,
 			std::vector<std::shared_ptr<const void>>& a_bindingOwners, const EpochRevision& a_revision);
 		void CommitShadowInputs(bool a_depthOnly, const PassFrame& a_shape, std::uint32_t a_revisionEpoch);

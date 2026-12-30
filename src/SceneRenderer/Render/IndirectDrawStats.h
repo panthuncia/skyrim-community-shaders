@@ -85,7 +85,7 @@ namespace SceneRenderer
 		// Persistent resident draws. Last epoch, except the resync counts, which run since the start.
 		std::uint32_t residentInputs = 0, residentDraws = 0, residentPairs = 0, residentUndrawable = 0;
 		std::uint64_t residentEpochs = 0, residentResyncs = 0;
-		std::array<std::uint64_t, 4> residentResyncBy{};  // since the start, by reason (MainBuild::UpdateRegionEntries)
+		std::array<std::uint64_t, 3> residentResyncBy{};  // since the start, by reason (MainBuild::UpdateRegionEntries)
 		std::uint64_t residentDecalRetakes = 0;           // since the start, decal group counts moved
 		std::array<std::uint64_t, 2> residentLastEpoch{};
 		std::uint32_t extraRows = 0;  // extras rows uploaded by the last epoch
