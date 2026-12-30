@@ -21,7 +21,6 @@
 #include "CSEditor/Browser/BrowserWidgets.h"
 #include "CSEditor/SceneManager/SceneSettingsManager.h"
 #include "Feature.h"
-#include "Features/PerformanceOverlay/ABTesting/ABTesting.h"
 #include "Features/Upscaling.h"
 #include "Features/Upscaling/Streamline.h"
 #include "Globals.h"
@@ -373,94 +372,6 @@ void PerformanceOverlay::DataLoaded()
 	this->state.postFGFrameTimeHistory.Resize(this->settings.FrameHistorySize);
 }
 
-void PerformanceOverlay::DrawOverlay()
-{
-	auto* menu = Menu::GetSingleton();
-
-	if (!globals::state || !menu) {
-		return;
-	}
-	if (!ImGui::GetCurrentContext()) {
-		return;
-	}
-	if (!IsOverlayVisible()) {
-		return;
-	}
-
-	if (GetStyle() != PerfOverlayStyle::Classic) {
-		DrawStyledOverlay();
-		return;
-	}
-
-	// Set window flags - no decoration and only movable when ShowBorder is true
-	ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoDecoration;
-
-	// Only allow mouse interaction when the main menu is open
-	if (!menu->IsOpen()) {
-		windowFlags |= ImGuiWindowFlags_NoInputs;
-	}
-
-	if (!this->settings.ShowBorder) {
-		windowFlags |= ImGuiWindowFlags_NoBackground;
-	} else {
-		windowFlags &= ~ImGuiWindowFlags_NoDecoration;
-		windowFlags |= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse;
-	}
-
-	// Set background opacity
-	ImGui::PushStyleColor(ImGuiCol_WindowBg,
-		ImVec4(ImGui::GetStyleColorVec4(ImGuiCol_WindowBg).x,
-			ImGui::GetStyleColorVec4(ImGuiCol_WindowBg).y,
-			ImGui::GetStyleColorVec4(ImGuiCol_WindowBg).z,
-			this->settings.BackgroundOpacity));
-
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, this->settings.ShowBorder ? ImGui::GetStyle().WindowBorderSize : 0.0f);
-
-	const float scale = Util::GetUIScale();
-
-	// Default placement is not a user edit: only a drag saves a position.
-	if (this->settings.PositionSet) {
-		defaultPlacement.reset();
-		ImGui::SetNextWindowPos(this->settings.Position, ImGuiCond_FirstUseEver);
-	} else if (!defaultPlacement) {
-		// Whole pixels, as ImGui truncates window positions.
-		const float defaultPad = std::floor(Settings::kDefaultWindowPadding * scale);
-		defaultPlacement = ImVec2(defaultPad, defaultPad);
-		ImGui::SetNextWindowPos(*defaultPlacement);
-	}
-
-	// Sized to its content every frame, so it shrinks when sections are hidden and ignores a stale saved size
-	windowFlags |= ImGuiWindowFlags_AlwaysAutoResize;
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Settings::kClassicWindowPadding.x * scale, Settings::kClassicWindowPadding.y * scale));
-
-	// Create the window
-	Util::BeginWithRoundedClose(std::format("{}{}", T(TKEY("overlay_title"), "Performance Overlay"), kWindowId).c_str(), nullptr, windowFlags);
-
-	const ImVec2 placedPos = this->settings.PositionSet ? this->settings.Position : *defaultPlacement;
-	if (ImGui::IsWindowAppearing()) {
-		ImGui::SetWindowPos(placedPos);
-	}
-
-	ImVec2 currentPos = ImGui::GetWindowPos();
-	if (currentPos.x != placedPos.x || currentPos.y != placedPos.y) {
-		this->settings.Position = currentPos;
-		this->settings.PositionSet = true;
-	}
-
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f * scale, 3.0f * scale));
-	ImGui::SetWindowFontScale(this->settings.TextSize);
-
-	DrawClassicStyle();
-
-	ImGui::PopStyleVar();             // ItemSpacing
-	ImGui::SetWindowFontScale(1.0f);  // Reset font scale
-
-	ABTestingManager::GetSingleton()->DrawResults();
-
-	ImGui::End();
-	ImGui::PopStyleVar(2);   // WindowPadding, WindowBorderSize
-	ImGui::PopStyleColor();  // WindowBg
-}
 void PerformanceOverlay::DrawFrameTiming(float a_width)
 {
 	const auto& r = this->state.readout;

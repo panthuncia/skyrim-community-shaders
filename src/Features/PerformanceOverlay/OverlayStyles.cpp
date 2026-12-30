@@ -1,6 +1,6 @@
 /**
  * @file OverlayStyles.cpp
- * @brief The performance overlay's visual styles: the Classic layout's sections and the other presets.
+ * @brief The performance overlay's window and its visual styles.
  *
  * Every style reads the metrics PerformanceOverlay::UpdateMetrics keeps (smoothed FPS and frametime,
  * Avg / 1% low / min / max over the frame history, and the history itself) plus VRAM and draw calls; only the
@@ -52,6 +52,30 @@ namespace
 			return { dim, text, dim, ImVec4(0.45f, 0.85f, 0.55f, 1.0f), ImVec4(0.45f, 0.85f, 0.55f, 0.14f), ImVec4(0.03f, 0.03f, 0.05f, 1.0f) };
 		default:
 			return { dim, text, dim, accent, accentFill, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg) };
+		}
+	}
+
+	/** @brief The window of an overlay style, in pixels at UI scale 1. */
+	struct WindowShape
+	{
+		ImVec2 padding;
+		float rounding;
+		float lineSpacing;
+	};
+
+	WindowShape GetWindowShape(PerfOverlayStyle style)
+	{
+		switch (style) {
+		case PerfOverlayStyle::OSD:
+			return { ImVec2(8.0f, 6.0f), 0.0f, 2.0f };
+		case PerfOverlayStyle::CompactBar:
+			return { ImVec2(10.0f, 4.0f), 6.0f, 2.0f };
+		case PerfOverlayStyle::Analysis:
+			return { ImVec2(10.0f, 8.0f), 3.0f, 2.0f };
+		case PerfOverlayStyle::Minimal:
+			return { ImVec2(12.0f, 8.0f), 6.0f, 2.0f };
+		default:
+			return { ImVec2(10.0f, 8.0f), 6.0f, 3.0f };
 		}
 	}
 
@@ -393,51 +417,37 @@ PerfOverlayStyle PerformanceOverlay::GetStyle() const
 	return static_cast<PerfOverlayStyle>(std::clamp(settings.Style, 0, static_cast<int>(PerfOverlayStyle::Count) - 1));
 }
 
-void PerformanceOverlay::DrawStyledOverlay()
+void PerformanceOverlay::DrawOverlay()
 {
 	auto* menu = globals::menu;
+	if (!globals::state || !menu || !ImGui::GetCurrentContext() || !IsOverlayVisible())
+		return;
+
 	const PerfOverlayStyle style = GetStyle();
-	const StylePalette palette = GetPalette(style);
+	const WindowShape shape = GetWindowShape(style);
 	const float scale = Util::GetUIScale();
 
+	// Only the open menu has a cursor to drag the window with.
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
 	if (!menu->IsOpen())
 		flags |= ImGuiWindowFlags_NoInputs;
 
-	float rounding = 6.0f;
-	ImVec2 padding(10.0f, 6.0f);
-	switch (style) {
-	case PerfOverlayStyle::OSD:
-		rounding = 0.0f;
-		padding = ImVec2(8.0f, 6.0f);
-		break;
-	case PerfOverlayStyle::CompactBar:
-		padding = ImVec2(10.0f, 4.0f);
-		break;
-	case PerfOverlayStyle::Analysis:
-		rounding = 3.0f;
-		padding = ImVec2(10.0f, 8.0f);
-		break;
-	case PerfOverlayStyle::Minimal:
-		padding = ImVec2(12.0f, 8.0f);
-		break;
-	default:
-		break;
-	}
-
-	const ImVec4 background(palette.background.x, palette.background.y, palette.background.z, settings.BackgroundOpacity);
+	ImVec4 background = GetPalette(style).background;
+	// Classic without its border is bare text
+	background.w = style == PerfOverlayStyle::Classic && !settings.ShowBorder ? 0.0f : settings.BackgroundOpacity;
 	ImGui::PushStyleColor(ImGuiCol_WindowBg, background);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, settings.ShowBorder ? std::max(1.0f, scale) : 0.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, rounding * scale);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding.x * scale, padding.y * scale));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, shape.rounding * scale);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(shape.padding.x * scale, shape.padding.y * scale));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
 
-	// Same placement as the Classic window: only a drag saves a position
-	// A fresh default placement (first show, or Reset Position) moves the window even while it stays visible.
+	// The default place is not a user edit: only a drag saves a position.
+	// A fresh default place (first show, or Reset Position) moves the window even while it stays visible.
 	bool placeNow = false;
 	if (settings.PositionSet) {
 		defaultPlacement.reset();
 	} else if (!defaultPlacement) {
+		// Whole pixels, as ImGui truncates window positions
 		const float defaultPad = std::floor(Settings::kDefaultWindowPadding * scale);
 		defaultPlacement = ImVec2(defaultPad, defaultPad);
 		placeNow = true;
@@ -445,7 +455,7 @@ void PerformanceOverlay::DrawStyledOverlay()
 	const ImVec2 placedPos = settings.PositionSet ? settings.Position : *defaultPlacement;
 	ImGui::SetNextWindowPos(placedPos, placeNow ? ImGuiCond_Always : ImGuiCond_Appearing);
 
-	Util::BeginWithRoundedClose(std::format("{}{}", T(TKEY("overlay_title"), "Performance Overlay"), kStyledWindowId).c_str(), nullptr, flags);
+	Util::BeginWithRoundedClose(std::format("{}###PerformanceOverlay", T(TKEY("overlay_title"), "Performance Overlay")).c_str(), nullptr, flags);
 
 	const ImVec2 currentPos = ImGui::GetWindowPos();
 	if (currentPos.x != placedPos.x || currentPos.y != placedPos.y) {
@@ -453,7 +463,7 @@ void PerformanceOverlay::DrawStyledOverlay()
 		settings.PositionSet = true;
 	}
 
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f * scale, 2.0f * scale));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f * scale, shape.lineSpacing * scale));
 	ImGui::SetWindowFontScale(settings.TextSize);
 
 	switch (style) {
@@ -470,6 +480,7 @@ void PerformanceOverlay::DrawStyledOverlay()
 		DrawMinimalStyle();
 		break;
 	default:
+		DrawClassicStyle();
 		break;
 	}
 

@@ -67,10 +67,6 @@ enum class PerfOverlayStyle : int
 
 struct PerformanceOverlay : OverlayFeature
 {
-	static constexpr std::string_view kWindowId = "###PerformanceOverlay";
-	/// Window of the non-Classic styles: they auto-size to their content, so they don't share the Classic window's size.
-	static constexpr std::string_view kStyledWindowId = "###PerformanceOverlayStyled";
-
 	// ============================================================================
 	// VIRTUAL OVERRIDES (Feature.h interface)
 	// ============================================================================
@@ -98,17 +94,15 @@ struct PerformanceOverlay : OverlayFeature
 	/** @brief Once per present, drawn or not: a metric that stops while hidden would report that time as one long frame. */
 	void UpdateMetrics();
 	virtual void DataLoaded() override;
-	void DrawOverlay() override;
 	// Settings persistence and defaults
 	void SaveSettings(json& j) override;
 	void LoadSettings(json& j) override;
 	void RestoreDefaultSettings() override;
 
 	// ============================================================================
-	// STYLED LAYOUTS (PerformanceOverlay/OverlayStyles.cpp)
+	// THE OVERLAY (PerformanceOverlay/OverlayStyles.cpp)
 	// ============================================================================
-	/** @brief Draws the overlay window in one of the non-Classic styles. */
-	void DrawStyledOverlay();
+	void DrawOverlay() override;
 
 	/**
 	 * @brief Draws the Classic layout's sections into the open overlay window: the FPS readout, frametime
@@ -254,7 +248,6 @@ struct PerformanceOverlay : OverlayFeature
 		static constexpr float kDefaultWindowPadding = 10.0f;             // pixels - Default window padding
 		static constexpr float kClassicBaseWidth = 320.0f;                // pixels - Classic content width for FPS, graphs and VRAM
 		static constexpr float kDrawCallsTableWidth = 460.0f;             // pixels - Classic content width with the draw calls table or pass graph
-		static constexpr ImVec2 kClassicWindowPadding = { 10.0f, 8.0f };  // pixels - Classic window padding
 		static constexpr ImVec2 kClassicCellPadding = { 6.0f, 2.0f };     // pixels - Classic draw calls table cell padding
 		static constexpr int kMinFrameHistorySize = 120;                  // 2s @ 60fps, 0.5s @ 240fps
 		static constexpr int kMaxFrameHistorySize = 1800;                 // 30s @ 60fps, 7.5s @ 240fps
