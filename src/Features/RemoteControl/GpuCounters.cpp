@@ -8,7 +8,6 @@
 #	include "Features/RemoteControl/GpuCountersBackend.h"
 #	include "Features/RemoteControl/GpuCountersTrace.h"
 
-#	include "DxvkLoader.h"
 #	include "Features/RemoteControl/GpuCountersHost.h"
 #	include "RenderGraph/Backend.h"
 
@@ -160,7 +159,7 @@ namespace GpuCounters
 
 		bool LoadHostLibrary(DeviceInfo& a_device)
 		{
-			a_device.libraryPath = DxvkLoader::GetRuntimeDir() / L"nvperf_grfx_host.dll";
+			a_device.libraryPath = Util::PathHelpers::GetRuntimeDir() / L"nvperf_grfx_host.dll";
 			if (::GetModuleHandleW(L"nvperf_grfx_host.dll") || ::LoadLibraryW(a_device.libraryPath.c_str()))
 				return true;
 			a_device.error = std::format("could not load {}", Util::PathHelpers::ToUtf8(a_device.libraryPath));

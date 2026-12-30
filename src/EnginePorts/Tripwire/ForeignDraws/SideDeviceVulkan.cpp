@@ -3,12 +3,13 @@
 
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
 
-#include "DxvkLoader.h"
 #include "EnginePorts/Tripwire/ForeignDraws/DxvkInterop.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "Utils/D3D.h"
+#include "Utils/FileSystem.h"
 
 #include <vector>
 
@@ -137,11 +138,45 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 				return mirror;
 			}
 		};
+
+		/** @brief The DXVK object a Tripwire handle wraps, null for a native one. Any thread. */
+		IUnknown* __stdcall ResolveForeignObject(IUnknown* a_object) { return UnwrapObject(a_object); }
+
+		/** @brief dxvk_d3d11.dll from CS's own folder. The prefix keeps it apart from the d3d11.dll and dxgi.dll the process already has. Null on failure (logged). */
+		HMODULE LoadDxvk()
+		{
+			const auto dir = Util::PathHelpers::GetRuntimeDir();
+			if (dir.empty()) {
+				logger::error("[DXVK] other plugins' device: the plugin directory is unknown, so DXVK is not loaded");
+				return nullptr;
+			}
+			if (const auto logDir = logger::log_directory())
+				::SetEnvironmentVariableW(L"DXVK_LOG_PATH", logDir->wstring().c_str());
+			// path::string() throws on a letter the ANSI code page doesn't have.
+			const auto dirText = Util::PathHelpers::ToUtf8(dir);
+			// dxvk_d3d11.dll imports dxvk_dxgi.dll by base name.
+			const auto load = [&](const char* a_name) {
+				const HMODULE loaded = ::LoadLibraryExW((dir / a_name).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+				if (!loaded)
+					logger::error("[DXVK] other plugins' device: {} did not load from '{}' (error {})", a_name, dirText, ::GetLastError());
+				return loaded;
+			};
+			const HMODULE module = load("dxvk_dxgi.dll") ? load("dxvk_d3d11.dll") : nullptr;
+			if (!module)
+				return nullptr;
+			// A plugin that passes an engine handle to the device's contexts gets null in its place.
+			if (const auto resolver = reinterpret_cast<void(__stdcall*)(IUnknown * (__stdcall*)(IUnknown*))>(::GetProcAddress(module, "dxvkSetForeignObjectResolver")))
+				resolver(&ResolveForeignObject);
+			else
+				logger::error("[DXVK] dxvk_d3d11.dll in '{}' has no dxvkSetForeignObjectResolver, so it is not the one this version ships: a plugin that passes it an engine object can crash", dirText);
+			logger::info("[DXVK] loaded from '{}' for other plugins' D3D11 device on the native Vulkan device", dirText);
+			return module;
+		}
 	}
 
 	std::unique_ptr<Backend> MakeVulkan()
 	{
-		const HMODULE module = DxvkLoader::LoadForForeignDraws();
+		const HMODULE module = LoadDxvk();
 		const auto create = module ? reinterpret_cast<PFN_dxvkCreateDeviceOnVkDevice>(::GetProcAddress(module, "dxvkCreateDeviceOnVkDevice")) : nullptr;
 		const auto resourceInfo = module ? reinterpret_cast<PFN_dxvkGetInteropResourceInfo>(::GetProcAddress(module, "dxvkGetInteropResourceInfo")) : nullptr;
 		const auto enqueue = module ? reinterpret_cast<PFN_dxvkEnqueueQueueCallback>(::GetProcAddress(module, "dxvkEnqueueQueueCallback")) : nullptr;

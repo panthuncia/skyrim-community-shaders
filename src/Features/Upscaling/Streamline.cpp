@@ -5,7 +5,6 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
-#include "../../DxvkLoader.h"
 #include "../../Globals.h"
 #include "../../RenderGraph/FrameClock.h"
 #include "../../RenderGraph/Mode.h"
@@ -15,6 +14,7 @@
 #include "../../State.h"
 #include "../../Utils/Game.h"
 #include "UpscalingPasses.h"
+#include "Utils/FileSystem.h"
 #include "Utils/Format.h"
 #include "Utils/Switches.h"
 
@@ -253,7 +253,7 @@ bool Streamline::Initialize()
 		return false;
 	}
 
-	const auto slDir = DxvkLoader::GetRuntimeDir();
+	const auto slDir = Util::PathHelpers::GetRuntimeDir();
 	if (slDir.empty()) {
 		logger::warn("[Streamline] could not resolve plugin directory");
 		return false;

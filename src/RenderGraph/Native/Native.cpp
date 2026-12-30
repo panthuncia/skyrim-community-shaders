@@ -1,7 +1,6 @@
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
 
-#include "DxvkLoader.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/RenderDoc.h"
 #include "Globals.h"
