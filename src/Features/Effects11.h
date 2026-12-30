@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <source_location>
 
 // C4324: the aligned PerFrame cache member pads the struct
@@ -302,12 +303,6 @@ public:
 	bool IsPresetEnabled() const;
 	bool IsActive() const { return presetActive; }
 
-	/** @brief Has the graph draw the volumetric rays this frame, when they are on and the sun is up. */
-	void DrawVolumetricRays();
-
-	/** @brief Has the graph draw the ENB [RAYS] screen-space shafts from the sun, or from a moon at night, additively onto the main target. */
-	void DrawSunRays();
-
 	/** @brief One sun ray pass's constants. Mirrors SunRaysData in SunRaysPS.hlsl. */
 	struct SunRaysData
 	{
@@ -326,6 +321,19 @@ public:
 		float invScreenWidth;
 	};
 	static_assert(sizeof(SunRaysData) == 80);
+
+	/** @brief The mask, three blurs and the composite, in order. */
+	static constexpr std::uint32_t kSunRaysPasses = 5;
+	using SunRaysConstants = std::array<SunRaysData, kSunRaysPasses>;
+
+	/** @brief Whether the frame draws the volumetric rays: they are on and the sun is up. Render thread. */
+	bool DrawsVolumetricRays() const;
+
+	/**
+	 * @brief The constants of the ENB [RAYS] screen-space shafts from the sun, or from a moon at night, without the sizes. Nothing when the
+	 * frame has none. Render thread.
+	 */
+	std::optional<SunRaysConstants> SunRays();
 
 	void OnSkyUpdateColors(RE::Sky* a_sky);
 	void OverrideWeather(RE::Sky* a_sky);

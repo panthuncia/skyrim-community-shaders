@@ -1,17 +1,17 @@
 #include "SunRaysPasses.h"
 
-#include "RenderGraph/Fatal.h"
-
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
+#include "Features/Effects11.h"
+#include "Features/TerrainBlending.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -20,17 +20,19 @@
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 #include "SceneDepth.h"
-#include "State.h"
 #include "Utils/D3D.h"
 #include "Utils/Game.h"
-#include "Utils/Logging.h"
 
 #include <Render/LatchBlock.h>
 #include <rhi_helpers.h>
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -65,7 +67,7 @@ namespace
 	struct LatchData
 	{
 		VLData vl;
-		std::array<Effects11::SunRaysData, SunRaysPasses::kSunRaysPasses> sun;
+		Effects11::SunRaysConstants sun;
 	};
 	static_assert(offsetof(LatchData, sun) % 16 == 0 && sizeof(Effects11::SunRaysData) % 16 == 0);
 
@@ -115,26 +117,19 @@ namespace
 		RenderGraph::Programs::Fixed<ComputeProgram> blurH, blurV;
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
+		FrameAnchors::Texture main;  // kMAIN's slot, stable for the session
 		org::OwnedDescriptorBinding linearSampler;
 		// Volumetric scattering, the blur's other half and the raymarch depth, then the sun rays' ping-pong pair.
 		RF::DeclaredTexture2D vlScattering, vlBlur, vlDepth, sunA, sunB;
 	};
 
-	/** @brief What the client is made for. */
+	/** @brief What the client is made for: the effects whose passes it has, and the scene depth they read. */
 	struct Shape
 	{
-		FrameAnchors::Texture main;
-		std::string depth, shadowHeights, cloudShadows;  // published textures' ids, empty for none
-		bool volumetric = false;  // the volumetric rays' passes are in the client
-		bool sun = false;         // the sun rays' passes are
+		bool volumetric = false, sun = false;
+		std::string_view depth;  // its published id
 
 		bool operator==(const Shape&) const = default;
-	};
-
-	struct RaysState
-	{
-		Shape shape;
-		std::shared_ptr<const Fixed> fixed;
 	};
 
 	/** @brief Colour added, the target's alpha kept. */
@@ -192,95 +187,74 @@ namespace
 		a_fixed.sunComposite = draw(kSunShader, { { L"COMPOSITE", L"" } }, { additive }, kSunWords);
 	}
 
-	/** @brief What the last frame that wanted rays found. Not frame variables: the client's key reads it from the revision. */
-	struct RaysSeen
+	/** @brief The run's values. An effect that draws nothing this frame leaves its passes closed. */
+	void Commit(const Fixed& a_fixed)
 	{
-		std::string depth, shadowHeights, cloudShadows;  // as in Shape. No depth: nothing was observed yet
-
-		bool operator==(const RaysSeen&) const = default;
-	};
-}
-
-struct SunRaysPasses::Impl
-{
-	std::shared_ptr<Fixed> fixed;
-	RF::DeclaredClientOf<const RaysState> client;
-	// Made before the client, whose key reads it.
-	RF::Observed<RaysSeen> observed{ "Effects11.Rays.Sources" };
-	// What this frame's schedule holds, or null while the rays' client lags.
-	std::shared_ptr<const RaysState> frameState;
-	// Gathered by VolumetricRays and SunRays, latched by the commit of the registration the run holds.
-	LatchData pending{};
-	bool pendingVolumetric = false, pendingSun = false;
-	std::uint32_t preparedFrame = UINT32_MAX;
-	// Why a frame drew no rays.
-	Util::ReasonLog frameReasons{ "[ORG] Effects11 rays" };
-
-	/** @brief The run's values. */
-	void Commit(const std::shared_ptr<const RaysState>& a_state)
-	{
-		const auto& shape = a_state->shape;
-		const bool volumetric = pendingVolumetric && shape.volumetric;
-		const bool sun = pendingSun && shape.sun;
-		pendingVolumetric = pendingSun = false;
-		if (!volumetric && !sun)
-			return;
+		auto& effects11 = globals::features::effects11;
 		const auto size = Util::RenderSize();
 		const std::uint32_t halfWidth = (static_cast<std::uint32_t>(size.x) + 1) / 2, halfHeight = (static_cast<std::uint32_t>(size.y) + 1) / 2;
-		LatchData data = pending;
 		const auto width = static_cast<std::int32_t>(halfWidth), height = static_cast<std::int32_t>(halfHeight);
-		data.vl = { width, height, width - 1, height - 1 };
-		for (auto& pass : data.sun) {
-			pass.uvScale = float2{ 1.0f, 1.0f };
-			pass.uvMax = float2{ 1.0f, 1.0f };
-			pass.invScreenWidth = 1.0f / size.x;
-		}
-		const auto& gate = *a_state->fixed->gate;
-		a_state->fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
-		if (volumetric) {
+		LatchData data{ .vl = { width, height, width - 1, height - 1 } };
+		const auto& gate = *a_fixed.gate;
+		if (effects11.DrawsVolumetricRays()) {
 			gate.OpenDraw(kVolumetricDraws);
 			gate.OpenDispatch(kBlurH, Util::DivideRoundUp(halfWidth, kBlurGroupPixels), halfHeight);
 			gate.OpenDispatch(kBlurV, halfWidth, Util::DivideRoundUp(halfHeight, kBlurGroupPixels));
 		}
-		if (sun)
+		if (const auto sun = effects11.SunRays()) {
+			data.sun = *sun;
+			for (auto& pass : data.sun) {
+				pass.uvScale = float2{ 1.0f, 1.0f };
+				pass.uvMax = float2{ 1.0f, 1.0f };
+				pass.invScreenWidth = 1.0f / size.x;
+			}
 			gate.OpenDraw(kSunDraws);
+		}
+		a_fixed.latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
 	}
 
-	std::shared_ptr<const RaysState> MakeClient(const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
+	/** @brief Nothing while both effects are off. */
+	std::optional<Shape> ShapeFor(const RF::Inputs& a_in)
 	{
-		auto state = std::make_shared<RaysState>();
-		state->shape = a_shape;
-		state->fixed = fixed;
-		const std::shared_ptr<const RaysState> shared = state;
-		const auto& f = *fixed;
-		const auto sampler = Bind::Handle(f.linearSampler.Index());
+		const auto toggles = a_in.Get(globals::features::effects11.raysToggles);
+		// The scene depth of the frame's shared data (SceneDepth::NotedId), from the values that make Terrain Blending blend it.
+		const Shape shape{ .volumetric = (toggles & Effects11::kVolumetricRaysBit) != 0,
+			.sun = (toggles & (Effects11::kSunRaysBit | Effects11::kMoonRaysBit)) != 0,
+			.depth = TerrainBlendingPasses::BlendsDepthIn(a_in) ? TerrainBlendingPasses::kBlendedDepth16Id : SceneDepth::kDepthCopyId };
+		return shape.volumetric || shape.sun ? std::optional(shape) : std::nullopt;
+	}
+
+	bool MakeClient(const std::shared_ptr<const Fixed>& a_fixed, const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
+	{
+		const auto sampler = Bind::Handle(a_fixed->linearSampler.Index());
 		const auto depth = Bind::Published(a_shape.depth);
-		const auto published = [](const std::string& a_id) { return a_id.empty() ? Bind::Unused() : Bind::Published(a_id); };
-		const auto clouds = published(a_shape.cloudShadows);
+		// Both exist from setup on. Without a heightmap the shared constants turn terrain shadows off (EnableTerrainShadow).
+		const auto shadowHeights = globals::features::terrainShadows.loaded ? Bind::Published(TerrainShadowsPasses::kShadowHeightId) : Bind::Unused();
+		const auto clouds = globals::features::cloudShadows.loaded ? Bind::Published(CloudShadowsPasses::kOcclusionId) : Bind::Unused();
 		const auto vl = Bind::Latch(kVLOffset);
 
-		AP::Builder builder(FrameAnchors::Anchor::PostComposite, kClientId, kOrder, f.latch, f.gate);
+		AP::Builder builder(FrameAnchors::Anchor::PostComposite, kClientId, kOrder, a_fixed->latch, a_fixed->gate);
 		// The half-size draws write every texel, so they load nothing. The last draw of each effect adds to kMAIN.
 		if (a_shape.volumetric) {
 			builder.Add(AP::Draw{ .name = "volumetric.raymarch",
-				.program = f.raymarch.Get(),
-				.bindings = { Bind::Shared(), sampler, depth, published(a_shape.shadowHeights), clouds },
-				.target = AP::TextureOf(*f.vlScattering),
-				.extraTargets = { AP::TextureOf(*f.vlDepth) },
+				.program = a_fixed->raymarch.Get(),
+				.bindings = { Bind::Shared(), sampler, depth, shadowHeights, clouds },
+				.target = AP::TextureOf(*a_fixed->vlScattering),
+				.extraTargets = { AP::TextureOf(*a_fixed->vlDepth) },
 				.load = rhi::LoadOp::DontCare,
 				.gate = kVolumetricDraws });
 			builder.Add(AP::Dispatch{ .name = "volumetric.blur-h",
-				.program = f.blurH.Get(),
-				.bindings = { Bind::Srv(*f.vlScattering), Bind::Srv(*f.vlDepth), Bind::Uav(*f.vlBlur), vl },
+				.program = a_fixed->blurH.Get(),
+				.bindings = { Bind::Srv(*a_fixed->vlScattering), Bind::Srv(*a_fixed->vlDepth), Bind::Uav(*a_fixed->vlBlur), vl },
 				.gate = kBlurH });
 			builder.Add(AP::Dispatch{ .name = "volumetric.blur-v",
-				.program = f.blurV.Get(),
-				.bindings = { Bind::Srv(*f.vlBlur), Bind::Srv(*f.vlDepth), Bind::Uav(*f.vlScattering), vl },
+				.program = a_fixed->blurV.Get(),
+				.bindings = { Bind::Srv(*a_fixed->vlBlur), Bind::Srv(*a_fixed->vlDepth), Bind::Uav(*a_fixed->vlScattering), vl },
 				.gate = kBlurV });
 			builder.Add(AP::Draw{ .name = "volumetric.apply",
-				.program = f.apply.Get(),
-				.bindings = { Bind::Shared(), Bind::Srv(*f.vlScattering), Bind::Srv(*f.vlDepth), vl, depth },
-				.target = a_shape.main,
+				.program = a_fixed->apply.Get(),
+				.bindings = { Bind::Shared(), Bind::Srv(*a_fixed->vlScattering), Bind::Srv(*a_fixed->vlDepth), vl, depth },
+				.target = a_fixed->main,
 				.gate = kVolumetricDraws });
 		}
 		if (a_shape.sun) {
@@ -291,16 +265,16 @@ struct SunRaysPasses::Impl
 				Bind rays;
 				FrameAnchors::Texture target;
 			};
-			const auto a = AP::TextureOf(*f.sunA), b = AP::TextureOf(*f.sunB);
-			const std::array<Step, kSunRaysPasses> steps{ {
-				{ "sun.mask", f.sunMask.Get(), Bind::Unused(), a },
-				{ "sun.blur-1", f.sunBlur.Get(), Bind::Srv(a), b },
-				{ "sun.blur-2", f.sunBlur.Get(), Bind::Srv(b), a },
-				{ "sun.blur-3", f.sunBlur.Get(), Bind::Srv(a), b },
-				{ "sun.composite", f.sunComposite.Get(), Bind::Srv(b), a_shape.main },
+			const auto a = AP::TextureOf(*a_fixed->sunA), b = AP::TextureOf(*a_fixed->sunB);
+			const std::array<Step, Effects11::kSunRaysPasses> steps{ {
+				{ "sun.mask", a_fixed->sunMask.Get(), Bind::Unused(), a },
+				{ "sun.blur-1", a_fixed->sunBlur.Get(), Bind::Srv(a), b },
+				{ "sun.blur-2", a_fixed->sunBlur.Get(), Bind::Srv(b), a },
+				{ "sun.blur-3", a_fixed->sunBlur.Get(), Bind::Srv(a), b },
+				{ "sun.composite", a_fixed->sunComposite.Get(), Bind::Srv(b), a_fixed->main },
 			} };
-			for (std::uint32_t i = 0; i < kSunRaysPasses; ++i) {
-				const bool mask = i == 0, composite = i == kSunRaysPasses - 1;
+			for (std::uint32_t i = 0; i < Effects11::kSunRaysPasses; ++i) {
+				const bool mask = i == 0, composite = i == Effects11::kSunRaysPasses - 1;
 				builder.Add(AP::Draw{ .name = steps[i].name,
 					.program = steps[i].program,
 					.bindings = { Bind::Shared(), sampler, steps[i].rays, Bind::Latch(SunOffset(i)), mask ? depth : Bind::Unused(), mask ? clouds : Bind::Unused() },
@@ -311,65 +285,25 @@ struct SunRaysPasses::Impl
 		}
 		a_client.id = kClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
-		a_client.passes = builder.TakeOrFatal(kName);
-		a_client.registerResources = [shared](org::RenderGraph& a_graph) {
-			const auto& fixedState = *shared->fixed;
-			if (shared->shape.volumetric)
-				for (const auto* texture : { &fixedState.vlScattering, &fixedState.vlBlur, &fixedState.vlDepth })
+		a_client.passes = builder.TakeOrFatal(SunRaysPasses::kName);
+		a_client.registerResources = [a_fixed, a_shape](org::RenderGraph& a_graph) {
+			if (a_shape.volumetric)
+				for (const auto* texture : { &a_fixed->vlScattering, &a_fixed->vlBlur, &a_fixed->vlDepth })
 					(*texture)->Register(a_graph);
-			if (shared->shape.sun)
-				for (const auto* texture : { &fixedState.sunA, &fixedState.sunB })
+			if (a_shape.sun)
+				for (const auto* texture : { &a_fixed->sunA, &a_fixed->sunB })
 					(*texture)->Register(a_graph);
 		};
-		// The newest registration's commit runs for the one the schedule holds (it taps by id), so it commits the held state.
-		a_client.commit = [this](const FrameAnchors::Point&) {
-			if (frameState)
-				Commit(frameState);
-		};
-		logger::info("[ORG] Effects11 rays: client for the next revision (volumetric {}, sun {}, terrain shadows {}, cloud shadows {})",
-			a_shape.volumetric ? "on" : "off", a_shape.sun ? "on" : "off", a_shape.shadowHeights.empty() ? "off" : "on", a_shape.cloudShadows.empty() ? "off" : "on");
-		return shared;
+		a_client.commit = [a_fixed](const FrameAnchors::Point&) { Commit(*a_fixed); };
+		logger::info("[ORG] Effects11 rays: client for the next revision (volumetric {}, sun {}, scene depth {})", a_shape.volumetric ? "on" : "off",
+			a_shape.sun ? "on" : "off", a_shape.depth);
+		return true;
 	}
+}
 
-	/** @brief No client while both effects are off or the inputs are missing. */
-	std::optional<Shape> KeyFor(const RF::Inputs& a_in) const
-	{
-		const auto toggles = a_in.Get(globals::features::effects11.raysToggles);
-		Shape shape;
-		shape.volumetric = (toggles & Effects11::kVolumetricRaysBit) != 0;
-		shape.sun = (toggles & (Effects11::kSunRaysBit | Effects11::kMoonRaysBit)) != 0;
-		if (!shape.volumetric && !shape.sun)
-			return std::nullopt;
-		const auto* seen = observed.Get(a_in);
-		if (!seen || seen->depth.empty())
-			return std::nullopt;
-		// kMAIN's slot is stable for the session.
-		shape.main = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN));
-		if (!shape.main)
-			return std::nullopt;
-		shape.depth = seen->depth;
-		shape.shadowHeights = seen->shadowHeights;
-		shape.cloudShadows = seen->cloudShadows;
-		return shape;
-	}
-
-	/** @brief A missing input is fatal. */
-	static RaysSeen Observe()
-	{
-		RaysSeen now;
-		if (!FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN)))
-			Fatal("an input is missing: kMAIN has no slot");
-		now.depth = SceneDepth::NotedId();
-		if (now.depth.empty())
-			Fatal("an input is missing: the scene depth at t17 is missing or not published");
-		auto& terrainShadows = globals::features::terrainShadows;
-		// Before a heightmap the shared constants turn terrain shadows off (EnableTerrainShadow), so the raymarch reads nothing.
-		if (terrainShadows.loaded && TerrainShadowsPasses::Get().HasHeightmap())
-			now.shadowHeights = TerrainShadowsPasses::kShadowHeightId;
-		if (globals::features::cloudShadows.loaded)
-			now.cloudShadows = CloudShadowsPasses::kOcclusionId;
-		return now;
-	}
+struct SunRaysPasses::Impl
+{
+	RF::DeclaredClient client;
 };
 
 SunRaysPasses::SunRaysPasses() = default;
@@ -380,13 +314,15 @@ void SunRaysPasses::Setup()
 	if (!BeginSetup())
 		return;
 	auto& effects11 = globals::features::effects11;
-	auto state = std::make_unique<Impl>();
 	auto fixed = std::make_shared<Fixed>();
 	fixed->latch = RenderGraph::MakeLatch("cs.e11-rays.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.e11-rays.gate", kGateEntries);
 	fixed->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	if (!fixed->linearSampler)
 		Fatal("the sampler could not be made");
+	fixed->main = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN));
+	if (!fixed->main)
+		Fatal("kMAIN has no slot");
 
 	// Declared textures keep their own memory, so Persistent. They are half the render size. A new size, or an effect turned on or off, is a
 	// new version of the same slot.
@@ -415,51 +351,11 @@ void SunRaysPasses::Setup()
 	}
 
 	QueuePrograms(*fixed);
-	state->fixed = fixed;
 
-	auto* self = state.get();
-	state->client = RF::DeclareClient<Shape, const RaysState>(kClientId, RF::DependsOn(effects11.raysToggles, state->observed.Var()), [self](const RF::Inputs& a_in) { return self->KeyFor(a_in); }, [self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const RaysState> { return self->MakeClient(a_shape, a_client); });
-	impl = std::move(state);
+	auto made = std::make_unique<Impl>();
+	made->client = RF::DeclareClient<Shape>(
+		kClientId, RF::DependsOn(effects11.raysToggles, globals::features::terrainBlending.settings.Enabled, TerrainBlendingPasses::PagesVar()), &ShapeFor,
+		[shared = std::shared_ptr<const Fixed>(fixed)](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return MakeClient(shared, a_shape, a_client); });
+	impl = std::move(made);
 	logger::info("[ORG] Effects11 rays run on the render graph; their textures and client follow the frame revisions");
-}
-
-void SunRaysPasses::PrepareFrame()
-{
-	const std::uint32_t frame = globals::state->frameCount;
-	if (impl->preparedFrame == frame)
-		return;
-	impl->preparedFrame = frame;
-	impl->pendingVolumetric = impl->pendingSun = false;
-
-	impl->observed.Observe(Impl::Observe());
-	const auto held = impl->client.Held(FrameAnchors::Anchor::PostComposite);
-	if (held.Lagging() && !held.Placement().MayLag())
-		Fatal(fmt::format("the stage will never hold the rays ({})", FrameAnchors::ReasonName(held.Reason())));
-	impl->frameState = held.Shared();
-	// Without a registration the client comes with the next revision.
-	if (held.Reason() != FrameAnchors::Reason::Unregistered && !held.Placement().InStage())
-		impl->frameReasons.Report("this frame draws no rays (no stage holds them)");
-	else if (!impl->frameState)
-		impl->frameReasons.Report("this frame draws no rays (the client lags behind a revision)");
-}
-
-void SunRaysPasses::VolumetricRays()
-{
-	if (!IsActive())
-		return;
-	PrepareFrame();
-	// The registration the schedule holds can lag behind the settings.
-	if (impl->frameState && impl->frameState->shape.volumetric)
-		impl->pendingVolumetric = true;
-}
-
-void SunRaysPasses::SunRays(const std::array<Effects11::SunRaysData, kSunRaysPasses>& a_passes)
-{
-	if (!IsActive())
-		return;
-	PrepareFrame();
-	if (impl->frameState && impl->frameState->shape.sun) {
-		impl->pending.sun = a_passes;
-		impl->pendingSun = true;
-	}
 }
