@@ -58,7 +58,7 @@
     "src/Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatterNative.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Decals/DecalOrder.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Effects/EffectWrites.cpp": 1,
-    "src/Features/DrawcallLimitFix/Features/Faces/FaceShapes.cpp": 2,
+    "src/Features/DrawcallLimitFix/Features/Faces/FaceShapes.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Faces/FaceSnapshots.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Fades/FadeRootBounds.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Fades/FadeRoots.cpp": 4,

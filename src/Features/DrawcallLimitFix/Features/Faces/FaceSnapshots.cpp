@@ -99,23 +99,26 @@ namespace DCLF::Features::Faces
 			bool staleReported = false;
 		};
 
-		using Heads = ankerl::unordered_dense::map<const RE::NiNode*, std::shared_ptr<Record>>;
+		using Records = ankerl::unordered_dense::map<const RE::NiNode*, std::shared_ptr<Record>>;
+
+		/** @brief A node with listed shapes. The walk's. */
+		struct Head
+		{
+			std::vector<RE::BSGeometry*> shapes;
+			std::shared_ptr<Record> record;  // null before its shapes are first written
+			bool rewrite = false;            // a shape left, so its siblings' next write rebuilds the record without it
+		};
 
 		// The walk's. A record goes with the last map that names it, which is always on the walk's thread, so these come before the maps.
 		std::vector<RE::NiPointer<RE::NiRefObject>> released;
-		Heads live;
-		bool removed = false;  // since the last publication
+		ankerl::unordered_dense::map<const RE::NiNode*, Head> heads;
+		ankerl::unordered_dense::map<const RE::BSGeometry*, const RE::NiNode*> headOf;
+		bool removed = false;  // a record, since the last publication
 		std::uint32_t walk = 0;
 		// A writer reads it for as long as it uses a record.
-		org::async::PublishedValue<const Heads> heads{ std::make_shared<const Heads>() };
+		org::async::PublishedValue<const Records> published{ std::make_shared<const Records>() };
 
 		std::atomic<std::uint64_t> generation{ 0 };
-
-		Record* Lookup(const RE::NiNode* a_head) const
-		{
-			const auto it = live.find(a_head);
-			return it == live.end() ? nullptr : it->second.get();
-		}
 
 		std::shared_ptr<Record> MakeRecord()
 		{
@@ -129,7 +132,11 @@ namespace DCLF::Features::Faces
 
 		void Publish()
 		{
-			heads.Publish(std::make_shared<const Heads>(live));
+			auto records = std::make_shared<Records>();
+			for (const auto& [node, head] : heads)
+				if (head.record)
+					records->emplace(node, head.record);
+			published.Publish(std::move(records));
 			removed = false;
 			// Pairs with MorphHook's: what the walk copies after this holds the data of each morph that did not find the new record.
 			std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -211,8 +218,8 @@ namespace DCLF::Features::Faces
 			return true;
 		}
 
-		/** @brief The writers may copy into it until the next publication. */
-		void Remove(const RE::NiNode* a_head) { removed |= live.erase(a_head) != 0; }
+		/** @brief The writers may copy into the record until the next publication. */
+		void Drop(Head& a_head) { removed |= std::exchange(a_head.record, nullptr) != nullptr; }
 
 		/** @brief Empty for a shape that is not one of the record's or has no data. */
 		static ShapeView ViewOf(const Record& a_record, const RE::BSGeometry* a_shape)
@@ -260,8 +267,8 @@ namespace DCLF::Features::Faces
 			// The morph writes without the shape's lock, so either this lookup finds the record, or the walk's copy reads this morph's data. The
 			// read's pin is no fence when the thread holds one already.
 			std::atomic_thread_fence(std::memory_order_seq_cst);
-			const auto heads = impl.heads.Read();
-			if (const auto it = heads->find(a_head); it != heads->end())
+			const auto records = impl.published.Read();
+			if (const auto it = records->find(a_head); it != records->end())
 				impl.Capture(*it->second);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
@@ -274,8 +281,8 @@ namespace DCLF::Features::Faces
 		{
 			func(a_jobList);
 			auto& impl = *Get().impl;
-			const auto heads = impl.heads.Read();
-			for (const auto& [head, record] : *heads)
+			const auto records = impl.published.Read();
+			for (const auto& [node, record] : *records)
 				// An overlay shares its head's data, which only the joined jobs write. Another shape's writer may be on any thread.
 				if (!record->morphed)
 					impl.Capture(*record, true, true);
@@ -318,44 +325,74 @@ namespace DCLF::Features::Faces
 		if (!DynamicGeometryType(static_cast<std::uint8_t>(a_shape.GetType().get())) || !a_shape.parent)
 			return;
 		auto& d = *impl;
-		const auto heads = d.heads.Read();
-		if (const auto it = heads->find(a_shape.parent); it != heads->end())
+		const auto records = d.published.Read();
+		if (const auto it = records->find(a_shape.parent); it != records->end())
 			d.Capture(*it->second, true);
 	}
 
-	void FaceSnapshots::BeginWalk(std::vector<const RE::NiNode*>& a_published, std::vector<const RE::NiNode*>& a_stale)
+	void FaceSnapshots::BeginWalk()
 	{
 		auto& d = *impl;
 		++d.walk;
 		if (d.removed)
 			d.Publish();
 		else
-			d.heads.Collect();
-		for (const auto& [head, record] : d.live) {
-			if (record->handover.Take() == org::async::TripleSlots::Taken::Newest)
-				a_published.push_back(head);
-			if (!record->staleReported && record->stale.load(std::memory_order_relaxed)) {
-				record->staleReported = true;
-				a_stale.push_back(head);
-			}
+			d.published.Collect();
+	}
+
+	void FaceSnapshots::List(RE::BSGeometry* a_shape, const RE::NiNode* a_head)
+	{
+		auto& d = *impl;
+		// It may have been detached and attached again in one batch, also under another head.
+		if (const auto it = d.headOf.find(a_shape); it != d.headOf.end()) {
+			if (it->second == a_head)
+				return;
+			Unlist(a_shape);
+		}
+		if (!a_head)
+			return;
+		d.headOf.emplace(a_shape, a_head);
+		d.heads[a_head].shapes.push_back(a_shape);
+	}
+
+	void FaceSnapshots::Unlist(const RE::BSGeometry* a_shape)
+	{
+		auto& d = *impl;
+		const auto listed = d.headOf.find(a_shape);
+		if (listed == d.headOf.end())
+			return;
+		const auto head = d.heads.find(listed->second);
+		d.headOf.erase(listed);
+		std::erase(head->second.shapes, a_shape);
+		head->second.rewrite = true;
+		if (head->second.shapes.empty()) {
+			d.Drop(head->second);
+			d.heads.erase(head);
 		}
 	}
 
-	FaceSnapshots::ShapeView FaceSnapshots::View(const RE::BSGeometry* a_shape, const RE::NiNode* a_head)
+	void FaceSnapshots::TakeChanges(const std::function<void(RE::BSGeometry*, ShapeView*)>& a_visit)
 	{
-		const auto* record = impl->Lookup(a_head);
-		return record ? Impl::ViewOf(*record, a_shape) : ShapeView{};
-	}
-
-	void FaceSnapshots::Release(const RE::NiNode* a_head)
-	{
-		impl->Remove(a_head);
+		for (auto& [node, head] : impl->heads) {
+			auto* record = head.record.get();
+			const bool fresh = record && record->handover.Take() == org::async::TripleSlots::Taken::Newest;
+			bool rewrite = std::exchange(head.rewrite, false);
+			if (record && !record->staleReported && record->stale.load(std::memory_order_relaxed))
+				record->staleReported = rewrite = true;
+			if (!fresh && !rewrite)
+				continue;
+			for (auto* shape : head.shapes) {
+				auto view = rewrite ? ShapeView{} : Impl::ViewOf(*record, shape);
+				a_visit(shape, rewrite ? nullptr : &view);
+			}
+		}
 	}
 
 	FaceSnapshots::ShapeView FaceSnapshots::Shape(const RE::BSGeometry* a_shape, RE::NiNode* a_head, const std::function<void(std::vector<ShapeInput>&)>& a_shapes)
 	{
 		auto& d = *impl;
-		auto* record = d.Lookup(a_head);
+		auto& head = d.heads[a_head];
+		auto* record = head.record.get();
 		if (!record || record->seenWalk != d.walk) {
 			d.inputs.clear();
 			a_shapes(d.inputs);
@@ -376,7 +413,7 @@ namespace DCLF::Features::Faces
 			d.inputs.clear();
 			if (!record || !d.Matches(*record, d.scratch)) {
 				if (d.scratch.empty()) {
-					d.Remove(a_head);
+					d.Drop(head);
 					return {};
 				}
 				auto rebuilt = d.MakeRecord();
@@ -388,8 +425,8 @@ namespace DCLF::Features::Faces
 				// Here, not in the engine's morph job. A writer reallocates only if an old payload pins its slot.
 				for (std::size_t slot = 0; slot < 3; ++slot)
 					(void)rebuilt->storage.PrepareWrite(slot, rebuilt->floats);
-				record = rebuilt.get();
-				d.live.insert_or_assign(a_head, std::move(rebuilt));
+				head.record = std::move(rebuilt);
+				record = head.record.get();
 				d.Publish();
 			}
 			d.scratch.clear();
@@ -417,8 +454,8 @@ namespace DCLF::Features::Faces
 
 	bool FaceSnapshots::RegisterHolders()
 	{
-		Snapshot::Holders::Register({ .name = "DCLF.Faces.Records", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::SceneLane, .count = [] { return Snapshot::Holders::Count{ .items = Get().impl->live.size() }; }, .holds = "a face record: its head node and shape references" });
-		Snapshot::Holders::Register({ .name = "DCLF.Faces.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::SceneLane, .count = [] { return Snapshot::Holders::Count{ .items = Get().impl->heads.Waiting() }; }, .holds = "a replaced map of face records, freed once no writer reads it" });
+		Snapshot::Holders::Register({ .name = "DCLF.Faces.Records", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::SceneLane, .count = [] { return Snapshot::Holders::Count{ .items = Get().impl->heads.size() }; }, .holds = "a face record: its head node and shape references" });
+		Snapshot::Holders::Register({ .name = "DCLF.Faces.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::SceneLane, .count = [] { return Snapshot::Holders::Count{ .items = Get().impl->published.Waiting() }; }, .holds = "a replaced map of face records, freed once no writer reads it" });
 		return true;
 	}
 

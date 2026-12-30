@@ -240,8 +240,6 @@ namespace SceneRenderer
 				index = static_cast<std::uint32_t>(streamRows.size());
 				streamRows.emplace_back();
 			}
-		} else if (const auto& held = streamRows[index]; held.source != a_row.source || held.first != a_row.first) {
-			streamRowsReleased.emplace_back(held.source, held.first);
 		}
 		streamRows[index] = std::move(a_row);
 	}
@@ -251,9 +249,7 @@ namespace SceneRenderer
 		auto& index = streamRow[a_slot];
 		if (index == kNoStreamRow)
 			return;
-		auto& row = streamRows[index];
-		streamRowsReleased.emplace_back(row.source, row.first);
-		row = {};
+		streamRows[index] = {};
 		Retire(kRetiredStreamRow, index);
 		index = kNoStreamRow;
 	}
@@ -299,7 +295,6 @@ namespace SceneRenderer
 		InvalidateChangeLog();
 		streamRows.clear();
 		streamRowFree.clear();
-		streamRowsReleased.clear();
 		objectFree.clear();
 		liveObjects = 0;
 		retiring.clear();
