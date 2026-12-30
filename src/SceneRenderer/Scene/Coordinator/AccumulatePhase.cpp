@@ -445,8 +445,8 @@ namespace SceneRenderer::Scene
 		derived.alphaState = a_result.alphaState;
 		derived.technique = accumulated->technique;
 		derived.subPass = accumulated->subPass;
-		derived.hint = accumulated->hint;
 		derived.fading = accumulated->fading;
+		derived.blendFade = accumulated->blendFade;
 		derived.biasWitness = a_frame.biasWitness;
 		derived.descriptors = descriptors;
 		derived.staticFlags = staticFlags;
@@ -741,7 +741,7 @@ namespace SceneRenderer::Scene
 		const auto& derived = layer ? entry.layerDerived : entry.derived;
 		r.derivedWitness = derived.valid && derived.generation == tablesGeneration && derived.geometrySlot == r.geometrySlot && derived.property == r.property &&
 		                   derived.material == r.material && derived.flags == r.flags && derived.technique == accumulated->technique &&
-		                   derived.subPass == accumulated->subPass && derived.hint == accumulated->hint && derived.fading == accumulated->fading && derived.interior == frameInterior &&
+		                   derived.subPass == accumulated->subPass && derived.fading == accumulated->fading && derived.blendFade == accumulated->blendFade && derived.interior == frameInterior &&
 		                   derived.alphaBelowOne == r.alphaBelowOne && derived.alphaState == r.alphaState && derived.biasWitness == DecalBiasWitness();
 		r.classified = a_classify || !r.derivedWitness;
 		Ineligible reason = Ineligible::None;
@@ -849,7 +849,7 @@ namespace SceneRenderer::Scene
 		const auto* material = record ? static_cast<const RE::BSShaderMaterial*>(record->material) : nullptr;  // lifetime-ok: a key, only compared
 		const bool alphaBelowOne = record && record->materialAlpha < 1.0f;
 		const std::uint32_t alphaState = layer ? 0u : leaf.AlphaState();
-		// A fade starting or ending changes the synthetic pass's hint, so the binding goes with it.
+		// A fade starting or ending changes the synthetic pass, so the binding goes with it.
 		const bool fading = !layer && (BlendFading(leaf, record) || DecalFading(leaf, record));
 		return derived.valid && derived.fading == fading && derived.alphaState == alphaState && derived.generation == tablesGeneration && derived.geometrySlot == tables.objects[a_slot].geometryIndex &&
 		       derived.property == property && derived.material == material && derived.flags == (record ? record->flags : 0) &&

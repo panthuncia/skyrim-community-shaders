@@ -108,8 +108,6 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kShadowDirBit = 0x2000u;
 	/** @brief The sun's bit in a sunlit interior, else 0. The engine's light selection leaves it out there, and the sun would shine through walls. */
 	std::uint32_t SunlitInteriorBits();
-	/** @brief A multi-index shape's layer passes (AE 106570). */
-	inline constexpr std::uint32_t kLayerHint = 12;
 	/** @brief A BSMultiIndexTriShape's additional property (AE 106570). Null without a second index list. */
 	RE::BSShaderProperty* LayerPropertyOf(const RE::BSGeometry& a_geometry);
 	inline constexpr std::uint32_t kShadowBits = 0x61c0u;  // with the shadow light count
@@ -165,14 +163,12 @@ namespace SceneRenderer
 	{
 		std::uint32_t technique = 0;  // key minus the Lighting base
 		std::uint32_t subPass = 0;    // batch list 0-4. The renderer alpha-tests 1, 3 and 4.
-		std::uint32_t passEnum = 0;   // diagnostics only
-		// BSRenderPass+0x1C, the batch renderer's geometry group.
-		std::uint32_t hint = 0;
 		// The technique carries the sun's bits, which the GPU drops on a cascade miss.
 		bool sunTest = false;
-		bool resident = false;
 		// Only while its fade node fades. Another pass follows when the fade settles.
 		bool fading = false;
+		// The engine's fading pass (BlendFading), drawn blended just before the blended list.
+		bool blendFade = false;
 		// Under a fade root: the distance BuildDraws tests, or 0 for none.
 		float fadeDistance = 0.0f;
 		// A tree: BuildDraws applies BSTreeNode::OnVisible's height test.
@@ -208,9 +204,6 @@ namespace SceneRenderer
 			a_descriptor &= ~kPassProjectedUV;
 		return (a_subPass == 1 || a_subPass == 3 || a_subPass == 4) ? (a_descriptor | kPassDoAlphaTest) : a_descriptor;
 	}
-
-	/** @brief A fading pass, drawn blended just before the blended list. */
-	inline constexpr std::uint32_t kFadingHint = 9;
 
 	/** @brief Whether GetRenderPasses (AE 106516) gives the main pass hint 9, so a fading object is drawn blended, without depth write or shadow bits. */
 	bool BlendFading(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord* a_property);

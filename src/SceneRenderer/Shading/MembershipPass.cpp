@@ -22,10 +22,6 @@ namespace SceneRenderer
 			a_out = {};
 			a_out.subPass = SubPassOf(a_leaf.AlphaTesting(), a_port.flags);
 			a_out.technique = descriptors.derivedPass;
-			a_out.passEnum = descriptors.derivedPass + Extensions::PortRules(a_port.port).passEnumBase;
-			// GetRenderPasses' hint: 0 opaque, 2 or 3 decal by whether its alpha blends, 1 blended.
-			a_out.hint = descriptors.opaqueInDecalGroup ? 0u : descriptors.decalGroup ? descriptors.decalGroup + 1 :
-			                                                                            1u;
 			return true;
 		}
 
@@ -39,45 +35,28 @@ namespace SceneRenderer
 			if (!lighting)
 				return false;
 			const std::uint64_t flags = lighting->flags;
-			const bool blended = a_leaf.AlphaBlending();
-			// Without the current fade: GetRenderPasses (AE 106516) draws a screen-door fade of an opaque material as the plain opaque pass.
-			const bool translucent = lighting->materialAlpha < 1.0f || blended;
 			// The ShadowDir and DefShadow bits (13, 14) as settled: a member's fade is the GPU's, and BuildDraws drops them on a cascade miss.
 			// Registrations write light masks on the main property alone (AE 106567), so a layer takes none.
 			std::uint32_t sun = a_layer ? 0u : StaticShadowBits(a_leaf, true);
-			std::uint32_t hint = 0;
-			bool fading = false;
-			if (a_layer) {
-				// AE 106570. Its draw applies no alpha property and does not blend.
-				hint = kLayerHint;
-			} else if (flags & 0x8004ull) {
-				// One Utility RENDER_NORMAL pass, hint 4, whatever the alpha.
-				hint = 4;
-			} else if (flags & 0xc000000ull) {
-				// A fading node's opaque decals are blended while the fade lasts.
-				fading = !a_settled && DecalFading(a_leaf, lighting);
-				hint = translucent || fading ? 3 : 2;
-			} else if (!a_settled && BlendFading(a_leaf, lighting)) {
-				// The engine's fading pass (hint 9), drawn by the forward epoch. Translucent, so no shadow bits.
-				hint = kFadingHint;
-				fading = true;
-				sun = 0;
-			} else if (translucent)
-				hint = 1;  // the blended group, drawn by the forward epoch
-			else if (flags & 0x8000000600000000ull)
-				hint = (~static_cast<std::uint32_t>(flags >> 33) & 1u) | 6u;
-			else if (flags & (1ull << 61))
-				hint = 11;  // TreeAnim
-			else if (!(sun & 0x2000u))
-				hint = 15;  // opaque with no sun shadow work
-			// The engine's hint does not know that the sun lights the interior.
+			bool fading = false, blendFade = false;
+			// A layer's draw (AE 106570) applies no alpha property, and a refracting object's Utility RENDER_NORMAL pass is the same whatever the alpha.
+			if (!a_settled && !a_layer && !(flags & 0x8004ull)) {
+				if (flags & 0xc000000ull) {
+					// A fading node's opaque decals are blended while the fade lasts.
+					fading = DecalFading(a_leaf, lighting);
+				} else if (BlendFading(a_leaf, lighting)) {
+					// Drawn by the forward epoch. Translucent, so no shadow bits.
+					fading = blendFade = true;
+					sun = 0;
+				}
+			}
+			// GetRenderPasses does not know that the sun lights the interior.
 			const std::uint32_t sunlit = SunlitInteriorBits();
 			a_out = {};
 			a_out.subPass = SubPassOf(a_leaf.AlphaTesting(), flags);
 			a_out.technique = DrawnPassDescriptor((a_derivedPass & ~kShadowBits) | sun | sunlit, a_out.subPass);
-			a_out.passEnum = a_out.technique + 0x4800002Du;
-			a_out.hint = hint;
 			a_out.fading = fading;
+			a_out.blendFade = blendFade;
 			// In a sunlit interior the shadow mask is dark beyond the cascades, so a pass that meets none of them keeps the bit.
 			a_out.sunTest = !sunlit && (sun & kShadowDirBit) != 0;
 			return true;
@@ -92,8 +71,6 @@ namespace SceneRenderer
 				std::uint32_t derived = kNotDerived;
 				answer.ok = PortPass(a_leaf, *port, answer.pass, &derived);
 				answer.derived = { port->key, port->material, port->flags, false, derived };
-				if (answer.ok)
-					answer.pass.resident = true;
 				return answer;
 			}
 			if (!lighting)
@@ -105,8 +82,6 @@ namespace SceneRenderer
 				answer.derived = { lighting->key, lighting->material, lighting->flags, a_leaf.VertexColors(), reason == Ineligible::None ? descriptors.derivedPass : kNotDerived };
 			}
 			answer.ok = LightingPass(a_leaf, answer.derived.derivedPass, a_settled, answer.pass);
-			if (answer.ok)
-				answer.pass.resident = true;
 			return answer;
 		}
 	}
@@ -135,8 +110,6 @@ namespace SceneRenderer
 			answer.derived = { layer->key, layer->material, layer->flags, a_leaf.VertexColors(), reason == Ineligible::None ? descriptors.derivedPass : kNotDerived };
 		}
 		answer.ok = LightingPass(a_leaf, answer.derived.derivedPass, false, answer.pass, layer);
-		if (answer.ok)
-			answer.pass.resident = true;
 		return answer;
 	}
 

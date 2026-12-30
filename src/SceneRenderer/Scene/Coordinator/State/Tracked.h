@@ -50,8 +50,7 @@ namespace SceneRenderer::Scene
 				std::uint32_t alphaState = 0;  // LeafView::AlphaState
 				std::uint32_t technique = 0;
 				std::uint32_t subPass = 0;
-				std::uint32_t hint = 0;
-				bool fading = false;
+				bool fading = false, blendFade = false;
 				std::uint32_t biasWitness = 0;
 				LightingDescriptors descriptors;
 				std::uint32_t staticFlags = 0;
