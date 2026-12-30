@@ -2,6 +2,7 @@
 """Reads a diagnostic capture (CS-Capture-*.zip, or its folder).
 
     python tools/capture/capture.py summary <zip>           what is wrong or missing. Start here.
+    python tools/capture/capture.py timing <zip>            the frame times, what the threads waited for, and the GPU's time per epoch and pass
     python tools/capture/capture.py passes <zip>            every pass of the frame, in the GPU's order
     python tools/capture/capture.py pass <zip> <name>       one pass: its commands and what it reads and writes
     python tools/capture/capture.py resource <zip> <name>   one resource: its memory, its views and who uses it
@@ -10,17 +11,20 @@
     python tools/capture/capture.py mesh <zip>              the meshes whose data is wrong
     python tools/capture/capture.py trace <zip> <name> <x> <y>
                                                             the passes that wrote a texel, back to what they read, with the values
+    python tools/capture/capture.py screen <zip>            which pass or buffer kept an earlier render size, with --pictures DIR what was
+                                                            copied whole of the screen's buffers as images
     python tools/capture/capture.py diff <zip> <zip>        the passes and work commands two frames do not share
     python tools/capture/capture.py diff <zip>              the same for the capture's own two frames: as played, and the anchor
     python tools/capture/capture.py engine <zip> [zip2]     what the game's updates took and waited for, or two captures side by side
     python tools/capture/capture.py memory <zip>            who holds the game's system memory, and how it grew over the session
     python tools/capture/capture.py poses <zip>             the characters' skins, rebuilt at each pose and render: stretched edges, gaps
 
-A name is a whole name, a pattern with * or ?, or a part of one. summary, diff and poses end with 1 when they have findings, trace and pixel
-when they find where a NaN starts, and any command with 2 when it cannot read the capture. Needs Python 3.10 or later, and poses needs numpy.
+A name is a whole name, a pattern with * or ?, or a part of one. summary, screen, diff and poses end with 1 when they have findings, trace and pixel
+when they find where a NaN starts, and any command with 2 when it cannot read the capture. Needs Python 3.10 or later, and screen and poses need numpy.
 """
 
 import argparse
+import importlib
 import sys
 
 import checks
@@ -29,6 +33,7 @@ import enginewaits
 import memory as system_memory
 import mesh as meshes
 import report
+import timing as times
 from frame import Capture, CaptureError
 
 
@@ -43,6 +48,7 @@ def main(argv=None):
         return sub
 
     command("summary", "what is wrong or missing", summary)
+    command("timing", "the frame times, and the GPU's per epoch and pass", timing)
     sub = command("passes", "every pass, in the GPU's order", passes)
     sub.add_argument("name", nargs="?", help="only passes of this name")
     sub.add_argument("--skipped", action="store_true", help="also those that skipped this frame")
@@ -65,6 +71,8 @@ def main(argv=None):
     sub.add_argument("y", type=int)
     sub.add_argument("--most", type=int, default=200, metavar="N", help="writes shown (default 200)")
     sub.add_argument("--no-trace", action="store_true", help="only what is drawn there")
+    sub = command("screen", "which pass or buffer kept an earlier render size", screen)
+    sub.add_argument("--pictures", metavar="DIR", help="also write what was copied whole of the screen's buffers there, as PNG files")
     sub = command("mesh", "the meshes whose data is wrong", mesh)
     sub.add_argument("--mesh", metavar="N", help="all that is known of one, by its number in mesh/meshes.tsv")
     sub = command("diff", "what two frames do not share", diff)
@@ -103,6 +111,10 @@ def summary(args):
     return checks.summary(Capture.open(args.capture))
 
 
+def timing(args):
+    return False, times.summary(Capture.open(args.capture))
+
+
 def passes(args):
     return False, report.passes(Capture.open(args.capture).need_frame(), args.name, args.skipped)
 
@@ -139,6 +151,21 @@ def pixel(args):
     return traced(texels.pixel(capture, args.x, args.y, args.most))
 
 
+def needs_numpy(module):
+    try:
+        return importlib.import_module(module)
+    except ImportError as error:
+        raise CaptureError(f"{module} needs numpy ({error})") from error
+
+
+def screen(args):
+    capture, buffers = Capture.open(args.capture), needs_numpy("screen")
+    found, lines = buffers.summary(capture)
+    if args.pictures:
+        lines += ["", "PICTURES", *buffers.pictures(capture, args.pictures)]
+    return found, lines
+
+
 def mesh(args):
     capture = Capture.open(args.capture)
     return False, meshes.by_number(capture, args.mesh) if args.mesh else meshes.suspects(capture)
@@ -160,11 +187,7 @@ def memory(args):
 
 
 def poses(args):
-    try:
-        import poses as skins
-    except ImportError as error:
-        raise CaptureError(f"poses needs numpy ({error})") from error
-    return skins.run(Capture.open(args.capture), args)
+    return needs_numpy("poses").run(Capture.open(args.capture), args)
 
 
 if __name__ == "__main__":

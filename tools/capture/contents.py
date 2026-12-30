@@ -46,14 +46,10 @@ def _r11g11b10(data):
     return small_float(word & 2047, 6), small_float(word >> 11 & 2047, 6), small_float(word >> 22, 5)
 
 
-def texel_format(name):
-    """(bytes, decoder) of a format's texel in a copy, or None. A depth-stencil format's copy has its depth alone."""
+def uniform_layout(name):
+    """(struct's code of a channel, channels, the value of one) of a format whose channels are alike, or None."""
     name = name.replace("_sRGB", "").replace("_Typeless", "_UInt")
-    special = {
-        "R11G11B10_Float": (4, _r11g11b10), "R10G10B10A2_UNorm": (4, _packed((10, 10, 10, 2), (1023, 1023, 1023, 3))),
-        "D24_UNorm_S8_UInt": (4, _packed((24,), (0xFFFFFF,))), "D32_Float": (4, _uniform("f", 1)), "D32_Float_S8X24_UInt": (4, _uniform("f", 1)),
-        "D16_UNorm": (2, _uniform("H", 1, 65535)), "A8_UNorm": (1, _uniform("B", 1, 255)),
-    }
+    special = {"D32_Float": ("f", 1, 1), "D32_Float_S8X24_UInt": ("f", 1, 1), "D16_UNorm": ("H", 1, 65535), "A8_UNorm": ("B", 1, 255)}
     if name in special:
         return special[name]
     layout, _, kind = name.rpartition("_")
@@ -63,8 +59,21 @@ def texel_format(name):
         for count, channels in ((1, "R"), (2, "RG"), (3, "RGB"), (4, "RGBA"), (4, "BGRA")):
             if layout == "".join(f"{c}{bits}" for c in channels) and (kind, bits) in codes:
                 code, scale = codes[kind, bits]
-                return count * bits // 8, _uniform(code, count, scale)
+                return code, count, scale
     return None
+
+
+def texel_format(name):
+    """(bytes, decoder) of a format's texel in a copy, or None. A depth-stencil format's copy has its depth alone."""
+    name = name.replace("_sRGB", "").replace("_Typeless", "_UInt")
+    special = {
+        "R11G11B10_Float": (4, _r11g11b10), "R10G10B10A2_UNorm": (4, _packed((10, 10, 10, 2), (1023, 1023, 1023, 3))),
+        "D24_UNorm_S8_UInt": (4, _packed((24,), (0xFFFFFF,))),
+    }
+    if name in special:
+        return special[name]
+    layout = uniform_layout(name)
+    return (struct.calcsize(f"<{layout[1]}{layout[0]}"), _uniform(*layout)) if layout else None
 
 
 def non_finite(row, data):

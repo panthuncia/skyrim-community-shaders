@@ -104,8 +104,8 @@ the frames.
 1. **Get the numbers right first** ([Timing runs](./dclf-validation.md#timing-runs)). No validation, no parity, nothing else busy on
    the machine, the same card, and alternating runs: A, B, A, B. Two runs of the same build can differ by more than your change.
 2. **Frame rate:** the same save, place, hour and weather, with no frame limit, after the picture has settled.
-3. **Find the side.** A long frame with little render thread time is the GPU's or a wait. A diagnostic capture's `frames.csv` and
-   `gpu-summary.txt` show both.
+3. **Find the side.** A long frame with little render thread time is the GPU's or a wait. A diagnostic capture shows both
+   (`capture.py timing`).
 4. **CPU:** Tracy or AMD uProf over a part of the session. Single long frames are in a capture's `frames.csv`.
 5. **GPU:** [Nsight Perf](./nsight-perf.md) for counters per pass on NVIDIA. For AMD and Intel, a diagnostic capture can add an RGP profile or the driver's
    counters per pass ([GPU captures](./diagnostic-capture.md#amd-and-intel-gpu-captures)).

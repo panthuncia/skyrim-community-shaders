@@ -6,6 +6,7 @@ from collections import Counter
 from itertools import groupby
 
 import memory
+import timing
 from frame import Extent, shape
 
 # How often a size may be halved, and the texels a group may cover.
@@ -42,20 +43,25 @@ def earlier_sizes(frame):
     return [size for size in dict.fromkeys(sizes) if size not in now and size[0] and size[1]]
 
 
-def patterns(size):
+def patterns(size, frame):
     """The eight bytes a shader's constants hold a size as."""
     width, height = size
-    return {
+    out = {
         struct.pack("<2I", width, height): "size",
         struct.pack("<2f", width, height): "size",
         struct.pack("<2f", 1 / width, 1 / height): "1/size",
     }
+    display = frame.sizes.get("display")
+    # A half and a half say nothing of a size.
+    if display and display[0] and display[1] and not fits(display, Extent("area", *size)):
+        out[struct.pack("<2f", width / display[0], height / display[1])] = "ratio to the display"
+    return out
 
 
-def constants_of(size, data):
+def constants_of(size, frame, data):
     """Where a size is in a block: (byte, form)."""
     found = []
-    for pattern, form in patterns(size).items():
+    for pattern, form in patterns(size, frame).items():
         at = data.find(pattern)
         while at >= 0:
             if at % 4 == 0:
@@ -81,7 +87,7 @@ def wrong_sizes(frame):
                 continue
             data = struct.pack(f"<{len(command['words'])}I", *command["words"])
             for size in earlier:
-                found += [(run, f"push constants at word {command['offset'] + at // 4}: {form}", size) for at, form in constants_of(size, data)]
+                found += [(run, f"push constants at word {command['offset'] + at // 4}: {form}", size) for at, form in constants_of(size, frame, data)]
     return found
 
 
@@ -91,7 +97,7 @@ def old_blocks(frame):
     for sequence, ticket in frame.tickets.items():
         for name, data in frame.values(sequence).items():
             for size in earlier_sizes(frame):
-                found += [(ticket["name"], name, at, form, size) for at, form in constants_of(size, data)]
+                found += [(ticket["name"], name, at, form, size) for at, form in constants_of(size, frame, data)]
     return found
 
 
@@ -174,6 +180,7 @@ def summary(capture):
     history(capture, notes)
     if recovered:
         return summary_text(about, findings, notes)
+    about += timing.frame_times(capture)
 
     pictures = capture.json("screen/surface/surface.json", {}).get("pictures", [])
     bad = [f"{p['buffer']} before {p['before']}: {p['nonFinite']} texels ({p['file']})" for p in pictures if p.get("nonFinite")]
@@ -189,6 +196,8 @@ def summary(capture):
         frame_summary(frame, findings, notes, about)
     rows = capture.lines("frame/contents.jsonl")
     contents_summary(rows, findings, about)
+    if frame and rows and capture.anchor:
+        edges_summary(capture, findings, notes, about)
     looked = values_summary(rows, capture.copied, compute_passes(frame) if frame else set(), findings, notes, about)
     if not pictures and not looked:
         notes.append(("Nothing was looked through for NaN and infinity: the capture has no screen/surface and no copies.", []))
@@ -204,6 +213,15 @@ def summary_text(about, findings, notes):
         for title, rows in notes:
             lines += [title, *rows]
     return bool(findings), lines
+
+
+def edges_summary(capture, findings, notes, about):
+    try:
+        import screen  # it imports this module
+    except ImportError as error:
+        notes.append((f"No picture was looked through for an earlier size's edge: that needs numpy ({error}).", []))
+    else:
+        screen.add_edges(capture, findings, notes, about)
 
 
 def contents_summary(rows, findings, about):
@@ -304,7 +322,24 @@ def frame_summary(frame, findings, notes, about):
     if opaque:
         notes.append(("Work the capture cannot see:", grouped(opaque)))
 
-    # Sizes.
+    sizes_summary(frame, findings, notes, about)
+    now = [list(size) for size in current_sizes(frame)]
+    stale = []
+    for run in frame.runs:
+        recording = run.recording
+        if recording["kept"] and run.name and now and recording["render"] != now[0]:
+            stale.append(f"{run.name}: recorded in frame {recording['madeFrame']} at {recording['render'][0]}x{recording['render'][1]}")
+    if stale:
+        notes.append((f"{len(stale)} passes run recordings made while the session rendered at another size. That is an error only if they use it:", grouped(stale)))
+    pushed, written = nan_words(frame)
+    if pushed:
+        findings.append(("NaN in push constants:", grouped(pushed)))
+    if written:
+        notes.append(("NaN in what the CPU wrote for the stages (their passes may not read those words):", grouped(written)))
+
+
+def sizes_summary(frame, findings, notes, about):
+    """What uses an earlier size of the session."""
     earlier = earlier_sizes(frame)
     wrong = wrong_sizes(frame)
     if wrong:
@@ -319,17 +354,3 @@ def frame_summary(frame, findings, notes, about):
     if fractions:
         notes.append(("Earlier sizes that cannot be told from a fraction of the frame's:", [f"  {o[0]}x{o[1]} is 1/{d} of {s[0]}x{s[1]}" for o, s, d in fractions]))
     about.append(f"earlier sizes of the session: {', '.join(f'{w}x{h}' for w, h in earlier) or 'none, so a pass that keeps one could not show'}")
-
-    now = [list(size) for size in current_sizes(frame)]
-    stale = []
-    for run in frame.runs:
-        recording = run.recording
-        if recording["kept"] and run.name and now and recording["render"] != now[0]:
-            stale.append(f"{run.name}: recorded in frame {recording['madeFrame']} at {recording['render'][0]}x{recording['render'][1]}")
-    if stale:
-        notes.append((f"{len(stale)} passes run recordings made while the session rendered at another size. That is an error only if they use it:", grouped(stale)))
-    pushed, written = nan_words(frame)
-    if pushed:
-        findings.append(("NaN in push constants:", grouped(pushed)))
-    if written:
-        notes.append(("NaN in what the CPU wrote for the stages (their passes may not read those words):", grouped(written)))

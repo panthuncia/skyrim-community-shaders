@@ -22,11 +22,13 @@ Start with `summary`. It lists what is wrong and what is missing.
 
 ```
 python tools/capture/capture.py summary <zip>          what is wrong or missing
+python tools/capture/capture.py timing <zip>           frame times, waits, and the GPU's time per epoch and pass
 python tools/capture/capture.py passes <zip>           every pass, with its work and the sizes it was given
 python tools/capture/capture.py pass <zip> <name>      one pass: commands, inputs and outputs
 python tools/capture/capture.py resource <zip> <name>  one resource: memory, views and users
 python tools/capture/capture.py contents <zip> [name]  what passes wrote (--pictures DIR: as images too)
 python tools/capture/capture.py pixel <zip> <x> <y>    the object at a pixel of the screenshot, and the trace of its colour
+python tools/capture/capture.py screen <zip>           which pass or buffer kept an earlier render size (--pictures DIR: images of the screen's buffers)
 python tools/capture/capture.py mesh <zip>             the meshes whose data is wrong (--mesh N: one of them in full)
 python tools/capture/capture.py trace <zip> <name> <x> <y>
                                                        the passes that wrote a texel, back to what they read
@@ -38,11 +40,11 @@ python tools/capture/capture.py poses <zip>            the characters' skins, re
 
 | Problem                            | Look at                                                                                                                                                                                                                                                                              |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Slow frames                        | `gpu-summary.txt` first: with no render thread wait, the CPU limits the frame. `telemetry/capture.threads.csv` then has the time per thread and zone, `telemetry/capture.stalls.csv` the long zones. A growing `scene_lag_frames` in `frames.csv` means that scene work falls behind |
-| Slow GPU passes                    | `gpu-summary.txt` per epoch and pass. Timing every pass costs time, so compare frame rates outside the captures                                                                                                                                                                      |
+| Slow frames                        | `capture.py timing` first: with no render thread wait, the CPU limits the frame. `telemetry/capture.threads.csv` then has the time per thread and zone, `telemetry/capture.stalls.csv` the long zones. A growing `scene_lag_frames` in `frames.csv` means that scene work falls behind |
+| Slow GPU passes                    | `capture.py timing`, per epoch and pass. Timing every pass costs time, so compare frame rates outside the captures                                                                                                                                                                   |
 | Late game updates, uneven input    | `engine/summary.txt`, `motion/`, `late-look/`                                                                                                                                                                                                                                        |
 | Memory                             | `end/memory.json`, `summary`: `vramMB` at the budget with a large `sharedGpuMB` means the driver moved video memory to system memory, and passes that read it are slow. `vram.json` says who holds it. A large `privateMB` is [system memory](#system-memory): `capture.py memory`      |
-| A straight edge in the lighting    | `screen/summary.txt` names the pass or buffer that kept an earlier render size                                                                                                                                                                                                       |
+| A straight edge in the lighting    | `capture.py screen` names the pass or buffer that kept an earlier render size                                                                                                                                                                                                        |
 | A wrong pixel                      | `capture.py pixel`. It follows a NaN to the pass it starts in. A wrong value has no mark: compare the listed values with what each pass should give                                                                                                                                  |
 | Water still or missing             | `water/summary.txt` and `water/shapes.txt`, the findings first                                                                                                                                                                                                                       |
 | See-through actors                 | `end/fades.json`: roots whose fade is below 1, or whose row disagrees with its node, actors first. Per root the node's values, the row's and the fade stage's                                                                                                                        |
