@@ -793,8 +793,8 @@ namespace SceneRenderer::Scene
 	{
 		const auto workStart = std::chrono::steady_clock::now();
 		{
-			DCLF_ZONE("CS.DCLF.Scene.TakeAheadContext");
-			IndirectDraws::Get().TakeAheadContext();
+			DCLF_ZONE("CS.DCLF.Scene.TakeSceneFit");
+			IndirectDraws::Get().TakeSceneFit();
 		}
 		++passSerial;
 		passWorld = ::Snapshot::Holders::WorldStamp();

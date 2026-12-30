@@ -201,7 +201,7 @@ namespace SceneRenderer
 				const NamedVersions& adopted;
 				CommitUploads& uploads;
 				const ShadowFrame& target;
-				const ShadowInputs& in;
+				const ShadowCommitInputs& in;
 				const std::vector<PendingView>& pending;
 				std::uint32_t frameNumber;
 				IndirectDraws::ShadowStats& stats;
@@ -400,8 +400,9 @@ namespace SceneRenderer
 				auto& resources = a_commit.resources;
 				const auto& parts = a_commit.parts;
 				const auto& in = a_commit.in;
+				const auto& values = FrameValues::Get();
 				DrawBindings record = a_commit.payload.frameRecord;
-				WriteRecordBuffers(record, parts, { in.addresses.placementsIndex, in.addresses.palettesIndex, in.addresses.shadingIndex }, a_commit.adopted,
+				WriteRecordBuffers(record, parts, { values.PlacementsIndex(), values.PalettesIndex(), values.ShadingIndex() }, a_commit.adopted,
 					*resources.scene, a_commit.frameNumber);
 				FillEmptyRegisters(record.textures);
 				WriteRecordBackings(record, resources.constantsRef, resources.constantsAddress, resources.constants->GetBufferSize(), parts);
@@ -523,12 +524,12 @@ namespace SceneRenderer
 		double occlusionMs = 0.0;
 		std::uint32_t mapsDrawn = 0;
 
-		ShadowInputs in = engine.PrepareShadowInputs(*resources, modeUsed, modeRasterStates);
+		ShadowCommitInputs in = ShadowEngine::PrepareShadowCommit();
 		const std::vector<ShadowViewLayout>& layouts = engine.shadowPlacements;
 		const std::uint32_t epoch = EpochOfShape(ShapeKind::Shadow, kShadowShape);
 		const auto revision = impl->RevisionOf(epoch);
 		const std::shared_ptr<const ShadowPayload> ahead = impl->InstalledDraws() ? impl->InstalledDraws()->shadow : nullptr;
-		if (!revision || !ahead || ahead->inputs.addresses.identity != in.addresses.identity) {
+		if (!revision || !ahead || ahead->inputs.addresses.identity != resources.get()) {
 			if (revision && impl->shadowUnbuilt++ == 0)
 				logger::warn("[DCLF] the shadow epoch of frame {} has no payload for its resources in the installed publication: not submitted <- UNBUILT", frameNumber);
 			return notReady(ShadowNotReady::Epoch);
@@ -683,26 +684,19 @@ namespace SceneRenderer
 		pendingViews.clear();
 	}
 
-	ShadowInputs ShadowEngine::PrepareShadowInputs(const ShadowResources& a_resources, const std::array<bool, kShadowModeCount>& a_modeUsed,
-		const std::array<ModeRasterStates, kShadowModeCount>& a_modeRasterStates) const
+	void ShadowEngine::PostTextureFlip()
 	{
-		DCLF_ZONE("CS.DCLF.PrepareShadowInputs");
-		ShadowInputs in;
-		in.frameNumber = Scene::FrameView::Get().SceneStep();
-		in.modeUsed = a_modeUsed;
-		in.modeRasterStates = a_modeRasterStates;
-		// This frame's at the shadow epoch, last frame's for the build ahead, which is posted before UpdateCamera.
-		Api::SunEntryPlanesSink entryPlanes(in.sunEntryProcesses);
-		(void)Extensions::SampleSunEntryPlanes(entryPlanes, in.frameNumber);
-		in.addresses.placementsIndex = FrameValues::Get().PlacementsIndex();
-		in.addresses.palettesIndex = FrameValues::Get().PalettesIndex();
-		in.addresses.shadingIndex = FrameValues::Get().ShadingIndex();
-		in.addresses.identity = &a_resources;
-		in.tablesGeneration = Scene::FrameView::Get().GetTablesGeneration();
-		// The frame's capture, since the engine's index flips while the build runs.
+		// The frame's capture, since the engine's index flips while a build runs.
 		const auto& vanilla = FrameGlobals::Current().material.vanilla;
-		in.textureBuffer = vanilla.textureTransformBuffer & 1u;
-		in.textureFlips = vanilla.textureFlips;
+		postedTextureFlip.store(vanilla.textureFlips << 1 | (vanilla.textureTransformBuffer & 1u), std::memory_order_relaxed);
+	}
+
+	ShadowCommitInputs ShadowEngine::PrepareShadowCommit()
+	{
+		DCLF_ZONE("CS.DCLF.PrepareShadowCommit");
+		ShadowCommitInputs in;
+		Api::SunEntryPlanesSink entryPlanes(in.sunEntryProcesses);
+		(void)Extensions::SampleSunEntryPlanes(entryPlanes, Scene::FrameView::Get().SceneStep());
 		if (auto* csState = globals::state) {
 			const auto* shared = reinterpret_cast<const std::byte*>(&csState->lastSharedData);
 			in.sharedData.assign(shared, shared + sizeof(State::SharedDataCB));

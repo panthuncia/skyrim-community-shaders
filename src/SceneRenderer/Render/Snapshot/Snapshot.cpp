@@ -36,89 +36,38 @@ namespace SceneRenderer
 {
 	using org::async::RevisionFragment;
 
-	void IndirectDraws::PostAheadContext()
+	void IndirectDraws::PostFrameInputs()
 	{
-		auto post = std::make_unique<Impl::AheadPost>();
-		TracyCZoneN(make, "CS.DCLF.Ahead.Make", true);
-		const bool fit = impl->MakeAheadContext(post->context);
-		TracyCZoneEnd(make);
-		DCLF_ZONE("CS.DCLF.Ahead.Post");
-		impl->PostAhead(std::move(post), fit);
-	}
-
-	bool IndirectDraws::Impl::MakeAheadContext(AheadContext& a_out)
-	{
-		auto& c = a_out;
-		c = {};
-		// The resources the next scenes are made for: a new display size's once they are handed over.
-		const auto& main = AheadMain();
-		if (!main || !main->scene)
-			return false;
-		auto* lighting = EngineShaders::Lighting();
-		if (!lighting || !DrawPipelines::Get().Enabled())
-			return true;
-		// The main epochs' first run needs an installed publication's pipelines, and gives the masks. A load inside the session leaves the
-		// new world without a publication until the first one installs, but the masks stay.
-		if (!FrameIndirectStateValid() && !(epochMasks[kAsyncZPrepass].known && epochMasks[kAsyncColour].known))
-			return true;
-		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour }) {
-			const auto& masks = epochMasks[j];
-			if (!masks.known)
-				continue;
-			DCLF_ZONE("CS.DCLF.Ahead.MainInputs");
-			c.inputs[j] = PrepareMainInputs(j == kAsyncZPrepass, *main, masks.vsMask, masks.psMask);
-			c.build[j] = true;
-		}
-		c.target = main;
-		DCLF_ZONE("CS.DCLF.Ahead.Participants");
-		for (auto* participant : participants)
-			participant->PrepareAhead(c);
-		c.valid = c.build[kAsyncZPrepass] || c.build[kAsyncColour] || c.shadow;
-		return true;
-	}
-
-	void IndirectDraws::Impl::PostResourcesAhead()
-	{
-		// To the builder only: a second post to the coordinator in one frame would look like the next frame's input. Without both main
-		// builds the draws cannot be complete.
-		auto context = std::make_unique<AheadContext>();
-		if (!MakeAheadContext(*context) || !context->target || !context->build[kAsyncZPrepass] || !context->build[kAsyncColour])
-			return;
-		resourcesAheadSlot.Post(std::move(context));
-		(void)SnapshotPump();
-		snapshotInputsMoved.store(true, std::memory_order_release);
-		WakeSnapshotBuilder();
-	}
-
-	bool IndirectDraws::Impl::RefreshWorkContext()
-	{
-		resourcesAheadSlot.TakeInto(resourcesAhead);
-		auto& context = snapshotBuilder.work->context;
-		const auto& main = producer.inputs.main;
-		if (!main || context.target == main || resourcesAhead.target != main)
-			return false;
-		context = resourcesAhead;
-		++snapshotBuilder.contextsReplaced;
-		return true;
-	}
-
-	void IndirectDraws::Impl::PostAhead(std::unique_ptr<AheadPost> a_post, bool a_fit)
-	{
-		// The coordinator takes the latest at the start of its pass.
-		if (a_fit) {
+		auto& s = *impl;
+		if (s.shadowEngine->lastShadow.known)
+			s.shadowEngine->PostTextureFlip();
+		// The epochs post their own changes. What moved since is a shadow capability, or a shader or device state.
+		s.UpdateAheadInputs();
+		if (s.aheadInputs != s.postedInputs.ahead)
+			s.PostRevisionInputs();
+		if (const auto& main = s.AheadMain(); main && main->scene) {
 			DCLF_ZONE("CS.DCLF.Ahead.PostFit");
-			PostFit();
+			s.PostFit();
 		}
-		a_post->fit = postedFit;
-		a_post->fitSerial = postedFitSerial;
-		aheadSlot.Post(std::move(a_post));
+		// Every frame, since the lookup inputs posted just before and the changes made while the snapshot was copied wake no pass themselves.
 		WakeScenePass(SceneWake::FrameInput);
 	}
 
-	void IndirectDraws::TakeAheadContext()
+	void IndirectDraws::Impl::UpdateAheadInputs()
+	{
+		// The main epochs' first run needs an installed publication's pipelines and gives the masks. They stay when a load leaves the new
+		// world without a publication.
+		auto& in = aheadInputs;
+		in.masks = epochMasks;
+		in.main = epochMasks[kAsyncZPrepass].known && epochMasks[kAsyncColour].known && EngineShaders::Lighting() && DrawPipelines::Get().Enabled();
+		for (auto* participant : participants)
+			participant->UpdateAheadInputs(in);
+	}
+
+	void IndirectDraws::TakeSceneFit()
 	{
 		if (impl)
-			impl->aheadSlot.TakeInto(impl->aheadTaken);
+			impl->fitSlot.TakeInto(impl->takenFit);
 	}
 
 	void IndirectDraws::Impl::PostFit()
@@ -137,9 +86,9 @@ namespace SceneRenderer
 		const auto units = [&](const Versioned& a_buffer) { return static_cast<std::uint32_t>(std::min<std::uint64_t>(NamedUnits(adopted, a_buffer), UINT32_MAX)); };
 		const std::array<SceneFit, 2> fit{ SceneFitOf(adopted, *resources->scene, std::min(units(resources->visibility), units(resources->frustum))),
 			shadow && shadow->scene ? SceneFitOf(adopted, *shadow->scene, units(shadow->casterFirsts)) : SceneFit{} };
-		if (fit != postedFit) {
-			postedFit = fit;
-			++postedFitSerial;
+		if (fit != postedFit.fit) {
+			postedFit = { fit, postedFit.serial + 1 };
+			fitSlot.Post(std::make_unique<PostedFit>(postedFit));
 		}
 	}
 
@@ -148,14 +97,13 @@ namespace SceneRenderer
 		if (!impl)
 			return true;
 		// The coordinator's copy, never the render thread's.
-		const auto& posted = impl->aheadTaken;
 		// The payload parts grow with the rows, so rows never wait for capacity.
-		return a_slot < a_tables.objects.size() && ObjectFits(a_tables, a_slot, posted.fit[a_shadow ? 1 : 0]);
+		return a_slot < a_tables.objects.size() && ObjectFits(a_tables, a_slot, impl->takenFit.fit[a_shadow ? 1 : 0]);
 	}
 
 	std::uint64_t IndirectDraws::SceneFitSerial() const
 	{
-		return impl ? impl->aheadTaken.fitSerial : 0;
+		return impl ? impl->takenFit.serial : 0;
 	}
 
 	void IndirectDraws::PostSnapshotWork(std::shared_ptr<const void> a_publication, std::uint64_t a_world)
@@ -168,7 +116,6 @@ namespace SceneRenderer
 		// Copy what the coordinator or frame overwrites later.
 		auto work = std::make_unique<Impl::SnapshotWork>();
 		work->publication = std::move(publication);
-		work->context = s.aheadTaken.context;
 		work->frame = store.SceneStep();
 		work->world = a_world;
 		// It carries what earlier passes held back.
@@ -196,9 +143,13 @@ namespace SceneRenderer
 			Extensions::FrameBindingValuesOf(a_sealed, scene, a_frame, a_out.frameBindings, false);
 			a_out.streamBuffer = RefOf(a_sealed.Of(scene.vertexStream));
 			a_out.fit = SceneFitOf(a_sealed, scene, objects);
+			a_out.identity = &a_resources;
 		}
 
-		/** @brief Whether a_work would build the snapshot posted last. The coordinator republishes shared objects only when they change. */
+		/**
+		 * @brief Whether a_work would build the snapshot posted last, for a builder whose inputs did not move since. The coordinator
+		 * republishes shared objects only when they change.
+		 */
 		bool PassesThrough(const ImplSnapshotBuilder::SnapshotBuilder::Posted& a_posted, const ImplSnapshotBuilder::SnapshotWork& a_work)
 		{
 			if (!a_posted.snapshot || !a_work.publication)
@@ -210,17 +161,8 @@ namespace SceneRenderer
 			const auto& prior = *a_posted.snapshot->publication;
 			if (next.tables != prior.tables || next.lookups != prior.lookups || next.catalog != prior.catalog || next.claims != prior.claims)
 				return false;
-			if (next.tablesGeneration != prior.tablesGeneration ||
-				next.TransientWaiting() != prior.TransientWaiting() || next.built != prior.built || next.mapHidesWorld != prior.mapHidesWorld)
-				return false;
-			const auto& c = a_work.context;
-			if (c.valid != a_posted.valid || c.shadow != a_posted.shadow || c.build != a_posted.build || c.target.get() != a_posted.target ||
-				c.shadowTarget.get() != a_posted.shadowTarget)
-				return false;
-			for (const std::size_t j : { kAsyncZPrepass, kAsyncColour })
-				if (c.inputs[j].vsFrameMask != a_posted.vsMask[j] || c.inputs[j].psFrameMask != a_posted.psMask[j])
-					return false;
-			return true;
+			return next.tablesGeneration == prior.tablesGeneration && next.TransientWaiting() == prior.TransientWaiting() && next.built == prior.built &&
+			       next.mapHidesWorld == prior.mapHidesWorld;
 		}
 
 		void ShareAheadRegion(ImplSnapshotBuilder::DrawPublication& a_out, BuildCache& a_mainCache)
@@ -274,37 +216,20 @@ namespace SceneRenderer
 		return nullptr;
 	}
 
-	void IndirectDraws::Impl::AddressesOf(const NamedVersions& a_sealed, const MainLayout& a_layout, const Resources& a_resources, std::uint32_t a_frame, ResourceAddresses& a_out)
+	IndirectDraws::Impl::DrawPublication::Source IndirectDraws::Impl::DrawsSource(const NamedVersions* a_sealed) const
 	{
-		NamedAddressesOf(a_sealed, a_resources, a_frame, a_out);
-		a_out.sequenceDecals = a_layout.sequenceDecals;
-	}
-
-	void IndirectDraws::Impl::AddressesOf(const NamedVersions& a_sealed, const ShadowResources& a_resources, std::uint32_t a_frame, ResourceAddresses& a_out)
-	{
-		NamedAddressesOf(a_sealed, a_resources, a_frame, a_out);
+		const auto& in = producer.inputs;
+		return { a_sealed ? a_sealed->Serial() : 0, in.main.get(), in.shadow.get(), in.ahead };
 	}
 
 	void IndirectDraws::Impl::BuildSnapshotDraws(const NamedVersions* a_sealed, const MainLayout* a_layout)
 	{
 		auto& b = snapshotBuilder;
-		auto& work = *b.work;
+		const auto& publication = *b.work->publication;
 		const auto start = std::chrono::steady_clock::now();
-		const auto& publication = *work.publication;
-		// Addresses and SRV indices come from the sealed set, never from the context: a draw that reads a version released after a growth
-		// loses the device.
-		AheadContext context = work.context;
-		if (a_sealed && a_layout) {
-			for (const std::size_t j : { kAsyncZPrepass, kAsyncColour })
-				if (context.build[j] && context.target && context.target->scene)
-					AddressesOf(*a_sealed, *a_layout, *context.target, context.inputs[j].frameNumber, context.inputs[j].addresses);
-			if (context.shadow && context.shadowTarget && context.shadowTarget->scene)
-				AddressesOf(*a_sealed, *context.shadowTarget, context.shadowInputs.frameNumber, context.shadowInputs.addresses);
-		}
-		b.drawsSerial = a_sealed ? a_sealed->Serial() : 0;
 		std::shared_ptr<const DrawPublication> built;
 		if (publication.tables && publication.lookups)
-			built = RunAhead(publication.tables, context, *publication.lookups, publication.tablesGeneration, work.frame);
+			built = RunAhead(publication.tables, a_sealed, a_layout, *publication.lookups, publication.tablesGeneration, b.work->frame);
 		b.draws = std::move(built);
 		b.drawsPosted = false;
 		++b.buildsStarted;
@@ -316,16 +241,17 @@ namespace SceneRenderer
 	}
 
 	std::shared_ptr<const IndirectDraws::Impl::DrawPublication> IndirectDraws::Impl::RunAhead(std::shared_ptr<const SceneTables> a_tables,
-		const AheadContext& a_context, const Lookups& a_lookups, std::uint32_t a_generation, std::uint32_t a_frame)
+		const NamedVersions* a_sealed, const MainLayout* a_layout, const Lookups& a_lookups, std::uint32_t a_generation, std::uint32_t a_frame)
 	{
 		DCLF_ZONE("CS.DCLF.BuildAhead");
 		auto out = std::make_shared<DrawPublication>();
 		out->tables = a_tables;
+		out->source = DrawsSource(a_sealed);
 		// Journals keep changes back to the oldest position any backing holds.
 		const auto oldest = [](PayloadPart a_part) { return PayloadPools::OldestContentEpoch(a_part).value_or(~std::uint64_t{ 0 }); };
 		const TablesContentEpochs oldestTables{ oldest(PayloadPart::Objects), oldest(PayloadPart::Extras), oldest(PayloadPart::Geometries) };
-		const auto& c = a_context;
-		const bool buildMain = c.valid && c.target && c.target->scene;
+		const auto& from = producer.inputs;
+		const bool buildMain = a_sealed && a_layout && from.ahead.main && from.main && from.main->scene;
 		// The main and shadow builds share the region, and its journal begins once per publication.
 		if (buildMain)
 			mainCache.region.begun = false;
@@ -333,11 +259,17 @@ namespace SceneRenderer
 		std::array<const MainInputs*, 2> segmentIn{};
 		std::array<MainPayload*, 2> segmentOut{};
 		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour }) {
-			if (!buildMain || !c.build[j])
+			if (!buildMain)
 				continue;
 			MainInputs& in = inputs[j];
-			in = c.inputs[j];
 			in.frameNumber = a_frame;
+			in.depthOnly = j == kAsyncZPrepass;
+			in.vsFrameMask = from.ahead.masks[j].vsMask;
+			in.psFrameMask = from.ahead.masks[j].psMask;
+			// Every address comes from the sealed set, since a draw that reads a version released after a growth loses the device.
+			NamedAddressesOf(*a_sealed, *from.main, a_frame, in.addresses);
+			in.addresses.sequenceDecals = a_layout->sequenceDecals;
+			in.addresses.frameConstants = from.main->frameConstantsAddress;
 			in.tablesGeneration = a_generation;
 			in.materialRowsOldestContentEpoch = oldest(PayloadPart::MaterialRows);
 			in.pipelineRowsOldestContentEpoch = oldest(PayloadPart::PipelineRows);
@@ -346,12 +278,16 @@ namespace SceneRenderer
 			segmentIn[j] = &in;
 			segmentOut[j] = out->payloads[j].get();
 		}
+		const bool buildShadow = buildMain && from.ahead.shadow && from.shadow && from.shadow->scene && a_tables->shadowTechnique.size() == a_tables->objects.size();
+		ResourceAddresses shadowAddresses;
+		if (buildShadow)
+			NamedAddressesOf(*a_sealed, *from.shadow, a_frame, shadowAddresses);
 		// Stage 0 makes the stream views and the participants' shared halves. The main build reads the stream views only in Finish, so the
 		// two stages can overlap.
 		auto& pairStats = mainRows.pairStats;
 		const auto stagesStart = std::chrono::steady_clock::now();
 		Draws::MainBuildStages mainBuild(segmentIn, *a_tables, a_lookups, segmentOut, mainRows, mainCache);
-		const AheadBuild build{ *out, c, *a_tables, a_lookups, a_generation, a_frame, mainCache.region,
+		const AheadBuild build{ *out, from.ahead, buildShadow ? &shadowAddresses : nullptr, *a_tables, a_lookups, a_generation, a_frame, mainCache.region,
 			pairStats };
 		const auto stage = [&](std::size_t a_stage) {
 			const auto start = std::chrono::steady_clock::now();
@@ -572,7 +508,6 @@ namespace SceneRenderer
 					b.draws = b.posted.snapshot->draws;
 					b.payload = b.posted.snapshot->payload;
 					b.payloadFailed = false;
-					b.drawsSerial = b.posted.drawsSerial;
 					b.publicationWaited = false;
 					++b.passedThrough;
 					PostSnapshot(b.posted.snapshot->revision);
@@ -608,8 +543,7 @@ namespace SceneRenderer
 					b.sealedInputs = { sealed.epochBuilds, sealed.build };
 					// A snapshot must never pair draws and a revision of different versions.
 					const auto& versions = rv.revisionVersions;
-					const bool contextReplaced = RefreshWorkContext();
-					if (!b.draws || contextReplaced || b.drawsSerial != versions->Serial())
+					if (!b.draws || b.draws->source != DrawsSource(versions.get()))
 						BuildSnapshotDraws(versions.get(), rv.revisionLayout.get());
 					b.payloadFailed = false;
 					PublishPayload();
@@ -718,10 +652,9 @@ namespace SceneRenderer
 				};
 				logger::warn(
 					"[DCLF] snapshot {} has no complete draws: draws {}, main resources {}, revision {}, Z-prepass payload {}, colour payload {}; world {}, "
-					"publication {}, its build context: valid {}, Z-prepass {}, colour {}, shadow {}",
+					"publication {}, its build inputs: main {}, shadow {}",
 					snapshot->serial, b.draws != nullptr, inputs.main != nullptr, snapshot->revision != nullptr, payloadState(kAsyncZPrepass), payloadState(kAsyncColour), b.stamp,
-					snapshot->publication ? snapshot->publication->sequence : 0, b.work->context.valid, b.work->context.build[kAsyncZPrepass],
-					b.work->context.build[kAsyncColour], b.work->context.shadow);
+					snapshot->publication ? snapshot->publication->sequence : 0, inputs.ahead.main, inputs.ahead.shadow);
 			}
 		}
 		snapshot->epochBuilds = of.epochBuilds;
@@ -739,18 +672,7 @@ namespace SceneRenderer
 		// For PassesThrough.
 		auto& posted = b.posted;
 		if (snapshot->revision && snapshot->drawsComplete && snapshot->payload) {
-			const auto& context = b.work->context;
 			posted.snapshot = snapshot;
-			posted.drawsSerial = b.drawsSerial;
-			posted.valid = context.valid;
-			posted.shadow = context.shadow;
-			posted.build = context.build;
-			posted.target = context.target.get();
-			posted.shadowTarget = context.shadowTarget.get();
-			for (const std::size_t j : { kAsyncZPrepass, kAsyncColour }) {
-				posted.vsMask[j] = context.inputs[j].vsFrameMask;
-				posted.psMask[j] = context.inputs[j].psFrameMask;
-			}
 		} else {
 			posted = {};
 		}

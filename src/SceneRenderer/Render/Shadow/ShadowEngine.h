@@ -47,7 +47,10 @@ namespace SceneRenderer
 		void MixShapesKey(const RevisionMake& a_make, Draws::ShapesKeyMixer& a_mixer) const override;
 		void MakeShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout) override;
 		void PostInputs(RevisionInputs& a_next) override;
-		void PrepareAhead(ImplSnapshotBuilder::AheadContext& a_context) override;
+		void UpdateAheadInputs(AheadInputs& a_inputs) override;
+		/** @brief Render thread, frame start. Posts the frame's TexcoordOffset buffer for the next builds, which make no draws again for it alone. */
+		void PostTextureFlip();
+		std::atomic<std::uint64_t> postedTextureFlip{ 0 };  // the flip count, then the buffer in bit 0
 		/** @brief The payload's half that needs no region, so it can run beside the main build. */
 		void BuildPayloadShared(const AheadBuild& a_build) override;
 		/** @brief Builds the shadow payload and its exclusions, after BuildPayloadShared if that has not run for this build. */
@@ -192,8 +195,7 @@ namespace SceneRenderer
 			const std::vector<LatchedCopy>& a_latched);
 		/** @brief Whether the last shadow shapes hold these bounds. Capacities only grow, so remade shapes would then be the same. */
 		static bool ShadowShapesHold(const ImplProducer& a_producer, const ShadowBounds& a_bounds);
-		ShadowInputs PrepareShadowInputs(const ShadowResources& a_resources, const std::array<bool, kShadowModeCount>& a_modeUsed,
-			const std::array<ModeRasterStates, kShadowModeCount>& a_modeRasterStates) const;
+		static ShadowCommitInputs PrepareShadowCommit();
 		void NoteShadowViewModes(std::array<bool, kShadowModeCount>& a_modeUsed, std::array<ModeRasterStates, kShadowModeCount>& a_modeRasterStates);
 		void NoteShadowEpochDrawn(const ShadowPayload& a_payload, const std::array<bool, kShadowModeCount>& a_modeUsed, std::uint32_t a_mapsDrawn, double a_occlusionMs, IndirectDraws::ShadowStats& a_stats);
 		/** @brief What the shadow views wait for. Each is logged once. */

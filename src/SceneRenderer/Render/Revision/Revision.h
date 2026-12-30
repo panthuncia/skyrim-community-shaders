@@ -40,6 +40,25 @@ namespace SceneRenderer::Draws
 		return false;
 	}
 
+	/** @brief The frame slots a main epoch last supplied. */
+	struct EpochMasks
+	{
+		std::uint32_t vsMask = 0, psMask = 0;
+		bool known = false;
+		bool operator==(const EpochMasks&) const = default;
+	};
+
+	/** @brief What a publication's draws are built from besides its tables, the main and shadow resources and the sealed set. */
+	struct AheadInputs
+	{
+		std::array<EpochMasks, 2> masks{};  // kAsyncColour, kAsyncZPrepass
+		bool main = false;                  // both main epochs can be built
+		bool shadow = false;
+		std::array<bool, kShadowModeCount> shadowModes{};
+		std::array<ModeRasterStates, kShadowModeCount> shadowRasterStates{};
+		bool operator==(const AheadInputs&) const = default;
+	};
+
 	/** @brief The frame state a scene revision reads, as the render thread last posted it. Immutable once posted. */
 	struct RevisionInputs
 	{
@@ -83,6 +102,7 @@ namespace SceneRenderer::Draws
 		// epochs in its closure, else null for the adopted ones. The serial tags the snapshot.
 		std::shared_ptr<const org::IResourceVersions> frameVersions;
 		std::uint64_t frameVersionsSerial = 0;
+		AheadInputs ahead;
 
 		/** @brief What makes a post new (ShapeFields.h). The structured binding doesn't compile until a new member is added here. The generations only number the posts. */
 		auto Fields() const
@@ -90,14 +110,14 @@ namespace SceneRenderer::Draws
 			using enum FieldUse;
 			const auto& [generation_, main_, shadow_, scene_, epochBuilds_, dclfBuilds_, resourceHeap_, samplerHeap_, shadowRasterStates_,
 				shadowCandidates_, occlusionLayouts_, shadowPlacements_, shadowActiveViews_, shadowHoldableViews_, mainKnown_, viewport_, blockSizes_, views_, resourceInputs_, poolRows_,
-				shadowSlots_, asyncEpochs_, timestampMode_, uploads_, cpuPipeline_, build_, frameVersions_, frameVersionsSerial_] = *this;
+				shadowSlots_, asyncEpochs_, timestampMode_, uploads_, cpuPipeline_, build_, frameVersions_, frameVersionsSerial_, ahead_] = *this;
 			return std::make_tuple(FieldOf("main", main_), FieldOf("shadow", shadow_), FieldOf("scene", scene_), FieldOf("dclfBuilds", dclfBuilds_),
 				FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_), FieldOf("shadowRasterStates", shadowRasterStates_),
 				FieldOf("shadowCandidates", shadowCandidates_), FieldOf("occlusionLayouts", occlusionLayouts_), FieldOf("shadowPlacements", shadowPlacements_),
 				FieldOf("shadowActiveViews", shadowActiveViews_), FieldOf("shadowHoldableViews", shadowHoldableViews_), FieldOf("mainKnown", mainKnown_), FieldOf("viewport", viewport_), FieldOf("blockSizes", blockSizes_),
 				FieldOf("views", views_), FieldOf("resourceInputs", resourceInputs_), FieldOf("poolRows", poolRows_), FieldOf("shadowSlots", shadowSlots_),
 				FieldOf("asyncEpochs", asyncEpochs_), FieldOf("timestampMode", timestampMode_), FieldOf("uploads", uploads_), FieldOf("cpuPipeline", cpuPipeline_), FieldOf("build", build_),
-				FieldOf("frameVersionsSerial", frameVersionsSerial_),
+				FieldOf("frameVersionsSerial", frameVersionsSerial_), FieldOf("ahead", ahead_),
 				// It goes once its revision is adopted, under the same serial. Otherwise it would hold every texture the revision made.
 				FieldOf("frameVersions", frameVersions_), FieldOf<Ignored>("epochBuilds", epochBuilds_), FieldOf<Ignored>("generation", generation_));
 		}

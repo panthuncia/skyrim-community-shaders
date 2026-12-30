@@ -102,9 +102,9 @@ namespace SceneRenderer
 			auto& b = snapshotBuilder;
 			text += fmt::format(
 				"[DCLF] snapshot builder pacing: {} builds started, {} discarded unposted; {} passes held work for the frame's take; build stages on "
-				"the builder {} (a small change), on the pool {}; {} work contexts replaced by the frame's for new main resources\n",
+				"the builder {} (a small change), on the pool {}\n",
 				std::exchange(b.buildsStarted, 0), std::exchange(b.buildsDiscarded, 0), std::exchange(b.heldPasses, 0), std::exchange(b.stagesInline, 0),
-				std::exchange(b.stagesPooled, 0), std::exchange(b.contextsReplaced, 0));
+				std::exchange(b.stagesPooled, 0));
 			text += fmt::format("[DCLF] publications held until a Begin took the last snapshot: {}, ms avg/p95/max {}\n", b.heldMs.size(), DCLF::Reports::Spread(b.heldMs, 2));
 			b.heldMs.clear();
 		}

@@ -1,4 +1,4 @@
-// The shadow engine as a revision participant, on the snapshot builder. PostInputs and PrepareAhead run on the render thread.
+// The shadow engine as a revision participant, on the snapshot builder. PostInputs and UpdateAheadInputs run on the render thread.
 
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -231,28 +231,27 @@ namespace SceneRenderer
 		return postedShadowSlots;
 	}
 
-	void ShadowEngine::PrepareAhead(ImplSnapshotBuilder::AheadContext& a_context)
+	void ShadowEngine::UpdateAheadInputs(AheadInputs& a_inputs)
 	{
-		auto& c = a_context;
-		const auto& tables = Scene::FrameView::Get().GetTables();
-		// The publication's tables. A new world's frames have none until its first one installs, but the scenes made meanwhile need shadows too.
-		if (shadow && lastShadow.known && TicketUtilityShader() && tables.shadowTechnique.size() == tables.objects.size()) {
-			c.shadowInputs = PrepareShadowInputs(*shadow, lastShadow.modes, lastShadow.rasterStates);
-			c.shadowTarget = shadow;
-			c.shadow = true;
-		}
+		a_inputs.shadow = shadow && lastShadow.known;
+		a_inputs.shadowModes = lastShadow.modes;
+		a_inputs.shadowRasterStates = lastShadow.rasterStates;
 	}
 
 	void ShadowEngine::BuildPayloadShared(const AheadBuild& a_build)
 	{
-		const auto& c = a_build.context;
-		if (!c.shadow || !c.shadowTarget || !c.shadowTarget->scene)
+		if (!a_build.shadow)
 			return;
 		const auto oldest = [](PayloadPart a_part) { return PayloadPools::OldestContentEpoch(a_part).value_or(~std::uint64_t{ 0 }); };
 		auto& a = aheadShadow;
 		auto& in = a.in;
-		in = c.shadowInputs;
 		in.frameNumber = a_build.frame;
+		in.modeUsed = a_build.inputs.shadowModes;
+		in.modeRasterStates = a_build.inputs.shadowRasterStates;
+		in.addresses = *a_build.shadow;
+		const std::uint64_t flip = postedTextureFlip.load(std::memory_order_relaxed);
+		in.textureBuffer = static_cast<std::uint32_t>(flip & 1);
+		in.textureFlips = flip >> 1;
 		in.tablesGeneration = a_build.generation;
 		in.materialRowsOldestContentEpoch = oldest(PayloadPart::ShadowRows);
 		in.inputsOldestContentEpoch = oldest(PayloadPart::Inputs);
@@ -266,8 +265,7 @@ namespace SceneRenderer
 
 	void ShadowEngine::BuildPayload(const AheadBuild& a_build)
 	{
-		const auto& c = a_build.context;
-		if (!c.shadow || !c.shadowTarget || !c.shadowTarget->scene)
+		if (!a_build.shadow)
 			return;
 		auto& pairStats = a_build.stats;
 		const auto& tables = a_build.tables;

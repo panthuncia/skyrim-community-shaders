@@ -487,7 +487,6 @@ namespace SceneRenderer
 		// The frame takes them with the first scene made for them.
 		PostRevisionInputs();
 		AskMainBuilds(*host);
-		PostResourcesAhead();
 		logger::info("[DCLF] main resources for {}x{}: handed to the builds (HZB {}x{}, {} mips); the frame takes them with a scene made for them",
 			pendingResources->width, pendingResources->height, pendingResources->hzbWidth, pendingResources->hzbHeight, pendingResources->hzbMips);
 	}

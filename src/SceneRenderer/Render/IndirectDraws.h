@@ -153,8 +153,8 @@ namespace SceneRenderer
 		bool FitsScene(const SceneTables& a_tables, std::uint32_t a_slot, bool a_shadow) const;
 		/** @brief Scene lane. Changes when the scene buffers grow, so slots waiting for room are retried. */
 		std::uint64_t SceneFitSerial() const;
-		/** @brief Coordinator, at each pass start. Takes the latest ahead context and fits. */
-		void TakeAheadContext();
+		/** @brief Coordinator, at each pass start. Takes the latest fits. */
+		void TakeSceneFit();
 
 		/** @brief Captures the main pass's bindings and viewport. */
 		void CaptureMainPass();
@@ -235,8 +235,8 @@ namespace SceneRenderer
 		static void NoteInputChanged(std::string_view a_what);
 		/** @brief Render thread, frame start. Builds the frame's payload from the installed snapshot. False without one. */
 		bool MakeFramePayload();
-		/** @brief Render thread, frame start. Posts the resources and fits the next builds need, latest wins. */
-		void PostAheadContext();
+		/** @brief Render thread, frame start. Posts what the next builds read and the epochs have not posted, and wakes a scene pass. */
+		void PostFrameInputs();
 
 		/** @brief The scene's tables, null until EnsureSceneBuffers. Render thread, or main thread at Main::Update's entry. */
 		const Draws::SceneBuffers* Scene() const;

@@ -95,6 +95,8 @@ namespace SceneRenderer
 		for (auto* participant : participants)
 			participant->PostInputs(next);
 		next.scene = scene;
+		UpdateAheadInputs();
+		next.ahead = aheadInputs;
 		if (auto* host = RenderGraphRuntime::Get().Host()) {
 			// Each segment records on its staged build when there is one. A staging in any segment makes every recording again.
 			for (std::size_t segment = 0; segment < next.epochBuilds.size(); ++segment) {

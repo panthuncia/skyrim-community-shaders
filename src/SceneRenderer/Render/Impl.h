@@ -90,21 +90,13 @@ namespace SceneRenderer
 		std::vector<std::shared_ptr<org::runtime::StagedUploadBatch>> commitStagedPool;
 		BuildCache mainCache;
 		void PostFit();
-		void PostAhead(std::unique_ptr<AheadPost> a_post, bool a_fit);
-		/** @brief Render thread. Makes the ahead context from the frame. False without main resources, and then no fit is posted. */
-		bool MakeAheadContext(AheadContext& a_out);
-		/** @brief Posts the context for main resources made at this frame's Setup, so the builder need not wait for a coordinator publication. */
-		void PostResourcesAhead();
-		/** @brief Builder. Swaps in the render thread's context when a work item was made for older main resources. True when its draws must be rebuilt. */
-		bool RefreshWorkContext();
+		/** @brief Render thread. Brings aheadInputs up to date in place, so a frame that changes nothing allocates nothing. */
+		void UpdateAheadInputs();
 		/** @brief Render thread. Whether the adopted snapshot has a revision, complete draws, a ready payload and recordings of every attached build. */
 		bool AdoptedCurrent() const;
 		/** @brief Render thread, at a scene's install. Warns once per recording that binds a version the frame does not read. */
 		void CheckSceneVersions(const SceneSnapshot& a_snapshot);
 
-		/** @brief Fills the buffer addresses, SRV indices and capacities a build embeds, and leaves other fields alone. */
-		static void AddressesOf(const NamedVersions& a_sealed, const MainLayout& a_layout, const Resources& a_resources, std::uint32_t a_frame, ResourceAddresses& a_out);
-		static void AddressesOf(const NamedVersions& a_sealed, const ShadowResources& a_resources, std::uint32_t a_frame, ResourceAddresses& a_out);
 		/** @brief The snapshot builder's pump. Never destroyed. */
 		org::async::SerializedTaskPump& SnapshotPump();
 		void SnapshotPass();
@@ -112,7 +104,9 @@ namespace SceneRenderer
 		bool ViewBatchesReady();
 		// True when the payload is made, failed or not wanted, so a snapshot can be posted.
 		bool PayloadSettled();
-		/** @brief Builder. Builds the work item's draws and embeds the buffer addresses of the sealed versions. */
+		/** @brief Builder. What draws built now would be built from. */
+		DrawPublication::Source DrawsSource(const NamedVersions* a_sealed) const;
+		/** @brief Builder. Builds the work item's draws from the producer's inputs and embeds the buffer addresses of the sealed versions. */
 		void BuildSnapshotDraws(const NamedVersions* a_sealed, const MainLayout* a_layout);
 		/**
 		 * @brief Builder. Makes and posts the payload for its draws once every part is GPU ready, one source at a time. It is published only
@@ -128,8 +122,8 @@ namespace SceneRenderer
 		std::string StoresReport();
 		std::string SnapshotReport();
 		/** @brief Builder. Makes a publication's stream views and payloads, in publication order. */
-		std::shared_ptr<const DrawPublication> RunAhead(std::shared_ptr<const SceneTables> a_tables, const AheadContext& a_context, const Lookups& a_lookups,
-			std::uint32_t a_generation, std::uint32_t a_frame);
+		std::shared_ptr<const DrawPublication> RunAhead(std::shared_ptr<const SceneTables> a_tables, const NamedVersions* a_sealed, const MainLayout* a_layout,
+			const Lookups& a_lookups, std::uint32_t a_generation, std::uint32_t a_frame);
 		/** @brief Depth commit. Hands the last visibility events to the decode task. */
 		void ArmVisibilityReadback(SceneBuffers& a_scene, CommitUploads& a_uploads);
 		std::uint32_t InstalledPipelineSlots() const
@@ -225,16 +219,11 @@ namespace SceneRenderer
 
 		/** @brief Render thread. Packs an epoch's per-frame constant blocks from CS's frame. */
 		void PackFrameBlocks(bool a_depthOnly, FrameBlocks& a_out);
-		/** @brief Render thread. Takes the build's inputs. */
+		/** @brief Render thread. A commit's inputs. */
 		MainInputs PrepareMainInputs(bool a_depthOnly, const Resources& a_resources, std::uint32_t a_vsMask, std::uint32_t a_psMask);
 
-		// The frame slots each main epoch last supplied, which the builds ahead are made for.
-		struct EpochMasks
-		{
-			std::uint32_t vsMask = 0, psMask = 0;
-			bool known = false;
-		};
 		std::array<EpochMasks, 2> epochMasks;
+		AheadInputs aheadInputs;  // the render thread's, as they are now
 		bool CommitMainPayload(const Draws::Capture& a_capture, const FrameBlocks& a_blocks, const MainInputs& a_frame, MainPayload& a_payload,
 			const std::shared_ptr<Resources>& a_resources, IndirectDraws::Stats& a_stats,
 			std::vector<std::shared_ptr<const void>>& a_bindingOwners, const EpochRevision& a_revision);

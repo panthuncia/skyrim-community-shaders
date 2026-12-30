@@ -229,18 +229,13 @@ namespace SceneRenderer
 				sizes.ps[slot] = std::max(sizes.ps[slot], static_cast<std::uint32_t>(blocks.ps[slot].size()));
 			}
 			inputs.known[shape] = true;
-			if (!knownBefore || viewportsBefore != inputs.viewport || sizesBefore != inputs.blockSizes[shape])
+			// The builds ahead are made for these. Taken without claims too, so the first payloads exist before any frame is DCLF's.
+			const Draws::EpochMasks masks{ blocks.vsMask, blocks.psMask, true };
+			const bool masksMoved = std::exchange(impl->epochMasks[jobIndex], masks) != masks;
+			if (!knownBefore || masksMoved || viewportsBefore != inputs.viewport || sizesBefore != inputs.blockSizes[shape])
 				impl->PostRevisionInputs();
 		}
-		// The builds ahead are made for these. Taken without claims too, so the first payloads exist before any frame is DCLF's.
-		auto& masks = impl->epochMasks[jobIndex];
-		masks.vsMask = blocks.vsMask;
-		masks.psMask = blocks.psMask;
-		masks.known = true;
-		// Post it now, so the next frame's adoption has its context.
 		const bool newResources = resources != resourcesBefore && resourcesBefore;
-		if (newResources)
-			impl->PostResourcesAhead();
 		if (Scene::FrameView::Get().NotDrawingYet())
 			return;
 		// DecideCoverage has checked the revision and payload. A payload built for other main resources names their buffers.

@@ -33,23 +33,29 @@ namespace SceneRenderer::Draws
 		return true;
 	}
 
+	/** @brief What a shadow build reads besides the tables and lookups. */
 	struct ShadowInputs
 	{
 		std::uint32_t frameNumber = 0;
 		std::array<bool, kShadowModeCount> modeUsed{};
 		std::array<ModeRasterStates, kShadowModeCount> modeRasterStates{};
-		// The sun's full-frustum processes as the engine's cull (AE 108492) just used them. An object outside all of them is never a
-		// candidate for the sun's cascades.
-		std::vector<SunEntryProcess> sunEntryProcesses;
 		ResourceAddresses addresses{};
-		std::vector<std::byte> sharedData, featureData;
 		std::uint32_t tablesGeneration = 0;
 		// How far back the journals must keep changes. 0 means send everything whole.
 		std::uint64_t inputsOldestContentEpoch = 0;
 		std::uint64_t materialRowsOldestContentEpoch = 0;
-		// The frame's TexcoordOffset buffer and its flip count, for WriterPublish::TexcoordsAt.
+		// The TexcoordOffset buffer a frame captured and its flip count, for WriterPublish::TexcoordsAt.
 		std::uint32_t textureBuffer = 0;
 		std::uint64_t textureFlips = 0;
+	};
+
+	/** @brief What a shadow commit writes besides the payload. */
+	struct ShadowCommitInputs
+	{
+		// The sun's full-frustum processes as the engine's cull (AE 108492) just used them. An object outside all of them is never a
+		// candidate for the sun's cascades.
+		std::vector<SunEntryProcess> sunEntryProcesses;
+		std::vector<std::byte> sharedData, featureData;
 	};
 
 	struct ShadowPayload
