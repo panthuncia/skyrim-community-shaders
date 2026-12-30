@@ -67,7 +67,7 @@ D3D11_SAMPLER_DESC Skin::DetailSamplerDesc()
 
 void Skin::DataLoaded()
 {
-	SkinFiles::Post(&SkinCharacters::Reload);
+	SkinFiles::Lane().Post(&SkinCharacters::Reload);
 }
 
 void Skin::ReloadResources()

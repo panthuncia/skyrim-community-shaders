@@ -66,18 +66,13 @@ namespace SkinEditor
 		{
 			if (!a_state.listed) {
 				a_state.listed = true;
-				a_state.listing = std::make_shared<SkinFiles::Load<ResourceBrowser::Listing>>();
-				SkinFiles::Post([load = a_state.listing, directory = a_state.directory, nearest = std::exchange(a_state.nearest, false), suffix = std::string(a_suffix)] {
-					if (load.use_count() == 1)
-						return;
-					load->value = List(directory, nearest, suffix);
-					load->done.store(true, std::memory_order_release);
+				a_state.listing.Start(SkinFiles::Lane(), [directory = a_state.directory, nearest = std::exchange(a_state.nearest, false), suffix = std::string(a_suffix)] {
+					return List(directory, nearest, suffix);
 				});
 			}
-			if (a_state.listing && a_state.listing->done.load(std::memory_order_acquire)) {
-				a_state.shown = std::move(a_state.listing->value);
+			if (auto listing = a_state.listing.Take()) {
+				a_state.shown = std::move(*listing);
 				a_state.directory = a_state.shown.directory;
-				a_state.listing.reset();
 			}
 		}
 		void Enter(ResourceBrowser& a_state, std::string a_directory)
@@ -134,7 +129,7 @@ namespace SkinEditor
 			for (const auto& file : shown.files)
 				if (visible(file) && ImGui::Selectable(file.c_str()))
 					chosen = Lower(shown.directory + "/" + file);
-			if (!a_state.listing && shown.folders.empty() && shown.files.empty() && shown.error.empty())
+			if (!a_state.listing.Pending() && shown.folders.empty() && shown.files.empty() && shown.error.empty())
 				ImGui::TextDisabled("%s", T("feature.skin.browser_empty", "No matching loose files here."));
 		}
 		ImGui::EndChild();

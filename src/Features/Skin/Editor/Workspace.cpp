@@ -47,9 +47,9 @@ void Skin::RunJob(std::function<EditorResult()> a_work, bool a_save, EditorResul
 		EditorResults().Push(std::move(result));
 	};
 	if (a_save)
-		SkinFiles::PostSave(std::move(job));
+		SkinFiles::Lane().PostSave(std::move(job));
 	else
-		SkinFiles::Post(std::move(job));
+		SkinFiles::Lane().Post(std::move(job));
 }
 
 RenderGraph::Frame::EventQueue<Skin::EditorResult, 64>& Skin::EditorResults()
