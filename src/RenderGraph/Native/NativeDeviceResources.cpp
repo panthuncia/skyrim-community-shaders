@@ -446,6 +446,11 @@ namespace RenderGraph::Engine::Native
 			// tiles. The engine still maps them, so they get memory, but no image.
 			if (a_request.usage == D3D11_USAGE_STAGING || a_request.usage == D3D11_USAGE_DYNAMIC)
 				return MakeStaging(a_request, a_out);
+			// A broken file's description, which D3D11 refuses too.
+			if (a_request.mips > DxgiFormats::FullMipCount(a_request.width, a_request.height, a_request.Depth())) {
+				LogRefused(a_request, "it has more mips than its size has");
+				return E_INVALIDARG;
+			}
 			if (a_request.samples > 1) {
 				LogOnce(loggedMultisample, a_request.name, "native multisampled textures are not built");
 				return E_NOTIMPL;

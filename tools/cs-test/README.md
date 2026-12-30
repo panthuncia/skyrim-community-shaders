@@ -129,7 +129,7 @@ pausing a new game, in Release builds too.
 - `[saved_settings."Screen Space GI"]` is merged into the slot's saved settings, by section of `SettingsUser.json`.
 - `[prefs_ini.Display]` and `[game_ini.General]` set values in the slot's `SkyrimPrefs.ini` and `Skyrim.ini`.
 - `game.data_files = ["fx-adapt"]` copies `data/fx-adapt` into the slot's Data, and turns on a plugin at its root. `isw-dragonsreach` is
-  written by `data/make_isw_plugin.py` and `data/make_isw_mask.py`.
+  written by `data/make_isw_plugin.py` and `data/make_isw_mask.py`, `texture-takeover` by `data/make_texture_takeover.py`.
 - `game.mods_off` and `game.mods_on` turn mods of the profile off, and mods it leaves disabled on, with their plugins after the
   profile's. A missing master stops the run. Other plugins' logs are then kept in `<run>\skse\`.
 - `game.save` names a save, and turns the mod `game.autoload_mod` off. `"none"` loads none: start from the main menu with a `coc`.

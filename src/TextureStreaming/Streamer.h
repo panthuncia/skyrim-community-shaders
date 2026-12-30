@@ -6,6 +6,8 @@
 #include <memory>
 #include <string>
 
+struct D3D11_SHADER_RESOURCE_VIEW_DESC;
+struct ID3D11Resource;
 struct ID3D11ShaderResourceView;
 
 /**
@@ -61,6 +63,12 @@ namespace TextureStreaming
 		std::uint32_t index = 0;  // of the whole chain's descriptor in ORG's resource heap
 		std::shared_ptr<const void> owner;
 	};
+
+	/**
+	 * @brief Whether a_texture is a shell's, for another plugin that makes a view of it. a_out gets the shell's own view, which streams, with a
+	 * reference, or null when a_desc asks for another format or for some mips: the windows only have the whole chain. Any thread.
+	 */
+	bool ShellViewOf(const ID3D11Resource* a_texture, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc, ID3D11ShaderResourceView** a_out);
 
 	/** @brief CurrentWindow, with a_graph's owner set when the render graph owns that window. Read as one, so the two always match. */
 	ID3D11ShaderResourceView* CurrentWindow(ID3D11ShaderResourceView* a_shell, GraphWindow& a_graph);

@@ -1,9 +1,11 @@
 #include "EnginePorts/Textures/EngineTextures.h"
+#include "EnginePorts/Textures/ReadableFormat.h"
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/Holders.h"
 
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
+#include "RenderGraph/DxgiFormats.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "RenderGraph/MemoryWait.h"
 #include "RenderGraph/Native/NativeInterop.h"
@@ -105,6 +107,8 @@ namespace RenderGraph::Engine::Textures
 				return "not a 2D or 3D texture";
 			if (!a_info.width || !a_info.height || !a_info.mips || !a_info.depthOrArraySize)
 				return "an empty description";
+			if (a_info.mips > RenderGraph::DxgiFormats::FullMipCount(a_info.width, a_info.height, a_info.Depth()))
+				return "more mips than its size has";
 			if (a_info.usage != D3D11_USAGE_DEFAULT || a_info.cpuAccess || a_info.samples != 1)
 				return "not DEFAULT usage with one sample and no CPU access";
 			if (a_info.miscFlags & ~UINT(D3D11_RESOURCE_MISC_TEXTURECUBE))
@@ -117,7 +121,62 @@ namespace RenderGraph::Engine::Textures
 		}
 
 		std::atomic<bool> g_loggedUnsupported{ false }, g_loggedFormat{ false }, g_loggedImage{ false }, g_loggedView{ false },
-			g_loggedInactive{ false };
+			g_loggedInactive{ false }, g_loggedConversion{ false };
+
+		/** @brief Whether a render graph texture can have the format, with contents that shaders read as the engine does. */
+		bool ReadableAsIs(const rhi::Device& a_device, const CreateInfo& a_info)
+		{
+			const auto format = rhi::helpers::ToRHI(a_info.format);
+			rhi::FormatSupport support{};
+			std::string why;
+			return format != rhi::Format::Unknown && a_device.QueryFormatSupport(format, support) == rhi::Result::Ok && (support.usage & rhi::FU_ShaderResource) &&
+			       Native::CanWrapGraphTexture(a_info.format, a_info.bindFlags, why);
+		}
+
+		struct ConvertedContents
+		{
+			DirectX::ScratchImage image;
+			std::vector<D3D11_SUBRESOURCE_DATA> data;  // into image
+		};
+
+		/** @brief Every mip and slice of a_info's contents in a_format. */
+		HRESULT Convert(const CreateInfo& a_info, DXGI_FORMAT a_format, ConvertedContents& a_out)
+		{
+			const DirectX::TexMetadata meta{
+				.width = a_info.width,
+				.height = a_info.height,
+				.depth = a_info.Depth(),
+				.arraySize = a_info.Slices(),
+				.mipLevels = a_info.MipCount(),
+				.miscFlags = a_info.IsCube() ? static_cast<std::uint32_t>(DirectX::TEX_MISC_TEXTURECUBE) : 0u,
+				.miscFlags2 = 0,
+				.format = a_info.format,
+				.dimension = a_info.Is3D() ? DirectX::TEX_DIMENSION_TEXTURE3D : DirectX::TEX_DIMENSION_TEXTURE2D,
+			};
+			std::vector<DirectX::Image> images;
+			for (std::size_t slice = 0; slice < meta.arraySize; ++slice)
+				for (std::size_t mip = 0; mip < meta.mipLevels; ++mip) {
+					const auto& source = a_info.initialData[slice * meta.mipLevels + mip];
+					if (!source.pSysMem)
+						return E_INVALIDARG;
+					auto* pixels = static_cast<std::uint8_t*>(const_cast<void*>(source.pSysMem));
+					// A 3D texture's depth slices are images of their own.
+					for (std::size_t z = 0; z < (std::max)(meta.depth >> mip, std::size_t{ 1 }); ++z)
+						images.push_back({ (std::max)(meta.width >> mip, std::size_t{ 1 }), (std::max)(meta.height >> mip, std::size_t{ 1 }), meta.format, source.SysMemPitch,
+							source.SysMemSlicePitch, pixels + z * source.SysMemSlicePitch });
+				}
+			if (const HRESULT result = DirectX::Convert(images.data(), images.size(), meta, a_format, DirectX::TEX_FILTER_FORCE_NON_WIC, DirectX::TEX_THRESHOLD_DEFAULT, a_out.image);
+				FAILED(result))
+				return result;
+			for (std::size_t slice = 0; slice < meta.arraySize; ++slice)
+				for (std::size_t mip = 0; mip < meta.mipLevels; ++mip) {
+					const auto* image = a_out.image.GetImage(mip, slice, 0);
+					if (!image)
+						return E_UNEXPECTED;
+					a_out.data.push_back({ image->pixels, static_cast<UINT>(image->rowPitch), static_cast<UINT>(image->slicePitch) });
+				}
+			return S_OK;
+		}
 	}
 
 	bool Active() { return RenderGraphRuntime::Get().IsActive(); }
@@ -195,6 +254,25 @@ namespace RenderGraph::Engine::Textures
 		};
 		if (!Active() || !host)
 			return leave(g_loggedInactive, "the render graph cannot wrap images with their contents yet");
+		if (const auto readable = a_info.convert && a_info.initialData ? ReadableFormatOf(a_info.format) : DXGI_FORMAT_UNKNOWN;
+			readable != DXGI_FORMAT_UNKNOWN && !ReadableAsIs(org::host::Device(*host), a_info)) {
+			CreateInfo converted = a_info;
+			converted.convert = false;
+			converted.format = converted.srv.Format = readable;
+			// Checked first: the description may be a broken file's.
+			if (const char* why = Unsupported(converted))
+				return leave(g_loggedUnsupported, why);
+			ConvertedContents contents;
+			if (const HRESULT result = Convert(a_info, readable, contents); FAILED(result)) {
+				a_out.noMemory = result == E_OUTOFMEMORY;
+				return leave(g_loggedConversion, std::format("its contents could not be converted from {} (error {:#x})", Util::FormatName(a_info.format), static_cast<std::uint32_t>(result)));
+			}
+			converted.initialData = contents.data.data();
+			static Util::ReasonLog s_converted("[ORG] engine textures: textures of this format are converted when they load, which is not an error", spdlog::level::info);
+			s_converted.Report(std::format("{} becomes {}", Util::FormatName(a_info.format), Util::FormatName(readable)),
+				std::format("first seen in {} ({}x{}, {} mips)", a_info.name, a_info.width, a_info.height, a_info.MipCount()));
+			return Create(converted, a_out);
+		}
 		if (const char* why = Unsupported(a_info))
 			return leave(g_loggedUnsupported, why);
 		const auto fail = [&](std::atomic<bool>& a_logged, std::string_view a_why) {
@@ -229,6 +307,7 @@ namespace RenderGraph::Engine::Textures
 			why = RenderGraph::WithMemory(a_info.name, RenderGraph::MemoryNeed::CanDoWithout, [&] { return MakeNative(a_info, format, wrap, info, *record, texture); });
 		} catch (const org::OutOfMemory& e) {
 			why = e.what();
+			a_out.noMemory = true;
 		}
 		if (!why.empty())
 			return fail(g_loggedImage, why);
@@ -247,6 +326,7 @@ namespace RenderGraph::Engine::Textures
 			.BindFlags = a_info.bindFlags,
 			.MiscFlags = a_info.miscFlags,
 		};
+		record->srv = a_info.srv;
 		record->components[0] = info.image.components.r;
 		record->components[1] = info.image.components.g;
 		record->components[2] = info.image.components.b;
@@ -300,6 +380,20 @@ namespace RenderGraph::Engine::Textures
 		return true;
 	}
 
+	namespace
+	{
+		std::shared_ptr<const Texture> FindGraph(const std::shared_ptr<org::Resource>& a_graph)
+		{
+			if (!a_graph)
+				return nullptr;
+			std::shared_lock lock(g_registryMutex);
+			const auto found = g_registry.find(a_graph.get());
+			return found == g_registry.end() ? nullptr : found->second.lock();
+		}
+	}
+
+	std::shared_ptr<const Texture> Find(const ID3D11Resource& a_texture) { return FindGraph(Tripwire::GraphResourceOf(&a_texture)); }
+
 	std::shared_ptr<const Texture> Find(const ID3D11ShaderResourceView* a_view)
 	{
 		if (!a_view)
@@ -311,11 +405,7 @@ namespace RenderGraph::Engine::Textures
 			const_cast<ID3D11ShaderResourceView*>(a_view)->GetResource(resource.put());
 			graph = Tripwire::GraphResourceOf(resource.get());
 		}
-		if (!graph)
-			return nullptr;
-		std::shared_lock lock(g_registryMutex);
-		const auto found = g_registry.find(graph.get());
-		return found == g_registry.end() ? nullptr : found->second.lock();
+		return FindGraph(graph);
 	}
 
 	Stats GetStats()

@@ -335,6 +335,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		return handed != cache.byHandle.end() ? handed->second.mirror : nullptr;
 	}
 
+	winrt::com_ptr<ID3D11Texture2D> EngineTextureOf(const ID3D11ShaderResourceView* a_sideView)
+	{
+		const auto mirror = UsedBy(a_sideView);
+		return mirror ? mirror->source : nullptr;
+	}
+
 	void Refresh(std::span<const MirrorPtr> a_mirrors)
 	{
 		if (a_mirrors.empty())

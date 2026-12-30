@@ -120,7 +120,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			std::vector<Openings::Draw> openings;
 			bool detected = false;  // the cell detects openings, whether it has any
 			std::array<Cascade, kCascades> cascades{};
-			std::uint32_t step = 1;  // EntryStep
+			std::uint32_t step = 1;   // EntryStep
 			std::uint32_t width = 0;  // the maps' size
 			std::uint32_t height = 0;
 			std::uint32_t maps = 0;
@@ -217,6 +217,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			GpuTextures::Binding maskBinding;
 			if (!textures.ResolveBinding(mask).Take(maskBinding).Ready())
 				return "its mask has no descriptor";
+			maskBinding = textures.OfKind(std::move(maskBinding), GpuTextures::ViewKind::Texture2D);
 			// A lighting material leaves its diffuse filter to the technique, which sets anisotropic.
 			auto samplerBinding = textures.SamplerBinding(material.addressModes[0], static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic));
 			if (!maskBinding || !samplerBinding)

@@ -23,7 +23,8 @@ namespace RenderGraph
 			std::shared_ptr<const void> view;
 		};
 
-		/** @brief The kept binding, else GpuTextures::ResolveBinding's, kept when it is ready. Valid until the next call. */
+		/** @brief The kept binding, else GpuTextures::ResolveBinding's, kept when it is ready. Valid until the next call. For a Texture2D
+		 *  slot: a view of another kind reads zero. */
 		Util::Resolved<const Kept*> Resolve(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, std::source_location a_where = std::source_location::current());
 
 		void Clear() { entries.clear(); }

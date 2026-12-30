@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 
@@ -15,6 +16,15 @@ namespace TextureStreaming::Policy
 	inline bool TopAllowed(std::uint32_t a_width, std::uint32_t a_height, std::uint32_t a_mip)
 	{
 		return std::max(a_width >> a_mip, 1u) % 4 == 0 && std::max(a_height >> a_mip, 1u) % 4 == 0;
+	}
+
+	/**
+	 * @brief Whether a block-compressed file can have windows at all: whole blocks at its own size, which its description names, and no more
+	 * mips than its size has.
+	 */
+	inline bool FileStreams(std::uint32_t a_width, std::uint32_t a_height, std::uint32_t a_mips)
+	{
+		return TopAllowed(a_width, a_height, 0) && a_mips <= static_cast<std::uint32_t>(std::bit_width(std::max(a_width, a_height)));
 	}
 
 	/** @brief The first mip whose largest side is within a_baseSize, or the coarsest the texture allows. No side may shrink to kAbsentSide. */

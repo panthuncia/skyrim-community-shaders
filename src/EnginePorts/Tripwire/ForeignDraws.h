@@ -153,14 +153,15 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	HRESULT CreateSideDepthStencilView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC* a_desc, ID3D11DepthStencilView** a_out);
 
-	/** @brief Whether a_texture is another plugin's on the side device that CS can read (one slice, one sample). Any thread. */
+	/** @brief Whether a_texture is another plugin's on the side device that CS can read (one sample). Any thread. */
 	bool DescribeSideTexture(ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc);
 
 	/** @brief A side texture's contents in a mapped staging texture, for one reader. */
 	struct SideTextureMapping
 	{
 		D3D11_TEXTURE2D_DESC desc{};
-		std::vector<D3D11_SUBRESOURCE_DATA> levels;  // pointers into the mapping, valid until read is set
+		std::vector<D3D11_SUBRESOURCE_DATA> levels;  // every mip of the first slice, then of the next. Pointers into the mapping, valid until read is set
+		bool again = false;                          // the reader sets it before read, for the same contents again: it had no memory for them
 		std::atomic<bool> read{ false };             // the reader's last act: a later present unmaps
 
 		std::size_t Bytes() const
@@ -177,7 +178,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	/**
 	 * @brief Follows a side texture that a plugin may keep writing. The callback gets its contents once the lists recorded so far ran, and again
-	 * after later writes, each time once the reader is done with the last. Writes past the engine's handles are not seen. Never waits for
+	 * after later writes, each time once the reader is done with the last. Contents that can't be read for lack of memory come at a later
+	 * present; null means they never can. Writes past the engine's handles are not seen. Never waits for
 	 * the GPU. Returns a token for UnwatchSideTexture, 0 for a texture DescribeSideTexture refuses. Any thread.
 	 */
 	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped);

@@ -136,6 +136,7 @@ namespace TextureStreaming
 			// Keeps the view from being destroyed under a call that names it: the gone callback takes it first.
 			std::mutex stateMutex;
 			ID3D11ShaderResourceView* shell = nullptr;  // not held
+			const ID3D11Resource* shellTexture = nullptr;  // an identity, which the shell keeps
 			std::uint64_t residentBytes = 0;
 			std::string failure;  // of the last failed load
 			BuildStep lastStep = BuildStep::None;
@@ -259,22 +260,32 @@ namespace TextureStreaming
 			return top;
 		}
 
-		// Loose files and plain archive entries seek. A compressed entry's stream reads through.
-		bool ReadFile(const std::string& a_path, std::uint64_t a_offset, std::uint64_t a_bytes, std::vector<std::byte>& a_out)
+		// Loose files and plain archive entries seek. A compressed entry's stream reads through. Empty on success, else the step that failed and
+		// the system's error. The engine keeps none of its own.
+		std::string ReadFile(const std::string& a_path, std::uint64_t a_offset, std::uint64_t a_bytes, std::vector<std::byte>& a_out)
 		{
+			const auto failed = [&](const char* a_step) {
+				const auto error = ::GetLastError();
+				return std::format("could not {} the file for {} bytes at offset {} ({})", a_step, a_bytes, a_offset,
+					error ? std::format("system error {}", error) : std::string("the system names no error: missing, or shorter than its header says"));
+			};
+			a_out.resize(a_bytes);
+			::SetLastError(ERROR_SUCCESS);
 			RE::BSResourceNiBinaryStream stream(a_path.c_str());
 			if (!stream.good())
-				return false;
+				return failed("open");
+			// A step that worked may leave an error behind.
+			::SetLastError(ERROR_SUCCESS);
 			if (a_offset) {
 				stream.seek(static_cast<std::int32_t>(a_offset));
 				if (stream.tell() != a_offset)
-					return false;
+					return failed("seek in");
+				::SetLastError(ERROR_SUCCESS);
 			}
-			a_out.resize(a_bytes);
 			if (!stream.read(reinterpret_cast<char*>(a_out.data()), static_cast<std::uint32_t>(a_bytes)))
-				return false;
+				return failed("read");
 			g_bytesRead.fetch_add(a_bytes, std::memory_order_relaxed);
-			return true;
+			return {};
 		}
 
 		// Of mips [a_top, last], which lie in a_bytes one after the other.
@@ -299,41 +310,41 @@ namespace TextureStreaming
 			return offset;
 		}
 
-		// Decodes the block that holds the first texel of mip 0's last row.
-		bool ReadFileTexel(const Texture& a_texture, std::array<float, 4>& a_out)
+		// Decodes the block that holds the first texel of mip 0's last row. Empty on success, else why not.
+		std::string ReadFileTexel(const Texture& a_texture, std::array<float, 4>& a_out)
 		{
 			const auto& desc = a_texture.desc;
 			std::size_t row = 0, blockRow = 0, blockSlice = 0;
 			MipBytes(desc, 0, &row);
 			if (FAILED(DirectX::ComputePitch(desc.Format, 4, 4, blockRow, blockSlice)))
-				return false;
+				return "its format has no block size";
 			const std::uint32_t lastRow = desc.Height - 1;
 			std::vector<std::byte> block;
-			if (!ReadFile(a_texture.path, a_texture.headerBytes + std::uint64_t(lastRow / 4) * row, blockSlice, block))
-				return false;
+			if (auto why = ReadFile(a_texture.path, a_texture.headerBytes + std::uint64_t(lastRow / 4) * row, blockSlice, block); !why.empty())
+				return why;
 			const DirectX::Image compressed{ 4, 4, desc.Format, blockRow, blockSlice, reinterpret_cast<std::uint8_t*>(block.data()) };
 			DirectX::ScratchImage decoded;
 			if (FAILED(DirectX::Decompress(compressed, DXGI_FORMAT_R32G32B32A32_FLOAT, decoded)))
-				return false;
+				return "its block could not be decoded";
 			const auto* image = decoded.GetImage(0, 0, 0);
 			if (!image)
-				return false;
+				return "its block could not be decoded";
 			std::memcpy(a_out.data(), image->pixels + (lastRow % 4) * image->rowPitch, sizeof(a_out));
-			return true;
+			return {};
 		}
 
 		void ReadRequestedTexel(Texture& a_texture)
 		{
-			bool read = false;
+			std::string why;
 			// The scheduler would keep the exception to itself, and the texel would stay pending.
 			try {
-				read = ReadFileTexel(a_texture, a_texture.texel);
+				why = ReadFileTexel(a_texture, a_texture.texel);
 			} catch (const std::exception& e) {
-				logger::warn("[TextureStreaming] {}: {}", a_texture.path, e.what());
+				why = std::format("it threw: {}", e.what());
 			}
-			if (!read)
-				logger::warn("[TextureStreaming] {}: could not read its last row", a_texture.path);
-			a_texture.texelState.store(read ? TexelState::Ready : TexelState::NotStreamed, std::memory_order_release);
+			if (!why.empty())
+				logger::warn("[TextureStreaming] {}: could not read its last row: {}", a_texture.path, why);
+			a_texture.texelState.store(why.empty() ? TexelState::Ready : TexelState::NotStreamed, std::memory_order_release);
 		}
 
 		/** @brief For DescribeState. Under the texture's stateMutex. */
@@ -396,8 +407,8 @@ namespace TextureStreaming
 				return skip(a_read.top);
 			a_read.bytes = BytesFrom(a_texture.desc, a_read.top);
 			a_read.started = std::chrono::steady_clock::now();
-			if (!ReadFile(a_texture.path, WindowOffset(a_texture, a_read.top), a_read.bytes, a_read.contents)) {
-				Fail(a_texture, a_read.top, Policy::LoadFailure::File, std::format("could not read {} bytes at offset {} of the file (missing, shorter than its header says, or unreadable)", a_read.bytes, WindowOffset(a_texture, a_read.top)));
+			if (auto why = ReadFile(a_texture.path, WindowOffset(a_texture, a_read.top), a_read.bytes, a_read.contents); !why.empty()) {
+				Fail(a_texture, a_read.top, Policy::LoadFailure::File, std::move(why));
 				return false;
 			}
 			a_read.readDone = std::chrono::steady_clock::now();
@@ -717,6 +728,8 @@ namespace TextureStreaming
 				return "no mips";
 			if (meta.width > kMaxDimension || meta.height > kMaxDimension)
 				return "too large";
+			if (!Policy::FileStreams(static_cast<std::uint32_t>(meta.width), static_cast<std::uint32_t>(meta.height), static_cast<std::uint32_t>(meta.mipLevels)))
+				return "a side that is not a multiple of 4, or more mips than its size has";
 			const auto* words = reinterpret_cast<const std::uint32_t*>(a_file.data());
 			a_headerBytes = words[21] == kDx10FourCC ? kDx10HeaderBytes : kHeaderBytes;
 			a_desc = { .Width = static_cast<UINT>(meta.width),
@@ -774,6 +787,7 @@ namespace TextureStreaming
 				return refuse("the device would not stream its shell", path);
 			entry->path = std::move(path);
 			entry->shell = view.get();
+			entry->shellTexture = texture.get();
 			entry->device.copy_from(a_device);
 			entry->baseTop = Policy::BaseTop(entry->desc.Width, entry->desc.Height, entry->desc.MipLevels, BaseSize());
 			entry->fullBytes = bytes;
@@ -1446,6 +1460,28 @@ namespace TextureStreaming
 	ID3D11ShaderResourceView* CurrentWindow(ID3D11ShaderResourceView* a_shell)
 	{
 		return FindShell(a_shell) ? RenderGraph::Engine::Native::StreamGetWindow(a_shell) : nullptr;
+	}
+
+	bool ShellViewOf(const ID3D11Resource* a_texture, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc, ID3D11ShaderResourceView** a_out)
+	{
+		*a_out = nullptr;
+		if (!Enabled() || !a_texture)
+			return false;
+		std::shared_lock lock(g_mutex);
+		for (const auto& [key, texture] : g_shells) {
+			if (texture->shellTexture != a_texture)
+				continue;
+			const auto whole = [&] {
+				const auto& desc = texture->desc;
+				return (a_desc->Format == DXGI_FORMAT_UNKNOWN || a_desc->Format == desc.Format) && a_desc->ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D &&
+				       a_desc->Texture2D.MostDetailedMip == 0 && (a_desc->Texture2D.MipLevels == ~0u || a_desc->Texture2D.MipLevels == desc.MipLevels);
+			};
+			// A shell whose last reference is just gone waits in OnGone for this lock. The count tells, and it must not be released again.
+			if ((!a_desc || whole()) && texture->shell->AddRef() > 1)
+				*a_out = texture->shell;
+			return true;
+		}
+		return false;
 	}
 
 	ID3D11ShaderResourceView* CurrentWindow(ID3D11ShaderResourceView* a_shell, GraphWindow& a_graph)

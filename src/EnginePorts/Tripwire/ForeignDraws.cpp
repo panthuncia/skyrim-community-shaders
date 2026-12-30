@@ -321,7 +321,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return on;
 		}
 
-		winrt::com_ptr<ID3D11Texture2D> MakeStaging(SideDevice::Backend& a_side, const D3D11_TEXTURE2D_DESC& a_desc)
+		/** @brief Null when it fails. a_mayPass then tells whether a later try may work. */
+		winrt::com_ptr<ID3D11Texture2D> MakeStaging(SideDevice::Backend& a_side, const D3D11_TEXTURE2D_DESC& a_desc, bool& a_mayPass)
 		{
 			D3D11_TEXTURE2D_DESC desc = a_desc;
 			desc.Usage = D3D11_USAGE_STAGING;
@@ -330,8 +331,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			desc.MiscFlags = 0;
 			winrt::com_ptr<ID3D11Texture2D> staging;
 			if (FAILED(a_side.device->CreateTexture2D(&desc, nullptr, staging.put()))) {
-				logger::warn("[ORG] foreign draws: a side texture ({}x{}, format {}) could not be read: no staging texture", a_desc.Width, a_desc.Height,
-					static_cast<int>(a_desc.Format));
+				// DXVK gives a lack of memory the error of a bad description. Without an output D3D11 only checks the description.
+				a_mayPass = a_side.device->CreateTexture2D(&desc, nullptr, nullptr) == S_FALSE && SUCCEEDED(a_side.device->GetDeviceRemovedReason());
 				return nullptr;
 			}
 			Util::SetResourceName(staging.get(), "ForeignDraws::SideTextureReadback");
@@ -349,8 +350,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			bool reading = false;                         // the copy into staging isn't mapped yet
 			std::shared_ptr<SideTextureMapping> mapping;  // staging is mapped until its reader is done
 			bool fresh = false;                           // its first contents wait for the lists recorded before the watch
-			bool making = false, unmade = false;          // staging is being made on a worker, or could not be made
-			bool loggedBusy = false;
+			bool making = false, unmade = false;          // staging is being made on a worker, or can never be made
+			bool loggedBusy = false, loggedUnmade = false;
 			std::chrono::steady_clock::time_point mapped;
 			float submitMs = 0, mapMs = 0;  // for the log
 			bool submitted = false;
@@ -401,14 +402,18 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		{
 			(void)::RenderGraph::Frame::Detach(::RenderGraph::Frame::Executor::Preparation, "side texture staging", [a_token, a_desc] {
 				auto* side = Side();
-				auto staging = side ? MakeStaging(*side, a_desc) : nullptr;
+				bool mayPass = false;
+				auto staging = side ? MakeStaging(*side, a_desc, mayPass) : nullptr;
 				auto& watches = Watches();
 				std::scoped_lock lock(watches.lock);
 				const auto watch = std::ranges::find(watches.watches, a_token, &SideWatch::token);
 				if (watch == watches.watches.end())
 					return;
 				watch->making = false;
-				watch->unmade = !staging;
+				watch->unmade = !staging && !mayPass;
+				if (!staging && !std::exchange(watch->loggedUnmade, true))
+					logger::warn("[ORG] foreign draws: a side texture ({}x{}, format {}) could not be read: no staging texture; {}", a_desc.Width, a_desc.Height,
+						static_cast<int>(a_desc.Format), mayPass ? "it is tried again at each present until there is memory" : "it is given up");
 				watch->staging = std::move(staging);
 			});
 		}
@@ -419,19 +424,19 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				a_immediate->Unmap(a_staging, static_cast<UINT>(level));
 		}
 
-		/** @brief Maps every level without waiting. Null when that fails, or while the GPU has not finished the copy (a_stillDrawing). */
-		std::shared_ptr<SideTextureMapping> MapStaging(ID3D11DeviceContext* a_immediate, ID3D11Texture2D* a_staging, const D3D11_TEXTURE2D_DESC& a_desc, bool& a_stillDrawing)
+		/** @brief Maps every level of every slice without waiting. Null when that fails, or while the GPU has not finished the copy or there is no memory (a_later). */
+		std::shared_ptr<SideTextureMapping> MapStaging(ID3D11DeviceContext* a_immediate, ID3D11Texture2D* a_staging, const D3D11_TEXTURE2D_DESC& a_desc, bool& a_later)
 		{
-			a_stillDrawing = false;
+			a_later = false;
 			auto mapping = std::make_shared<SideTextureMapping>();
 			mapping->desc = a_desc;
-			for (UINT level = 0; level < a_desc.MipLevels; ++level) {
+			for (UINT level = 0; level < a_desc.MipLevels * a_desc.ArraySize; ++level) {
 				D3D11_MAPPED_SUBRESOURCE mapped{};
 				const HRESULT hr = a_immediate->Map(a_staging, level, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
 				if (FAILED(hr) || !mapped.pData) {
-					a_stillDrawing = hr == DXGI_ERROR_WAS_STILL_DRAWING;
+					a_later = hr == DXGI_ERROR_WAS_STILL_DRAWING || hr == E_OUTOFMEMORY;
 					Unmap(a_immediate, a_staging, SUCCEEDED(hr) ? level + 1 : level);
-					if (!a_stillDrawing)
+					if (!a_later)
 						logger::warn("[ORG] foreign draws: a side texture ({}x{}, format {}) could not be read: map failed", a_desc.Width, a_desc.Height,
 							static_cast<int>(a_desc.Format));
 					return nullptr;
@@ -453,6 +458,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 						a_watch.desc.Width, a_watch.desc.Height, a_watch.mapping->Bytes() / (1024.0 * 1024.0));
 				if (!a_watch.mapping->read.load(std::memory_order_acquire))
 					return false;
+				// Newer contents are copied instead.
+				if (std::exchange(a_watch.mapping->again, false) && !a_watch.dirty) {
+					a_watch.mapping->read.store(false, std::memory_order_relaxed);
+					a_watch.onMapped(a_watch.mapping);
+					return false;
+				}
 				const float readMs = std::chrono::duration<float, std::milli>(start - a_watch.mapped).count();
 				Unmap(a_immediate, a_watch.staging.get(), a_watch.mapping->levels.size());
 				a_watch.mapping = nullptr;
@@ -465,9 +476,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 					(void)::RenderGraph::Frame::Detach(::RenderGraph::Frame::Executor::Preparation, "side texture staging", [staging = std::move(a_watch.staging)] {});
 			}
 			if (a_watch.reading) {
-				bool stillDrawing = false;
-				auto mapping = MapStaging(a_immediate, a_watch.staging.get(), a_watch.desc, stillDrawing);
-				if (stillDrawing)
+				bool later = false;
+				auto mapping = MapStaging(a_immediate, a_watch.staging.get(), a_watch.desc, later);
+				if (later)
 					return false;
 				a_watch.reading = false;
 				a_watch.mapMs = Milliseconds(start);
@@ -1761,7 +1772,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			return false;
 		a_texture->GetDesc(&a_desc);
 		// Read level by level.
-		return a_desc.ArraySize == 1 && a_desc.SampleDesc.Count == 1 && a_desc.MipLevels != 0;
+		return a_desc.SampleDesc.Count == 1 && a_desc.MipLevels != 0;
 	}
 
 	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped)

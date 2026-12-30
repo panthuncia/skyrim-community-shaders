@@ -238,7 +238,12 @@ What a plugin creates with the engine's device belongs to the side device, which
   `UpdateSubresource` follow by themselves. Buffers the GPU writes (unordered access, stream output) are not copied. Storing the buffer into a shape
   still has to be reported.
 - **Textures** in a material get a copy too (`SideTextures.h`), and the object joins the scene once it is there. The plugin's later writes are
-  followed. The copy takes as much video memory again. Texture arrays and multisampled textures are not copied.
+  followed. The copy takes as much video memory again, and is converted when the device can't read its format, such as BGRX on Vulkan. Of a
+  texture array the material reads the first slice its view shows, and of a cube array the first cube. Multisampled and 3D textures are not copied,
+  since no game shader has a slot for them.
+- **A view of a game texture** in a material reads the game's own texture with the view's format and mips, without a copy. A view of a texture the
+  game draws into, or one that starts at another slice than the first, can't be read. For a
+  [streamed](./texture-streaming.md) texture the plugin gets the game's own view, and a view of only some of its mips fails.
 
 ## Input and motion
 
