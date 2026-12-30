@@ -601,8 +601,6 @@ struct PostProcessingPasses::Impl
 
 	// Empty means on the graph. Logged when it changes.
 	std::optional<std::string> reason;
-	// The effects the graph ran last frame. Logged when one joins or leaves.
-	std::vector<Index> members;
 
 	void SetRunning()
 	{
@@ -618,23 +616,6 @@ struct PostProcessingPasses::Impl
 			return;
 		logger::info("[ORG] Post Processing: no chain runs this frame: {}", a_why);
 		reason = a_why;
-		SetMembers({});
-	}
-
-	void SetMembers(const std::vector<Index>& a_members)
-	{
-		auto& pp = globals::features::postProcessing;
-		const auto name = [&](Index a_index) {
-			const auto& feature = pp.pipeline[static_cast<std::size_t>(a_index)];
-			return feature ? feature->GetType() : std::string(StepName(a_index));
-		};
-		for (const auto index : a_members)
-			if (std::ranges::find(members, index) == members.end())
-				logger::info("[ORG] Post Processing: {} joins the graph chain", name(index));
-		for (const auto index : members)
-			if (std::ranges::find(a_members, index) == a_members.end())
-				logger::info("[ORG] Post Processing: {} leaves the graph chain", name(index));
-		members = a_members;
 	}
 
 	void Declare()
@@ -836,6 +817,9 @@ struct PostProcessingPasses::Impl
 		if (!readsMain)
 			copyInput();
 		const auto depth = RenderGraph::Engine::Targets::DisplayFill::SceneDepth(a_key.worldAtDisplaySize);
+		const auto motion = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR));
+		if (!motion)
+			throw std::runtime_error("the motion vectors cannot be imported");
 		for (std::size_t i = 0; i < order.size(); ++i) {
 			if (next->Failed())
 				break;
@@ -846,7 +830,7 @@ struct PostProcessingPasses::Impl
 				readsMain = false;
 			}
 			auto builder = builderFor(StepName(index));
-			build->runs.push_back(effects[slot]->BuildRun(builder, { .key = a_key.effects[i], .observed = a_key.observed.words[i], .depth = depth }));
+			build->runs.push_back(effects[slot]->BuildRun(builder, { .key = a_key.effects[i], .observed = a_key.observed.words[i], .depth = depth, .motion = motion }));
 			readsMain = readsMain && builder.ReadsMain();
 		}
 		if (readsMain)
@@ -866,14 +850,6 @@ struct PostProcessingPasses::Impl
 		if (next->Failed())
 			throw std::runtime_error(next->Failure());
 		next->descs = next->passes->Take();
-		// The post stage is recorded ahead and its recording is submitted again, so every pass must give a revision.
-		// A pass without one makes the stage's recording fatal at its first frame, so name it here.
-		for (const auto& desc : next->descs) {
-			const auto pass = desc.make ? desc.make() : nullptr;
-			std::uint64_t revision = 0;
-			if (!pass || !pass->RevisionHash(revision))
-				throw std::runtime_error(std::format("{} gives no revision, so a kept recording cannot hold it", desc.name));
-		}
 
 		a_client.id = PostChain::kClientId;
 		a_client.passes = next->descs;
@@ -1007,15 +983,6 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 	auto& pp = globals::features::postProcessing;
 	auto* state = globals::state;
 	const bool linear = globals::features::linearLighting.IsLinearLightingActive();
-	if (linear && state->IsMainOrLoadingMenuOpen()) {
-		s.SetSkipped("a menu frame under linear lighting");
-		return;
-	}
-	if (pp.bypass && !linear) {
-		s.SetSkipped("Post Processing is bypassed");
-		return;
-	}
-	// Effects11 owns the tonemap.
 	if (state->GetTonemapOwner() != State::TonemapOwner::kPostProcessing) {
 		s.SetSkipped("Post Processing does not own the tonemap");
 		return;
@@ -1041,12 +1008,12 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 			fusion = PostChain::Fusion::Converted;
 	}
 
+	if (const auto display = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::DisplaySize()); !display.width || !display.height)
+		Fatal("the display size is not known");
 	ChainSeen seen{ .order = order };
 	for (const auto index : order) {
 		const auto slot = static_cast<std::size_t>(index);
-		auto& feature = *pp.pipeline[slot];
-		if (const char* why = s.effects[slot]->Update(feature, seen.words.emplace_back()))
-			Fatal(std::format("{}: {}", feature.GetType(), why));
+		s.effects[slot]->Update(*pp.pipeline[slot], seen.words.emplace_back());
 	}
 
 	// kMAIN is read and written back, and nothing reads kMAIN_COPY after it. Without linear lighting the menus' scenes run this chain too,
@@ -1084,7 +1051,6 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 	s.exposureResolved = !linear || colorGraded || draws(Index::Composite);
 	s.readyBuild = build;
 	s.SetRunning();
-	s.SetMembers(build->order);
 }
 
 bool PostProcessingPasses::Ran() const

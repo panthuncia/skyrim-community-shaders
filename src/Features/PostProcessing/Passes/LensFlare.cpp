@@ -196,7 +196,7 @@ namespace PostChain
 				a_key.push_back(FFTMode(mode) ? LensFlare::NormaliseFFTResolution(a_values.Get(flare.settings.FFTResolution)) : 0u);
 			}
 
-			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
+			void Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
 			{
 				auto& flare = static_cast<LensFlare&>(a_feature);
 				// Disable Ghosts: the graph builds no flare, so Composite sees it off.
@@ -205,7 +205,6 @@ namespace PostChain
 				// The ghosts and the debug blur are not frame variables.
 				a_observed.push_back(LiveGroups(flare));
 				a_observed.push_back(LiveBlurPasses(flare));
-				return nullptr;
 			}
 
 			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override

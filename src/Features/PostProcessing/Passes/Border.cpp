@@ -28,14 +28,6 @@ namespace PostChain
 		class BorderEffect final : public Effect
 		{
 		public:
-			const char* Update(PostProcessFeature&, std::vector<std::uint64_t>&) override
-			{
-				motion = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR));
-				if (!motion)
-					return "the motion vectors cannot be imported";
-				return nullptr;
-			}
-
 			void Programs(ProgramSource& a_programs, const EffectInputs&) override
 			{
 				LoadProgram(a_programs);
@@ -57,9 +49,9 @@ namespace PostChain
 				const auto clearGate = a_builder.Gate();
 				a_builder.Dispatch({ .name = "clear-motion",
 					.program = LoadClear(a_builder),
-					.bindings = { Bind::Srv(a_inputs.depth), Bind::Uav(motion), Bind::Latch(clear) },
+					.bindings = { Bind::Srv(a_inputs.depth), Bind::Uav(a_inputs.motion), Bind::Latch(clear) },
 					.gate = clearGate });
-				return MakeRun([constants, clear, clearGate, motion = motion](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+				return MakeRun([constants, clear, clearGate, motion = a_inputs.motion](const CommitContext& a_commit, PostProcessFeature& a_feature) {
 					// The shader skips pixels past the display size.
 					const auto& border = static_cast<Border&>(a_feature);
 					a_commit.Write(constants, border.Constants(a_commit.DisplaySize()));
@@ -83,8 +75,6 @@ namespace PostChain
 			{
 				return a_programs.Compute("PostProcessing/Border/border_clear_mv.cs.hlsl", ShaderBindings::Words<ClearBlock>());
 			}
-
-			FrameAnchors::Texture motion;
 		};
 	}
 

@@ -197,12 +197,11 @@ namespace PostChain
 				a_key.push_back(a_values.Get(glare.settings.ApertureMode) == 1 ? 1u : 0u);
 			}
 
-			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
+			void Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
 			{
 				auto& glare = static_cast<PhysicalGlare&>(a_feature);
 				// The tear film's strength is no variable yet.
 				a_observed.push_back(glare.GetEffectiveSettings().TearFilmStrength > 0.f ? 1u : 0u);
-				return nullptr;
 			}
 
 			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override

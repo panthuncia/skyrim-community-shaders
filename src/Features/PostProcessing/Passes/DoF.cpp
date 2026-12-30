@@ -113,13 +113,11 @@ namespace PostChain
 				a_key.push_back(static_cast<std::uint64_t>(static_cast<std::uint32_t>(a_values.Get(settings.HighlightShape))));
 			}
 
-			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_key) override
+			void Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_key) override
 			{
 				auto& dof = static_cast<DoF&>(a_feature);
 				// Sized for the image the chain draws: the display's adopted size.
 				const auto display = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::DisplaySize());
-				if (!display.width || !display.height)
-					return "the display size is not known yet";
 				// Target Focus without a target gives whole constants too, but the frame then runs only the copy (Commit).
 				frame = dof.PrepareFrame(static_cast<float>(display.width), static_cast<float>(display.height));
 
@@ -134,7 +132,6 @@ namespace PostChain
 				a_key.push_back(frame.cameraLens);
 				a_key.push_back(frame.postSmoothing);
 				a_key.push_back(reinterpret_cast<std::uintptr_t>(custom.get()));
-				return nullptr;
 			}
 
 			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override

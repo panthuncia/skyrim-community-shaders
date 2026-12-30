@@ -197,7 +197,7 @@ namespace PostChain
 						return CD3D11_TEXTURE3D_DESC(kFormat, size, size, size, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, ExistsWhen(a_feature.enabled));
 			}
 
-			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
+			void Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
 			{
 				auto& grading = static_cast<ColorGrading&>(a_feature);
 				UpdateExternalLuts(grading);
@@ -206,7 +206,6 @@ namespace PostChain
 				a_observed.push_back(grading.curvePreviewFrame >= static_cast<std::int64_t>(globals::state->frameCount) - 1 ? 1u : 0u);
 				// Last, as LoadPrograms reads it.
 				a_observed.push_back(grading.TonemapId());
-				return nullptr;
 			}
 
 			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override

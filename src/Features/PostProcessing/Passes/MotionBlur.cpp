@@ -47,14 +47,6 @@ namespace PostChain
 				horizontal = DeclareTexture2D("PostProcessing::MotionBlur::Horizontal", DependsOn(Vars::DisplaySize()), [](const Inputs& a_in) { return GridDesc((std::max)(a_in.Get(Vars::DisplaySize()).height, 1u)); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient }, ExistsWhen(a_feature.enabled));
 			}
 
-			const char* Update(PostProcessFeature&, std::vector<std::uint64_t>&) override
-			{
-				motion = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR));
-				if (!motion)
-					return "the motion vectors cannot be imported";
-				return nullptr;
-			}
-
 			void Programs(ProgramSource& a_programs, const EffectInputs&) override { LoadPrograms(a_programs); }
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
@@ -81,7 +73,7 @@ namespace PostChain
 
 				a_builder.Dispatch({ .name = "horizontal",
 					.program = std::move(programs.horizontal),
-					.bindings = { Bind::Srv(motion), Bind::Uav(*horizontal), Bind::Latch(reduction) },
+					.bindings = { Bind::Srv(a_inputs.motion), Bind::Uav(*horizontal), Bind::Latch(reduction) },
 					.groups = { kGridGroups, (height + 7) >> 3, 1 } });
 				a_builder.Dispatch({ .name = "vertical",
 					.program = std::move(programs.vertical),
@@ -93,7 +85,7 @@ namespace PostChain
 					.groups = { kGridGroups, kGridGroups, 1 } });
 				a_builder.Dispatch({ .name = "blur",
 					.program = std::move(programs.blur),
-					.bindings = { Bind::Srv(input), Bind::Srv(motion), Bind::Srv(*neighborMax), Bind::Srv(a_inputs.depth), Bind::Uav(image),
+					.bindings = { Bind::Srv(input), Bind::Srv(a_inputs.motion), Bind::Srv(*neighborMax), Bind::Srv(a_inputs.depth), Bind::Uav(image),
 						Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp), Bind::Sampler(ShaderBindings::SamplerPreset::PointClamp), Bind::Latch(blur) },
 					.groups = { (width + 7) >> 3, (height + 7) >> 3, 1 } });
 				a_builder.SetCurrent(image);
@@ -118,7 +110,6 @@ namespace PostChain
 					.blur = a_programs.Compute("PostProcessing/MotionBlur/motionblur_blurpass.cs.hlsl", ShaderBindings::Words<BlurBlock>()) };
 			}
 
-			FrameAnchors::Texture motion;
 			RenderGraph::Frame::DeclaredTexture2D horizontal;
 			std::unique_ptr<GraphResources::Texture2D> vertical, neighborMax;
 		};

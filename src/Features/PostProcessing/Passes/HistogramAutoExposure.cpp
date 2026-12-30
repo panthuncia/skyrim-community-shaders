@@ -55,11 +55,10 @@ namespace PostChain
 				fill.Request();
 			}
 
-			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>&) override
+			void Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>&) override
 			{
 				if (std::exchange(static_cast<HistogramAutoExposure&>(a_feature).restartRequested, false))
 					restart.Request();
-				return nullptr;
 			}
 
 			void Programs(ProgramSource& a_programs, const EffectInputs&) override

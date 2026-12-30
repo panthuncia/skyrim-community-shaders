@@ -486,7 +486,8 @@ namespace PostChain
 	{
 		std::span<const std::uint64_t> key;       // from Key
 		std::span<const std::uint64_t> observed;  // from Update, as the revision carries them
-		FrameAnchors::Texture depth;              // BuildRun only: the scene's depth after the upscale
+		// BuildRun only: the scene's depth after the upscale, and the motion vectors at the world's size.
+		FrameAnchors::Texture depth, motion;
 	};
 
 	/** @brief One per pipeline slot for the session. Never keep the sub-feature, since PostProcessing::SetupResources makes new ones. */
@@ -510,9 +511,8 @@ namespace PostChain
 		* @brief Render thread, each frame the effect is in the chain. Appends to a_observed what the passes depend on that is no variable yet
 		* (an import's identity, a loaded file, a debug switch). A build's words may be older than what the effect holds from the last Update,
 		* so passes and programs are chosen from the words.
-		* @return Null, else why its inputs cannot be read, which is fatal.
 		*/
-		virtual const char* Update([[maybe_unused]] PostProcessFeature& a_feature, [[maybe_unused]] std::vector<std::uint64_t>& a_observed) { return nullptr; }
+		virtual void Update([[maybe_unused]] PostProcessFeature& a_feature, [[maybe_unused]] std::vector<std::uint64_t>& a_observed) {}
 
 		/**
 		* @brief Render thread, when a revision starts, before BuildRun for the same words. Lists every program BuildRun will ask for, through

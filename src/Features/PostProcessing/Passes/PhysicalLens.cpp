@@ -1,7 +1,6 @@
 
 #include "Features/PostProcessing/PostEffect.h"
 
-#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/PostProcessing.h"
 #include "Features/PostProcessing/HistogramAutoExposure.h"
 #include "Features/PostProcessing/LocalExposure.h"
@@ -10,6 +9,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
+#include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
@@ -438,17 +438,12 @@ namespace PostChain
 				a_key.push_back(a_values.Get(ghostsVariable) != 0 ? 1u : 0u);
 			}
 
-			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>&) override
+			void Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>&) override
 			{
 				auto& lens = static_cast<PhysicalLens&>(a_feature);
 				lens.SanitizeSettings();
-				// The aspect of the chain's input, which has kMAIN's adopted size.
-				namespace Targets = RenderGraph::Engine::Targets;
-				const auto mainDesc = Targets::Desc(Targets::Colour(static_cast<std::uint32_t>(RE::RENDER_TARGETS::kMAIN)));
-				if (!mainDesc.Width)
-					return "kMAIN is missing";
-				aspect = static_cast<float>(mainDesc.Width) / static_cast<float>((std::max)(mainDesc.Height, 1u));
-				return nullptr;
+				const auto display = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::DisplaySize());
+				aspect = static_cast<float>(display.width) / static_cast<float>(display.height);
 			}
 
 			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override
@@ -1043,7 +1038,7 @@ namespace PostChain
 			std::shared_ptr<org::Buffer> imagingBuffer, tableBuffer, lensBuffer;
 			std::shared_ptr<org::Buffer> candidates, regions, sources, waveKernel, waveSources, jobs, bundles, rays, pupils;
 			std::shared_ptr<org::Buffer> planTable, planStatus, planRequests, waveDispatch, ghostArguments, planArguments;
-			std::array<std::unique_ptr<GraphResources::Texture2D>, 3> waveTextures;            // 1024, 512 and 1024 squared, 3 bands; 0 and 2 are scratch
+			std::array<std::unique_ptr<GraphResources::Texture2D>, 3> waveTextures;  // 1024, 512 and 1024 squared, 3 bands; 0 and 2 are scratch
 			std::unique_ptr<GraphResources::Texture2D> waveMax, atlas, material;
 			std::shared_ptr<const LensSized> sized;  // the newest size's
 			std::unique_ptr<RevisedBuffer> paths, indices;
