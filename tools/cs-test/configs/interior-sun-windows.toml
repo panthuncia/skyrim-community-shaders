@@ -1,6 +1,6 @@
 # Interior Sun's mapped windows in Dragonsreach. A test plugin (data/isw-dragonsreach) gives the cell the flags Interior Sun needs, and a
 # test rule maps Whiterun's window texture to a lattice mask, so the sun reaches the hall only through those panes. Shots of the hall and
-# of the wall the sun reaches, each with its shadow mask and volumetric lighting, then a coc out, which releases the window entry maps.
+# of the wall the sun reaches, each with its shadow mask, the light shafts, then a coc out, which releases the window entry maps.
 # Compose it: native-vulkan+interior-sun-windows, native-d3d12+interior-sun-windows.
 steps = """
 # God mode first: a hostile NPC in the save can kill the player before the shots.
@@ -12,21 +12,29 @@ world-ready      console tgm
 +1               weather SkyrimClear
 +30              menu Tutorial Menu=hide
 +30              console coc WhiterunDragonsreach
-world-ready+400  shot isw-hall
+# The hall's own weather can have light shafts without strength, as Helios.esp's has, or thick fog.
+world-ready+300  weather now:SkyrimClear
++100             shot isw-hall
 # The sun's shadow mask as the frame left it: lit only where the sun came through a pane.
 +30              shot isw-hall-mask@shadowmask
-+30              shot isw-hall-vl@43
 # Towards the wall the sun lights through the lattice.
 +1               console player.setangle z 325
 +1               console player.setangle x -20
-# The weather outside blends into the hall's for about 22 s. With Helios.esp its fog is a blue sheet near the end of that.
-+200             [wait=elapsed wait_s=20] shot isw-patch
++200             shot isw-patch
 +30              shot isw-patch-mask@shadowmask
-+30              shot isw-patch-vl@43
 # The lattice window in this view glows with the setting.
 +1               setting InteriorSun.WindowGlowMultiplier=5.0
 +60              shot isw-patch-glow
 +1               setting InteriorSun.WindowGlowMultiplier=1.0
+# The light shafts by themselves, 25 times as strong as the weather's: at its own strength they are only a few steps of 255.
++1               console player.setangle x 0
++1               setting InteriorSun.GlobalVolumetricIntensity=5.0
++1               setting InteriorSun.InteriorVolumetricIntensity=5.0
++90              shot isw-shafts@43
++1               setting InteriorSun.InteriorVolumetricIntensity=0.0
++60              shot isw-shafts-off@43
++1               setting InteriorSun.GlobalVolumetricIntensity=1.0
++1               setting InteriorSun.InteriorVolumetricIntensity=1.0
 # The cascades follow the camera: a turn shows the shafts on the far side of the hall.
 +1               face 0 180
 +200             shot isw-hall-back
@@ -48,7 +56,7 @@ timeout_s = 420
 
 [expect]
 reach = "world-ready"
-shots = ["isw-hall", "isw-hall-mask", "isw-hall-vl", "isw-patch", "isw-patch-mask", "isw-patch-vl", "isw-patch-glow", "isw-hall-back", "isw-hall-back-mask", "isw-outside"]
+shots = ["isw-hall", "isw-hall-mask", "isw-patch", "isw-patch-mask", "isw-patch-glow", "isw-shafts", "isw-shafts-off", "isw-hall-back", "isw-hall-back-mask", "isw-outside"]
 
 [expect.graph_frames]
 min = { "cs.interior-sun.window-entries" = 200 }
@@ -59,3 +67,10 @@ a = "isw-patch"
 b = "isw-patch-glow"
 region = [0.2, 0.33, 0.26, 0.75]
 min_off = 0.3
+
+# The light shafts at the windows are there, and Volumetric Light turns them off.
+[expect.shot_pairs.shafts]
+a = "isw-shafts"
+b = "isw-shafts-off"
+region = [0.12, 0.1, 0.23, 0.65]
+min_off = 0.15

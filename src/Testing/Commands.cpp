@@ -960,8 +960,10 @@ namespace Testing
 			}
 			// "blend:<weather>": the sky changes to the weather over its own transition time, as the editor's switch does.
 			constexpr std::string_view kBlend = "blend:";
-			const bool blend = a_arg.starts_with(kBlend);
-			auto* weather = FindWeather(blend ? a_arg.substr(kBlend.size()) : a_arg, a_error);
+			// "now:<weather>": the sky has the weather at once, without the lock, which stands aside in interiors.
+			constexpr std::string_view kNow = "now:";
+			const bool blend = a_arg.starts_with(kBlend), now = a_arg.starts_with(kNow);
+			auto* weather = FindWeather(blend ? a_arg.substr(kBlend.size()) : now ? a_arg.substr(kNow.size()) : a_arg, a_error);
 			if (!weather)
 				return false;
 			logger::info("[TEST] weather {:08X} {}", weather->GetFormID(), weather->GetFormEditorID() ? weather->GetFormEditorID() : "?");
@@ -970,6 +972,13 @@ namespace Testing
 				GameThread::Write(GameWrite::kEditorLockWeather, [weather] {
 					if (auto* sky = RE::Sky::GetSingleton())  // engine-read: a write on the game thread
 						sky->SetWeather(weather, true, false);
+				});
+				return true;
+			}
+			if (now) {
+				editor->UnlockWeather();
+				GameThread::Write(GameWrite::kEditorLockWeather, [weather] {
+					Util::ForceWeather(RE::Sky::GetSingleton(), weather, true);  // engine-read: a write on the game thread
 				});
 				return true;
 			}
