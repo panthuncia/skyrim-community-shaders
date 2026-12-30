@@ -177,8 +177,6 @@ namespace SceneRenderer
 			std::uint32_t shadowRequested = 0;
 			std::uint32_t shadowReady = 0;
 			std::uint32_t shadowFailed = 0;
-			// Lighting programs' lookup pairs: how many, how many with several runtime pairs, and the most for one.
-			std::uint32_t lookupPairs = 0, severalRuntime = 0, mostRuntime = 0;
 		};
 
 		static ShaderPrograms& Get();
@@ -377,9 +375,6 @@ namespace SceneRenderer
 			result.shadowRequested = laneStats.shadowRequested.load(std::memory_order_relaxed);
 			result.shadowReady = laneStats.shadowReady.load(std::memory_order_relaxed);
 			result.shadowFailed = laneStats.shadowFailed.load(std::memory_order_relaxed);
-			result.lookupPairs = laneStats.lookupPairs.load(std::memory_order_relaxed);
-			result.severalRuntime = laneStats.severalRuntime.load(std::memory_order_relaxed);
-			result.mostRuntime = laneStats.mostRuntime.load(std::memory_order_relaxed);
 			return result;
 		}
 
@@ -420,11 +415,8 @@ namespace SceneRenderer
 		/** @brief The pipeline lane. A small id per descriptors, kept for the process. */
 		std::uint64_t ProgramId(const ProgramDescriptors& a_descriptors);
 		const ProgramDescriptors& DescriptorsOfId(std::uint64_t a_id) const { return programDescriptors[static_cast<std::uint32_t>(a_id)]; }
-		/** @brief The pipeline lane. Counts a new program's runtime pair against its lookup pair. */
-		void NoteRuntimePair(const ProgramDescriptors& a_descriptors);
 		ankerl::unordered_dense::map<ProgramDescriptors, std::uint32_t, ProgramDescriptorsHash> programIds;
-		std::vector<ProgramDescriptors> programDescriptors;                       // by id
-		ankerl::unordered_dense::map<std::uint64_t, std::uint32_t> runtimePairs;  // Lighting programs per lookup pair
+		std::vector<ProgramDescriptors> programDescriptors;  // by id
 
 		ankerl::unordered_dense::map<std::uint64_t, std::unique_ptr<Entry>> entries;
 		ankerl::unordered_dense::map<std::uint32_t, std::unique_ptr<ShadowEntry>> shadowEntries;
@@ -439,7 +431,6 @@ namespace SceneRenderer
 		{
 			std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 }, fromCache{ 0 };
 			std::atomic<std::uint32_t> shadowRequested{ 0 }, shadowReady{ 0 }, shadowFailed{ 0 };
-			std::atomic<std::uint32_t> lookupPairs{ 0 }, severalRuntime{ 0 }, mostRuntime{ 0 };
 		};
 		LaneStats laneStats;
 	};

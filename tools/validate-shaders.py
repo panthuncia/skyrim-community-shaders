@@ -45,7 +45,7 @@ GLOBAL_VARIANTS = {
 }
 
 # What the scene renderer compiles its stages with. This is a copy: when a define changes in the C++ that builds these stages, change it
-# here. CS_DCLF_STAGE_DUMP=<dir> writes the inputs of every stage a running game really asked for.
+# here. A diagnostic capture's stages.csv has the defines of every stage a running game really built.
 SCENE = ["DCLF_ORG=1", "DCLF_BINDLESS=1", "DCLF_BINDLESS_DRAW=1", "DCLF_POINT_LIGHT_TABLE_LIGHTS=128"]
 SCENE_SHIFTS = ["-fvk-b-shift", "0", "0", "-fvk-t-shift", "200", "0", "-fvk-s-shift", "400", "0", "-fvk-u-shift", "500", "0"]
 # The engine draws that are render graph passes of their own (EngineDrawProgram.cpp).

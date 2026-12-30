@@ -91,12 +91,8 @@ namespace DCLF::Reports
 		// Only the frame's own state. The coordinator logs the scene's from its pass.
 		const double frames = std::max(1u, timing.frames);
 		const auto& shaders = ShaderPrograms::Get().GetStats();
-		// Lighting programs are compiled per runtime descriptor pair, so a lookup pair can have several.
-		logger::info(
-			"[DCLF] SPIR-V programs: {} requested, {} ready ({} stages from cache), {} failed; shadow (Utility): {} requested, {} ready, {} failed; "
-			"Lighting lookup pairs {}, {} with several runtime pairs (at most {})",
-			shaders.requested, shaders.ready, shaders.fromCache, shaders.failed, shaders.shadowRequested, shaders.shadowReady, shaders.shadowFailed, shaders.lookupPairs,
-			shaders.severalRuntime, shaders.mostRuntime);
+		logger::info("[DCLF] SPIR-V programs: {} requested, {} ready ({} stages from cache), {} failed; shadow (Utility): {} requested, {} ready, {} failed",
+			shaders.requested, shaders.ready, shaders.fromCache, shaders.failed, shaders.shadowRequested, shaders.shadowReady, shaders.shadowFailed);
 		// Queue waits are what hold a disk cache hit for seconds after a load.
 		const auto pump = TakeBuildPumpStats();
 		const auto kind = [](const BuildPumpStats::Kind& a_kind) {

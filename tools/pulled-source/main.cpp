@@ -23,7 +23,7 @@ namespace
 		const auto eager = SceneRenderer::PulledSource::EagerRowNames(sources);
 
 		// The game's inputs (ShaderPrograms.cpp, PulledOptions): the engine's texture registers but the shadow mask's, and the features'
-		// material textures. CS_DCLF_STAGE_DUMP writes the game's list.
+		// material textures.
 		using namespace SceneRenderer::PulledSource;
 		Options options;
 		options.eager = &eager;

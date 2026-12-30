@@ -84,35 +84,6 @@ namespace SceneRenderer
 			return ::RenderGraph::ShaderDebugInfo();
 		}
 
-		// Copies the shader tree out of MO2's virtual file system, so a debugger outside it can find the sources.
-		void SnapshotSources(const std::vector<std::filesystem::path>& a_files)
-		{
-			auto root = ::Switches::Directory();
-			if (root.empty())
-				return;
-			root /= L"CommunityShaders-ShaderSource";
-			std::size_t copied = 0, current = 0;
-			std::string firstError;
-			for (const auto& file : a_files) {
-				std::error_code ec;
-				const auto destination = root / file.lexically_normal();
-				// copy_options::update_existing fails every file through the VFS.
-				std::error_code sizeError, timeError;
-				const auto size = std::filesystem::file_size(destination, sizeError);
-				const auto written = std::filesystem::last_write_time(destination, timeError);
-				if (!sizeError && !timeError && size == std::filesystem::file_size(file, ec) && !ec && written >= std::filesystem::last_write_time(file, ec) && !ec) {
-					++current;
-					continue;
-				}
-				ec.clear();
-				std::filesystem::create_directories(destination.parent_path(), ec);
-				if (!ec && std::filesystem::copy_file(file, destination, std::filesystem::copy_options::overwrite_existing, ec))
-					++copied;
-				else if (firstError.empty())
-					firstError = fmt::format("; first failure {}: {}", file.string(), ec.message());
-			}
-			logger::info("[DCLF] Shader debug info on; {} of {} shader files copied to {} ({} already current){}", copied, a_files.size(), root.string(), current, firstError);
-		}
 	}
 
 	namespace
@@ -292,58 +263,6 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief CS_DCLF_STAGE_DUMP, or empty. */
-		const std::string& StageDumpDirectory()
-		{
-			static const std::string directory = ::Switches::Value("CS_DCLF_STAGE_DUMP");
-			return directory;
-		}
-
-		/** @brief CS_DCLF_STAGE_DUMP=<dir>: stages.jsonl, to compile the same stages offline. Any thread. Truncated at a launch's first line. */
-		void DumpStageLine(const std::string& a_line)
-		{
-			const auto& directory = StageDumpDirectory();
-			if (directory.empty())
-				return;
-			static std::mutex mutex;
-			static std::ofstream out;
-			static bool opened = false;
-			std::lock_guard lock(mutex);
-			if (!opened) {
-				opened = true;
-				std::error_code ec;
-				std::filesystem::create_directories(directory, ec);
-				out.open(std::filesystem::path(directory) / "stages.jsonl", std::ios::binary | std::ios::trunc);
-				logger::info("[DCLF] stage dump to {}{}", directory, out ? "" : ": the file did not open");
-			}
-			if (out) {
-				out << a_line << '\n';
-				out.flush();
-			}
-		}
-
-		std::string JsonString(std::string_view a_text)
-		{
-			std::string out = "\"";
-			for (const char c : a_text) {
-				if (c == '"' || c == '\\')
-					out += '\\';
-				out += c;
-			}
-			return out + "\"";
-		}
-
-		std::string JsonDefines(std::span<const org::services::ShaderDefine> a_defines)
-		{
-			std::string out = "[";
-			for (std::size_t i = 0; i < a_defines.size(); ++i)
-				out += fmt::format("{}[{},{}]", i ? "," : "", JsonString(Util::WStringToString(a_defines[i].name)), JsonString(Util::WStringToString(a_defines[i].value)));
-			return out + "]";
-		}
-	}
-
-	namespace
-	{
 		std::vector<std::byte> ReadShaderFile(const std::filesystem::path& a_path)
 		{
 			std::ifstream file(a_path, std::ios::binary);
@@ -425,14 +344,6 @@ namespace SceneRenderer
 		const auto& dependencies = RenderGraphRuntime::ShaderSourceFiles();
 		const auto eager = PulledSource::EagerRowNames(dependencies);
 		const auto pulledOptions = PulledOptions(eager);
-		if (!StageDumpDirectory().empty()) {
-			std::string textures;
-			for (std::size_t r = 0; r < pulledOptions.materialTexture.size(); ++r)
-				if (pulledOptions.materialTexture[r])
-					textures += fmt::format("{}{}", textures.empty() ? "" : ",", r);
-			DumpStageLine(fmt::format(R"({{"kind":"options","generation":{},"materialTextures":[{}],"shadowMaskSlot":{},"samplerSlots":{},"lazyRows":true}})", a_generation,
-				textures, pulledOptions.shadowMaskSlot, pulledOptions.samplerSlots));
-		}
 		ReadSource(kSourcePath, first, source, &pulledSource, pulledOptions);
 		ReadSource(kUtilitySourcePath, first, utilitySource);
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
@@ -440,8 +351,6 @@ namespace SceneRenderer
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f)
 			ReadSource(Extensions::ProgramFamilies()[f].sourcePath, first, familySources[f], &familyPulledSources[f], pulledOptions);
 		logger::info("[DCLF] SPIR-V builds of {}: {} shader files seen (sources generation {})", kSourcePath, dependencies.size(), generation);
-		if (ShaderDebug())
-			SnapshotSources(dependencies);
 	}
 
 	namespace
@@ -557,7 +466,6 @@ namespace SceneRenderer
 				request.defines.push_back({ Widen(name), Widen(value) });
 			if (windowCaster)
 				request.defines.push_back({ L"INTERIOR_WINDOW_CASTER", L"1" });
-			const std::size_t communityShadersDefines = request.defines.size();
 			const bool colourPixel = a_pixel && !a_depthOnly;
 			const auto addDefine = [&](bool a_on, std::wstring a_name, std::wstring a_value = L"1") {
 				if (a_on)
@@ -646,15 +554,6 @@ namespace SceneRenderer
 				shift(L"-fvk-t-shift", kBindingShiftT);
 				shift(L"-fvk-s-shift", kBindingShiftS);
 				shift(L"-fvk-u-shift", kBindingShiftU);
-			}
-			if (!StageDumpDirectory().empty()) {
-				std::string arguments = "[";
-				for (std::size_t i = 0; i < request.arguments.size(); ++i)
-					arguments += (i ? "," : "") + JsonString(Util::WStringToString(request.arguments[i]));
-				const std::span<const org::services::ShaderDefine> defines(request.defines);
-				DumpStageLine(fmt::format(R"({{"kind":"stage","source":{},"pixel":{},"depth":{},"pulled":{},"family":{},"descriptor":"{:08X}","target":{},"cs":{},"dclf":{},"arguments":{}]}})",
-					JsonString(a_sourceName), a_pixel, a_depthOnly, a_pulled, family, a_descriptor, JsonString(Util::WStringToString(request.target)),
-					JsonDefines(defines.first(communityShadersDefines)), JsonDefines(defines.subspan(communityShadersDefines)), arguments));
 			}
 			return request;
 		}
@@ -1103,10 +1002,6 @@ namespace SceneRenderer
 			entry.reset();
 		for (auto& entry : drawFamilyForwardEntries)
 			entry.reset();
-		runtimePairs.clear();
-		laneStats.lookupPairs.store(0, std::memory_order_relaxed);
-		laneStats.severalRuntime.store(0, std::memory_order_relaxed);
-		laneStats.mostRuntime.store(0, std::memory_order_relaxed);
 		loggedFailures = 0;
 		logger::info("[DCLF] shader programs: sources generation {}; {} program entries of the files before dropped, made again as they are asked for", generation, dropped);
 		return true;
@@ -1118,17 +1013,6 @@ namespace SceneRenderer
 		if (added)
 			programDescriptors.push_back(a_descriptors);
 		return found->second;
-	}
-
-	void ShaderPrograms::NoteRuntimePair(const ProgramDescriptors& a_descriptors)
-	{
-		const std::uint32_t count = ++runtimePairs[(std::uint64_t(a_descriptors.vertex) << 32) | a_descriptors.pixel];
-		if (count == 1)
-			laneStats.lookupPairs.fetch_add(1, std::memory_order_relaxed);
-		if (count == 2)
-			laneStats.severalRuntime.fetch_add(1, std::memory_order_relaxed);
-		if (count > laneStats.mostRuntime.load(std::memory_order_relaxed))
-			laneStats.mostRuntime.store(count, std::memory_order_relaxed);
 	}
 
 	template <class E, class MakeStages>
@@ -1173,9 +1057,6 @@ namespace SceneRenderer
 		const std::uint64_t id = LightingProgramId(a_key);
 		auto& slot = entries[id];
 		if (!slot) {
-			DumpStageLine(fmt::format(R"({{"kind":"lighting","vertex":"{:08X}","pixel":"{:08X}","runtimeVertex":"{:08X}","runtimePixel":"{:08X}"}})", a_key.vertexDescriptor,
-				a_key.pixelDescriptor, a_key.runtimeVertex, a_key.runtimePixel));
-			NoteRuntimePair(ProgramDescriptorsOf(a_key));
 			MakeEntry(slot, static_cast<std::uint8_t>(StageUser::Lighting), id, &laneStats.requested, laneStats.failed,
 				[&](bool* a_created) { return stages->RequestAll(*this, a_lighting, LightingStages(a_key), a_created); });
 			// The literal stages follow from the key, so no precompile asks for them and their compile here is expected. Nor does one

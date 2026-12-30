@@ -30,7 +30,6 @@ The ones to know first:
 | `CS_DCLF_SHRINK=eager`      | Buffers give memory back at the first chance, to test shrinking                                                                                                  |
 | `CS_DCLF_RELEASE_GUARD=1`   | Counts engine objects whose last reference is dropped on DCLF's threads. Their destructors can take a collision object out of Havok's world, which crashes there |
 | `CS_DCLF_COVERAGE_STRICT=1` | An engine object that DCLF doesn't draw is an error                                                                                                              |
-| `CS_DCLF_STAGE_DUMP=<dir>`  | The compile inputs of every shader stage, to compile them outside the game                                                                                       |
 | `CS_DCLF_PORTAL_DUMP=1`     | The lines below                                                                                                                                                  |
 
 ### Portal dump lines
