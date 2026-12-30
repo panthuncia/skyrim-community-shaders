@@ -340,11 +340,9 @@ namespace RenderGraph::Engine::Native::Scene
 			Point<void (*)()>(0x3A1, 0x3A1, 0x3BF, "RenderPrecipitation")();
 			ClearWorldTargets(a_frame);
 			Point<void (*)(bool)>(0x831, 0x841, 0x85E, "RenderWorld")(a_frame.menuMode);
-			if (a_frame.firstPerson) {
-				// CS's hooks make no engine call here.
-				Point<void (*)()>(0x8BE, 0x8CE, 0x8EB, "ClearMasks")();
+			// Main::ClearMasks, called before it, only fills an accumulator that nothing draws from.
+			if (a_frame.firstPerson)
 				Point<void (*)(bool, bool)>(0x944, 0x954, 0x971, "RenderFirstPersonView")(a_frame.menuMode, a_frame.controlDriven);
-			}
 			if (!a_frame.endOfFrame)
 				return;
 			Engine::PostChain::RunWorld(a_target);

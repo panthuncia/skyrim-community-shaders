@@ -219,6 +219,14 @@ namespace DCLF::Features::FirstPerson
 		}
 	}
 
+	void CullPoint()
+	{
+		// As the first-person cull saw them, for the next frame's member chains.
+		if (Extensions::ViewRegistered(gView))
+			if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
+				FrameGlobals::NoteFirstPersonCulled(player->Get3D(true));
+	}
+
 	void CullHiddenSkeleton(Api::CullHiddenNodes& a_nodes)
 	{
 		// Main::Draw (AE 36559) keeps the skeleton hidden but for its own first-person draw.

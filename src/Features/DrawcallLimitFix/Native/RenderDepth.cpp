@@ -31,7 +31,7 @@ namespace RenderGraph::Engine::Native
 			// here, also draws the focus targets' stencil marks (stencil index + 1).
 			sceneClient.depthPassDrawn();
 			if (a_firstPerson && Scene::Current().firstPersonNode)
-				DCLF::Features::FirstPerson::DepthDrawPoint(a_controlDriven);
+				DCLF::Features::FirstPerson::TakeDepthRange(a_controlDriven);
 			// CopyResource(kPOST_ZPREPASS_COPY, the main depth).
 			Access::MustTake(Skeleton::CopyDepthPassDepth(), "RenderDepth's copy of the main depth");
 			// The shadow state RenderDepth leaves is not written, since nothing after reads it.
@@ -69,7 +69,7 @@ namespace RenderGraph::Engine::Native
 	{
 		ZoneScopedN("CS.Native.RenderFirstPersonView");
 		globals::state->BeginPerfEvent("First Person View");
-		DCLF::Features::FirstPerson::ColourDrawPoint();
+		DCLF::Features::FirstPerson::ExecuteColour();
 		// The engine draws the glare's batch again on kMAIN, over first person. The glare reads its state and camera from CS's frame, as at
 		// RenderWorld's points, so it needs their scopes.
 		{
