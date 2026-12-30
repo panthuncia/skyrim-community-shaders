@@ -20,8 +20,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <optional>
-#include <string>
 #include <vector>
 
 namespace SceneRenderer::Api
@@ -194,23 +192,6 @@ namespace DCLF::Features::RayScene
 	/** @brief a_planned at a_run's commit, with what the choice of its poses found, once it was made. */
 	BodyCensus WithPoses(const BodyCensus& a_planned, const Run& a_run);
 
-	/** @brief The agreement pass's work in one colour epoch, over the same frame's depth run. */
-	struct Check
-	{
-		std::uint32_t stamp = 0;            // the run's
-		std::uint32_t region = 0;           // of the readback
-		Surface surface = Surface::Solid;   // the one asked for besides
-		float depthRange = 1.0f;            // the largest depth of the camera's viewport
-		std::shared_ptr<const Run> run;     // whose deformed objects the check reports
-		BodyCensus bodies;                  // likewise, but for what the choice of the poses adds (WithPoses)
-		std::uint32_t placementsIndex = 0;  // the run's
-		std::array<float, 16> clipToEye{};  // of the depth pass's camera, by rows
-		std::array<float, 3> eye{};         // relative to the run's anchor
-		std::array<float, 2> ratio{ 1.0f, 1.0f };
-		mutable std::atomic<bool> recorded{ false };  // its readback was recorded
-		mutable std::atomic<bool> ended{ false };     // the GPU is done with the epoch, or it was let go
-	};
-
 	struct Resources
 	{
 		rhi::Device device;
@@ -233,22 +214,12 @@ namespace DCLF::Features::RayScene
 		std::shared_ptr<org::Resource> frame;        // FrameRow. The published twin's (Access)
 		std::shared_ptr<org::Buffer> addressUpload;  // host memory, a region per batch
 		std::shared_ptr<org::RunReadback> readback;  // a region per batch: FrameRow, then the sizes
-		std::shared_ptr<org::Buffer> agreement;      // the agreement pass's results. Null without the checks.
-		std::shared_ptr<org::RunReadback> agreementReadback;
-		std::shared_ptr<org::Buffer> weights;  // what the runs' weighings found (PoseRun::weighings)
+		std::shared_ptr<org::Buffer> weights;        // what the runs' weighings found (PoseRun::weighings)
 		std::shared_ptr<org::RunReadback> weightsReadback;
 		std::shared_ptr<org::Buffer> poseCheck;  // the pose check's results, a float per object. Null without the checks.
 		std::shared_ptr<org::RunReadback> poseCheckReadback;
 		org::RunSlots<Run> runs;
-		org::RunSlots<Check> checks;
 	};
-
-	/** @brief The rays through the 8x8 tiles' centres in the last agreement run. Render thread. */
-	struct TileHits
-	{
-		std::uint32_t rays = 0, hits = 0;
-	};
-	TileHits LastTileHits();
 
 	/** @brief Install. */
 	void RegisterStructures(Api::InstallContext& a_context);
@@ -287,23 +258,11 @@ namespace DCLF::Features::RayScene
 	};
 	Census TakeCensus();
 
-	struct AgreementResult
+	struct LastRun
 	{
-		std::uint32_t stamp = 0;           // the depth run's
-		BodyCensus bodies;                 // as that run had them
-		std::vector<std::uint32_t> words;  // empty: the frame's colour epoch did not reach the GPU, so there is no picture to compare
+		std::shared_ptr<const Run> run;
+		std::shared_ptr<const void> owner;  // keeps what the run uses
 	};
-	/** @brief Render thread. Asks the next a_frames frames for the agreement pass, whose rays also look for a_surface. False while one is out. */
-	bool AskAgreement(std::uint32_t a_frames, Surface a_surface);
-	/** @brief Render thread. The results the GPU is done with, in order. a_done: that was the last. */
-	std::vector<AgreementResult> TakeAgreements(const Resources& a_resources, bool& a_done);
-
-	inline constexpr std::uint32_t kAgreementRegions = 64;  // checked frames out at a time: a whole burst, however many frames the results take
-	inline constexpr std::uint32_t kAgreementCounters = 48, kAgreementSamples = 8, kAgreementSampleWords = 5;
-	inline constexpr std::uint32_t kAgreementWords = kAgreementCounters + kAgreementSamples * kAgreementSampleWords;
-	/** @brief Install. Only with the checks on. */
-	void RegisterAgreement(Api::InstallContext& a_context);
-	/** @brief Render thread. A test command's kind of check, with an optional ":<least share in percent>". */
-	bool AskVerify(const std::string& a_arg, std::string& a_error);
-	bool VerifyAnswered();
+	/** @brief Render thread. The run a_frame's depth commit made, or nothing. */
+	LastRun NewestRun(std::uint32_t a_frame);
 }

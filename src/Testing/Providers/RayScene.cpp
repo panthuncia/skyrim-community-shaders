@@ -3,7 +3,6 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
-#	include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
 #	include "Features/DrawcallLimitFix/Features/RayScene/RayVerify.h"
 #	include "Testing/Testing.h"
 
