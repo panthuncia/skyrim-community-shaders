@@ -5,7 +5,6 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
@@ -32,7 +31,6 @@ namespace DCLF::Features::FirstPerson
 
 	void ColourDrawPoint()
 	{
-		RenderThreadBudget::Hook budget(RenderThreadBudget::Site::AfterOpaque);
 		ExecuteColour();
 	}
 
@@ -46,7 +44,6 @@ namespace DCLF::Features::FirstPerson
 
 	void DepthDrawPoint(bool a_controlDriven)
 	{
-		RenderThreadBudget::Hook budget(RenderThreadBudget::Site::ZPrepass);
 		TakeDepthRange(a_controlDriven);
 	}
 

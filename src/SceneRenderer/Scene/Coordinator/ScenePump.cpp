@@ -6,7 +6,6 @@
 
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Observe/ReportEvents.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/IndirectDraws.h"

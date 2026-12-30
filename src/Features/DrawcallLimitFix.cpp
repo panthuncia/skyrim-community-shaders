@@ -41,7 +41,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Views.h"
@@ -123,14 +122,12 @@ namespace
 
 	void BeginSceneFrame()
 	{
-		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::SceneFrame);
 		WatchScenePump();
 		SceneRenderer::FrameDriver::Get().SceneFrameStart();
 	}
 
 	void BeginRenderHalf()
 	{
-		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::SceneFrame);
 		WatchScenePump();
 		SceneRenderer::FrameDriver::Get().SceneRenderStart();
 	}
@@ -139,7 +136,6 @@ namespace
 	// end of the pass will include DCLF's objects.
 	void DepthPassDrawn()
 	{
-		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::ZPrepass);
 		SceneRenderer::FrameDriver::Get().DepthCommitted();
 	}
 
@@ -376,11 +372,7 @@ void DrawcallLimitFix::Reset()
 {
 	DCLF::Diagnostics::TelemetryFrame();
 	// At every Present, menus included: the coordinator's queues hold references to attached subtrees and must not grow while no world is drawn.
-	{
-		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Present);
-		SceneRenderer::FrameDriver::Get().EndFrame();
-	}
-	SceneRenderer::RenderThreadBudget::Get().EndFrame();
+	SceneRenderer::FrameDriver::Get().EndFrame();
 }
 
 Feature::BootToggleLock DrawcallLimitFix::GetBootToggleLock() const
@@ -416,7 +408,6 @@ std::int64_t DrawcallLimitFix::Hooks::Main_Draw_Early::thunk(void*)
 
 void DrawcallLimitFix::BeforeShadowMaps()
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::BeforeShadowMaps);
 	// Before anything reads the shadow view list.
 	DCLF::Features::Shadows::Native::AdoptShadowViews();
 	SceneRenderer::FrameDriver::Get().BeforeShadowMaps();
@@ -424,19 +415,16 @@ void DrawcallLimitFix::BeforeShadowMaps()
 
 void DrawcallLimitFix::AfterShadowMaps()
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::AfterShadowMaps);
 	SceneRenderer::FrameDriver::Get().AfterShadowMaps();
 }
 
 void DrawcallLimitFix::EarlyPrepass()
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::EarlyPrepass);
 	SceneRenderer::FrameDriver::Get().EarlyPrepass();
 }
 
 bool DrawcallLimitFix::OcclusionReady(OcclusionMap a_map)
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Occlusion);
 	static_assert(kSkyOcclusion == static_cast<std::uint32_t>(SceneRenderer::Api::OcclusionMap::Sky) &&
 				  kPrecipitationOcclusion == static_cast<std::uint32_t>(SceneRenderer::Api::OcclusionMap::Precipitation));
 	return SceneRenderer::FrameDriver::Get().OcclusionReady(a_map);
@@ -444,13 +432,11 @@ bool DrawcallLimitFix::OcclusionReady(OcclusionMap a_map)
 
 bool DrawcallLimitFix::OcclusionDrawn(OcclusionMap a_map)
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Occlusion);
 	return SceneRenderer::FrameDriver::Get().OcclusionDrawn(a_map);
 }
 
 void DrawcallLimitFix::OcclusionView(OcclusionMap a_map)
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Occlusion);
 	const auto& map = SceneRenderer::Extensions::OcclusionMapOf(a_map);
 	if (!map.camera)
 		return;
@@ -490,7 +476,6 @@ void DrawcallLimitFix::Hooks::Main_Precipitation_RenderOcclusion::thunk()
 
 void DrawcallLimitFix::Prepass()
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Prepass);
 	SceneRenderer::FrameDriver::Get().Prepass();
 }
 
@@ -546,13 +531,11 @@ void DrawcallLimitFix::Hooks::Install()
 
 void DrawcallLimitFix::BeforeOpaquePass()
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::BeforeOpaque);
 	SceneRenderer::FrameDriver::Get().BeforeOpaquePass();
 }
 
 void DrawcallLimitFix::AfterOpaquePass()
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::AfterOpaque);
 	SceneRenderer::FrameDriver::Get().AfterOpaquePass();
 }
 

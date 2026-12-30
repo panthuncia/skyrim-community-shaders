@@ -14,7 +14,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
@@ -443,7 +442,6 @@ namespace SceneRenderer::Scene
 	void FrameView::ServeFrameRequests()
 	{
 		DCLF_ZONE("CS.DCLF.FrameRequests");
-		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::SceneCaptures);
 		{
 			const StallProbe::SlowScope slow("dclf: switch catch-ups", nullptr, 1000);
 			std::vector<std::shared_ptr<SwitchCatchUp>> requests;

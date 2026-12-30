@@ -158,7 +158,6 @@ namespace SceneRenderer::Draws
 
 	Capture CaptureTargets()
 	{
-		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::Capture);
 		Capture capture;
 		// Never from what is bound.
 		if (RenderGraph::Engine::Native::WorldPass::InRenderWorld()) {

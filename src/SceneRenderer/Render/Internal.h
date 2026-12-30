@@ -7,7 +7,6 @@
 // clang-format off
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Epochs/Segments.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "Snapshot/CopyGroup.h"
 #include "SceneRenderer/Observe/ReleaseGuard.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"

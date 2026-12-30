@@ -4,7 +4,6 @@
 #include "Snapshot/EngineReads.h"
 
 #include "RenderGraph/Frame/Variables.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"

@@ -98,6 +98,8 @@ namespace SceneRenderer
 			} timing;
 		};
 		Counters& ReportCounters() { return counters; }
+		/** @brief Render thread: the time in DCLF's frame points from the last Present but one to the last, in microseconds. */
+		double LastFrameUs() const { return lastFrameUs; }
 
 		struct OcclusionFrames
 		{
@@ -183,6 +185,20 @@ namespace SceneRenderer
 		void AfterOpaquePass();
 
 	private:
+		/** @brief Adds a frame point's time to the frame's total. No point runs inside another. */
+		class TimedPoint
+		{
+		public:
+			explicit TimedPoint(double& a_totalUs) :
+				totalUs(a_totalUs) {}
+			~TimedPoint() { totalUs += 1000.0 * MillisecondsSince(start); }
+			TimedPoint(const TimedPoint&) = delete;
+			TimedPoint& operator=(const TimedPoint&) = delete;
+
+		private:
+			double& totalUs;
+			std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+		};
 		/** @brief Which scene a ticket's game half installs. */
 		enum class TicketScene : std::uint8_t
 		{
@@ -202,6 +218,7 @@ namespace SceneRenderer
 		void RunViewWork(Api::ViewPoint a_point);
 
 		Counters counters;
+		double frameUs = 0.0, lastFrameUs = 0.0;
 		OcclusionFrames occlusionFrames;    // lacking is read at the take
 		std::uint32_t occlusionAsked = 0;   // the maps OcclusionReady was asked for, this frame
 		std::uint32_t occlusionWanted = 0;  // until AfterShadowMaps

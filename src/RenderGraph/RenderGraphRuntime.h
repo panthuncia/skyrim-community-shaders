@@ -145,16 +145,6 @@ public:
 	/** @brief Owner thread. Before the first present, builds every requested graph now; later it is a build point. */
 	bool BuildSetupGraphs(std::string_view a_caller);
 
-	/** @brief The render thread's ExecuteEpoch time since startup. */
-	struct EpochCpuTotals
-	{
-		double inputsUs = 0.0;    // the feature's a_beforePrepare
-		double submitUs = 0.0;    // the ticket, any wait for it, and the queue submission
-		double overheadUs = 0.0;  // the rest
-		std::uint64_t epochs = 0;
-	};
-	const EpochCpuTotals& RenderThreadEpochTotals() const { return epochTotals; }
-
 	/** @brief Render thread, before the present. Serves shader hot reload and frees finished releases. */
 	void ServiceFrameEnd();
 	/** @brief In Renderer::Begin's detour, before Frame::Driver::OnBegin: moves the frame clock on. Any thread that begins a frame. */
@@ -253,7 +243,6 @@ private:
 
 	std::unique_ptr<Impl> impl;
 	EpochHooks epochHooks;
-	EpochCpuTotals epochTotals;
 	std::uint64_t pipelineGenerationPublished = 0;  // the newest generation the registry's Service published
 	std::uint64_t pipelineGenerationRaised = 0;     // the last ShaderGeneration written
 	double reloadProgressLoggedAt = 0.0;            // the running reload's age then
