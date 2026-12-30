@@ -208,9 +208,7 @@ namespace SceneRenderer
 			if (next.tables != prior.tables || next.lookups != prior.lookups || next.catalog != prior.catalog || next.claims != prior.claims)
 				return false;
 			if (next.tablesGeneration != prior.tablesGeneration || next.togglesGeneration != prior.togglesGeneration || next.lackingCount != prior.lackingCount ||
-				next.TransientWaiting() != prior.TransientWaiting() || next.built != prior.built || next.mapHidesWorld != prior.mapHidesWorld ||
-				next.revision.pipelines != prior.revision.pipelines ||
-				next.revision.shadowSlotKeys != prior.revision.shadowSlotKeys || next.revision.shadowKeys != prior.revision.shadowKeys)
+				next.TransientWaiting() != prior.TransientWaiting() || next.built != prior.built || next.mapHidesWorld != prior.mapHidesWorld)
 				return false;
 			const auto& c = a_work.context;
 			if (c.valid != a_posted.valid || c.shadow != a_posted.shadow || c.build != a_posted.build || c.target.get() != a_posted.target ||

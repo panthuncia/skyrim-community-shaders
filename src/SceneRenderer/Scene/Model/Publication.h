@@ -27,13 +27,6 @@ namespace SceneRenderer
 	struct PipelineCatalog;
 	struct EntrySpace;
 
-	/** @brief What a scene revision sizes by besides its publication's own parts. */
-	struct RevisionRequest
-	{
-		std::uint32_t pipelines = 0;
-		std::size_t shadowSlotKeys = 0, shadowKeys = 0;
-	};
-
 	/**
 	 * @brief The newest tables and lookups for a reader off the frame's path, such as texture streaming, which so holds no retirement node.
 	 * Their last releases are safe on any thread.
@@ -130,7 +123,6 @@ namespace SceneRenderer
 		std::shared_ptr<const Lookups> lookups;
 		std::shared_ptr<const PipelineCatalog> catalog;
 		std::shared_ptr<const EntrySpace> entryCandidates;
-		RevisionRequest revision;
 		// For the event-to-adoption latency: the oldest event this is the first publication of, 0 for none.
 		std::uint64_t eventNs = 0;
 		std::uint32_t eventFrame = 0;

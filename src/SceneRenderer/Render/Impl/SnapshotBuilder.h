@@ -259,7 +259,6 @@ namespace SceneRenderer
 				std::uint64_t tables = 0;
 				std::weak_ptr<const PipelineCatalog> catalog;
 				std::uint32_t tablesGeneration = 0;
-				RevisionRequest request;
 				std::uint64_t inputs = 0;      // RevisionInputs::generation
 				ToggleSet toggles{};           // the publication's
 				std::uint64_t lookups = 0;     // RevisionMake::lookupsWitness
@@ -275,7 +274,6 @@ namespace SceneRenderer
 				kMovedTables,
 				kMovedCatalog,
 				kMovedGeneration,
-				kMovedRequest,
 				kMovedInputs,
 				kMovedLookups,
 				kMovedShadowRows,
@@ -283,7 +281,7 @@ namespace SceneRenderer
 				kMovedShrink,  // a shrink due or settled (SceneBufferSet::ShrinkPending, MainLayoutWindows::Due)
 				kMovedParts
 			};
-			static constexpr std::array<const char*, kMovedParts> kMovedNames{ "tables", "catalog", "tables generation", "request", "inputs", "lookups", "shadow rows",
+			static constexpr std::array<const char*, kMovedParts> kMovedNames{ "tables", "catalog", "tables generation", "inputs", "lookups", "shadow rows",
 				"volatiles", "shrink" };
 			std::uint64_t ranUnkept = 0;
 			std::array<std::uint64_t, kMovedParts> movedBy{};

@@ -864,12 +864,6 @@ namespace SceneRenderer::Scene
 		LatestScene().Publish(std::make_shared<const PublishedScene>(PublishedScene{ publication->tables, publication->lookups }));
 		publication->catalog = publishedCatalog;
 		publication->entryCandidates = entryCandidates;
-		auto& revision = publication->revision;
-		revision.pipelines = static_cast<std::uint32_t>(tables.pipelines.size());
-		revision.shadowSlotKeys = lookups.shadowSlotKeys.size();
-		revision.shadowKeys = tables.shadowKeysUsed.size();
-		for (const auto& used : tables.occlusionKeysUsed)
-			revision.shadowKeys += used.size();
 		publication->eventNs = std::exchange(unpublishedNs, 0);
 		publication->eventFrame = std::exchange(unpublishedFrame, 0u);
 		if (publication->eventNs) {

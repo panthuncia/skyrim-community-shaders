@@ -292,7 +292,7 @@ namespace SceneRenderer
 		std::string RevisionReport();
 		using FamilyPipelinesSet = std::array<const FamilyPipelines*, Extensions::kDrawFamilies>;
 		/** @brief The key of the make's shapes. */
-		ShapesKey RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make, std::size_t a_pipelines) const;
+		ShapesKey RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make) const;
 		/** @brief Parity runs only. Makes kept shapes again to compare, and names the first field that differs. */
 		void AuditKeptShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout);
 		void MixMainShapesKey(const RevisionMake& a_make, ShapesKeyMixer& a_mixer) const;
