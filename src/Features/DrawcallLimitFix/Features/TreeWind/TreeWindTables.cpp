@@ -1,4 +1,4 @@
-// Tree slots for residents that draw under a tree node, with their owned nodes and seed requests, and the members whose wind TreeWindCS writes.
+// Tree slots for residents that draw under a tree node, with their owned nodes and seed requests.
 
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
@@ -8,10 +8,9 @@
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
-#include <algorithm>
-#include <atomic>
-#include <cstring>
-#include <type_traits>
+#include <memory>
+#include <utility>
+#include <vector>
 
 namespace DCLF::Features::TreeWind
 {
@@ -20,41 +19,8 @@ namespace DCLF::Features::TreeWind
 		Api::TableFamilyId treeFamily;          // install
 		Api::CoordinatorComponentId component;  // install
 
-		// Stored by the scene lane at each recount that touched trees, for the report.
-		std::atomic<std::uint32_t> countedTrees{ 0 }, countedMembers{ 0 }, countedNodeless{ 0 };
-
-		/** @brief Each listed at most once: swap-removed, the first kept. */
-		struct TreeMembers
-		{
-			std::vector<std::uint32_t> list;
-			std::vector<std::uint32_t> position;
-			void Add(std::uint32_t a_slot)
-			{
-				if (position.size() <= a_slot)
-					position.resize(std::size_t(a_slot) + 1, ~0u);
-				position[a_slot] = static_cast<std::uint32_t>(list.size());
-				list.push_back(a_slot);
-			}
-			void Remove(std::uint32_t a_slot)
-			{
-				const std::uint32_t at = position[a_slot];
-				const std::uint32_t moved = list.back();
-				list[at] = moved;
-				position[moved] = at;
-				list.pop_back();
-				position[a_slot] = ~0u;
-			}
-			bool Has(std::uint32_t a_slot) const { return a_slot < position.size() && position[a_slot] < list.size() && list[position[a_slot]] == a_slot; }
-			void Clear()
-			{
-				list.clear();
-				position.clear();
-			}
-		};
-
 		struct TreeComponent
 		{
-			TreeMembers members;
 			// By tree slot, owned while listed. A published version that names one keeps it through the retirement chain.
 			std::vector<RE::NiPointer<RE::NiAVObject>> owners;
 		};
@@ -74,7 +40,6 @@ namespace DCLF::Features::TreeWind
 			trees.treeFree.clear();
 			trees.treeNode.clear();
 			trees.treeIndex.clear();
-			trees.treeObjects.clear();
 			++trees.treesContentEpoch;
 		}
 
@@ -109,8 +74,6 @@ namespace DCLF::Features::TreeWind
 					a_context.HandBack(std::move(owners[current]));
 				tables.Retire(LiveTables::kRetiredFamilyRow, current, treeFamily.index);
 			}
-			if (current != kNoTree)
-				a_context.NoteTouched(a_slot);
 			current = kNoTree;
 		}
 
@@ -150,7 +113,6 @@ namespace DCLF::Features::TreeWind
 			UnlistTree(a_context, a_slot);
 			if (!node) {
 				current = wanted;
-				a_context.NoteTouched(a_slot);
 				return;
 			}
 			auto [it, inserted] = trees.treeIndex.try_emplace(node, 0u);
@@ -180,56 +142,6 @@ namespace DCLF::Features::TreeWind
 			}
 			++trees.treeRefs[it->second];
 			current = it->second;
-			a_context.NoteTouched(a_slot);
-		}
-
-		/** @brief Also the members TreeWindCS writes the wind of. */
-		void Recount(const Api::CoordinatorComponentContext& a_context, const Api::ResidentRecount& a_recount)
-		{
-			auto& tables = a_context.tables;
-			auto& members = a_context.State<TreeComponent>().members;
-			bool treesTouched = false;
-			const auto counted = [&](std::uint32_t a_slot) { return a_context.Counted(a_slot) && (tables.objects[a_slot].flags & kObjectTreeAnim); };
-			if (a_recount.rebuild) {
-				members.Clear();
-				for (const std::uint32_t slot : a_recount.residents)
-					if (counted(slot))
-						members.Add(slot);
-				treesTouched = true;
-			} else {
-				for (const std::uint32_t slot : a_recount.touched)
-					if (members.Has(slot)) {
-						members.Remove(slot);
-						treesTouched = true;
-					}
-				for (const std::uint32_t slot : a_recount.touched)
-					if (counted(slot)) {
-						members.Add(slot);
-						treesTouched = true;
-					}
-			}
-			if (!treesTouched)
-				return;
-			auto& family = tables.families.Mutable(treeFamily);
-			auto& trees = *static_cast<TreeTables*>(family.columns.get());
-			std::vector<std::uint32_t> slots = members.list;
-			std::sort(slots.begin(), slots.end());
-			std::vector<TreeObject> treeObjects;
-			treeObjects.reserve(slots.size());
-			std::uint32_t nodeless = 0;
-			for (const std::uint32_t slot : slots)
-				if (slot < family.objectRow.size() && family.objectRow[slot] != kNoTree) {
-					treeObjects.push_back({ slot, family.objectRow[slot] });
-					nodeless += family.objectRow[slot] == kNodelessTree ? 1u : 0u;
-				}
-			countedTrees.store(static_cast<std::uint32_t>(trees.treeIndex.size()), std::memory_order_relaxed);
-			countedMembers.store(static_cast<std::uint32_t>(treeObjects.size()) - nodeless, std::memory_order_relaxed);
-			countedNodeless.store(nodeless, std::memory_order_relaxed);
-			if (treeObjects.size() != trees.treeObjects.size() ||
-				std::memcmp(treeObjects.data(), trees.treeObjects.data(), treeObjects.size() * sizeof(TreeObject)) != 0) {
-				trees.treeObjects = std::move(treeObjects);
-				family.NoteWrite();
-			}
 		}
 
 		void Reset(const Api::CoordinatorComponentContext& a_context)
@@ -250,11 +162,6 @@ namespace DCLF::Features::TreeWind
 		return trees ? *trees : kNone;
 	}
 
-	TableCounts LastTableCounts()
-	{
-		return { countedTrees.load(std::memory_order_relaxed), countedMembers.load(std::memory_order_relaxed), countedNodeless.load(std::memory_order_relaxed) };
-	}
-
 	Api::CoordinatorComponentId ComponentId()
 	{
 		return component;
@@ -266,7 +173,7 @@ namespace DCLF::Features::TreeWind
 		component = a_context.RegisterCoordinatorComponent(
 			{ .name = "tree-wind",
 				.make = &MakeComponent,
-				.residency = { .resident = &ListTree, .left = &UnlistTree, .recount = &Recount },
+				.residency = { .resident = &ListTree, .left = &UnlistTree },
 				.retirement = { .reset = &Reset } });
 	}
 }

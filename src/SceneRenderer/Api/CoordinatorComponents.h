@@ -19,7 +19,6 @@ namespace SceneRenderer
 namespace SceneRenderer::Api
 {
 	class CoordinatorComponentContext;
-	class ResidentRecount;
 	class AccumulatedPatch;
 	class SlotRewrite;
 	class WalkScheduling;
@@ -93,12 +92,11 @@ namespace SceneRenderer::Api
 			void (*released)(const CoordinatorComponentContext& a_context, std::uint32_t a_slot) = nullptr;
 		};
 
-		/** @brief Follows a slot's residency. resident may repeat. recount covers the slots the coordinator just recounted. */
+		/** @brief Follows a slot's residency. resident may repeat. */
 		struct Residency
 		{
 			void (*resident)(const CoordinatorComponentContext& a_context, std::uint32_t a_slot) = nullptr;
 			void (*left)(const CoordinatorComponentContext& a_context, std::uint32_t a_slot) = nullptr;
-			void (*recount)(const CoordinatorComponentContext& a_context, const ResidentRecount& a_recount) = nullptr;
 		};
 
 		/** @brief patched runs after a slot's accumulated half is written. joinsDone brings derived state up to date and writes the live tables. */

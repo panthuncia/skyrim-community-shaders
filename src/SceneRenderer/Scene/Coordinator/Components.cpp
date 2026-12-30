@@ -27,11 +27,6 @@ namespace SceneRenderer::Api
 		return coordinator.HeldFadeNode(a_slot, a_node);
 	}
 
-	void CoordinatorComponentContext::NoteTouched(std::uint32_t a_slot) const
-	{
-		coordinator.NoteResidentTouched(a_slot);
-	}
-
 	void CoordinatorComponentContext::HandBack(RE::NiPointer<RE::NiAVObject>&& a_reference) const
 	{
 		coordinator.HandBack(std::move(a_reference));
@@ -84,12 +79,6 @@ namespace SceneRenderer::Api
 	{
 		// DeltasPending counts them, so the next pass publishes.
 		GrownTo(coordinator.componentDeltaRequests, component).push_back(std::move(a_delta));
-	}
-
-	bool CoordinatorComponentContext::Counted(std::uint32_t a_slot) const
-	{
-		const auto& counted = coordinator.residentCounted;
-		return a_slot < counted.size() && counted[a_slot].pipeline != Scene::CoordinatorResidents::ResidentCounted::kNone;
 	}
 
 	const SceneMirror& CoordinatorComponentContext::Mirror() const
@@ -309,12 +298,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::ComponentsSwitched(const void* a_switch)
 	{
 		ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::switched, a_switch);
-	}
-
-	void Coordinator::ComponentsRecount(bool a_rebuild, std::span<const std::uint32_t> a_touched)
-	{
-		const Api::ResidentRecount recount{ a_rebuild, a_touched, residents };
-		ForEachComponent(&ComponentEntry::residency, &Api::CoordinatorComponent::Residency::recount, recount);
 	}
 
 	void Coordinator::ComponentsReset()

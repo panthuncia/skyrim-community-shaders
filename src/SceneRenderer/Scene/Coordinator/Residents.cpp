@@ -209,7 +209,6 @@ namespace SceneRenderer::Scene
 				}
 			for (const auto& [geometry, hold] : hiddenHolds)
 				pipelinesTouched.push_back(hold.slot);
-			ComponentsRecount(true, {});
 			residentMaintenanceDirty = false;
 		} else {
 			// Take all old keys out first, since a fade root can be freed and listed again for another node within the frame.
@@ -222,7 +221,6 @@ namespace SceneRenderer::Scene
 			for (const std::uint32_t slot : residentsTouched)
 				if (slot < counted.size())
 					count(slot);
-			ComponentsRecount(false, residentsTouched);
 		}
 		residentsTouched.clear();
 		pipelinesTouched.insert(pipelinesTouched.end(), joinMarkedPipelines.begin(), joinMarkedPipelines.end());

@@ -53,10 +53,6 @@ namespace DCLF::Features::TreeWind
 	static_assert(sizeof(TreeStatic) == 48);
 
 	// kNodelessTree means the engine's defaults, for a member whose property names no listed tree node.
-	struct TreeObject
-	{
-		std::uint32_t object, tree;
-	};
 	inline constexpr std::uint32_t kNoTree = ~0u;
 	inline constexpr std::uint32_t kNodelessTree = ~0u - 1;
 	// Carried in DCLFWindTimers.zw: the tree slot, then its generation.
