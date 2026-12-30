@@ -102,7 +102,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::CheckObjectSlots()
 	{
-		stats.slotViolations = 0;
 		for (std::size_t o = 0; o < tables.objects.size(); ++o) {
 			auto& object = tables.objects[o];
 			if (object.flags & kObjectNoBindings)
@@ -118,7 +117,7 @@ namespace SceneRenderer::Scene
 				what = "material slot not a member's";
 			if (!what)
 				continue;
-			++stats.slotViolations;
+			++defects.slotViolations;
 			{
 				// A dangling slot is a defect: fatal in development builds. Release counts it and repairs the record below.
 				const auto* geometry = tables.objectGeometry[o];

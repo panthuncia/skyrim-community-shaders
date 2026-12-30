@@ -23,9 +23,6 @@ namespace SceneRenderer::Scene
 			std::uint64_t round = 0;             // SceneTracker::HeldDetachRounds after the engine was read
 		};
 		std::vector<ValidationSuspect> validationSuspects;
-		std::uint64_t subtreesUnmirrored = 0;       // a category walk's subtrees with a record missing (Miss::Unmirrored)
-		std::uint64_t geometriesUnmirrored = 0;     // tracked geometries without a mirror record
-		std::uint64_t categoryChildrenMissing = 0;  // new category nodes without a mirror record
 		/** @brief Prepares run on any thread, since the mirror and batchPins are frozen while they do. The merge runs in event order. */
 		struct HeldKeys
 		{

@@ -8,7 +8,6 @@
 #include <array>
 #include <cstdint>
 #include <memory>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -273,23 +272,6 @@ namespace SceneRenderer
 		Needed<Lookups::Key> lookups;
 		Needed<const void*> catalog;
 		bool operator==(const PublishKey&) const = default;
-
-		static constexpr std::array kNames{ "tables generation", "change log", "geometry log", "material log", "extras log", "version counter", "constants stamp",
-			"family stamps", "objects", "geometries", "pipelines", "materials", "entry candidates", "commit toggles", "stream rows", "lookups", "catalog" };
-		/** @brief In kNames' order. */
-		std::array<bool, kNames.size()> Moved(const PublishKey& a_before) const
-		{
-			// Names every member, so a new one doesn't compile until it is here and in kNames.
-			const auto members = [](const PublishKey& a_key) {
-				const auto& [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16] = a_key;
-				return std::tie(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16);
-			};
-			const auto now = members(*this), before = members(a_before);
-			static_assert(std::tuple_size_v<decltype(members(a_before))> == kNames.size());
-			return [&]<std::size_t... I>(std::index_sequence<I...>) {
-				return std::array<bool, sizeof...(I)>{ !(std::get<I>(now) == std::get<I>(before))... };
-			}(std::make_index_sequence<kNames.size()>{});
-		}
 	};
 	namespace Scene
 	{

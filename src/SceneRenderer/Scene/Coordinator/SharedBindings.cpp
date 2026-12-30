@@ -323,7 +323,7 @@ namespace SceneRenderer::Scene
 		DCLF::GpuTextures::Binding binding{ Lookups::kNone, {} };
 		if (wanted && view) {
 			if (view != a_frameMask)
-				++sb.stats.masksUnheld;
+				++defects.masksUnheld;
 			binding = SharedViewBinding(view, kMaskSourceTag, SharedBindings::kMask);
 		} else if (wanted) {
 			// A technique that binds the mask while the target has no view reads the null descriptor.

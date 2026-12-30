@@ -24,10 +24,11 @@ namespace DCLF::Diagnostics
 		static std::string CaptureLines();
 
 	private:
-		static std::string FanoutLine(Scene::Coordinator& s);
-		static std::string PlacementLine(Scene::Coordinator& s);
-		static std::string MirrorLines(SceneMirror& m);
-		static std::string MirrorReadLines(Scene::Coordinator& s);
-		static std::string SceneLines(Scene::Coordinator& s);
+		/** @brief How many slots wait for each reason, and the first of them. */
+		static std::string WaitingText(const Scene::Coordinator& s);
+		/** @brief What holds the oldest replaced versions, which keep all that was retired after them. */
+		static std::string HeldVersionsLine(const Scene::Coordinator& s);
+		/** @brief A marked line for each count that should be 0. Resets them. */
+		static std::string DefectLines(Scene::Coordinator& s);
 	};
 }

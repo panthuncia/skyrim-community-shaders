@@ -475,13 +475,6 @@ namespace SceneRenderer::SceneCapture
 	/** @brief a_child in its slot of a_parent's list, and the fields that follow from the list. */
 	Update CaptureChildEdit(const RE::NiNode& a_parent, const RE::NiAVObject& a_child, std::uint64_t a_sequence);
 
-	struct Counters
-	{
-		std::uint64_t attaches = 0, records = 0, ns = 0, mainThread = 0, mainThreadNs = 0, outOfWorld = 0;
-		// Pinning captures of a material that was freed (vtable outside every module) or had a count of zero.
-		std::uint64_t materialsFreed = 0, materialsUncounted = 0;
-	};
-	Counters TakeCounters();
-	void NoteCapture(std::uint64_t a_records, std::uint64_t a_ns);
-	void SetMainThread(std::uint32_t a_thread);
+	/** @brief Pinning captures since the last call that met a freed material, whose vtable lies outside every module. */
+	std::uint64_t TakeMaterialsFreed();
 }

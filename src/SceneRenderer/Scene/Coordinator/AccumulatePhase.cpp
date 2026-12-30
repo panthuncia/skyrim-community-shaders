@@ -519,7 +519,7 @@ namespace SceneRenderer::Scene
 					++residentStats.materialWaits;
 					return Placement::Waits("an input of its material");
 				}
-				++ms.uncovered;
+				++defects.materialsUncovered;
 				auto& waiting = materialUncoveredJoins[material];
 				if (std::find(waiting.begin(), waiting.end(), objectId) == waiting.end())
 					waiting.push_back(objectId);
@@ -604,7 +604,7 @@ namespace SceneRenderer::Scene
 		              (patch.projectedUV ? kObjectProjectedUV : 0u) | (patch.landBlend ? kObjectLandBlend : 0u) |
 		              ((PhasesIn(tables, objectId) & kSetMain) ? kObjectMember : 0u);
 		if (PhasesIn(tables, objectId) & kSetMain)
-			++setStats.patchedMember;
+			++defects.patchedMembers;
 		patch.fadeDistance = accumulated->fadeDistance;
 		patch.featureBits = a_binding.featureBits;
 		if (a_frame.ancestorValueOn) {

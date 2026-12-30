@@ -45,14 +45,10 @@ namespace SceneRenderer::Scene
 		{
 			std::uint64_t pins = 0, pinned = 0, refused = 0;
 			std::uint64_t recordPins = 0;
-			std::uint64_t properties = 0, propertiesRefused = 0;  // held anew, and refused without a pin
+			std::uint64_t properties = 0;
 			std::uint64_t fadeNodes = 0, fadeNodesRefused = 0;    // the same
 			std::uint64_t fadeNodesFromRoots = 0;
-			std::uint64_t fadeNodesOffChain = 0, fadeNodesMissing = 0;  // without either: off its mirror chain, and on it (a pin is missing)
-			std::uint32_t fadeNodeNamed = 0;
-			std::string fadeNodeFirst;
 			std::uint64_t fadeRootsUnowned = 0;  // left unlisted without their entry's reference
-			std::string firstPropertyRefused;
 		} referenceStats;
 		struct LeafStats
 		{

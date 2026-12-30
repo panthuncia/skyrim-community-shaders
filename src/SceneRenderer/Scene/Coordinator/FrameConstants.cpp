@@ -199,7 +199,7 @@ namespace SceneRenderer::Scene
 				continue;
 			}
 			if (result.outcome == Outcome::Uncovered) {
-				++r.uncovered;
+				++defects.materialsUncovered;
 				continue;
 			}
 			NoteMaterialRecord(item.slot, *item.snapshot);

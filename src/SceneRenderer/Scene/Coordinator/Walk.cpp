@@ -1484,9 +1484,6 @@ namespace SceneRenderer::Scene
 		perFrameWalked = full || perFrameFrame != sceneFrame;
 		if (perFrameWalked) {
 			perFrameFrame = sceneFrame;
-			++pumpStats.perFrameWalks;
-		} else {
-			++pumpStats.eventWalks;
 		}
 		// The light path takes only the actors an event names.
 		std::array<std::vector<std::uint32_t>, Extensions::kPublishedEntryClasses> keptMembers;

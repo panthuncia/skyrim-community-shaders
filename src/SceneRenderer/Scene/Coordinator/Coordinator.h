@@ -73,6 +73,7 @@ namespace SceneRenderer
 }
 
 // clang-format off
+#include "SceneRenderer/Scene/Coordinator/State/Defects.h"
 #include "SceneRenderer/Scene/Coordinator/State/DependentIndex.h"
 #include "SceneRenderer/Scene/Coordinator/State/Tracked.h"
 #include "SceneRenderer/Scene/Coordinator/State/Mirror.h"
@@ -113,6 +114,7 @@ namespace SceneRenderer
 	 * The private bases hold its state, one per header in State/. Their functions are declared here.
 	 */
 	class Scene::Coordinator :
+	    private CoordinatorDefects,
 	    private CoordinatorTracked,
 	    private CoordinatorMirror,
 	    private CoordinatorDependents,
@@ -153,7 +155,6 @@ namespace SceneRenderer
 			std::uint64_t attachedEvents = 0;
 			std::uint64_t detachedEvents = 0;
 			std::uint64_t detachMoves = 0;  // attached again in the same batch, so kept
-			std::uint64_t validationDrops = 0;
 			std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> ineligible{};
 			std::array<std::uint32_t, 16> notTriShapeByType{};
 			// Screen-door fade bindings, summed until TakeFadingDrawn.
@@ -169,7 +170,6 @@ namespace SceneRenderer
 			std::uint32_t geometriesRelocated = 0;
 			// Ineligible::UnstableBuffer objects by UnstableCause.
 			std::array<std::uint32_t, 3> unstableCauses{};
-			std::uint32_t slotViolations = 0;  // must be 0
 			std::uint32_t shadowCasters = 0;
 			std::array<std::uint32_t, 16> shadowRejects{};  // by ShadowReject
 			std::uint32_t geometriesAlive = 0, pipelinesAlive = 0, materialsAlive = 0;
@@ -257,46 +257,6 @@ namespace SceneRenderer
 			std::uint64_t techniquesEvaluated = 0, techniquesWritten = 0, techniqueInputsMoved = 0;
 		};
 		ConstantsPostStats TakeConstantsPostStats() { return std::exchange(constantsPostStats, ConstantsPostStats{}); }
-		struct TablesPublication
-		{
-			std::uint64_t published = 0, reused = 0, made = 0;
-			double ms = 0.0, maxMs = 0.0;
-			std::uint64_t materialsReplayed = 0, materialSlots = 0;
-			double restMs = 0.0;
-			std::uint64_t objectsReplayed = 0, objectSlots = 0, wholeCopies = 0;
-			std::uint64_t geometriesReplayed = 0, geometrySlots = 0, geometryWholeCopies = 0;
-			std::array<std::uint64_t, Extensions::kTableFamilySlots> familiesKept{};
-			std::size_t pool = 0;
-			std::uint64_t trimmed = 0;  // pooled tables freed past the two kept
-			std::uint64_t lookupsCopied = 0, lookupsShared = 0, lookupsChunks = 0;
-			double lookupsMs = 0.0, lookupsMaxMs = 0.0;
-		};
-		std::string TakeRetirementReport()
-		{
-			const auto s = std::exchange(retirementStats, RetirementStats{});
-			// The oldest held snapshot keeps every later node alive.
-			std::vector<std::tuple<std::uint64_t, long, const void*>> held;
-			for (const auto& pooled : tablesPool)
-				if (pooled.use_count() > 1 && pooled != publishedTables)
-					held.emplace_back(pooled->publishedSequence, pooled.use_count() - 1, pooled.get());
-			std::sort(held.begin(), held.end());
-			std::string heldText;
-			for (std::size_t i = 0; i < held.size() && i < 8; ++i)
-				heldText += fmt::format(" {}:{}", std::get<0>(held[i]), std::get<1>(held[i]));
-			if (!held.empty())
-				heldText += fmt::format(" (oldest at {})", std::get<2>(held.front()));
-			for (std::size_t i = 0; i < held.size() && i < 3; ++i)
-				if (const auto* holds = static_cast<const Tables*>(std::get<2>(held[i]))->holds)
-					heldText += fmt::format("; {} held by: {}", std::get<0>(held[i]), ::Snapshot::VersionHolds::Describe(*holds));
-			return fmt::format(
-				"{} retired, {} recycled in {} batches, {} dropped by a clear; {} object slots retiring; pipeline slots {} of {} alive "
-				"({} top cuts); {} snapshots held past the pool (publication:holders){}, published {}; engine references {} released "
-				"(through publication {}, publication {})",
-				s.retired, s.recycled, s.batches, s.dropped, tables.objectsRetiring, tables.pipelineSlots.AliveCount(), tables.pipelines.size(),
-				s.pipelinesTrimmed, held.size(), heldText, publishedTables ? publishedTables->publishedSequence : 0, std::exchange(referencesReleased, 0),
-				EngineReleases::pushedThrough.load(std::memory_order_relaxed), publicationSequence);
-		}
-		TablesPublication TakeTablesPublication() { return std::exchange(tablesPublication, TablesPublication{ .pool = tablesPool.size() }); }
 		const Stats& GetStats() const { return stats; }
 		static bool RegisterHolders();
 		std::pair<std::uint32_t, std::uint32_t> TakeFadingDrawn()
@@ -319,7 +279,6 @@ namespace SceneRenderer
 
 		/** @brief One scene pass. dclf-architecture.md, "One scene pass", follows an object through it. */
 		void RunSceneWork();
-		std::pair<std::uint64_t, std::string> TakeUndrawnClaims() { return { std::exchange(undrawnClaims, 0), std::exchange(undrawnFirst, {}) }; }
 		enum class LeaveCause : std::uint8_t
 		{
 			NotBuilt,  // the scene isn't built
@@ -336,7 +295,6 @@ namespace SceneRenderer
 			// Out of the set although some phases are ready, since a claim covers the whole object.
 			std::uint64_t partial = 0;
 			std::uint64_t publications = 0;
-			std::uint64_t patchedMember = 0;    // must be 0
 			std::uint64_t leftAfterCommit = 0;  // LeaveSet
 			std::array<std::uint64_t, kSetWaitReasons> waitingBy{};
 			std::array<std::uint64_t, static_cast<std::size_t>(LeaveCause::Count)> leftBy{};
@@ -373,7 +331,6 @@ namespace SceneRenderer
 		struct ShardScope;
 
 		ConstantsPostStats constantsPostStats;
-		TablesPublication tablesPublication;
 		ResidentStats residentStats;
 		SetStats setStats;
 		Stats stats;
@@ -424,7 +381,6 @@ namespace SceneRenderer
 		// Wakes a pass to recycle a returned batch. Out of the world the last holder can go after the lane's last pass.
 		static void RetiredReturned();
 		org::services::RetirementChain<RetiredBatch> retirement{ &RetiredReturned };
-		std::size_t referencesReleased = 0;
 		void ReleaseMaterial(MaterialReference&& a_material)
 		{
 			if (a_material)
@@ -444,11 +400,6 @@ namespace SceneRenderer
 		/** @brief After a_slot's record was stored from a_held, while both are alive. */
 		void PinMaterialViews(std::uint32_t a_slot, const MaterialPort::HeldSnapshot& a_held, const MaterialPort::MaterialFrame& a_frame);
 		void ReleaseMaterialViews(std::uint32_t a_slot);
-		struct RetirementStats
-		{
-			std::uint64_t retired = 0, recycled = 0, dropped = 0, batches = 0;
-			std::uint64_t pipelinesTrimmed = 0;  // recycles that cut the table's top
-		} retirementStats;
 
 		void MirrorSubtree(const void* a_root, Ineligible a_reason, std::vector<std::pair<RE::BSGeometry*, Ineligible>>& a_out, bool& a_unmirrored) const;
 		MirrorReadStats& MirrorReads() const { return mirrorReadSink ? *mirrorReadSink : mirrorReads; }
@@ -596,7 +547,6 @@ namespace SceneRenderer
 		void SyncPlacementSet();
 		/** @brief Whether the entry or a node it moves with moved lately. */
 		bool MoverDue(const Tracked& a_tracked, const RE::BSGeometry* a_geometry) const;
-		void ReportMoverGate();
 		void QueueRoots();
 		PlacementPlan::Item PlanItemOf(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		PlannedKey PlacedKeyOf(RE::BSGeometry* a_geometry, Tracked& a_tracked);
@@ -989,7 +939,8 @@ namespace SceneRenderer
 		}
 		void NoteSetPhases(const RE::BSGeometry* a_geometry) { setPhaseLog.Push(a_geometry); }
 		std::size_t TakeClaimsEntry();
-		void PublishClaims();
+		/** @brief False when the last publication's claims stand. */
+		bool PublishClaims();
 		void RefreshPending();
 		void QueueSet(std::uint32_t a_slot);
 		/**
@@ -1067,9 +1018,8 @@ namespace SceneRenderer
 		bool PublicationNeeded();
 		void NotePublished();
 		/** @brief When false the pass defers. */
-		bool PublicationDue(PublishReason& a_why) const;
+		bool PublicationDue() const;
 		void PublishIfDue();
-		void ReportPublicationPacing();
 		void ScenePass();
 	};
 }

@@ -227,7 +227,7 @@ namespace SceneRenderer::Scene
 			// From its mirror record, written by the attaches that made them. Their references come from the record pins.
 			const auto* record = mirror.Node(node);
 			if (!record) {
-				++categoryChildrenMissing;
+				++defects.categoryChildrenMissing;
 				Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Unmirrored, node);
 				continue;
 			}
@@ -368,9 +368,9 @@ namespace SceneRenderer::Scene
 				NoteResidentTouched(a_slot);
 			auto next = FromPin<RE::BSShaderProperty>(a_pin);
 			if (a_key && !next) {
-				++referenceStats.propertiesRefused;
-				if (referenceStats.firstPropertyRefused.empty())
-					referenceStats.firstPropertyRefused = fmt::format("property {} of geometry {}", a_key, static_cast<const void*>(a_entry.geometry.get()));
+				++defects.propertiesUnpinned;
+				if (defects.firstProperty.empty())
+					defects.firstProperty = fmt::format("property {} of geometry {}", a_key, static_cast<const void*>(a_entry.geometry.get()));
 			} else if (next) {
 				++referenceStats.properties;
 			}
@@ -411,21 +411,18 @@ namespace SceneRenderer::Scene
 		for (const void* at = geometry ? mirror.Parent(geometry) : nullptr; at && !ancestor; at = mirror.Parent(at))
 			ancestor = at == a_node;
 		if (ancestor) {
-			++r.fadeNodesMissing;
+			++defects.fadeNodesUnpinned;
 			Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::FadeNode, a_node);
-		} else {
-			++r.fadeNodesOffChain;
-		}
-		if (r.fadeNodeNamed < 4) {
-			++r.fadeNodeNamed;
-			const auto* leafRecord = geometry ? mirror.Node(geometry) : nullptr;
-			const auto* nodeRecord = mirror.Node(a_node);
-			r.fadeNodeFirst += fmt::format("{}'{}' {}: fade node '{}' {} ({}{}), {} the geometry's mirror chain, wanted at {}, the batch {} pins", r.fadeNodeFirst.empty() ? "" : "; ",
-				leafRecord ? leafRecord->name.c_str() : "", static_cast<const void*>(geometry), nodeRecord ? nodeRecord->name.c_str() : "", a_node,
-				!nodeRecord ? "no record" : (nodeRecord->kind & SceneCapture::kKindTree) ? "a tree node" :
-										(nodeRecord->kind & SceneCapture::kKindFadeNode) ? "a fade node" :
-																						   "another node",
-				nodeRecord && nodeRecord->userData ? ", a reference's" : "", ancestor ? "on" : "off", a_path, batchPins.empty() ? "had no" : fmt::format("had {}", batchPins.size()));
+			if (defects.firstFadeNode.empty()) {
+				const auto* leafRecord = mirror.Node(geometry);
+				const auto* nodeRecord = mirror.Node(a_node);
+				defects.firstFadeNode = fmt::format("'{}' {}: fade node '{}' {} ({}{}), wanted at {}, the batch had {} pins", leafRecord ? leafRecord->name.c_str() : "",
+					static_cast<const void*>(geometry), nodeRecord ? nodeRecord->name.c_str() : "", a_node,
+					!nodeRecord ? "no record" : (nodeRecord->kind & SceneCapture::kKindTree) ? "a tree node" :
+											(nodeRecord->kind & SceneCapture::kKindFadeNode) ? "a fade node" :
+																							   "another node",
+					nodeRecord && nodeRecord->userData ? ", a reference's" : "", a_path, batchPins.size());
+			}
 		}
 		return false;
 	}
@@ -505,7 +502,7 @@ namespace SceneRenderer::Scene
 		entry.categoryNode = a_categoryNode;
 		// Every tracked geometry came through an attach the mirror recorded. One without a record is a hook coverage gap.
 		if (!a_prep.mirrored) {
-			++geometriesUnmirrored;
+			++defects.geometriesUnmirrored;
 			Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Unmirrored, a_geometry);
 		}
 		entry.parentReason = a_parentReason;
@@ -612,7 +609,7 @@ namespace SceneRenderer::Scene
 		if (!a_prep.category) {
 			// The attach that made the missing record had no hook, a coverage gap.
 			if (a_prep.unmirrored && a_prep.source == SubtreeSource::CategoryWalk) {
-				++subtreesUnmirrored;
+				++defects.subtreesUnmirrored;
 				Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Unmirrored, a_prep.root);
 			}
 			return;

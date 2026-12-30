@@ -38,14 +38,6 @@ namespace SceneRenderer::Scene
 					engineChannels[k].drain(sink);
 				}
 		}
-
-		std::size_t ChannelKeyCount(const ChannelKeys& a_keys)
-		{
-			std::size_t count = 0;
-			for (const auto& keys : a_keys)
-				count += keys.size();
-			return count;
-		}
 	}
 
 	struct Coordinator::BatchIndex
@@ -61,9 +53,6 @@ namespace SceneRenderer::Scene
 		// Each queue is drained only to where it stands now, so a pass always ends. The frame's posts were taken before, so every event older
 		// than its capture is in this batch or an earlier one.
 		auto& tracker = SceneTracker::Get();
-		// During a load only the pacing differs, one pass a Present and frame start.
-		if (channels.loadingSeen.load(std::memory_order_acquire))
-			++pumpStats.loading;
 		DCLF::Diagnostics::Notify(DCLF::Diagnostics::EventsCollecting{ *this });
 		auto batch = std::make_shared<EventBatch>();
 		BatchUnwindGuard unwindGuard(batch);
@@ -78,9 +67,7 @@ namespace SceneRenderer::Scene
 			[&] { return tracker.Drain(); });
 		batch->Append(drained);
 		// A detach forces the next category capture, since it can take a category node before the signature sees its cell go.
-		std::uint32_t events = 0;
 		for (const auto* event = drained; event; event = event->next) {
-			++events;
 			if (event->stampNs && (!batch->oldestNs || event->stampNs < batch->oldestNs)) {
 				batch->oldestNs = event->stampNs;
 				batch->oldestFrame = event->stampFrame;
@@ -90,8 +77,6 @@ namespace SceneRenderer::Scene
 			if (event->type == SceneTracker::EventType::Detached && !event->unheldExit)
 				channels.categoryDetachSeen.store(true, std::memory_order_relaxed);
 		}
-		events += static_cast<std::uint32_t>(batch->properties.size() + batch->nodes.size() + ChannelKeyCount(batch->channelKeys));
-		pumpStats.passEvents.push_back(events);
 		return batch;
 	}
 
@@ -1051,7 +1036,7 @@ namespace SceneRenderer::Scene
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::SceneMismatch, ::RenderGraph::Frame::SegmentId::Count,
 				fmt::format("tracked-set check: geometry {} is tracked under a category node it no longer has (a missed detach)", describe(geometry)));
 			EraseTracked(geometry);
-			++stats.validationDrops;
+			++defects.validationDrops;
 		}
 	}
 
