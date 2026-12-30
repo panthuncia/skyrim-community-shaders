@@ -74,13 +74,12 @@ float MediumVisibility(float3 position, out float atmosphereVisibility, out floa
 		}
 	}
 #ifdef TERRAIN_SHADOWS
-	if (VIEW_ATMOSPHERE_PARAMETERS.flags.z & 256u)
-		visibility *= TerrainShadows::GetTerrainShadow(position + FrameBuffer::CameraPosAdjust.xyz, LinearSampler);
+	visibility *= TerrainShadows::GetTerrainShadow(position + FrameBuffer::CameraPosAdjust.xyz, LinearSampler);
 #endif
 	atmosphereVisibility = visibility;
 	float layerShadow = 1.0;
 #ifdef CLOUD_SHADOWS
-	if ((VIEW_ATMOSPHERE_PARAMETERS.flags.z & 512u) && CloudShadows::IntersectCloudDist(position, SharedData::DirLightDirection.xyz) >= 0.0)
+	if (CloudShadows::IntersectCloudDist(position, SharedData::DirLightDirection.xyz) >= 0.0)
 		layerShadow = CloudShadows::GetCloudShadowMult(position, LinearSampler);
 #endif
 	const float volumeShadow = PhysSky::SampleCloudTransmittance(position + FrameBuffer::CameraPosAdjust.xyz, LinearSampler, true).x;

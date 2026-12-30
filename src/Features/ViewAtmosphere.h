@@ -113,14 +113,13 @@ public:
 		bool localLights = false;        // 32
 		bool localShadows = false;       // 64
 		bool engineShadows = false;      // 128
-		bool terrain = false;            // 256
-		bool cloudLayer = false;         // 512
+		bool terrain = false;            // 256, for the history: the shaders ask SharedData
 		bool environment = false;        // 1024
 
 		std::uint32_t Bits() const;
 	};
-	/** @brief The bits whose change resets the history: the directional shadow, terrain and cloud layer. */
-	static constexpr std::uint32_t kShadowInputBits = 1u | 256u | 512u;
+	/** @brief The bits whose change resets the history: the directional shadow and terrain. */
+	static constexpr std::uint32_t kShadowInputBits = 1u | 256u;
 
 	/** @brief With the weight of a continuous history in history.x. flags.z is left zero. */
 	Parameters ParametersFor(const AtlasLayout& a_layout, bool a_useFog) const;
@@ -133,8 +132,6 @@ public:
 	std::uint32_t CompositeState() const;
 	/** @brief Composes the finished medium once after water and before transparency. */
 	void CompositeAfterWater();
-	/** @brief After the ReflectionsPrepass anchor. */
-	void ObserveReflection();
 	/** @brief The block Reflection.cs.hlsl reads, with flags.w = 1. */
 	static std::array<std::uint32_t, 64> ReflectionParameters(bool a_useFog, const InputFlags& a_inputs);
 	/** @brief Whether the shared volume replaces the fog's volumes and the AP shadow this frame. */

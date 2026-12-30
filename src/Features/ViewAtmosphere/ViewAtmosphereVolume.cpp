@@ -174,7 +174,6 @@ std::uint32_t ViewAtmosphereVolume::Inputs::Bound() const
 		.localShadows = lights && localShadows,
 		.engineShadows = static_cast<bool>(engineShadows),
 		.terrain = !terrain.empty(),
-		.cloudLayer = !cloudLayer.empty(),
 		.environment = environment }
 	    .Bits();
 }
@@ -458,7 +457,6 @@ ViewAtmosphere::Parameters ViewAtmosphereVolume::Stage()
 		.localShadows = localLights && lights.IsLocalShadowCacheActive() && lights.LocalShadowsOnGraph(),
 		.engineShadows = engineShadows,
 		.terrain = globals::features::terrainShadows.IsShadowMapReady(),
-		.cloudLayer = globals::features::cloudShadows.loaded,
 		.environment = cubemaps.loaded && cubemaps.cubemapValid[0] }
 	                         .Bits();
 	staged.parameters = parameters;
