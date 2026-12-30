@@ -652,8 +652,8 @@ namespace SceneRenderer
 		/** @brief A listed line whose startup build failed. The shipped manifest may list it too, so the next start must know not to try it. */
 		void DropStartupLine(const std::string& a_tag, const PipelineWords& a_identity)
 		{
-			PipelineManifest::Get().Forget(a_tag, a_identity);
-			PipelineManifest::Unbuildable().Record(a_tag, a_identity);
+			PipelineManifest().Forget(a_tag, a_identity);
+			UnbuildablePipelines().Record(a_tag, a_identity);
 		}
 
 		/** @brief Takes a key only the step asked for out of the lane. */

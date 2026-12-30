@@ -199,7 +199,7 @@ namespace SceneRenderer
 			l.dirty = true;
 			if (member)
 				l.programFamilyCounters[f].NoteFailed();
-			PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
+			PipelineManifest().Forget(manifestTag, manifestIdentity);
 		};
 		if (programFailed.failed) {
 			if (StartupOnly(a_key))
@@ -849,7 +849,7 @@ namespace SceneRenderer
 			if (programFailed.failed)
 				FailProgram(programFailed);
 			// Until a shader reload asks again.
-			PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
+			PipelineManifest().Forget(manifestTag, manifestIdentity);
 			l.FailForGood(a_key);
 			l.dirty = true;
 			l.programFamilyCounters[f].NoteFailed();

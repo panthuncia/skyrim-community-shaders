@@ -815,9 +815,9 @@ namespace SceneRenderer
 		static void NoteBuild(const Artifact& a_artifact, const std::string& a_tag, const PipelineWords& a_identity)
 		{
 			if (a_artifact)
-				PipelineManifest::Get().Record(a_tag, a_identity);
+				PipelineManifest().Record(a_tag, a_identity);
 			else
-				PipelineManifest::Get().Forget(a_tag, a_identity);
+				PipelineManifest().Forget(a_tag, a_identity);
 		}
 		/** @brief Lane. Play asked for a key: moves its startup build ahead. */
 		template <class Key, class Hash>

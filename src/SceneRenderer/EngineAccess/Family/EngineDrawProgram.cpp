@@ -8,26 +8,21 @@
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/KeyLists.h"
 #include "ShaderCache.h"
 #include "ShaderTools/StartupStages.h"
-#include "Utils/FileRename.h"
 #include "Utils/Logging.h"
-#include "Utils/SharedShaderStore.h"
 
 #include <algorithm>
 #include <atomic>
 #include <bit>
-#include <charconv>
-#include <filesystem>
 #include <format>
-#include <fstream>
 #include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <set>
 #include <span>
-#include <sstream>
 #include <tuple>
 
 namespace SceneRenderer::Family
@@ -37,20 +32,9 @@ namespace SceneRenderer::Family
 
 	namespace
 	{
-		/** @brief In the shader store's folder. The store leaves it alone. */
-		std::filesystem::path ManifestPath()
-		{
-			return ::Util::ShaderStoreFolder() / L"engine-draw-programs.txt";
-		}
-		/** @brief The read-only copy the package ships, so a first run prebuilds the keys our runs drew. */
-		std::filesystem::path ShippedManifestPath()
-		{
-			return ::Util::ShippedCacheFolder() / L"engine-draw-programs.txt";
-		}
 		// A line is the family's tag, a tab, then the key's words.
 		constexpr std::size_t kKeyWords = 6 + 4 + kBlendWords + kDepthStencilWords + kRasterWords;
-		// Per family, so a broken file or a mod changing states every frame cannot make startup build without bound.
-		constexpr std::size_t kMaxManifestKeys = 4096;
+		constexpr std::wstring_view kManifestFile = L"engine-draw-programs.txt";
 
 		/** @brief Without spaces or tabs. */
 		std::string TagOf(std::string_view a_family)
@@ -196,138 +180,25 @@ namespace SceneRenderer::Family
 			return key;
 		}
 
-		/** @brief The keys sessions drew with, by family tag. Loaded once, saved on the build thread when a key is added. */
-		class Manifest
+		/** @brief The keys sessions drew with, by family tag. */
+		org::services::KeyList& Manifest()
 		{
-		public:
-			static Manifest& Get()
-			{
-				static Manifest manifest;
-				return manifest;
-			}
+			static auto& manifest = MakeKeyList(kManifestFile, "engine draw program manifest");
+			return manifest;
+		}
 
-			std::vector<ProgramKey> Of(const std::string& a_tag)
-			{
-				std::scoped_lock lock(mutex);
-				LoadOnce();
-				const auto found = keys.find(a_tag);
-				return found == keys.end() ? std::vector<ProgramKey>{} : std::vector<ProgramKey>(found->second.begin(), found->second.end());
-			}
-
-			/** @brief True when it was new, so the caller saves. */
-			bool Add(const std::string& a_tag, const ProgramKey& a_key)
-			{
-				std::scoped_lock lock(mutex);
-				LoadOnce();
-				auto& set = keys[a_tag];
-				if (set.size() < kMaxManifestKeys)
-					return set.insert(a_key).second;
-				if (set.contains(a_key) || !full.insert(a_tag).second)
-					return false;
-				logger::warn("[DCLF] {}: the program manifest holds {} keys, its most; a program past them builds at its first draw in every session", a_tag,
-					kMaxManifestKeys);
-				return false;
-			}
-
-			/** @brief True when it was listed, so the caller saves. */
-			bool Remove(const std::string& a_tag, const ProgramKey& a_key)
-			{
-				std::scoped_lock lock(mutex);
-				const auto found = keys.find(a_tag);
-				return found != keys.end() && found->second.erase(a_key) != 0;
-			}
-
-			/** @brief Through a temporary file. One save at a time, since the pool runs jobs at once. */
-			void Save()
-			{
-				std::scoped_lock saving(saveMutex);
-				std::string text;
-				{
-					std::scoped_lock lock(mutex);
-					for (const auto& [tag, set] : keys)
-						for (const auto& key : set) {
-							text += tag;
-							text += '\t';
-							for (const auto word : WordsOf(key))
-								text += std::format("{} ", word);
-							text += '\n';
-						}
-				}
-				std::error_code ec;
-				const std::filesystem::path path = ManifestPath();
-				std::filesystem::create_directories(path.parent_path(), ec);
-				auto temporary = path;
-				temporary += L".tmp";
-				{
-					std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-					if (!out) {
-						logger::warn("[DCLF] engine draw programs: the manifest could not be written ({})", Util::WStringToString(temporary.wstring()));
-						return;
-					}
-					out << text;
-					out.close();
-					// A full disk cuts the text short, and the file from before is worth more than the cut one.
-					if (!out) {
-						logger::warn("[DCLF] engine draw programs: the manifest could not be written whole ({})", Util::WStringToString(temporary.wstring()));
-						return;
-					}
-				}
-				Util::RenameSerialized(temporary, path, ec);
-				if (ec)
-					logger::warn("[DCLF] engine draw programs: the manifest could not be replaced: {}", ec.message());
-			}
-
-		private:
-			/** @brief Skips malformed lines. The shipped keys join the local ones, so the next save lists them too. */
-			void LoadOnce()
-			{
-				if (loaded)
-					return;
-				loaded = true;
-				Read(ManifestPath(), "the manifest");
-				Read(ShippedManifestPath(), "the shipped manifest");
-			}
-
-			void Read(const std::filesystem::path& a_path, std::string_view a_label)
-			{
-				std::ifstream in{ a_path };
-				if (!in)
-					return;
-				std::string line;
-				std::size_t read = 0, skipped = 0;
-				while (std::getline(in, line)) {
-					const auto tab = line.find('\t');
-					if (tab == std::string::npos || tab == 0) {
-						skipped += !line.empty();
-						continue;
-					}
-					std::vector<std::uint32_t> words;
-					std::istringstream stream(line.substr(tab + 1));
-					std::string token;
-					bool ok = true;
-					while (ok && stream >> token) {
-						std::uint32_t value = 0;
-						const auto result = std::from_chars(token.data(), token.data() + token.size(), value);
-						ok = result.ec == std::errc{} && result.ptr == token.data() + token.size();
-						words.push_back(value);
-					}
-					const auto key = ok ? KeyOf(words) : std::nullopt;
-					auto& set = keys[line.substr(0, tab)];
-					if (!key || set.size() >= kMaxManifestKeys) {
-						++skipped;
-						continue;
-					}
-					read += set.insert(*key).second ? 1u : 0u;
-				}
-				logger::info("[DCLF] engine draw programs: {} lists {} new keys{}", a_label, read, skipped ? std::format(" ({} lines skipped: malformed, or past the limit of a family)", skipped) : std::string());
-			}
-
-			std::mutex mutex;
-			std::mutex saveMutex;
-			bool loaded = false;
-			std::map<std::string, std::set<ProgramKey>> keys;
-			std::set<std::string> full;  // the tags whose limit was logged
-		};
+		/** @brief A family's keys, the shipped ones too. */
+		std::set<ProgramKey> ListedKeys(const std::string& a_tag)
+		{
+			static const auto shipped = ShippedKeys(kManifestFile, "shipped engine draw program manifest");
+			std::set<ProgramKey> keys;
+			for (const auto& lines : { Manifest().Keys(), shipped })
+				if (const auto found = lines.find(a_tag); found != lines.end())
+					for (const auto& words : found->second)
+						if (const auto key = KeyOf(words))
+							keys.insert(*key);
+			return keys;
+		}
 	}
 
 	struct EngineDrawPrograms::Impl
@@ -447,8 +318,8 @@ namespace SceneRenderer::Family
 				return nullptr;
 			return ProgramsDetail::Service().Queue(LabelOf(a_key), [desc = std::move(*desc), key = a_key, tag = tag]() -> std::shared_ptr<const void> {
 				auto program = ProgramsDetail::Load(desc);
-				if (program && Manifest::Get().Add(tag, key))
-					ProgramsDetail::Service().Post([] { Manifest::Get().Save(); });
+				if (program)
+					Manifest().Record(tag, WordsOf(key));
 				return program; }, false);
 		}
 
@@ -701,7 +572,7 @@ namespace SceneRenderer::Family
 	{
 		if (!ProgramsDetail::Available())
 			return;
-		const auto keys = Manifest::Get().Of(impl->tag);
+		const auto keys = ListedKeys(impl->tag);
 		std::size_t queued = 0, refused = 0, dropped = 0;
 		// A manifest from an older build can list a descriptor the family no longer builds.
 		const auto stillBuilt = [&](std::uint32_t a_descriptor) {
@@ -726,8 +597,7 @@ namespace SceneRenderer::Family
 			// No draw needs it yet, so a failure drops it from the local manifest. The session ends only once a draw asks for it (Get). One the
 			// shipped manifest lists is tried again at the next start, since a driver update may build it.
 			auto build = impl->QueueOptional(key, why, [key, tag = impl->tag, label = impl->LabelOf(key)](const std::string& a_failure) {
-				if (Manifest::Get().Remove(tag, key))
-					ProgramsDetail::Service().Post([] { Manifest::Get().Save(); });
+				Manifest().Forget(tag, WordsOf(key));
 				logger::warn("[DCLF] {} of the program manifest could not be built and is dropped from it: {}", label, a_failure);
 			});
 			(build.slot ? queued : refused) += 1;

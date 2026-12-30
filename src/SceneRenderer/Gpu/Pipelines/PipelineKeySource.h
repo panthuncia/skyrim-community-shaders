@@ -1,5 +1,7 @@
 #pragma once
 
+#include "SceneRenderer/Gpu/KeyLists.h"
+
 // The startup step's pipeline keys: the local manifest of keys that sessions built, and a shipped copy.
 //
 // A line is <tag>\t<words>, in decimal. The pipeline lane decodes the words (DrawPipelines::Impl), and lines that don't parse are skipped.
@@ -8,10 +10,8 @@
 
 namespace SceneRenderer
 {
-	using PipelineWords = std::vector<std::uint32_t>;
-
-	/** @brief Words by tag. */
-	using PipelineManifestLines = std::map<std::string, std::set<PipelineWords>>;
+	using PipelineWords = org::services::KeyWords;
+	using PipelineManifestLines = org::services::KeyLines;
 
 	// The tags. A main key's is "lighting" or its program family's key name.
 	inline constexpr std::string_view kShadowPipelineTag = "shadow";
@@ -38,40 +38,10 @@ namespace SceneRenderer
 	/** @brief A hash of what the words of every line mean, so a file written with other meanings is not read. */
 	std::uint64_t PipelineKeyLayout();
 
-	/** @brief So a broken file cannot make startup build without bound. */
-	inline constexpr std::size_t kMaxPipelineKeysPerTag = 4096;
-
 	/** @brief Data/ShaderCacheORG/v3/dclf-pipelines-<backend>.txt. Any thread. Holds the keys whose last build succeeded. */
-	class PipelineManifest
-	{
-	public:
-		static PipelineManifest& Get();
-		/** @brief The keys whose startup build failed, so they are not tried at each start. Other shader sources or another driver try them again. */
-		static PipelineManifest& Unbuildable();
-
-		/** @brief Changes are saved soon after, on the streaming lane. */
-		void Record(const std::string& a_tag, const PipelineWords& a_identity);
-		void Forget(const std::string& a_tag, const PipelineWords& a_identity);
-		PipelineManifestLines Lines();
-
-	private:
-		PipelineManifest(std::wstring a_suffix, std::string a_label, std::string (*a_makeVersion)()) :
-			suffix(std::move(a_suffix)), label(std::move(a_label)), makeVersion(a_makeVersion)
-		{}
-		void LoadOnce();
-		void SaveSoon();
-		void Save();
-
-		std::mutex mutex;
-		std::mutex saveMutex;
-		std::atomic<bool> saveQueued{ false };
-		bool loaded = false;
-		PipelineManifestLines lines;
-		std::wstring suffix;  // after the backend in the file name
-		std::string label;    // for the log
-		std::string (*makeVersion)();
-		std::string version;  // the file's first line
-	};
+	org::services::KeyList& PipelineManifest();
+	/** @brief The keys whose startup build failed, so they are not tried at each start. Other shader sources or another driver try them again. */
+	org::services::KeyList& UnbuildablePipelines();
 
 	/**
 	 * @brief Any thread. The startup step's lines: the local manifest's, then those of the shipped one
