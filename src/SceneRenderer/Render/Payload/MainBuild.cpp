@@ -72,7 +72,7 @@ namespace SceneRenderer::Draws
 			void Reset();
 			void BeginRows();
 			void PackPipelines();
-			void WritePipelineRow(std::uint32_t p, const PipelineReflection& a_reflection);
+			void WritePipelineRow(std::uint32_t p);
 			/** @brief Bit 15 is ProjectedUV on a Lighting key but Membrane on an effect key, so the family names it. */
 			static bool Projected(const Extensions::ProgramFamilyRules& a_family, std::uint32_t a_pass) { return (a_pass & a_family.projectedPassBit) != 0; }
 			/** @brief The rows of the materials whose record or textures moved. */
@@ -287,6 +287,7 @@ namespace SceneRenderer::Draws
 		}
 	}
 
+	MainBuild::MaterialWrite MainBuild::WriteMaterialRow(std::uint32_t m)
 	{
 		auto& state = rows.materials[m];
 		const auto& slotKey = tables.materialSlotKey[m];

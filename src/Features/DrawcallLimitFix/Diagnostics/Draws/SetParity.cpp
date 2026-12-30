@@ -120,13 +120,11 @@ namespace DCLF::Diagnostics
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
 		auto& diagnostics = DrawsState::Get();
-		if (a_written.depthOnly) {
-			float folded[16];
-			Draws::FoldCullEye(a_written.latch.viewProj, a_written.latch.cullEye, folded);
-			std::copy(std::begin(folded), std::end(folded), diagnostics.depthViewProj.begin());
-			diagnostics.depthCulled = a_written.latch.cullFlags != 0;
-			return;
-		}
+		// The depth pass culls with the same camera and flags.
+		float folded[16];
+		Draws::FoldCullEye(a_written.latch.viewProj, a_written.latch.cullEye, folded);
+		std::copy(std::begin(folded), std::end(folded), diagnostics.depthViewProj.begin());
+		diagnostics.depthCulled = a_written.latch.cullFlags != 0;
 		if (!host)
 			return;
 		const auto run = org::host::CurrentRun(*host);

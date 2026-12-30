@@ -264,16 +264,6 @@ namespace SceneRenderer
 		}
 	}
 
-	// Needs a clock and its ticket's time on it. A first-person member needs only its ticket's camera, with Motion Interpolation off too (one
-	// sample, no blend).
-	bool FrameValues::Impl::Applying::Blends(std::uint8_t a_clock) const
-	{
-		const auto clock = a_clock & kClockMask;
-		if (!blend || clock == kNoClock)
-			return false;
-		return (a_clock & kFirstPersonRow) ? ticket.times.haveCamera : ticket.times.clock[clock - 1] > 0.0;
-	}
-
 	FrameValues::Impl::Staged& FrameValues::Impl::MadeTicket(Applying& a_applying)
 	{
 		if (!a_applying.made)
