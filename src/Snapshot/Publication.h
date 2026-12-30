@@ -113,12 +113,6 @@ namespace Snapshot
 	/** @brief Whether an update is between its capture and its game-side end. Any thread. */
 	bool GameHalfRuns();
 
-	/** @brief From the window proc. Native publishes the size with the next snapshot, and the engine's own resize never runs. */
-	void NoteWindowResize(std::uint32_t a_width, std::uint32_t a_height);
-
-	/** @brief True once for each new resize request the adopted snapshot carries. After Adopt, render owner. */
-	bool WindowResizeToApply(std::uint32_t& a_width, std::uint32_t& a_height);
-
 	/** @brief 0 before the first. Any thread. */
 	std::uint64_t LastGameId();
 

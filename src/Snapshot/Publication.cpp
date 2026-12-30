@@ -113,7 +113,6 @@ namespace Snapshot
 			std::shared_ptr<const FrameSnapshot> current;
 			RenderIdentity render{};
 			std::chrono::steady_clock::time_point lastAdopt{};
-			std::uint64_t windowSizeServed = 0;  // the newest request's serial
 		};
 
 		// Never destroyed: engine references must not be released while the process is torn down.
@@ -141,20 +140,6 @@ namespace Snapshot
 		std::atomic<std::uint64_t> g_currentId{ 0 };
 		std::atomic<std::uint64_t> g_lastGameId{ 0 };
 		std::atomic<std::uint64_t> g_loadEpoch{ 0 };
-		// The window proc's newest resize request: the width in the low word, and the serial stored last.
-		std::atomic<std::uint64_t> g_windowSize{ 0 };
-		std::atomic<std::uint64_t> g_windowSizeSerial{ 0 };
-
-		/** @brief A request racing in may pair an older serial with its size, which is harmless. */
-		WindowSize PendingWindowSize()
-		{
-			WindowSize size{};
-			size.serial = g_windowSizeSerial.load(std::memory_order_acquire);
-			const auto packed = g_windowSize.load(std::memory_order_acquire);
-			size.width = static_cast<std::uint32_t>(packed);
-			size.height = static_cast<std::uint32_t>(packed >> 32);
-			return size;
-		}
 		// Finding it set is fatal: the producers never overlap (Publication.h).
 		std::atomic_flag g_publishing;
 		thread_local bool t_inGameUpdate = false;
@@ -346,7 +331,6 @@ namespace Snapshot
 
 			auto& events = a_snapshot.events;
 			events.gameDelta = a_snapshot.gameDelta;
-			events.windowSize = PendingWindowSize();
 			const bool loadStarted = g_loadStartedPending.exchange(false, std::memory_order_acq_rel);
 			const bool loadEnded = g_loadEndedPending.exchange(false, std::memory_order_acq_rel);
 			events.breaksHistory = loadStarted || loadEnded;
@@ -673,7 +657,6 @@ namespace Snapshot
 		fresh->ui = std::make_shared<const UiCommandStream>();
 		fresh->nativeFrame = nullptr;
 		fresh->events.breaksHistory = g_loadStartedPending.exchange(false, std::memory_order_acq_rel);
-		fresh->events.windowSize = PendingWindowSize();
 		Publish(std::move(fresh));
 	}
 
@@ -736,26 +719,6 @@ namespace Snapshot
 		if (!side.current || side.render.repeat)
 			return false;
 		return side.current->events.breaksHistory;
-	}
-
-	void NoteWindowResize(std::uint32_t a_width, std::uint32_t a_height)
-	{
-		g_windowSize.store(std::uint64_t(a_width) | (std::uint64_t(a_height) << 32), std::memory_order_release);
-		g_windowSizeSerial.fetch_add(1, std::memory_order_acq_rel);
-	}
-
-	bool WindowResizeToApply(std::uint32_t& a_width, std::uint32_t& a_height)
-	{
-		auto& side = RenderSide();
-		if (!side.current)
-			return false;
-		const auto& size = side.current->events.windowSize;
-		if (size.serial <= side.windowSizeServed)
-			return false;
-		side.windowSizeServed = size.serial;
-		a_width = size.width;
-		a_height = size.height;
-		return true;
 	}
 
 	std::uint64_t LastGameId() { return g_lastGameId.load(std::memory_order_acquire); }
