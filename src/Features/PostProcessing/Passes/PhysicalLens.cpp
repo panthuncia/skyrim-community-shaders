@@ -255,10 +255,9 @@ namespace PostChain
 			return buffer;
 		}
 
-		D3D11_TEXTURE2D_DESC TextureDesc(UINT a_width, UINT a_height, UINT a_slices, DXGI_FORMAT a_format, UINT a_mips = 1,
-			UINT a_bind = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS)
+		D3D11_TEXTURE2D_DESC TextureDesc(UINT a_width, UINT a_height, UINT a_slices, DXGI_FORMAT a_format, UINT a_mips = 1)
 		{
-			return CD3D11_TEXTURE2D_DESC(a_format, a_width, a_height, a_slices, a_mips, a_bind);
+			return CD3D11_TEXTURE2D_DESC(a_format, a_width, a_height, a_slices, a_mips, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		}
 
 		/** @brief The model fields of the flare constants, which the ghost paths were built for. */
@@ -338,14 +337,12 @@ namespace PostChain
 			LoadBeamPrograms(a_programs);
 		}
 
-		/** @brief The resources sized by the chain's input. Each build holds the set it was built with. */
-		struct LensSized
+		/** @brief The chain images of one build. Those of a part that is off are null. */
+		struct LensImages
 		{
-			uint32_t width = 0, height = 0;
-			std::array<uint32_t, 2> ghostSize{ 1, 1 };
-			std::shared_ptr<org::Buffer> waveTiles, waveWorkTiles;
-			std::unique_ptr<GraphResources::Texture2D> waveRadiance, ghosts, blueViolet;
-			std::array<std::unique_ptr<GraphResources::Texture2D>, 3> areaLayers;
+			std::array<Image, 2> scratch;  // 1024 squared, 3 bands
+			Image waveRadiance, ghosts, blueViolet;
+			std::array<Image, 3> areaLayers;
 		};
 
 		/** @brief The key words: the image mapping, the starburst and the ghosts (Intensity above zero). */
@@ -358,10 +355,11 @@ namespace PostChain
 			static LensParts Of(std::span<const std::uint64_t> a_key) { return { a_key[0] != 0, a_key[1] != 0, a_key[2] != 0 }; }
 		};
 
-		/** @brief What one build's commits use: the parts it was built with, its regions and conditions, and its sized resources. */
+		/** @brief What one build's commits use: the parts it was built with, its regions and conditions, and its sizes. */
 		struct LensRun
 		{
-			std::shared_ptr<const LensSized> sized;
+			uint32_t width = 0, height = 0;
+			std::array<uint32_t, 2> ghostSize{ 1, 1 };
 			LensParts parts;
 			bool hasExposure = false, ownFocus = true;
 			bool hasLocalExposure = false;  // Local Exposure is in the chain, so Composite exposes the scene with its setting
@@ -434,7 +432,9 @@ namespace PostChain
 				r.parts = LensParts::Of(a_inputs.key);
 				const auto& shape = a_builder.GetShape();
 				EnsureSession();
-				r.sized = SizedFor(shape.width, shape.height);
+				r.width = shape.width;
+				r.height = shape.height;
+				r.ghostSize = { (shape.width + 1) / 2, (shape.height + 1) / 2 };
 				a_builder.Register(*mapping);
 				a_builder.Register(*focus);
 				a_builder.Register(imagingBuffer);
@@ -486,7 +486,6 @@ namespace PostChain
 		private:
 			void CommitRun(LensRun& r, const CommitContext& a_commit, PhysicalLens& lens)
 			{
-				const auto& rs = *r.sized;
 				const auto& run = a_commit.Run();
 				const auto* camera = lens.owner ? lens.owner->GetActivePhysicalCameraState() : nullptr;
 				float focusM = 0.f;
@@ -541,7 +540,7 @@ namespace PostChain
 				float sensorWidth = 0.f, sensorHeight = 0.f;
 				if (extract) {
 					const auto* local = r.hasLocalExposure ? lens.owner->GetPipelineFeature<LocalExposure>(PostProcessing::FeaturePipelineIndex::LocalExposure) : nullptr;
-					auto data = lens.FlareParameters(rs.width, rs.height, rs.ghostSize[0], rs.ghostSize[1], r.hasExposure, local ? local->settings.Exposure : 1.f);
+					auto data = lens.FlareParameters(r.width, r.height, r.ghostSize[0], r.ghostSize[1], r.hasExposure, local ? local->settings.Exposure : 1.f);
 					if (r.parts.ghosts && configured)
 						StageGhostPaths(lens, data);
 					if (drawGhosts) {
@@ -561,7 +560,7 @@ namespace PostChain
 				}
 
 				if (wave) {
-					const auto inputs = lens.DiffractionFor(rs.width, rs.height, r.parts.imageEffects);
+					const auto inputs = lens.DiffractionFor(r.width, r.height, r.parts.imageEffects);
 					if (waveBake.Due(BytesOf(PhysicalLens::DiffractionCacheKey(inputs.sampling)), inputs.optics.blades, inputs.optics.rotation, inputs.optics.bladeCurvature)) {
 						if (!imaging) {
 							constants->WriteValue(run, kImagingOffset, inputs.optics);
@@ -653,13 +652,33 @@ namespace PostChain
 			/** @brief The flare constants, the extraction front end, the diffraction passes and the ghosts. */
 			void BuildFlare(Builder& a_builder, LensRun& r)
 			{
-				const auto& rs = *r.sized;
+				// The tile words are of this size. An older build holds its own.
+				if (const uint32_t tiles = ((r.width + 15) / 16) * ((r.height + 15) / 16); tiles != tileCount) {
+					tileCount = tiles;
+					waveTiles = MakeStructured(tiles, 4, Published::kPhysicalLensWaveTiles);
+					waveWorkTiles = MakeStructured(tiles, 4, "PostProcessing::PhysicalLens::ActiveDiffractionTiles");
+				}
 				for (const auto& buffer : { candidates, regions, sources, waveKernel, waveSources, jobs, bundles, rays, pupils, planTable, planStatus, planRequests, waveDispatch,
-						 ghostArguments, planArguments, rs.waveTiles, rs.waveWorkTiles })
+						 ghostArguments, planArguments, waveTiles, waveWorkTiles })
 					a_builder.Register(buffer);
-				for (const auto* texture : { waveTextures[0].get(), waveTextures[1].get(), waveTextures[2].get(), waveMax.get(), rs.waveRadiance.get(), rs.ghosts.get(),
-						 rs.blueViolet.get(), rs.areaLayers[0].get(), rs.areaLayers[1].get(), rs.areaLayers[2].get(), atlas.get(), material.get() })
+				for (const auto* texture : { waveSpectrum.get(), waveMax.get(), atlas.get(), material.get() })
 					a_builder.Register(*texture);
+
+				LensImages images;
+				for (uint32_t i = 0; i < 2; ++i)
+					images.scratch[i] = a_builder.CreateImage(std::format("PostProcessing::PhysicalLens::WaveScratch{}", i), DXGI_FORMAT_R32G32B32A32_FLOAT,
+						D3D11_BIND_UNORDERED_ACCESS, 1024, 1024, 1, 3);
+				if (r.parts.diffraction)
+					images.waveRadiance = a_builder.CreateImage(Published::kPhysicalLensWaveTail, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_UNORDERED_ACCESS, r.width, r.height, 1, 3);
+				if (r.parts.ghosts) {
+					images.ghosts = a_builder.CreateImage(Published::kPhysicalLensGhosts, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_UNORDERED_ACCESS,
+						r.ghostSize[0], r.ghostSize[1], 1, 3);
+					// Floating-point blending must not overflow on concentrated caustics.
+					images.blueViolet = a_builder.CreateImage("PostProcessing::PhysicalLens::BlueViolet", DXGI_FORMAT_R32G32_FLOAT, D3D11_BIND_RENDER_TARGET, r.ghostSize[0], r.ghostSize[1]);
+					for (uint32_t level = 0; level < 3; ++level)
+						images.areaLayers[level] = a_builder.CreateImage(std::format("PostProcessing::PhysicalLens::AreaLayer{}", level), DXGI_FORMAT_R32G32B32A32_FLOAT, D3D11_BIND_RENDER_TARGET,
+							(std::max)(1u, r.ghostSize[0] >> (2 + 2 * level)) + 8, (std::max)(1u, r.ghostSize[1] >> (2 + 2 * level)) + 8);
+				}
 
 				// Auto Exposure's adaptation and constants. Without them the shaders read neither (AutoExposureEnabled is 0), and the
 				// latch entry takes any valid region.
@@ -693,24 +712,25 @@ namespace PostChain
 				front("select-sources", L"SelectSources", Placed{ Flare::kSelected, Bind::Uav(sources) }, { 1, 1, 1 });
 
 				if (r.parts.diffraction)
-					BuildWave(a_builder, r, adapted, exposure);
+					BuildWave(a_builder, r, images, adapted, exposure);
 				if (r.parts.ghosts)
-					BuildGhosts(a_builder, r, adapted, exposure);
+					BuildGhosts(a_builder, r, images, adapted, exposure);
 
 				a_builder.Publish(Published::kPhysicalLensWaveKernel, Image{ waveKernel });
 				a_builder.Publish(Published::kPhysicalLensWaveRegions, Image{ regions });
 				a_builder.Publish(Published::kPhysicalLensWaveSources, Image{ waveSources });
-				a_builder.Publish(Published::kPhysicalLensWaveTiles, Image{ rs.waveTiles });
-				a_builder.Publish(Published::kPhysicalLensWaveTail, Image{ rs.waveRadiance->Graph(), DXGI_FORMAT_R32_FLOAT });
-				a_builder.Publish(Published::kPhysicalLensGhosts, Image{ rs.ghosts->Graph(), DXGI_FORMAT_R32_FLOAT });
+				a_builder.Publish(Published::kPhysicalLensWaveTiles, Image{ waveTiles });
+				// Null while its part is off, and nothing writes it.
+				a_builder.Publish(Published::kPhysicalLensWaveTail, images.waveRadiance);
+				a_builder.Publish(Published::kPhysicalLensGhosts, images.ghosts);
 			}
 
-			void BuildWave(Builder& a_builder, LensRun& r, const Bind& a_adaptation, const Bind& a_exposure)
+			void BuildWave(Builder& a_builder, LensRun& r, const LensImages& a_images, const Bind& a_adaptation, const Bind& a_exposure)
 			{
-				const auto& rs = *r.sized;
 				r.waveCache = a_builder.When();
 				r.wave = a_builder.When();
-				const auto wave = [&](uint32_t a_index) { return Image{ waveTextures[a_index]->Graph() }; };
+				const auto& [first, second] = a_images.scratch;
+				const Image spectrum{ waveSpectrum->Graph() };
 				const Image density{ waveMax->Graph() };
 				uint32_t step = 0;
 				const auto cache = [&](const char* a_source, const wchar_t* a_entry, const Image& a_input, uint32_t a_word, const Bind& a_output, std::array<uint32_t, 3> a_groups) {
@@ -720,17 +740,17 @@ namespace PostChain
 						{ .groups = a_groups, .when = r.waveCache });
 				};
 				// The paper path reuses one real-pupil spectrum for all wavelengths. Higher-density pupils are cache-only.
-				cache(kDetailShader, L"BuildDetailedPupil", {}, Wave::kPupil, Bind::UavArray(wave(0)), { 128, 128, 1 });
-				cache(kDetailShader, L"TransformDetailed", wave(0), Wave::kTransform, Bind::UavArray(wave(2)), { 1024, 1, 1 });
-				cache(kDetailShader, L"TransformDetailed", wave(2), Wave::kTransform, Bind::UavArray(wave(0)), { 1024, 1, 1 });
-				cache(kDetailShader, L"NormalizeDetailed", wave(0), Wave::kTransform, Bind::UavArray(wave(2)), { 128, 128, 1 });
-				cache(kDetailShader, L"PrefixDetailed", wave(2), Wave::kTransform, Bind::UavArray(wave(0)), { 1024, 1, 1 });
-				cache(kDetailShader, L"PrefixDetailed", wave(0), Wave::kTransform, Bind::UavArray(wave(2)), { 1024, 1, 1 });
-				cache(kAmplitudeShader, L"FilterAmplitudeSpectrum", wave(2), Wave::kPsf, Bind::UavArray(wave(0)), { 64, 64, 3 });
-				cache(kWaveShader, L"PrefixTail", wave(0), Wave::kTransform, Bind::UavArray(wave(2)), { 512, 3, 1 });
-				cache(kWaveShader, L"PrefixTail", wave(2), Wave::kTransform, Bind::UavArray(wave(1)), { 512, 3, 1 });
-				cache(kWaveShader, L"BuildCoreKernel", wave(1), Wave::kKernel, Bind::Uav(waveKernel), { 3, 1, 1 });
-				cache(kWaveShader, L"BuildWaveMax", wave(1), Wave::kMax, Bind::UavArray(density.Mip(0)), { 64, 64, 3 });
+				cache(kDetailShader, L"BuildDetailedPupil", {}, Wave::kPupil, Bind::UavArray(first), { 128, 128, 1 });
+				cache(kDetailShader, L"TransformDetailed", first, Wave::kTransform, Bind::UavArray(second), { 1024, 1, 1 });
+				cache(kDetailShader, L"TransformDetailed", second, Wave::kTransform, Bind::UavArray(first), { 1024, 1, 1 });
+				cache(kDetailShader, L"NormalizeDetailed", first, Wave::kTransform, Bind::UavArray(second), { 128, 128, 1 });
+				cache(kDetailShader, L"PrefixDetailed", second, Wave::kTransform, Bind::UavArray(first), { 1024, 1, 1 });
+				cache(kDetailShader, L"PrefixDetailed", first, Wave::kTransform, Bind::UavArray(second), { 1024, 1, 1 });
+				cache(kAmplitudeShader, L"FilterAmplitudeSpectrum", second, Wave::kPsf, Bind::UavArray(first), { 64, 64, 3 });
+				cache(kWaveShader, L"PrefixTail", first, Wave::kTransform, Bind::UavArray(second), { 512, 3, 1 });
+				cache(kWaveShader, L"PrefixTail", second, Wave::kTransform, Bind::UavArray(spectrum), { 512, 3, 1 });
+				cache(kWaveShader, L"BuildCoreKernel", spectrum, Wave::kKernel, Bind::Uav(waveKernel), { 3, 1, 1 });
+				cache(kWaveShader, L"BuildWaveMax", spectrum, Wave::kMax, Bind::UavArray(density.Mip(0)), { 64, 64, 3 });
 				for (uint32_t mip = 1; mip < 7; ++mip) {
 					const uint32_t groups = (std::max)(1u, (64u >> mip) / 8);
 					cache(kWaveShader, L"ReduceWaveMax", density.Mip(mip - 1), Wave::kMax, Bind::UavArray(density.Mip(mip)), { groups, groups, 3 });
@@ -747,26 +767,25 @@ namespace PostChain
 				AddDispatch(a_builder, "wave-tiles", kSourcesShader, L"BuildWaveTiles", {}, WaveSource::kWords,
 					{ { WaveSource::kLens, lens }, { WaveSource::kAdaptation, a_adaptation }, { WaveSource::kExposure, a_exposure }, { WaveSource::kDiffraction, diffraction },
 						{ WaveSource::kMaxDensity, Bind::SrvArray(density) }, { WaveSource::kTileMapping, map }, { WaveSource::kRegions, Bind::Srv(regions) },
-						{ WaveSource::kWaveSources, Bind::Srv(waveSources) }, { WaveSource::kOutTiles, Bind::Uav(rs.waveTiles) },
-						{ WaveSource::kDispatch, Bind::Uav(waveDispatch) }, { WaveSource::kWorkTiles, Bind::Uav(rs.waveWorkTiles) } },
-					{ .groups = { ((rs.width + 15) / 16 + 7) / 8, ((rs.height + 15) / 16 + 7) / 8, 1 }, .when = r.wave });
+						{ WaveSource::kWaveSources, Bind::Srv(waveSources) }, { WaveSource::kOutTiles, Bind::Uav(waveTiles) },
+						{ WaveSource::kDispatch, Bind::Uav(waveDispatch) }, { WaveSource::kWorkTiles, Bind::Uav(waveWorkTiles) } },
+					{ .groups = { ((r.width + 15) / 16 + 7) / 8, ((r.height + 15) / 16 + 7) / 8, 1 }, .when = r.wave });
 				a_builder.Dispatch({ .name = "wave-tail",
 					.program = a_builder.Compute(kTailShader, kTailWords, {}, L"BuildWaveTail"),
-					.bindings = { diffraction, Bind::Srv(waveSources), Bind::Srv(rs.waveTiles), Bind::SrvArray(wave(1)), Bind::Srv(rs.waveWorkTiles), Bind::Srv(waveDispatch),
-						Bind::UavArray(Image{ rs.waveRadiance->Graph() }), Bind::Sampler(kSampler) },
+					.bindings = { diffraction, Bind::Srv(waveSources), Bind::Srv(waveTiles), Bind::SrvArray(spectrum), Bind::Srv(waveWorkTiles), Bind::Srv(waveDispatch),
+						Bind::UavArray(a_images.waveRadiance), Bind::Sampler(kSampler) },
 					.when = r.wave,
 					.arguments = waveDispatch });
 			}
 
 			/** @brief The ghost-wave cache, then the ghost jobs, planning, tracing, raster and resolve. */
-			void BuildGhosts(Builder& a_builder, LensRun& r, const Bind& a_adaptation, const Bind& a_exposure)
+			void BuildGhosts(Builder& a_builder, LensRun& r, const LensImages& a_images, const Bind& a_adaptation, const Bind& a_exposure)
 			{
-				const auto& rs = *r.sized;
 				// The ghost-wave cache: material, then for each of 11 samples the field, four transforms and the accumulation.
 				r.ghostWaveLatch = a_builder.Latch<GhostWaveLatch>();
 				r.ghostWaveCache = a_builder.When();
 				constexpr uint32_t waveSize = PhysicalLensGhostWave::Size;
-				const std::array scratch{ Image{ waveTextures[0]->Graph() }, Image{ waveTextures[2]->Graph() } };
+				const auto& scratch = a_images.scratch;
 				const Image pupilMaterial{ material->Graph() };
 				const auto cache = [&](std::string a_name, const wchar_t* a_entry, std::vector<Placed> a_entries, std::array<uint32_t, 3> a_groups, std::array<uint32_t, 3> a_stage = {}) {
 					a_entries.push_back({ GhostWave::kConstants, Bind::Latch(r.ghostWaveLatch) });
@@ -825,31 +844,31 @@ namespace PostChain
 				// The raster: two bands into the ghost slices, blue and violet packed, then the three area layers.
 				const auto beams = LoadBeamPrograms(a_builder);
 				// beam.hlsl's push block, then its band and area layer.
-				const auto draw = [&](std::string a_name, const std::shared_ptr<const RasterProgram>& a_program, const GraphResources::Texture2D& a_target,
+				const auto draw = [&](std::string a_name, const std::shared_ptr<const RasterProgram>& a_program, const Image& a_target,
 									  std::optional<uint32_t> a_slice, uint32_t a_band, uint32_t a_layer, uint32_t a_offset) {
 					a_builder.Draw({ .name = std::move(a_name),
 						.program = a_program,
 						.bindings = { lens, ghostPaths, Bind::Srv(rays), lensSources, Bind::Srv(jobs), Bind::Srv(bundles), Bind::Srv(*atlas), Bind::Sampler(kSampler),
 							Bind::Handle(a_band), Bind::Handle(a_layer), Bind::Unused(), Bind::Unused() },
-						.target = { a_target.Graph() },
+						.target = a_target,
 						.slice = a_slice,
 						.load = a_layer && a_band ? rhi::LoadOp::Load : rhi::LoadOp::Clear,
 						.when = r.ghosts,
 						.arguments = ghostArguments,
 						.argumentsOffset = a_offset });
 				};
-				draw("ghosts-red", beams.fine, *rs.ghosts, 0, 0, 0, 12);
-				draw("ghosts-green", beams.fine, *rs.ghosts, 1, 1, 0, 12);
-				draw("ghosts-blue", beams.violet, *rs.blueViolet, std::nullopt, 2, 0, 12);
+				draw("ghosts-red", beams.fine, a_images.ghosts, 0, 0, 0, 12);
+				draw("ghosts-green", beams.fine, a_images.ghosts, 1, 1, 0, 12);
+				draw("ghosts-blue", beams.violet, a_images.blueViolet, std::nullopt, 2, 0, 12);
 				for (uint32_t level = 0; level < 3; ++level)
 					for (uint32_t band = 0; band < 3; ++band)
-						draw(std::format("ghosts-area-{}-{}", level, band), beams.broad, *rs.areaLayers[level], std::nullopt, band, level + 1, 64 + 20 * level);
+						draw(std::format("ghosts-area-{}-{}", level, band), beams.broad, a_images.areaLayers[level], std::nullopt, band, level + 1, 64 + 20 * level);
 
 				a_builder.Dispatch({ .name = "resolve",
 					.program = a_builder.Compute(kResolveShader, kResolveWords, {}, L"ResolveArea"),
-					.bindings = { Bind::Srv(ghostArguments), Bind::Srv(*rs.blueViolet), Bind::Srv(*rs.areaLayers[0]), Bind::Srv(*rs.areaLayers[1]), Bind::Srv(*rs.areaLayers[2]),
-						Bind::UavArray(Image{ rs.ghosts->Graph() }), Bind::Uav(rs.waveTiles), Bind::Sampler(kSampler) },
-					.groups = { (rs.ghostSize[0] + 7) / 8, (rs.ghostSize[1] + 7) / 8, 1 },
+					.bindings = { Bind::Srv(ghostArguments), Bind::Srv(a_images.blueViolet), Bind::Srv(a_images.areaLayers[0]), Bind::Srv(a_images.areaLayers[1]), Bind::Srv(a_images.areaLayers[2]),
+						Bind::UavArray(a_images.ghosts), Bind::Uav(waveTiles), Bind::Sampler(kSampler) },
+					.groups = { (r.ghostSize[0] + 7) / 8, (r.ghostSize[1] + 7) / 8, 1 },
 					.when = r.ghosts });
 			}
 
@@ -883,9 +902,7 @@ namespace PostChain
 				waveDispatch = MakeRaw(16, "PostProcessing::PhysicalLens::DiffractionDispatch");
 				ghostArguments = MakeRaw(128, "PostProcessing::PhysicalLens::IndirectArguments");
 				planArguments = MakeRaw(16, "PostProcessing::PhysicalLens::PlanningDispatch");
-				for (uint32_t i = 0; i < 3; ++i)
-					waveTextures[i] = std::make_unique<GraphResources::Texture2D>(TextureDesc(i == 1 ? 512 : 1024, i == 1 ? 512 : 1024, 3, DXGI_FORMAT_R32G32B32A32_FLOAT),
-						std::format("PostProcessing::PhysicalLens::WaveScratch{}", i), persistent);
+				waveSpectrum = std::make_unique<GraphResources::Texture2D>(TextureDesc(512, 512, 3, DXGI_FORMAT_R32G32B32A32_FLOAT), "PostProcessing::PhysicalLens::WaveSpectrum", persistent);
 				waveMax = std::make_unique<GraphResources::Texture2D>(TextureDesc(64, 64, 3, DXGI_FORMAT_R32_FLOAT, 7), "PostProcessing::PhysicalLens::WaveMaxDensity", persistent);
 				atlas = std::make_unique<GraphResources::Texture2D>(TextureDesc(PhysicalLensGhostWave::Size, PhysicalLensGhostWave::Size, 1, DXGI_FORMAT_R32G32B32A32_FLOAT, kAtlasMips),
 					"PostProcessing::PhysicalLens::GhostWaveAtlas", persistent);
@@ -896,36 +913,6 @@ namespace PostChain
 				firstPaths->SetName("PostProcessing::PhysicalLens::Paths");
 				firstPaths->Materialize();
 				paths = org::VersionedBuffer::Create(std::move(firstPaths));
-			}
-
-			/** @brief A new size is a new set. A build of the old size keeps its own until it is dropped. */
-			std::shared_ptr<const LensSized> SizedFor(uint32_t a_width, uint32_t a_height)
-			{
-				if (sized && sized->width == a_width && sized->height == a_height)
-					return sized;
-				auto next = std::make_shared<LensSized>();
-				const GraphResources::Options persistent{ .lifetime = GraphResources::Lifetime::Persistent, .remadeOnResize = true };
-				next->width = a_width;
-				next->height = a_height;
-				const uint32_t tiles = ((a_width + 15) / 16) * ((a_height + 15) / 16);
-				next->waveTiles = MakeStructured(tiles, 4, Published::kPhysicalLensWaveTiles);
-				next->waveWorkTiles = MakeStructured(tiles, 4, "PostProcessing::PhysicalLens::ActiveDiffractionTiles");
-				next->waveRadiance = std::make_unique<GraphResources::Texture2D>(TextureDesc(a_width, a_height, 3, DXGI_FORMAT_R32_FLOAT),
-					std::string(Published::kPhysicalLensWaveTail), persistent);
-				next->ghostSize = { (std::max)(1u, (a_width + 1) / 2), (std::max)(1u, (a_height + 1) / 2) };
-				const auto& ghostSize = next->ghostSize;
-				constexpr UINT targets = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-				next->ghosts = std::make_unique<GraphResources::Texture2D>(TextureDesc(ghostSize[0], ghostSize[1], 3, DXGI_FORMAT_R32_FLOAT, 1, targets | D3D11_BIND_UNORDERED_ACCESS),
-					std::string(Published::kPhysicalLensGhosts), persistent);
-				// Floating-point blending must not overflow on concentrated caustics.
-				next->blueViolet = std::make_unique<GraphResources::Texture2D>(TextureDesc(ghostSize[0], ghostSize[1], 1, DXGI_FORMAT_R32G32_FLOAT, 1, targets),
-					"PostProcessing::PhysicalLens::BlueViolet", persistent);
-				for (uint32_t level = 0; level < 3; ++level)
-					next->areaLayers[level] = std::make_unique<GraphResources::Texture2D>(
-						TextureDesc((std::max)(1u, ghostSize[0] >> (2 + 2 * level)) + 8, (std::max)(1u, ghostSize[1] >> (2 + 2 * level)) + 8, 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, targets),
-						std::format("PostProcessing::PhysicalLens::AreaLayer{}", level), persistent);
-				sized = std::move(next);
-				return sized;
 			}
 
 			/** @brief The newest focus readback since the last reset, in metres. */
@@ -946,16 +933,15 @@ namespace PostChain
 			RenderGraph::Frame::DeclaredProgram<ComputeProgram> generateMips;
 			float aspect = 16.f / 9.f;
 
-			// The persistent resources, for the session. The sized ones are per chain size.
+			// The persistent resources, for the session. The tile buffers are the newest build's.
 			std::unique_ptr<GraphResources::Texture2D> mapping;  // the image mapping, RGBA32F, 3 bands
 			std::unique_ptr<GraphResources::Texture2D> focus;    // this effect's focus in km when DoF is not in the chain
 			std::shared_ptr<org::LatchBlock> constants;          // the large blocks and the argument seeds, by run
 			std::shared_ptr<org::Buffer> imagingBuffer, tableBuffer, lensBuffer;
 			std::shared_ptr<org::Buffer> candidates, regions, sources, waveKernel, waveSources, jobs, bundles, rays, pupils;
-			std::shared_ptr<org::Buffer> planTable, planStatus, planRequests, waveDispatch, ghostArguments, planArguments;
-			std::array<std::unique_ptr<GraphResources::Texture2D>, 3> waveTextures;  // 1024, 512 and 1024 squared, 3 bands; 0 and 2 are scratch
-			std::unique_ptr<GraphResources::Texture2D> waveMax, atlas, material;
-			std::shared_ptr<const LensSized> sized;  // the newest size's
+			std::shared_ptr<org::Buffer> planTable, planStatus, planRequests, waveDispatch, ghostArguments, planArguments, waveTiles, waveWorkTiles;
+			uint32_t tileCount = 0;
+			std::unique_ptr<GraphResources::Texture2D> waveSpectrum, waveMax, atlas, material;
 			// A changed model is a new version, uploaded off the render thread and adopted with every stage that declares the buffer.
 			std::shared_ptr<org::VersionedBuffer> paths;
 			std::uint64_t stagedPaths = 0;
