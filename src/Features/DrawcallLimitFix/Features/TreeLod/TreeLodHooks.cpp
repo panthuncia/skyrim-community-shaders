@@ -71,7 +71,7 @@ namespace DCLF::Features::TreeLod
 					event.mesh.vertexDesc = std::bit_cast<std::uint64_t>(renderer->vertexDesc);
 					event.mesh.indexCount = static_cast<std::uint32_t>(static_cast<RE::BSTriShape*>(shape)->GetTrishapeRuntimeData().triangleCount) * 3;
 				}
-				Push(std::move(event));
+				events.Push(std::move(event));
 			}
 		}
 
@@ -79,7 +79,7 @@ namespace DCLF::Features::TreeLod
 		{
 			auto* shape = SceneWriter::Arg<RE::BSMultiStreamInstanceTriShape*>(a_event, 0);
 			if (Layout::IsEngineShape(shape))
-				Push(Event{ shape, {}, Event::Kind::Remove });
+				events.Push(Event{ shape, {}, Event::Kind::Remove });
 		}
 
 		/*
@@ -104,7 +104,7 @@ namespace DCLF::Features::TreeLod
 						continue;
 					Event event{ group->geometry.get(), {}, Event::Kind::Add, true };
 					PackGroup(a_block->allVisible, *group, event.instances);
-					Push(std::move(event));
+					events.Push(std::move(event));
 				}
 			}
 			static inline REL::Relocation<decltype(thunk)> func;

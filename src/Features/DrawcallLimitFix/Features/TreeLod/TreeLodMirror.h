@@ -57,13 +57,8 @@ namespace DCLF::Features::TreeLod
 	/** @brief Pushed by the hooks on any thread and drained by the render thread. */
 	inline RenderGraph::Frame::EventQueue<Event> events;
 
-	/** @brief Any thread. Pushes off the drain's thread are counted. */
-	void Push(Event&& a_event);
-
 	/** @brief Packs a group's records by the refill's rule (AE 31665), with the engine's own conversions. */
 	void PackGroup(bool a_allVisible, const RE::BGSDistantTreeBlock::TreeGroup& a_group, std::vector<TreeInstances::Instance>& a_out);
-	/** @brief Events pushed off the drain's thread since the last call. */
-	std::uint64_t TakeOffThread();
 
 	/**
 	 * @brief A mirrored group. Its records are the engine's, except after a block update, where the engine keeps hidden
