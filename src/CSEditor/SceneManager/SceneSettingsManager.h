@@ -537,7 +537,7 @@ public:
 		bool operator==(const LocationTarget&) const = default;
 	};
 
-	/** @brief What the resolver reads from the game, captured into the frame snapshot. */
+	/** @brief What the resolver and the editor read of the game's clock, sky and cell, captured into the frame snapshot. */
 	struct ContextBlock
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::SceneSettings;
@@ -545,10 +545,18 @@ public:
 		bool skyReady = false;
 		bool hasPlayerCell = false;
 		bool interior = false;
+		bool interiorCell = false;  // the cell is one, whichever sky it shows
+		bool hasCalendar = false;
+		bool fullSky = false;  // not an interior's
 		RE::FormID cellId = 0, locationId = 0, worldspaceId = 0, regionId = 0;
+		RE::FormID lightingTemplateId = 0;  // the cell's
 		RE::FormID currentWeatherId = 0, lastWeatherId = 0;
+		RE::FormID climateId = 0;
 		float currentWeatherPct = 0.0f;
 		float gameHour = 12.0f;  // the calendar's, else the sky's, in [0, 24)
+		float timeScale = 20.0f;
+		float skyGameHour = 12.0f;  // currentGameHour, which lags the calendar's while time is paused
+		float skyWindSpeed = 0.0f;
 		std::array<float, kPeriodCount> periodStarts{};
 		std::shared_ptr<const std::vector<LocationTarget>> locationTargets;  // GetCurrentLocationTargetKeys, set with hasPlayerCell
 
@@ -563,6 +571,8 @@ public:
 
 	/** @brief The adopted snapshot's, null before the first. */
 	static const ContextBlock* CapturedContext();
+	/** @brief CapturedContext, or an empty one. For the menu, which looks its forms up where it draws them. */
+	static const ContextBlock& ContextOrEmpty();
 
 	/** @brief A location target's entries plus the identity needed to persist and display it. */
 	struct LocationSceneConfig : PeriodicSceneConfig

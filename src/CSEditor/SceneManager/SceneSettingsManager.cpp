@@ -1,5 +1,4 @@
 #include "SceneSettingsManager.h"
-#include "CSEditor/EditorWindow.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 
@@ -333,17 +332,7 @@ namespace
 float SceneSettingsManager::GetCurrentGameHour()
 {
 	// The hour of the frame being rendered.
-	if (const auto* context = CapturedContext())
-		return context->gameHour;
-	// Prefer calendar (ground truth), which the Weather Editor slider writes to.
-	// sky->currentGameHour may lag while time is paused.
-	const auto view = EditorWindow::PublishedGameView();
-	float hour = 12.0f;
-	if (view.hasCalendar)
-		hour = view.gameHour;
-	else if (view.hasSky)
-		hour = view.skyGameHour;
-	return NormalizedHour(hour);
+	return ContextOrEmpty().gameHour;
 }
 
 void SceneSettingsManager::SetGameHour(float hour)
@@ -366,6 +355,13 @@ SceneSettingsManager::PeriodStartHours SceneSettingsManager::GetPeriodStartHours
 const SceneSettingsManager::ContextBlock* SceneSettingsManager::CapturedContext()
 {
 	return Snapshot::CurrentBlock<ContextBlock>();
+}
+
+const SceneSettingsManager::ContextBlock& SceneSettingsManager::ContextOrEmpty()
+{
+	static const ContextBlock empty{};
+	const auto* context = CapturedContext();
+	return context ? *context : empty;
 }
 
 namespace
@@ -393,7 +389,12 @@ void SceneSettingsManager::Capture(Snapshot::Builder& a_builder)
 	const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 	block.skyReady = sky != nullptr;
 	// The calendar first: the sky's hour lags while time is paused.
-	if (const auto* calendar = CS_ENGINE_READ(Calendar, RE::Calendar::GetSingleton()); calendar && calendar->gameHour)
+	const auto* calendar = CS_ENGINE_READ(Calendar, RE::Calendar::GetSingleton());
+	if (calendar && calendar->gameHour && calendar->timeScale) {
+		block.hasCalendar = true;
+		block.timeScale = calendar->timeScale->value;
+	}
+	if (calendar && calendar->gameHour)
 		block.gameHour = NormalizedHour(calendar->gameHour->value);
 	else if (sky)
 		block.gameHour = NormalizedHour(sky->currentGameHour);
@@ -401,6 +402,10 @@ void SceneSettingsManager::Capture(Snapshot::Builder& a_builder)
 		block.currentWeatherId = sky->currentWeather ? sky->currentWeather->GetFormID() : 0;
 		block.lastWeatherId = sky->lastWeather ? sky->lastWeather->GetFormID() : 0;
 		block.currentWeatherPct = sky->currentWeatherPct;
+		block.climateId = sky->currentClimate ? sky->currentClimate->GetFormID() : 0;
+		block.fullSky = sky->mode.get() == RE::Sky::Mode::kFull;
+		block.skyGameHour = sky->currentGameHour;
+		block.skyWindSpeed = sky->windSpeed;
 		block.periodStarts = PeriodStartHoursOf(sky->currentClimate);
 	} else {
 		block.periodStarts = kFallbackPeriodStartHours;

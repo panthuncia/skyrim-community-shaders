@@ -214,30 +214,14 @@ public:
 	/** @brief Top-level draw entry point called once per frame when the editor is open. */
 	void Draw();
 
-	/** @brief The game's clock, sky and cell for the menu, published at each main tick. Empty while the game replaces its forms. */
-	struct GameView
-	{
-		bool hasCalendar = false;
-		float gameHour = 12.0f;
-		float timeScale = 20.0f;
-		bool hasSky = false;
-		bool fullSky = false;       // not an interior's
-		float skyGameHour = 12.0f;  // currentGameHour
-		float skyWindSpeed = 0.0f;
-		RE::TESWeather* currentWeather = nullptr;
-		RE::TESWeather* lastWeather = nullptr;  // the one being left in a transition
-		RE::TESWeather* defaultWeather = nullptr;
-		float currentWeatherPct = 1.0f;
-		RE::TESClimate* climate = nullptr;
-		bool hasCell = false;                                 // the player has a parent cell
-		RE::TESObjectCELL* interior = nullptr;                // that cell, when it is an interior
-		RE::BGSLightingTemplate* lightingTemplate = nullptr;  // that cell's
-	};
+	// Of the frame being drawn, for the menu's frame, which holds the game's forms (Util::FormReload::Reading). Null for none.
+	static RE::TESWeather* CurrentWeather();
+	/** @brief The one being left in a transition. */
+	static RE::TESWeather* LastWeather();
+	/** @brief The player's cell, when it is an interior. */
+	static RE::TESObjectCELL* CurrentInterior();
 
-	/** @brief Any thread. */
-	static GameView PublishedGameView();
-
-	/** @brief Main thread, at plugin load: starts the work of every main tick, the weather lock's and the game view's. */
+	/** @brief Main thread, at plugin load: starts the work of every main tick: the weather lock's, the time pause's and the light list's. */
 	static void InstallGameTick();
 
 	/**
@@ -351,7 +335,7 @@ public:
 	bool DrawTimePauseToggle(const char* id, const ImVec2& size = ImVec2(0, 0));
 
 	/** @brief Logarithmic time-scale slider synced to the calendar, disabled while time is paused. */
-	void DrawTimeScaleSlider(const char* id, const GameView& view);
+	void DrawTimeScaleSlider(const char* id, float gameTimeScale);
 
 	/** @brief Draw the full time controls panel (pause, game time, timescale). */
 	void DrawTimeControls();

@@ -337,7 +337,7 @@ void CSEditor::DrawWeatherDebugWindow(bool* open)
 	if (Util::BeginWithRoundedClose(title.c_str(), open, ImGuiWindowFlags_None)) {
 		const auto& theme = Menu::GetSingleton()->GetTheme();
 
-		if (const auto* weather = EditorWindow::PublishedGameView().currentWeather) {
+		if (const auto* weather = EditorWindow::CurrentWeather()) {
 			if (globals::sceneSettingsManager->HasWeatherConfig(weather->GetFormID()))
 				ImGui::TextColored(theme.StatusPalette.SuccessColor, "%s", T(TKEY("has_custom_settings"), "Has Custom Settings"));
 		} else {
@@ -500,8 +500,8 @@ void CSEditor::DisplayLightningInfo(RE::TESWeather* weather, bool showInteractiv
 
 void CSEditor::DisplayWindInfo(RE::TESWeather* weather)
 {
-	const auto view = EditorWindow::PublishedGameView();
-	if (!weather || (weather->data.windSpeed <= 0 && view.skyWindSpeed <= 0.0f))
+	const auto& context = SceneSettingsManager::ContextOrEmpty();
+	if (!weather || (weather->data.windSpeed <= 0 && context.skyWindSpeed <= 0.0f))
 		return;
 	const auto& theme = Menu::GetSingleton()->GetTheme();
 	float windSpeedDisplay = weather->data.windSpeed / 255.0f;
@@ -511,8 +511,8 @@ void CSEditor::DisplayWindInfo(RE::TESWeather* weather)
 		Util::DrawMultiLineTooltip({ T(TKEY("wind_speed_tooltip_0"), "Wind speed from weather definition"),
 			windStr.c_str() });
 	}
-	if (view.hasSky) {
-		ImGui::BulletText(T(TKEY("sky_wind_speed"), "Sky Wind Speed: %.2f"), view.skyWindSpeed);
+	if (context.skyReady) {
+		ImGui::BulletText(T(TKEY("sky_wind_speed"), "Sky Wind Speed: %.2f"), context.skyWindSpeed);
 		if (auto _tt = Util::HoverTooltipWrapper()) {
 			Util::DrawMultiLineTooltip({ T(TKEY("sky_wind_tooltip_0"), "Current active wind speed from the sky system"),
 				T(TKEY("sky_wind_tooltip_1"), "This affects particle behavior and wind-based effects") });
@@ -629,15 +629,15 @@ void CSEditor::ResetWeatherToDefault()
 
 void CSEditor::DrawWeatherTransitionBar(float width, bool verboseOverlay)
 {
-	const auto view = EditorWindow::PublishedGameView();
-	if (!view.hasSky)
+	const auto& context = SceneSettingsManager::ContextOrEmpty();
+	if (!context.skyReady)
 		return;
 
-	auto* lastWeather = view.lastWeather;
+	auto* lastWeather = EditorWindow::LastWeather();
 	if (lastWeather)
 		s_cachedLastWeather = lastWeather;
 
-	const float lerpFactor = view.currentWeatherPct;
+	const float lerpFactor = context.currentWeatherPct;
 	const bool isTransitioning = lastWeather && lerpFactor < 1.0f;
 	const float displayPct = isTransitioning ? lerpFactor : 1.0f;
 
@@ -763,17 +763,16 @@ void CSEditor::RenderWeatherInformationDisplay(bool showInteractiveElements, boo
 	}
 
 	// Update cache: store current lastWeather if it exists, otherwise keep the cached one
-	const auto view = EditorWindow::PublishedGameView();
-	if (view.lastWeather) {
-		s_cachedLastWeather = view.lastWeather;
-	}
+	const float currentWeatherPct = SceneSettingsManager::ContextOrEmpty().currentWeatherPct;
+	if (auto* lastWeather = EditorWindow::LastWeather())
+		s_cachedLastWeather = lastWeather;
 
 	ImGui::TextUnformatted(T(TKEY("current_weather_column"), "Current Weather"));
-	DisplayWeatherInfo(view.currentWeather, view.currentWeatherPct, showInteractiveElements);
+	DisplayWeatherInfo(EditorWindow::CurrentWeather(), currentWeatherPct, showInteractiveElements);
 
 	ImGui::Spacing();
 	ImGui::TextUnformatted(T(TKEY("last_weather_column"), "Last Weather"));
-	DisplayWeatherInfo(s_cachedLastWeather, std::abs(view.currentWeatherPct - 1.0f), showInteractiveElements);
+	DisplayWeatherInfo(s_cachedLastWeather, std::abs(currentWeatherPct - 1.0f), showInteractiveElements);
 }
 
 void CSEditor::RenderCoreWeatherDetails(bool showInteractiveElements, bool showSectionHeaders)
@@ -784,8 +783,8 @@ void CSEditor::RenderCoreWeatherDetails(bool showInteractiveElements, bool showS
 		ImGui::TextColored(theme.StatusPalette.Error, "%s", msg);
 	};
 
-	if (const auto view = EditorWindow::PublishedGameView(); view.hasSky) {
-		if (view.fullSky) {
+	if (const auto& context = SceneSettingsManager::ContextOrEmpty(); context.skyReady) {
+		if (context.fullSky) {
 			if (showInteractiveElements) {
 				// Same picker as the editor's Weather Picker window (combo, filter chips, reset, transition).
 				WeatherPickerWindow::GetSingleton()->DrawContents();
