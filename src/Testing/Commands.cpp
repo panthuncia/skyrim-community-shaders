@@ -226,6 +226,11 @@ namespace Testing
 			float landHeight = 0.0f;
 			if (auto* tes = CS_ENGINE_READ(Data, Other, RE::TES::GetSingleton()); tes && tes->GetLandHeight(position, landHeight))
 				landText = fmt::format("land height {:.0f} ({:+.0f} to the player)", landHeight, position.z - landHeight);
+			// Interiors choose a weather too, and its colour grading shows in the picture.
+			if (auto* sky = CS_ENGINE_READ(Sky, Other, RE::Sky::GetSingleton())) {
+				const auto id = [](const RE::TESWeather* a_weather) { return a_weather ? a_weather->GetFormID() : 0; };
+				logger::info("[TEST] weather at {}: {:08X} at {:.2f}, before it {:08X}", a_why, id(sky->currentWeather), sky->currentWeatherPct, id(sky->lastWeather));
+			}
 			std::string cameraText;
 			if (auto* camera = CS_ENGINE_READ(Camera, Other, RE::PlayerCamera::GetSingleton()); camera && camera->cameraRoot) {
 				const auto& at = camera->cameraRoot->world.translate;
