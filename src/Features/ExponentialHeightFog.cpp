@@ -74,13 +74,8 @@ namespace
 
 ExponentialHeightFog::ExponentialHeightFog()
 {
-	settings.enabled.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.enabled"));
-	settings.volumetricFogEnabled.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.volumetricFogEnabled"));
-	settings.useSkyIBL.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.useSkyIBL"));
-	settings.useDynamicCubemaps.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.useDynamicCubemaps"));
-	settings.fogDensity.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.fogDensity"));
-	settings.fogDensity2.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.fogDensity2"));
-	settings.volumetricFogExtinctionScale.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.volumetricFogExtinctionScale"));
+	CS_BIND_SETTINGS("ExponentialHeightFog", settings, enabled, volumetricFogEnabled, useSkyIBL, useDynamicCubemaps, fogDensity, fogDensity2,
+		volumetricFogExtinctionScale);
 }
 
 void ExponentialHeightFog::RestoreDefaultSettings()

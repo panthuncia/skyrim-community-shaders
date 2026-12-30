@@ -14,9 +14,7 @@
 
 IBL::IBL()
 {
-	settings.EnableIBL.Bind(CS::SettingRegistry::Declare("ImageBasedLighting.EnableIBL"));
-	settings.UseStaticIBL.Bind(CS::SettingRegistry::Declare("ImageBasedLighting.UseStaticIBL"));
-	settings.DALCMode.Bind(CS::SettingRegistry::Declare("ImageBasedLighting.DALCMode"));
+	CS_BIND_SETTINGS("ImageBasedLighting", settings, EnableIBL, UseStaticIBL, DALCMode);
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(

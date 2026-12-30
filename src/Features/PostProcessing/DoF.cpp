@@ -50,12 +50,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 DoF::DoF()
 {
-	settings.UseAdaptiveGather.Bind(CS::SettingRegistry::Declare("PostProcessing.DoF.UseAdaptiveGather"));
-	settings.GatherQuality.Bind(CS::SettingRegistry::Declare("PostProcessing.DoF.GatherQuality"));
-	settings.BokehMode.Bind(CS::SettingRegistry::Declare("PostProcessing.DoF.BokehMode"));
-	settings.HighlightShape.Bind(CS::SettingRegistry::Declare("PostProcessing.DoF.HighlightShape"));
-	settings.targetFocus.Bind(CS::SettingRegistry::Declare("PostProcessing.DoF.targetFocus"));
-	settings.consoleSelection.Bind(CS::SettingRegistry::Declare("PostProcessing.DoF.consoleSelection"));
+	CS_BIND_SETTINGS("PostProcessing.DoF", settings, UseAdaptiveGather, GatherQuality, BokehMode, HighlightShape, targetFocus, consoleSelection);
 }
 
 void DoF::DrawSettings()

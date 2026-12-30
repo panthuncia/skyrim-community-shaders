@@ -19,8 +19,7 @@ namespace
 
 NewFeature::NewFeature()
 {
-	settings.Enabled.Bind(CS::SettingRegistry::Declare("NewFeature.Enabled"));
-	settings.Saturation.Bind(CS::SettingRegistry::Declare("NewFeature.Saturation"));
+	CS_BIND_SETTINGS("NewFeature", settings, Enabled, Saturation);
 }
 
 void NewFeature::RestoreDefaultSettings()

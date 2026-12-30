@@ -40,24 +40,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 SkySync::SkySync()
 {
-	const auto bind = [](auto& a_setting, std::string_view a_name) { a_setting.Bind(CS::SettingRegistry::Declare(fmt::format("SkySync.{}", a_name))); };
-	bind(settings.Enabled, "Enabled");
-	bind(settings.UseAlternateSunPath, "UseAlternateSunPath");
-	bind(settings.MoonLightSource, "MoonLightSource");
-	bind(settings.SunPath, "SunPath");
-	bind(settings.CustomAngle, "CustomAngle");
-	bind(settings.MinShadowElevation, "MinShadowElevation");
-	bind(settings.ShadowTransitionDuration, "ShadowTransitionDuration");
-	bind(settings.DimSunlightUnderHorizon, "DimSunlightUnderHorizon");
-	bind(settings.DimVolumetricLighting, "DimVolumetricLighting");
-	bind(settings.HorizonFadeHours, "HorizonFadeHours");
-	bind(settings.HorizonFadeElevation, "HorizonFadeElevation");
-	bind(settings.HorizonElevation, "HorizonElevation");
-	bind(settings.NewMoonIntensity, "NewMoonIntensity");
-	bind(settings.CrescentMoonIntensity, "CrescentMoonIntensity");
-	bind(settings.FullMoonIntensity, "FullMoonIntensity");
-	bind(settings.OverrideSkyNorth, "OverrideSkyNorth");
-	bind(settings.SkyNorthAngle, "SkyNorthAngle");
+	CS_BIND_SETTINGS("SkySync", settings, Enabled, UseAlternateSunPath, MoonLightSource, SunPath, CustomAngle, MinShadowElevation,
+		ShadowTransitionDuration, DimSunlightUnderHorizon, DimVolumetricLighting, HorizonFadeHours, HorizonFadeElevation, HorizonElevation,
+		NewMoonIntensity, CrescentMoonIntensity, FullMoonIntensity, OverrideSkyNorth, SkyNorthAngle);
 }
 
 void SkySync::DrawSettings()

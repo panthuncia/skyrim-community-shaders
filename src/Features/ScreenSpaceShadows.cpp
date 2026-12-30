@@ -28,10 +28,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 ScreenSpaceShadows::ScreenSpaceShadows()
 {
-	bendSettings.Enable.Bind(CS::SettingRegistry::Declare("ScreenSpaceShadows.Enable"));
-	bendSettings.SampleCount.Bind(CS::SettingRegistry::Declare("ScreenSpaceShadows.SampleCount"));
-	localContact.LocalContactEnable.Bind(CS::SettingRegistry::Declare("ScreenSpaceShadows.LocalContactEnable"));
-	localContact.LocalContactStrength.Bind(CS::SettingRegistry::Declare("ScreenSpaceShadows.LocalContactStrength"));
+	CS_BIND_SETTINGS("ScreenSpaceShadows", bendSettings, Enable, SampleCount);
+	CS_BIND_SETTINGS("ScreenSpaceShadows", localContact, LocalContactEnable, LocalContactStrength);
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(

@@ -22,12 +22,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 VolumetricLighting::VolumetricLighting()
 {
-	settings.ExteriorEnabled.Bind(CS::SettingRegistry::Declare("VolumetricLighting.ExteriorEnabled"));
-	settings.ExteriorQuality.Bind(CS::SettingRegistry::Declare("VolumetricLighting.ExteriorQuality"));
-	settings.ExteriorCustomSize.Bind(CS::SettingRegistry::Declare("VolumetricLighting.ExteriorCustomSize"));
-	settings.InteriorEnabled.Bind(CS::SettingRegistry::Declare("VolumetricLighting.InteriorEnabled"));
-	settings.InteriorQuality.Bind(CS::SettingRegistry::Declare("VolumetricLighting.InteriorQuality"));
-	settings.InteriorCustomSize.Bind(CS::SettingRegistry::Declare("VolumetricLighting.InteriorCustomSize"));
+	CS_BIND_SETTINGS("VolumetricLighting", settings, ExteriorEnabled, ExteriorQuality, ExteriorCustomSize, InteriorEnabled, InteriorQuality,
+		InteriorCustomSize);
 }
 
 void VolumetricLighting::DrawSettings()

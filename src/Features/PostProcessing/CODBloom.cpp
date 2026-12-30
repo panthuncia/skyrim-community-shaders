@@ -16,7 +16,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 CODBloom::CODBloom()
 {
-	settings.MipBlendFactor.Bind(CS::SettingRegistry::Declare("PostProcessing.CODBloom.MipBlendFactor"));
+	CS_BIND_SETTINGS("PostProcessing.CODBloom", settings, MipBlendFactor);
 }
 
 void CODBloom::DrawSettings()

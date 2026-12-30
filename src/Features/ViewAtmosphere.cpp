@@ -34,13 +34,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 ViewAtmosphere::ViewAtmosphere()
 {
-	settings.enabled.Bind(CS::SettingRegistry::Declare("ViewAtmosphere.enabled"));
-	settings.nearPixelSize.Bind(CS::SettingRegistry::Declare("ViewAtmosphere.nearPixelSize"));
-	settings.nearSlices.Bind(CS::SettingRegistry::Declare("ViewAtmosphere.nearSlices"));
-	settings.middlePixelSize.Bind(CS::SettingRegistry::Declare("ViewAtmosphere.middlePixelSize"));
-	settings.middleSlices.Bind(CS::SettingRegistry::Declare("ViewAtmosphere.middleSlices"));
-	settings.distantPixelSize.Bind(CS::SettingRegistry::Declare("ViewAtmosphere.distantPixelSize"));
-	settings.distantSlices.Bind(CS::SettingRegistry::Declare("ViewAtmosphere.distantSlices"));
+	CS_BIND_SETTINGS("ViewAtmosphere", settings, enabled, nearPixelSize, nearSlices, middlePixelSize, middleSlices, distantPixelSize, distantSlices);
 }
 
 namespace

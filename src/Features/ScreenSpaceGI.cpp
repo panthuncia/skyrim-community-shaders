@@ -47,12 +47,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 ScreenSpaceGI::ScreenSpaceGI()
 {
 	historyResets.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.historyResets"));
-	settings.Enabled.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.Enabled"));
-	settings.EnableGI.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.EnableGI"));
-	settings.EnableExperimentalSpecularGI.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.EnableExperimentalSpecularGI"));
-	settings.ResolutionMode.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.ResolutionMode"));
-	settings.EnableTemporalDenoiser.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.EnableTemporalDenoiser"));
-	settings.EnableBlur.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.EnableBlur"));
+	CS_BIND_SETTINGS("ScreenSpaceGI", settings, Enabled, EnableGI, EnableExperimentalSpecularGI, ResolutionMode, EnableTemporalDenoiser, EnableBlur);
 }
 
 void ScreenSpaceGI::RestoreDefaultSettings()

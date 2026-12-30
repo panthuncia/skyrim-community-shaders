@@ -68,13 +68,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 Upscaling::Upscaling()
 {
-	settings.upscaleMethod.Bind(CS::SettingRegistry::Declare("Upscaling.upscaleMethod"));
-	settings.upscaleMethodNoDLSS.Bind(CS::SettingRegistry::Declare("Upscaling.upscaleMethodNoDLSS"));
-	settings.qualityMode.Bind(CS::SettingRegistry::Declare("Upscaling.qualityMode"));
-	settings.sharpnessEnabledDLSS.Bind(CS::SettingRegistry::Declare("Upscaling.sharpnessEnabledDLSS"));
-	settings.frameGeneration.Bind(CS::SettingRegistry::Declare("Upscaling.frameGeneration"));
-	settings.frameGenMethod.Bind(CS::SettingRegistry::Declare("Upscaling.frameGenMethod"));
-	settings.frameGenMultiplier.Bind(CS::SettingRegistry::Declare("Upscaling.frameGenMultiplier"));
+	CS_BIND_SETTINGS("Upscaling", settings, upscaleMethod, upscaleMethodNoDLSS, qualityMode, sharpnessEnabledDLSS, frameGeneration, frameGenMethod,
+		frameGenMultiplier);
 }
 
 namespace

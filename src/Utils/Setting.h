@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -240,7 +241,27 @@ namespace CS
 		SettingVariableId id = kNoSetting;
 		const AdoptedSettingCell* cell = nullptr;  // the registry's, while bound
 	};
+
+	/** @brief Binds a_setting to the variable "a_feature.a_member". */
+	template <class T>
+	void BindSetting(Setting<T>& a_setting, std::string_view a_feature, std::string_view a_member)
+	{
+		a_setting.Bind(SettingRegistry::Declare(std::format("{}.{}", a_feature, a_member)));
+	}
 }
+
+/**
+ * @brief Binds the listed members of a settings struct, each to the frame variable "Feature.Member":
+ * CS_BIND_SETTINGS("MyFeature", settings, Enabled, Quality). List the settings that shape a frame. Built with nlohmann's list macros, so
+ * the file must include nlohmann/json.hpp, and a call takes at most 63 members.
+ */
+#define CS_BIND_SETTINGS(a_feature, a_settings, ...)                                      \
+	do {                                                                                  \
+		constexpr std::string_view csBoundFeature = a_feature;                            \
+		auto& csBoundSettings = a_settings;                                               \
+		NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(CS_BIND_SETTING, __VA_ARGS__))           \
+	} while (false)
+#define CS_BIND_SETTING(a_member) CS::BindSetting(csBoundSettings.a_member, csBoundFeature, #a_member);
 
 // The JSON holds the plain value, so saved settings keep their form.
 namespace nlohmann

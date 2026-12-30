@@ -142,7 +142,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 TerrainShadows::TerrainShadows()
 {
-	settings.EnableTerrainShadow.Bind(CS::SettingRegistry::Declare("TerrainShadows.EnableTerrainShadow"));
+	CS_BIND_SETTINGS("TerrainShadows", settings, EnableTerrainShadow);
 }
 
 void TerrainShadows::Capture(Snapshot::Builder& a_builder)

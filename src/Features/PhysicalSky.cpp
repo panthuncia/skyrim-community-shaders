@@ -583,9 +583,7 @@ namespace
 
 PhysicalSky::PhysicalSky()
 {
-	settings.enabled.Bind(CS::SettingRegistry::Declare("PhysicalSky.enabled"));
-	settings.enableVolumetricClouds.Bind(CS::SettingRegistry::Declare("PhysicalSky.enableVolumetricClouds"));
-	settings.forceEnableAllInteriorCells.Bind(CS::SettingRegistry::Declare("PhysicalSky.forceEnableAllInteriorCells"));
+	CS_BIND_SETTINGS("PhysicalSky", settings, enabled, enableVolumetricClouds, forceEnableAllInteriorCells);
 }
 
 void PhysicalSky::DataLoaded()

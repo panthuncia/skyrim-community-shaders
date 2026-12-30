@@ -52,8 +52,7 @@ uint LensFlare::NormaliseFFTResolution(int a_resolution)
 
 LensFlare::LensFlare()
 {
-	settings.FFTResolution.Bind(CS::SettingRegistry::Declare("PostProcessing.LensFlare.FFTResolution"));
-	settings.GhostModeInt.Bind(CS::SettingRegistry::Declare("PostProcessing.LensFlare.GhostModeInt"));
+	CS_BIND_SETTINGS("PostProcessing.LensFlare", settings, FFTResolution, GhostModeInt);
 }
 
 void LensFlare::DrawSettings()
