@@ -357,11 +357,7 @@ namespace SceneRenderer::Draws
 			if (!Parts().chains.Finish(a_source, out->versions))
 				return nullptr;
 			out->units = a_source.units;
-			out->regionCount = a_source.regionCount;
-			out->main = a_source.main != nullptr;
-			out->shadow = a_source.shadow != nullptr;
 			out->products = a_source.products;
-			out->serial = a_source.serial;
 			return out;
 		}
 
@@ -396,10 +392,6 @@ namespace SceneRenderer::Draws
 				if (!a_out.parts[k].srvIndex)
 					return false;
 			}
-			a_out.regionCount = payload.regionCount;
-			a_out.main = payload.main;
-			a_out.shadow = payload.shadow;
-			a_out.serial = payload.serial;
 			return true;
 		}
 

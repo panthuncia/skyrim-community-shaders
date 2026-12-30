@@ -87,21 +87,13 @@ namespace SceneRenderer::Draws
 	{
 		std::array<std::shared_ptr<const org::services::PublishedBufferVersion>, kPayloadParts> versions;  // null: the part is absent
 		std::array<std::uint64_t, kPayloadParts> units{};
-		std::uint64_t regionCount = 0;
-		bool main = false;    // the main parts are present
-		bool shadow = false;  // the shadow parts are present
 		Extensions::PayloadProducts products;
-		std::uint64_t serial = 0;  // the source's
 	};
 
 	/** @brief The frame's payload. Render thread. */
 	struct PayloadVersions
 	{
 		std::array<PayloadBuffer, kPayloadParts> parts{};
-		std::uint64_t regionCount = 0;
-		bool main = false;
-		bool shadow = false;
-		std::uint64_t serial = 0;
 
 		[[nodiscard]] const PayloadBuffer& operator[](PayloadPart a_part) const { return parts[static_cast<std::size_t>(a_part)]; }
 	};

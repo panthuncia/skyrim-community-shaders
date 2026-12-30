@@ -243,11 +243,9 @@ namespace SceneRenderer
 			mainRegion.begun = false;
 		MainInputs in;
 		if (buildMain) {
-			in.frameNumber = a_frame;
 			// Every address comes from the sealed set, since a draw that reads a version released after a growth loses the device.
 			NamedAddressesOf(*a_sealed, *from.main, a_frame, in.addresses);
 			in.addresses.sequenceDecals = a_layout->sequenceDecals;
-			in.addresses.frameConstants = from.main->frameConstantsAddress;
 			in.tablesGeneration = a_generation;
 			in.materialRowsOldestContentEpoch = oldest(PayloadPart::MaterialRows);
 			in.pipelineRowsOldestContentEpoch = oldest(PayloadPart::PipelineRows);

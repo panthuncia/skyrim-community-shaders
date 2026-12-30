@@ -211,11 +211,9 @@ namespace SceneRenderer
 
 		/** @brief Render thread. Packs an epoch's per-frame constant blocks from CS's frame. */
 		void PackFrameBlocks(bool a_depthOnly, FrameBlocks& a_out);
-		/** @brief Render thread. A commit's inputs. */
-		MainInputs PrepareMainInputs(bool a_depthOnly, const Resources& a_resources, std::uint32_t a_vsMask, std::uint32_t a_psMask);
 
 		AheadInputs aheadInputs;  // the render thread's, as they are now
-		bool CommitMainPayload(const Draws::Capture& a_capture, const FrameBlocks& a_blocks, const MainInputs& a_frame, const MainPayload& a_payload,
+		void CommitMainPayload(const Draws::Capture& a_capture, const FrameBlocks& a_blocks, bool a_depthOnly, const MainPayload& a_payload,
 			const std::shared_ptr<Resources>& a_resources, IndirectDraws::Stats& a_stats,
 			std::vector<std::shared_ptr<const void>>& a_bindingOwners, const EpochRevision& a_revision);
 		void CommitShadowInputs(bool a_depthOnly, const PassFrame& a_shape, std::uint32_t a_revisionEpoch);

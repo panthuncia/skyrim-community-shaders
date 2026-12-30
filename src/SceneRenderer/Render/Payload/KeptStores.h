@@ -14,20 +14,14 @@
 namespace SceneRenderer::Draws
 {
 
-	// What a build addresses in an epoch's buffers. A change means the resources were recreated. The payload's tables are not here.
+	// What a build addresses in an epoch's buffers. The payload's tables are not here.
 	struct ResourceAddresses
 	{
-		std::uint64_t frameConstants = 0;
 		RenderGraph::BufferRef streamBuffer;  // SceneBuffers::vertexStream while its entry class is taken
-		std::uint32_t placementsIndex = 0;    // FrameValues::PlacementsIndex
-		std::uint32_t palettesIndex = 0;      // FrameValues::PalettesIndex
-		std::uint32_t shadingIndex = 0;       // FrameValues::ShadingIndex
 		Extensions::FrameBindingValues frameBindings{};
 		std::uint32_t sequenceDecals = 0;  // the sequences' decal range per group. A decal past it waits for their growth
 		SceneFit fit;                      // what the scene's buffers hold. An object past them waits
-		const void* identity = nullptr;
-
-		bool operator==(const ResourceAddresses&) const = default;
+		const void* identity = nullptr;  // the resources they are of
 	};
 
 	/** @brief Per-object records, rewritten only when the change log names a column they use. */

@@ -92,12 +92,11 @@ namespace SceneRenderer
 	struct Draws::MainCommit
 	{
 		const Capture& capture;
-		const MainInputs& in;
+		const FrameBlocks& blocks;
 		const MainPayload& payload;
 		const std::shared_ptr<Resources>& resources;
 		IndirectDraws::Stats& stats;
 		std::vector<std::shared_ptr<const void>>& bindingOwners;
-		const SceneTables& tables;
 		const PayloadVersions& parts;
 		const NamedVersions& adopted;
 		CommitUploads& uploads;
@@ -158,26 +157,28 @@ namespace SceneRenderer
 		// Every register a draw's rows do not give.
 		void WriteFrameRecord(const MainCommit& a_commit, const org::RunRef& a_run, const std::array<std::uint32_t, kTextureRegisters>& a_frameTextures)
 		{
-			const auto& in = a_commit.in;
 			const auto& resources = *a_commit.resources;
-			const DrawBindings frameRecord = FrameRecordOf(resources.frameConstantsAddress, resources.frameConstantsRef, *resources.frameBlocks, in.vsFrameMask, in.psFrameMask, a_frameTextures, a_commit.parts,
-				{ in.addresses.placementsIndex, in.addresses.palettesIndex, in.addresses.shadingIndex }, a_commit.adopted, *resources.scene, a_commit.frameNumber);
+			const auto& values = FrameValues::Get();
+			const DrawBindings frameRecord = FrameRecordOf(resources.frameConstantsAddress, resources.frameConstantsRef, *resources.frameBlocks, a_commit.blocks.vsMask,
+				a_commit.blocks.psMask, a_frameTextures, a_commit.parts, { values.PlacementsIndex(), values.PalettesIndex(), values.ShadingIndex() }, a_commit.adopted,
+				*resources.scene, a_commit.frameNumber);
 			a_commit.latched(resources.frameConstants, &frameRecord, sizeof(frameRecord), std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes);
 			if (resources.frameBlocks->textures)
 				resources.frameBlocks->textures->Write(a_run, frameRecord.textures);
 		}
 
-		void LatchFrameSlots(const MainCommit& a_commit, const FrameBlocks& a_blocks)
+		void LatchFrameSlots(const MainCommit& a_commit)
 		{
 			const auto& resources = a_commit.resources;
+			const auto& blocks = a_commit.blocks;
 			auto& latched = a_commit.latched;
 			auto& uploads = a_commit.uploads;
 			// Every draw's b3.
 			for (std::uint32_t slot = 0; slot < kConstantBufferRegisters; ++slot) {
-				if (!a_blocks.vs[slot].empty())
-					latched(resources->frameConstants, a_blocks.vs[slot].data(), a_blocks.vs[slot].size(), FrameSlotOffset(false, slot));
-				if (!a_blocks.ps[slot].empty())
-					latched(resources->frameConstants, a_blocks.ps[slot].data(), a_blocks.ps[slot].size(), FrameSlotOffset(true, slot));
+				if (!blocks.vs[slot].empty())
+					latched(resources->frameConstants, blocks.vs[slot].data(), blocks.vs[slot].size(), FrameSlotOffset(false, slot));
+				if (!blocks.ps[slot].empty())
+					latched(resources->frameConstants, blocks.ps[slot].data(), blocks.ps[slot].size(), FrameSlotOffset(true, slot));
 			}
 			ZeroSharedLightOnce(uploads, resources->frameConstants, resources->sharedLightZeroed);
 			LatchFrameRows(latched, resources->frameConstants);
@@ -495,7 +496,7 @@ namespace SceneRenderer
 		a_latch.plainMapOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + layout.PlainMapOffset();
 	}
 
-	bool IndirectDraws::Impl::CommitMainPayload(const Capture& a_capture, const FrameBlocks& a_blocks, const MainInputs& a_frame, const MainPayload& a_payload,
+	void IndirectDraws::Impl::CommitMainPayload(const Capture& a_capture, const FrameBlocks& a_blocks, bool a_depthOnly, const MainPayload& a_payload,
 		const std::shared_ptr<Resources>& a_resources, IndirectDraws::Stats& a_stats,
 		std::vector<std::shared_ptr<const void>>& a_bindingOwners, const EpochRevision& a_revision)
 	{
@@ -503,12 +504,9 @@ namespace SceneRenderer
 		// Until this execution retires.
 		for (auto& owner : Scene::FrameView::Get().TakeRetiredImports())
 			a_bindingOwners.push_back(std::move(owner));
-		// Per-frame values come from a_frame, since a payload built ahead is a frame old.
-		const auto& in = a_frame;
-		const auto& tables = Scene::FrameView::Get().GetTables();
-		const bool depthOnly = in.depthOnly;
+		const bool depthOnly = a_depthOnly;
 		const PayloadVersions& parts = *InstalledPayload();
-		const std::uint32_t frameNumber = in.frameNumber;
+		const std::uint32_t frameNumber = Scene::FrameView::Get().SceneStep();
 		const auto& adopted = Adopted();
 		CommitUploads uploads(commitStagedPool, adopted, &a_resources->scene->content);
 		const std::size_t latchedShape = depthOnly ? kDepthShape : kColourShape;
@@ -522,7 +520,7 @@ namespace SceneRenderer
 		const MainLatchLayout& latchLayout = shape.latchLayout;
 		// The epoch's first pass copies the latch.
 		auto latched = LatchedUploads(shape.latched, uploads, org::host::CurrentRun(*RenderGraphRuntime::Get().Host()));
-		const MainCommit commit{ a_capture, in, a_payload, a_resources, a_stats, a_bindingOwners, tables, parts, adopted, uploads, latched, shape,
+		const MainCommit commit{ a_capture, a_blocks, a_payload, a_resources, a_stats, a_bindingOwners, parts, adopted, uploads, latched, shape,
 			revisionShape, writePlan, latchBlock, latchLayout, frameNumber, depthOnly };
 
 		const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
@@ -544,7 +542,7 @@ namespace SceneRenderer
 		TracyCZoneEnd(cTex);
 
 		TracyCZoneN(cSlots, "CS.DCLF.CMP.LatchFrameSlots", true);
-		LatchFrameSlots(commit, a_blocks);
+		LatchFrameSlots(commit);
 		TracyCZoneEnd(cSlots);
 
 		TracyCZoneN(cStreams, "CS.DCLF.CMP.SceneStreamsAndHooks", true);
@@ -607,7 +605,5 @@ namespace SceneRenderer
 				FrameValues::Get().LatchScatter(latchRun);
 			SubmitRevisionRecording(revisionEpoch, recordings, recordings.IndexOf(variant, hostedDrawn));
 		}
-		return true;
 	}
-
 }

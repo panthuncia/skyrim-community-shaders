@@ -66,10 +66,6 @@ namespace SceneRenderer::Draws
 	}
 	struct MainInputs
 	{
-		std::uint32_t frameNumber = 0;
-		bool depthOnly = false;
-		std::uint32_t vsFrameMask = 0, psFrameMask = 0;  // supplied by the commit
-		std::array<std::uint32_t, kDecalGroups> decalCount{};
 		ResourceAddresses addresses{};
 		std::uint32_t tablesGeneration = 0;
 		// The oldest content epoch any backing holds, which the journals keep changes back to. ~0 means none.
