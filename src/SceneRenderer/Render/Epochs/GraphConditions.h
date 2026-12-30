@@ -15,7 +15,8 @@ namespace SceneRenderer::Draws
 	struct Resources;
 	struct PassFrame;
 
-	struct GraphConditions
+	// Four bytes, so an atomic one needs no lock.
+	struct alignas(4) GraphConditions
 	{
 		bool interior = false;  // no grass and no tree LOD
 		// DCLF epochs keep only their CPU-pipeline passes, and the direct sites do the draws. The GPU-driven graph also draws the forward

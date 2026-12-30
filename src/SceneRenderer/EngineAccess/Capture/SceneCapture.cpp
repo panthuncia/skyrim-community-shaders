@@ -411,6 +411,7 @@ namespace SceneRenderer::SceneCapture
 			// Read once: the main thread may clear it meanwhile.
 			const auto* effectData = lighting->effectData.get();
 			r.effectData = effectData != nullptr;
+			r.alpha = a_property.alpha;
 			// The property flag that adds no membrane pass (bit 17) adds no holes either.
 			r.blockOut = effectData && effectData->blockOutTexture && !(r.flags & (1ull << 17));
 			r.emissive = lighting->emissiveColor;

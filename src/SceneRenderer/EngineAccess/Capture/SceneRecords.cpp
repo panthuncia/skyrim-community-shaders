@@ -93,6 +93,7 @@ namespace SceneRenderer::SceneCapture
 		d |= OtherBits(landBlend, a_o.landBlend) ? kLandBlend : 0u;
 		d |= shadowPasses != a_o.shadowPasses ? kShadowPasses : 0u;
 		d |= (effectData != a_o.effectData || blockOut != a_o.blockOut) ? kEffectData : 0u;
+		d |= OtherBits(alpha, a_o.alpha) ? kAlphaValue : 0u;
 		return d;
 	}
 
@@ -225,6 +226,7 @@ namespace SceneRenderer::SceneCapture
 			effectData = a_o.effectData;
 			blockOut = a_o.blockOut;
 		}
+		CopyIf(a_f & kAlphaValue, alpha, a_o.alpha);
 		writer = 2;
 		writtenFrame = SceneClock::Step();
 	}

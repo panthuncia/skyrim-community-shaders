@@ -346,9 +346,10 @@ namespace SceneRenderer::Scene
 			kShadingRow,                               // land blend
 			kClassification | kBinding,                // shadow passes
 			kClassification | kBinding,                // effect data: the evaluation lists the shape (ListDependents), and a block-out texture moves its host to the forward draws
+			kNothing,                                  // alpha: a join reads it, and the draws read the published shading
 		};
-		static_assert(SceneCapture::GeometryRecord::kRanges == 1u << 9 && SceneCapture::GeometryRecord::kFieldCount == 10 && SceneCapture::PropertyRecord::kEffectData == 1u << 11 &&
-					  SceneCapture::PropertyRecord::kFieldCount == 12);
+		static_assert(SceneCapture::GeometryRecord::kRanges == 1u << 9 && SceneCapture::GeometryRecord::kFieldCount == 10 && SceneCapture::PropertyRecord::kAlphaValue == 1u << 12 &&
+					  SceneCapture::PropertyRecord::kFieldCount == 13);
 	}
 
 	void Coordinator::FollowRecordChanges()

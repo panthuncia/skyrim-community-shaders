@@ -2,6 +2,7 @@
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Tracy/Tracy.hpp>
+#include <Tracy/TracyC.h>
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"

@@ -206,10 +206,11 @@ namespace SceneRenderer::SceneCapture
 			kLandBlend = 1u << 9,
 			kShadowPasses = 1u << 10,
 			kEffectData = 1u << 11,
-			kFieldCount = 12,
+			kAlphaValue = 1u << 12,
+			kFieldCount = 13,
 		};
 		static constexpr std::array<const char*, kFieldCount> kFieldNames{ "rtti", "flags", "material", "material alpha", "material other", "fade node",
-			"emissive", "controllers", "projected UV", "land blend", "shadow passes", "effect data" };
+			"emissive", "controllers", "projected UV", "land blend", "shadow passes", "effect data", "alpha" };
 
 		const void* key = nullptr;
 		const void* rtti = nullptr;
@@ -234,6 +235,7 @@ namespace SceneRenderer::SceneCapture
 		std::array<float, 4> landBlend{};
 		bool shadowPasses = false;
 		bool effectData = false;  // adds a membrane pass (EffectDataShapes.h)
+		float alpha = 1.0f;       // a Lighting property's fade alpha, for the translucency model a join chooses. The draws read the published shading
 		bool blockOut = false;    // its block-out texture's holes stay out of the shape's own draw (DeriveForward)
 
 		std::uint64_t sequence = 0;

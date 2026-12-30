@@ -43,7 +43,7 @@ namespace SceneRenderer::Draws::detail
 			// Indexed by batch * lanes + lane.
 			std::array<std::vector<std::uint32_t>, Direct::kViewTypes> laneSlot;
 			std::array<bool, Direct::kViewTypes> slotted{};  // the main family's views
-			std::uint32_t WordsPerBatch() const { return (lanes + 63) / 64; }
+			std::uint32_t WordsPerBatch() const { return (Direct::kBatchLanes + 63) / 64; }
 		};
 
 		/** @brief What a set keeps alive. */

@@ -441,6 +441,8 @@ namespace SceneRenderer::Scene
 				ScenePublish::PublishShading(property);
 				lodFadeEvents.Push(property);
 			}
+			if (Bits(property->alpha) != a_scratch[2])
+				PushPropertyUpdate(property, SceneCapture::PropertyRecord::kAlphaValue);
 		}
 
 		// BSEffectShaderProperty::GetRenderPasses (slot 0x2A) stores the fade alpha inline, as a Lighting property's does.

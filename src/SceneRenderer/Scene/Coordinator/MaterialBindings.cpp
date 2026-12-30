@@ -168,7 +168,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::FollowRelocatedTextures(const RelocatedTextures& a_relocated)
 	{
-		auto& mb = materialBindings;
 		const auto& [moved, complete] = a_relocated;
 		if (complete && moved.empty())
 			return;
