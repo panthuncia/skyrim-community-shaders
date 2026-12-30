@@ -37,7 +37,8 @@ namespace DCLF::Features::Sky
 	constexpr Modes ViewModes(bool a_face, bool a_twoSided)
 	{
 		namespace Mode = ::SceneRenderer::Family::Mode;
-		return { .stencil = a_face ? 2u : 0u, .cull = a_face ? 2u : a_twoSided ? Mode::kCullNone : Mode::kCullBack };
+		return { .stencil = a_face ? 2u : 0u, .cull = a_face ? 2u : a_twoSided ? Mode::kCullNone :
+		                                                                         Mode::kCullBack };
 	}
 
 	/** @brief Where a pass stands in its list, which the engine draws technique by technique. */
