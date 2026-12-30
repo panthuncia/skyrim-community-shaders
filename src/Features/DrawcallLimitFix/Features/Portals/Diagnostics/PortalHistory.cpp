@@ -1,5 +1,6 @@
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 
+#include "Diagnostics/Capture/Helpers.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalGraph.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
@@ -53,28 +54,25 @@ namespace DCLF::Features::Portals::History
 			::Snapshot::CameraView camera;
 			std::shared_ptr<const DrawnWalk> drawn;
 		};
-	}
 
-	struct Recording
-	{
-		std::uint32_t capture = 0;
-		std::map<std::uint64_t, std::vector<std::string>> roomNames;  // by rooms version
-		std::vector<View> views;
-		std::size_t viewsDropped = 0, words = 0;
-		ContextHold walked;          // the first drawn walk's context
-		std::size_t walkedView = 0;  // its view
-		ContextHold judged;          // the roots' context
-		std::vector<Root> roots;
-
-		std::span<const std::string> NamesOf(const Context& a_context) const
+		struct Recording
 		{
-			const auto it = roomNames.find(a_context.roomsGeneration);
-			return it != roomNames.end() ? std::span<const std::string>(it->second) : std::span<const std::string>();
-		}
-	};
+			std::uint32_t capture = 0;
+			std::map<std::uint64_t, std::vector<std::string>> roomNames;  // by rooms version
+			std::vector<View> views;
+			std::size_t viewsDropped = 0, words = 0;
+			ContextHold walked;          // the first drawn walk's context
+			std::size_t walkedView = 0;  // its view
+			ContextHold judged;          // the roots' context
+			std::vector<Root> roots;
 
-	namespace
-	{
+			std::span<const std::string> NamesOf(const Context& a_context) const
+			{
+				const auto it = roomNames.find(a_context.roomsGeneration);
+				return it != roomNames.end() ? std::span<const std::string>(it->second) : std::span<const std::string>();
+			}
+		};
+
 		std::mutex mutex;
 		std::shared_ptr<Recording> current;  // the recording window's, null outside it
 
@@ -270,54 +268,65 @@ namespace DCLF::Features::Portals::History
 			"roots.txt  every fade root with its program: first those placed in a room that does not hold them, then those that changed between\n"
 			"           visible and culled while in the drawn view, with the frames and the reason. The test is PortalPrograms.hlsli's on the\n"
 			"           CPU. \"op N\" is walk.txt's, while the graph is the same. Bounds are from the judge's frame, so a moving root's are too.\n";
-	}
 
-	void Begin(std::uint32_t a_capture)
-	{
-		auto recording = std::make_shared<Recording>();
-		recording->capture = a_capture;
-		recording->views.reserve(1024);
+		class PortalSection final : public ::Diagnostics::Capture::Contributor
 		{
-			std::lock_guard lock(mutex);
-			current = std::move(recording);
-		}
-		Detail::recording.store(true, std::memory_order_release);
-		Detail::rootsWanted.store(true, std::memory_order_release);
-		// Last: it has every root judged again.
-		Detail::window.store(a_capture, std::memory_order_release);
+		public:
+			void Begin(::Diagnostics::Capture::Context& a_context) override
+			{
+				auto recording = std::make_shared<Recording>();
+				recording->capture = a_context.Id();
+				recording->views.reserve(1024);
+				{
+					std::lock_guard lock(mutex);
+					current = std::move(recording);
+				}
+				Detail::recording.store(true, std::memory_order_release);
+				Detail::rootsWanted.store(true, std::memory_order_release);
+				// Last: it has every root judged again.
+				Detail::window.store(a_context.Id(), std::memory_order_release);
+			}
+			void End(::Diagnostics::Capture::Context&) override
+			{
+				Detail::rootsWanted.store(false, std::memory_order_release);
+				Detail::recording.store(false, std::memory_order_release);
+				std::lock_guard lock(mutex);
+				taken = std::exchange(current, nullptr);
+			}
+			void Cancel() override
+			{
+				Detail::rootsWanted.store(false, std::memory_order_release);
+				Detail::recording.store(false, std::memory_order_release);
+				std::lock_guard lock(mutex);
+				current.reset();
+				taken.reset();
+			}
+			bool Armed() const override { return Active(); }
+			void Write(::Diagnostics::Capture::Writer& a_writer) override
+			{
+				const auto recording = std::exchange(taken, nullptr);
+				if (!recording)
+					return;
+				const auto& r = *recording;
+				std::vector<ViewCounts> counts(r.views.size());
+				std::vector<RootTrack> tracks(r.roots.size());
+				for (std::size_t v = 0; v < r.views.size(); ++v)
+					TestRoots(r, r.views[v], counts[v], tracks);
+				std::string readme(kReadme);
+				if (r.viewsDropped)
+					readme += fmt::format("\nThis capture left out {} frames past {}.\n", r.viewsDropped, kMaxFrames);
+				a_writer.Text("portals/README.txt", std::move(readme));
+				a_writer.Text("portals/walk.txt", WalkFile(r));
+				a_writer.Text("portals/views.csv", ViewsCsv(r, counts));
+				a_writer.Text("portals/roots.txt", RootsText(r, tracks));
+			}
+
+		private:
+			std::shared_ptr<Recording> taken;  // the ended window's, until the worker writes it
+		};
 	}
 
-	void End()
-	{
-		Detail::rootsWanted.store(false, std::memory_order_release);
-		Detail::recording.store(false, std::memory_order_release);
-	}
-
-	std::shared_ptr<Recording> Take()
-	{
-		End();
-		std::lock_guard lock(mutex);
-		return std::exchange(current, nullptr);
-	}
-
-	void Cancel() { Take(); }
-
-	std::vector<std::pair<std::string, std::string>> Files(const Recording& a_r)
-	{
-		std::vector<ViewCounts> counts(a_r.views.size());
-		std::vector<RootTrack> tracks(a_r.roots.size());
-		for (std::size_t v = 0; v < a_r.views.size(); ++v)
-			TestRoots(a_r, a_r.views[v], counts[v], tracks);
-		std::string readme(kReadme);
-		if (a_r.viewsDropped)
-			readme += fmt::format("\nThis capture left out {} frames past {}.\n", a_r.viewsDropped, kMaxFrames);
-		std::vector<std::pair<std::string, std::string>> files;
-		files.emplace_back("README.txt", std::move(readme));
-		files.emplace_back("walk.txt", WalkFile(a_r));
-		files.emplace_back("views.csv", ViewsCsv(a_r, counts));
-		files.emplace_back("roots.txt", RootsText(a_r, tracks));
-		return files;
-	}
+	void RegisterCapture() { ::Diagnostics::Capture::Register({ .name = "portals/" }, std::make_unique<PortalSection>()); }
 
 	void NoteRooms(std::uint64_t a_version, std::span<const void* const> a_rooms)
 	{

@@ -1,5 +1,6 @@
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
 
+#include "Diagnostics/Capture/Helpers.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsState.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
@@ -265,18 +266,238 @@ namespace DCLF::Features::Water::Shapes
 		}
 
 		bool Distant(Placement a_placement) { return a_placement == Placement::Lod || a_placement == Placement::Tile; }
-	}
 
-	void Begin()
-	{
-		auto& state = Get();
+		void Begin()
 		{
-			std::scoped_lock lock(state.mutex);
-			state.shapes.clear();
-			state.walks = 0;
-			state.dropped = 0;
+			auto& state = Get();
+			{
+				std::scoped_lock lock(state.mutex);
+				state.shapes.clear();
+				state.walks = 0;
+				state.dropped = 0;
+			}
+			Detail::recording.store(true, std::memory_order_release);
 		}
-		Detail::recording.store(true, std::memory_order_release);
+
+		void Cancel()
+		{
+			Detail::recording.store(false, std::memory_order_release);
+			ended.reset();
+		}
+
+		/** @brief At the window's end. Stops recording and submits the copy of the visibility words. */
+		void End()
+		{
+			auto& state = Get();
+			ended.reset();
+			if (!Detail::recording.exchange(false, std::memory_order_acq_rel))
+				return;
+			ended.emplace();
+			std::uint32_t maxSlot = 0;
+			bool anySlot = false;
+			{
+				// The scene lane may still finish a walk it started before the flag fell.
+				std::scoped_lock lock(state.mutex);
+				for (const auto& [geometry, record] : state.shapes)
+					for (const std::uint32_t slot : { record.last.slot, record.last.layerSlot })
+						if (slot != kNoSlot && record.lastWalk == state.walks) {
+							maxSlot = std::max(maxSlot, slot);
+							anySlot = true;
+						}
+			}
+			if (anySlot)
+				*ended = StartGpu(maxSlot);
+			else
+				ended->note = "skipped: no tracked water shape has a slot";
+		}
+
+		/** @brief Whether the words have come, or none will. */
+		bool Read() { return !ended || !ended->copy || ended->copy->Done(); }
+
+		std::vector<std::pair<std::string, std::string>> Files()
+		{
+			auto& state = Get();
+			if (!ended)
+				return {};
+			auto gpu = std::move(*ended);
+			ended.reset();
+			if (gpu.copy && gpu.copy->Done()) {
+				const auto bytes = gpu.copy->Bytes(0);
+				gpu.words.resize(bytes.size() / 4);
+				std::memcpy(gpu.words.data(), bytes.data(), gpu.words.size() * 4);
+			} else if (gpu.copy)
+				gpu.note = "failed: the GPU's words did not come in time";
+			std::unique_lock lock(state.mutex);
+			const std::uint64_t walks = state.walks;
+
+			std::vector<Row> rows;
+			rows.reserve(state.shapes.size());
+			for (const auto& [geometry, record] : state.shapes) {
+				Row row;
+				row.geometry = geometry;
+				row.record = &record;
+				row.present = record.lastWalk == walks;
+				row.level = LevelIn(record.name);
+				if (!row.level)
+					row.level = LevelIn(record.chain);
+				const std::uint32_t slot = record.last.slot != kNoSlot ? record.last.slot : record.last.layerSlot;
+				if (gpu.rows && slot != kNoSlot && slot < gpu.rows->size()) {
+					const auto& bound = (*gpu.rows)[slot].bound;
+					if (bound[3] >= 0.0f && std::isfinite(bound[3]) && bound[3] < 1.0e30f) {
+						row.haveBound = true;
+						std::copy_n(bound, 4, row.bound.begin());
+						if (gpu.haveLatch) {
+							row.inView = !FrustumCulled(gpu.latch, bound);
+							const float dx = bound[0] - gpu.latch.cullEye[0], dy = bound[1] - gpu.latch.cullEye[1], dz = bound[2] - gpu.latch.cullEye[2];
+							row.distance = std::max(0.0f, std::sqrt(dx * dx + dy * dy + dz * dz) - bound[3]);
+						}
+					}
+				}
+				Judge(row, gpu);
+				rows.push_back(std::move(row));
+			}
+			std::ranges::sort(rows, [](const Row& a_left, const Row& a_right) {
+				const auto rank = [](const Row& a_row) { return Distant(a_row.record->last.placement) ? 0 : 1; };
+				if (rank(a_left) != rank(a_right))
+					return rank(a_left) < rank(a_right);
+				if (a_left.record->last.placement != a_right.record->last.placement)
+					return a_left.record->last.placement < a_right.record->last.placement;
+				const float left = a_left.distance < 0.0f ? 1.0e30f : a_left.distance, right = a_right.distance < 0.0f ? 1.0e30f : a_right.distance;
+				return left < right;
+			});
+
+			std::string csv =
+				"geometry,name,placement,lod_level,distance,radius,centre_x,centre_y,centre_z,in_view_cpu,gpu,outcome,detail,refusal,verdict,slot,layer_slot,veto,"
+				"waiting,resident,classified,hidden,hidden_depth,lod_gate,lod_gate_side,lod_gate_open_ms,lod_gate_waits_for,walks,hidden_walks,held_walks,parent,reference,chain\n";
+			std::map<std::string, std::array<std::uint32_t, static_cast<std::size_t>(Placement::Count)>> counts;
+			std::string listedDistant, listedOther;
+			std::size_t distantListed = 0, otherListed = 0, distantShapes = 0;
+			for (const auto& row : rows) {
+				const auto& r = *row.record;
+				const auto& s = r.last;
+				const auto placement = static_cast<std::size_t>(s.placement);
+				++counts[row.outcome][placement];
+				distantShapes += Distant(s.placement) && row.present ? 1u : 0u;
+				const auto number = [](float a_value, bool a_have) { return a_have ? fmt::format("{:.0f}", a_value) : std::string(); };
+				csv += fmt::format("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},", row.geometry, Util::CsvField(r.name), kPlacementNames[placement], row.level ? std::to_string(row.level) : "",
+					number(row.distance, row.distance >= 0.0f), number(row.bound[3], row.haveBound), number(row.bound[0], row.haveBound), number(row.bound[1], row.haveBound),
+					number(row.bound[2], row.haveBound), row.haveBound && gpu.haveLatch ? (row.inView ? "1" : "0") : "", row.gpu, row.outcome, Util::CsvField(row.detail), s.refusal,
+					s.reason < kIneligibleNames.size() ? kIneligibleNames[s.reason] : "?");
+				const auto slotText = [](std::uint32_t a_slot) { return a_slot == kNoSlot ? std::string() : std::to_string(a_slot); };
+				csv += fmt::format("{},{},{},{},{:d},{:d},{},{},{},{},{},{},{},{},{},{},{},{}\n", slotText(s.slot), slotText(s.layerSlot),
+					s.veto == Api::kVetoHold ? "hold" : s.veto == Api::kVetoObserve ? "observe" :
+																					  "",
+					s.waiting ? kSetWaits[static_cast<std::size_t>(s.waitWhy)].name : "", s.resident, s.classified, Util::CsvField(r.hidden),
+					r.hidden.empty() ? std::string() : std::to_string(s.hiddenDepth), s.gate ? std::to_string(s.gate) : std::string(),
+					s.gate ? (s.gateIncoming ? "incoming" : "outgoing") : "", s.gateWait.open ? fmt::format("{:.0f}", s.gateWait.openMs) : std::string(),
+					Util::CsvField(s.gateWait.waitsFor), r.walks, r.hiddenWalks, r.heldWalks, Util::CsvField(r.parent), Util::CsvField(r.reference), Util::CsvField(r.chain));
+				if (row.drawn || !row.present)
+					continue;
+				const auto line = fmt::format("- {} '{}'{}{}: {}: {}.\n", kPlacementNames[placement], r.name, row.level ? fmt::format(" (level {})", row.level) : std::string(),
+					row.distance >= 0.0f ? fmt::format(" {:.0f} units away", row.distance) : std::string(), row.outcome, row.detail);
+				if (Distant(s.placement)) {
+					if (distantListed++ < kListedDistant)
+						listedDistant += line;
+				} else if (otherListed++ < kListedOther)
+					listedOther += line;
+			}
+			const std::size_t shapes = state.shapes.size();
+			const std::uint64_t dropped = state.dropped;
+			lock.unlock();
+
+			std::string text =
+				"Every water shape DCLF tracked over the capture's window, and the first reason, in the order the frame meets them, that one was not drawn:\n"
+				"app-culled (a LOD gate holding its block, or the engine), held out of DCLF's set, drawn by the engine (refused or ineligible), without a\n"
+				"slot, waiting, then DCLF's water cull on the GPU (frustum, HZB, not drawable). shapes.csv has a row per shape.\n"
+				"'drawn' means DCLF's water ranges took it: water drawn and still missing on the screen was lost later, in the mask or the\n"
+				"surface. Water the engine draws is not followed past the hand-over.\n\nFindings:\n";
+			std::string general;
+			if (!walks)
+				general += "- No walk sampled the water: DCLF's scene work did not run in the window.\n";
+			else if (!distantShapes)
+				general += "- DCLF tracked no LOD water and no Unified Water tile at the window's end: the engine draws them, or they were not loaded.\n";
+			if (!gpu.note.empty())
+				general += fmt::format("- No GPU verdicts: {}.\n", gpu.note);
+			const auto hidden = counts.find("hidden by a LOD gate");
+			if (hidden != counts.end() && (hidden->second[0] || hidden->second[1]))
+				general += fmt::format("- {} distant water shapes are hidden while a LOD gate holds their block. shapes.csv says how long each gate has been open and what it waits for.\n",
+					hidden->second[0] + hidden->second[1]);
+			text += general.empty() && listedDistant.empty() && listedOther.empty() ? "- None: every tracked water shape was drawn.\n" : general;
+			if (!listedDistant.empty())
+				text += fmt::format("\nDistant water not drawn, nearest first ({} in all):\n{}", distantListed, listedDistant);
+			if (!listedOther.empty())
+				text += fmt::format("\nOther water not drawn, nearest first ({} in all):\n{}", otherListed, listedOther);
+			text += fmt::format("\n{} shapes over {} walks{}.\n", shapes, walks, dropped ? fmt::format(" ({} past capacity left out)", dropped) : std::string());
+			if (gpu.haveLatch)
+				text += fmt::format("Colour latch: eye {:.0f} {:.0f} {:.0f}, cull mode {} (0 none, 1 frustum, 2 frustum and HZB), stamp {}.\n", gpu.latch.cullEye[0], gpu.latch.cullEye[1],
+					gpu.latch.cullEye[2], gpu.latch.cullFlags & 0xFu, gpu.latch.visibilityStamp);
+			text += "\nOutcomes by placement:\n";
+			text += fmt::format("{:<24}", "outcome");
+			for (const auto* name : kPlacementNames)
+				text += fmt::format("{:>16}", name);
+			text += "\n";
+			for (const auto& [outcome, byPlacement] : counts) {
+				text += fmt::format("{:<24}", outcome);
+				for (const auto count : byPlacement)
+					text += fmt::format("{:>16}", count);
+				text += "\n";
+			}
+
+			std::vector<std::pair<std::string, std::string>> out;
+			out.emplace_back("shapes.txt", std::move(text));
+			out.emplace_back("shapes.csv", std::move(csv));
+			return out;
+		}
+
+		class WaterSection final : public ::Diagnostics::Capture::Contributor
+		{
+		public:
+			explicit WaterSection(bool (*a_installed)()) :
+				installed(a_installed) {}
+
+			std::string Unavailable() const override { return installed() ? "" : "DCLF is not installed"; }
+			void Begin(::Diagnostics::Capture::Context&) override
+			{
+				files.clear();
+				reading = false;
+				Trace::Begin();
+				Shapes::Begin();
+			}
+			void End(::Diagnostics::Capture::Context&) override
+			{
+				Add(Trace::End());
+				Shapes::End();
+				reading = true;
+			}
+			bool Poll(::Diagnostics::Capture::Context& a_context) override
+			{
+				if (!Read() && !a_context.LastPoll())
+					return false;
+				Add(Files());
+				reading = false;
+				return true;
+			}
+			void Cancel() override
+			{
+				if (Trace::Active())
+					(void)Trace::End();
+				Shapes::Cancel();
+				reading = false;
+				files.clear();
+			}
+			bool Armed() const override { return reading || Trace::Active() || Active(); }
+			void Write(::Diagnostics::Capture::Writer& a_writer) override { ::Diagnostics::Capture::WriteFiles(a_writer, std::exchange(files, {})); }
+
+		private:
+			void Add(std::vector<std::pair<std::string, std::string>> a_files)
+			{
+				for (auto& [name, text] : a_files)
+					files.push_back({ "water/" + name, std::move(text) });
+			}
+			bool (*const installed)();
+			::Diagnostics::Capture::Files files;
+			bool reading = false;  // the GPU's words are on their way
+		};
 	}
 
 	void NoteWalk(std::vector<Sample>& a_samples)
@@ -312,171 +533,5 @@ namespace DCLF::Features::Water::Shapes
 		}
 	}
 
-	void Cancel()
-	{
-		Detail::recording.store(false, std::memory_order_release);
-		ended.reset();
-	}
-
-	void End()
-	{
-		auto& state = Get();
-		ended.reset();
-		if (!Detail::recording.exchange(false, std::memory_order_acq_rel))
-			return;
-		ended.emplace();
-		std::uint32_t maxSlot = 0;
-		bool anySlot = false;
-		{
-			// The scene lane may still finish a walk it started before the flag fell.
-			std::scoped_lock lock(state.mutex);
-			for (const auto& [geometry, record] : state.shapes)
-				for (const std::uint32_t slot : { record.last.slot, record.last.layerSlot })
-					if (slot != kNoSlot && record.lastWalk == state.walks) {
-						maxSlot = std::max(maxSlot, slot);
-						anySlot = true;
-					}
-		}
-		if (anySlot)
-			*ended = StartGpu(maxSlot);
-		else
-			ended->note = "skipped: no tracked water shape has a slot";
-	}
-
-	bool Read() { return !ended || !ended->copy || ended->copy->Done(); }
-
-	std::vector<std::pair<std::string, std::string>> Files()
-	{
-		auto& state = Get();
-		if (!ended)
-			return {};
-		auto gpu = std::move(*ended);
-		ended.reset();
-		if (gpu.copy && gpu.copy->Done()) {
-			const auto bytes = gpu.copy->Bytes(0);
-			gpu.words.resize(bytes.size() / 4);
-			std::memcpy(gpu.words.data(), bytes.data(), gpu.words.size() * 4);
-		} else if (gpu.copy)
-			gpu.note = "failed: the GPU's words did not come in time";
-		std::unique_lock lock(state.mutex);
-		const std::uint64_t walks = state.walks;
-
-		std::vector<Row> rows;
-		rows.reserve(state.shapes.size());
-		for (const auto& [geometry, record] : state.shapes) {
-			Row row;
-			row.geometry = geometry;
-			row.record = &record;
-			row.present = record.lastWalk == walks;
-			row.level = LevelIn(record.name);
-			if (!row.level)
-				row.level = LevelIn(record.chain);
-			const std::uint32_t slot = record.last.slot != kNoSlot ? record.last.slot : record.last.layerSlot;
-			if (gpu.rows && slot != kNoSlot && slot < gpu.rows->size()) {
-				const auto& bound = (*gpu.rows)[slot].bound;
-				if (bound[3] >= 0.0f && std::isfinite(bound[3]) && bound[3] < 1.0e30f) {
-					row.haveBound = true;
-					std::copy_n(bound, 4, row.bound.begin());
-					if (gpu.haveLatch) {
-						row.inView = !FrustumCulled(gpu.latch, bound);
-						const float dx = bound[0] - gpu.latch.cullEye[0], dy = bound[1] - gpu.latch.cullEye[1], dz = bound[2] - gpu.latch.cullEye[2];
-						row.distance = std::max(0.0f, std::sqrt(dx * dx + dy * dy + dz * dz) - bound[3]);
-					}
-				}
-			}
-			Judge(row, gpu);
-			rows.push_back(std::move(row));
-		}
-		std::ranges::sort(rows, [](const Row& a_left, const Row& a_right) {
-			const auto rank = [](const Row& a_row) { return Distant(a_row.record->last.placement) ? 0 : 1; };
-			if (rank(a_left) != rank(a_right))
-				return rank(a_left) < rank(a_right);
-			if (a_left.record->last.placement != a_right.record->last.placement)
-				return a_left.record->last.placement < a_right.record->last.placement;
-			const float left = a_left.distance < 0.0f ? 1.0e30f : a_left.distance, right = a_right.distance < 0.0f ? 1.0e30f : a_right.distance;
-			return left < right;
-		});
-
-		std::string csv =
-			"geometry,name,placement,lod_level,distance,radius,centre_x,centre_y,centre_z,in_view_cpu,gpu,outcome,detail,refusal,verdict,slot,layer_slot,veto,"
-			"waiting,resident,classified,hidden,hidden_depth,lod_gate,lod_gate_side,lod_gate_open_ms,lod_gate_waits_for,walks,hidden_walks,held_walks,parent,reference,chain\n";
-		std::map<std::string, std::array<std::uint32_t, static_cast<std::size_t>(Placement::Count)>> counts;
-		std::string listedDistant, listedOther;
-		std::size_t distantListed = 0, otherListed = 0, distantShapes = 0;
-		for (const auto& row : rows) {
-			const auto& r = *row.record;
-			const auto& s = r.last;
-			const auto placement = static_cast<std::size_t>(s.placement);
-			++counts[row.outcome][placement];
-			distantShapes += Distant(s.placement) && row.present ? 1u : 0u;
-			const auto number = [](float a_value, bool a_have) { return a_have ? fmt::format("{:.0f}", a_value) : std::string(); };
-			csv += fmt::format("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},", row.geometry, Util::CsvField(r.name), kPlacementNames[placement], row.level ? std::to_string(row.level) : "",
-				number(row.distance, row.distance >= 0.0f), number(row.bound[3], row.haveBound), number(row.bound[0], row.haveBound), number(row.bound[1], row.haveBound),
-				number(row.bound[2], row.haveBound), row.haveBound && gpu.haveLatch ? (row.inView ? "1" : "0") : "", row.gpu, row.outcome, Util::CsvField(row.detail), s.refusal,
-				s.reason < kIneligibleNames.size() ? kIneligibleNames[s.reason] : "?");
-			const auto slotText = [](std::uint32_t a_slot) { return a_slot == kNoSlot ? std::string() : std::to_string(a_slot); };
-			csv += fmt::format("{},{},{},{},{:d},{:d},{},{},{},{},{},{},{},{},{},{},{},{}\n", slotText(s.slot), slotText(s.layerSlot),
-				s.veto == Api::kVetoHold ? "hold" : s.veto == Api::kVetoObserve ? "observe" :
-																				  "",
-				s.waiting ? kSetWaits[static_cast<std::size_t>(s.waitWhy)].name : "", s.resident, s.classified, Util::CsvField(r.hidden),
-				r.hidden.empty() ? std::string() : std::to_string(s.hiddenDepth), s.gate ? std::to_string(s.gate) : std::string(),
-				s.gate ? (s.gateIncoming ? "incoming" : "outgoing") : "", s.gateWait.open ? fmt::format("{:.0f}", s.gateWait.openMs) : std::string(),
-				Util::CsvField(s.gateWait.waitsFor), r.walks, r.hiddenWalks, r.heldWalks, Util::CsvField(r.parent), Util::CsvField(r.reference), Util::CsvField(r.chain));
-			if (row.drawn || !row.present)
-				continue;
-			const auto line = fmt::format("- {} '{}'{}{}: {}: {}.\n", kPlacementNames[placement], r.name, row.level ? fmt::format(" (level {})", row.level) : std::string(),
-				row.distance >= 0.0f ? fmt::format(" {:.0f} units away", row.distance) : std::string(), row.outcome, row.detail);
-			if (Distant(s.placement)) {
-				if (distantListed++ < kListedDistant)
-					listedDistant += line;
-			} else if (otherListed++ < kListedOther)
-				listedOther += line;
-		}
-		const std::size_t shapes = state.shapes.size();
-		const std::uint64_t dropped = state.dropped;
-		lock.unlock();
-
-		std::string text =
-			"Every water shape DCLF tracked over the capture's window, and the first reason, in the order the frame meets them, that one was not drawn:\n"
-			"app-culled (a LOD gate holding its block, or the engine), held out of DCLF's set, drawn by the engine (refused or ineligible), without a\n"
-			"slot, waiting, then DCLF's water cull on the GPU (frustum, HZB, not drawable). shapes.csv has a row per shape.\n"
-			"'drawn' means DCLF's water ranges took it: water drawn and still missing on the screen was lost later, in the mask or the\n"
-			"surface. Water the engine draws is not followed past the hand-over.\n\nFindings:\n";
-		std::string general;
-		if (!walks)
-			general += "- No walk sampled the water: DCLF's scene work did not run in the window.\n";
-		else if (!distantShapes)
-			general += "- DCLF tracked no LOD water and no Unified Water tile at the window's end: the engine draws them, or they were not loaded.\n";
-		if (!gpu.note.empty())
-			general += fmt::format("- No GPU verdicts: {}.\n", gpu.note);
-		const auto hidden = counts.find("hidden by a LOD gate");
-		if (hidden != counts.end() && (hidden->second[0] || hidden->second[1]))
-			general += fmt::format("- {} distant water shapes are hidden while a LOD gate holds their block. shapes.csv says how long each gate has been open and what it waits for.\n",
-				hidden->second[0] + hidden->second[1]);
-		text += general.empty() && listedDistant.empty() && listedOther.empty() ? "- None: every tracked water shape was drawn.\n" : general;
-		if (!listedDistant.empty())
-			text += fmt::format("\nDistant water not drawn, nearest first ({} in all):\n{}", distantListed, listedDistant);
-		if (!listedOther.empty())
-			text += fmt::format("\nOther water not drawn, nearest first ({} in all):\n{}", otherListed, listedOther);
-		text += fmt::format("\n{} shapes over {} walks{}.\n", shapes, walks, dropped ? fmt::format(" ({} past capacity left out)", dropped) : std::string());
-		if (gpu.haveLatch)
-			text += fmt::format("Colour latch: eye {:.0f} {:.0f} {:.0f}, cull mode {} (0 none, 1 frustum, 2 frustum and HZB), stamp {}.\n", gpu.latch.cullEye[0], gpu.latch.cullEye[1],
-				gpu.latch.cullEye[2], gpu.latch.cullFlags & 0xFu, gpu.latch.visibilityStamp);
-		text += "\nOutcomes by placement:\n";
-		text += fmt::format("{:<24}", "outcome");
-		for (const auto* name : kPlacementNames)
-			text += fmt::format("{:>16}", name);
-		text += "\n";
-		for (const auto& [outcome, byPlacement] : counts) {
-			text += fmt::format("{:<24}", outcome);
-			for (const auto count : byPlacement)
-				text += fmt::format("{:>16}", count);
-			text += "\n";
-		}
-
-		std::vector<std::pair<std::string, std::string>> out;
-		out.emplace_back("shapes.txt", std::move(text));
-		out.emplace_back("shapes.csv", std::move(csv));
-		return out;
-	}
+	void RegisterCapture(bool (*a_installed)()) { ::Diagnostics::Capture::Register({ .name = "water/" }, std::make_unique<WaterSection>(a_installed)); }
 }

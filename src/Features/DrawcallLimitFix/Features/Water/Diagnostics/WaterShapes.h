@@ -12,7 +12,6 @@
 #include <atomic>
 #include <cstdint>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace SceneRenderer
@@ -29,9 +28,6 @@ namespace DCLF::Features::Water::Shapes
 
 	/** @brief Any thread; a relaxed load. */
 	inline bool Active() { return Detail::recording.load(std::memory_order_relaxed); }
-
-	/** @brief Drops an earlier recording. Any thread. */
-	void Begin();
 
 	enum class Placement : std::uint8_t
 	{
@@ -67,13 +63,6 @@ namespace DCLF::Features::Water::Shapes
 	/** @brief Scene lane, at the end of a walk: every tracked water shape. */
 	void NoteWalk(std::vector<Sample>& a_samples);
 
-	/** @brief Render thread, at the window's end. Stops recording and submits the copy of the visibility words. */
-	void End();
-	/** @brief Render thread. Whether the words have come, or none will. */
-	bool Read();
-	/** @brief Render thread, after End: the folder's files, (name, text): shapes.txt and shapes.csv. Empty when none ran. */
-	std::vector<std::pair<std::string, std::string>> Files();
-
-	/** @brief Render thread. Stops a recording without writing it. */
-	void Cancel();
+	/** @brief The capture's water/ section, the trace's files included. Install only. */
+	void RegisterCapture(bool (*a_installed)());
 }

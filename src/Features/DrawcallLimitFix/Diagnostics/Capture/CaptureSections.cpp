@@ -16,7 +16,6 @@
 #include "Features/DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
-#include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
 #include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
@@ -42,9 +41,6 @@
 #include "Snapshot/FaceTint.h"
 #include "Utils/Switches.h"
 
-#include <algorithm>
-#include <iterator>
-
 namespace DCLF::CaptureSections
 {
 	namespace
@@ -52,9 +48,7 @@ namespace DCLF::CaptureSections
 		namespace Capture = ::Diagnostics::Capture;
 		using Capture::Context;
 		using Capture::Contributor;
-		using Capture::Files;
 		using Capture::Perturbs;
-		using Capture::Section;
 		using Capture::Stage;
 		using Capture::Writer;
 		using namespace std::chrono_literals;
@@ -69,12 +63,6 @@ namespace DCLF::CaptureSections
 			for (const auto& line : a_lines)
 				text += line + '\n';
 			return text;
-		}
-
-		void AddFiles(Files& a_files, const std::string& a_folder, std::vector<std::pair<std::string, std::string>> a_from)
-		{
-			for (auto& [name, text] : a_from)
-				a_files.push_back({ a_folder + name, std::move(text) });
 		}
 
 		/** @brief Runs a_make on a_thread and keeps its text as the file a_name. */
@@ -279,77 +267,6 @@ namespace DCLF::CaptureSections
 			PoseCapture::Result result;
 		};
 
-		class PortalRows final : public Contributor
-		{
-		public:
-			void Begin(Context& a_context) override { Features::Portals::History::Begin(a_context.Id()); }
-			void End(Context&) override { Features::Portals::History::End(); }
-			bool Poll(Context&) override
-			{
-				rows = Features::Portals::History::Take();
-				return true;
-			}
-			void Cancel() override
-			{
-				Features::Portals::History::Cancel();
-				rows.reset();
-			}
-			bool Armed() const override { return Features::Portals::History::Active(); }
-			void Write(Writer& a_writer) override
-			{
-				const auto recording = std::exchange(rows, nullptr);
-				if (!recording)
-					return a_writer.Note("portals/", "skipped: nothing was recorded");
-				Files files;
-				AddFiles(files, "portals/", Features::Portals::History::Files(*recording));
-				Capture::WriteFiles(a_writer, std::move(files));
-			}
-
-		private:
-			std::shared_ptr<Features::Portals::History::Recording> rows;
-		};
-
-		class Water final : public Contributor
-		{
-		public:
-			std::string Unavailable() const override { return Installed() ? std::string{} : "DCLF is not installed"; }
-			void Begin(Context&) override
-			{
-				files.clear();
-				reading = false;
-				Features::Water::Trace::Begin();
-				Features::Water::Shapes::Begin();
-			}
-			void End(Context&) override
-			{
-				AddFiles(files, "water/", Features::Water::Trace::End());
-				Features::Water::Shapes::End();
-				reading = true;
-			}
-			bool Poll(Context& a_context) override
-			{
-				if (!Features::Water::Shapes::Read() && !a_context.LastPoll())
-					return false;
-				AddFiles(files, "water/", Features::Water::Shapes::Files());
-				reading = false;
-				return true;
-			}
-			void Cancel() override
-			{
-				if (Features::Water::Trace::Active())
-					(void)Features::Water::Trace::End();
-				Features::Water::Shapes::Cancel();
-				reading = false;
-				files.clear();
-			}
-			bool Armed() const override { return reading || Features::Water::Trace::Active() || Features::Water::Shapes::Active(); }
-			void Write(Writer& a_writer) override { Capture::WriteFiles(a_writer, std::exchange(files, {})); }
-
-		private:
-			Files files;
-			bool reading = false;  // the GPU's words are on their way
-		};
-
 		/** @brief pipelines.csv and stages.csv, with every pipeline and stage DCLF made this session, and compat.txt when the monitor is on. */
 		class SessionReports final : public Contributor
 		{
@@ -463,8 +380,8 @@ namespace DCLF::CaptureSections
 		Capture::Register({ .name = "reports", .order = Capture::kOrderReports }, std::make_unique<ReportWindow>());
 		Capture::Register({ .name = "telemetry", .order = Capture::kOrderTelemetry }, std::make_unique<Telemetry>());
 		Capture::Register({ .name = "scene" }, std::make_unique<SceneState>());
-		Capture::Register({ .name = "water/" }, std::make_unique<Water>());
-		Capture::Register({ .name = "portals/" }, std::make_unique<PortalRows>());
+		Features::Water::Shapes::RegisterCapture(&Installed);
+		Features::Portals::History::RegisterCapture();
 		Capture::Register({ .name = "pipelines, compatibility", .stage = Stage::Finish }, std::make_unique<SessionReports>());
 	}
 }
