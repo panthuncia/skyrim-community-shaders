@@ -8,7 +8,6 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
-#include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Shading/FollowedWrites.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
@@ -35,27 +34,6 @@ namespace SceneRenderer::MaterialWrites
 			ScenePublish::PublishShading(a_property);
 			ScenePublish::NoteMaterialAlpha(*a_property);
 			ShadingQueue().Push(a_property);
-		}
-		// For the kept shadow build.
-		constexpr std::size_t kTransformMoves = 8192;
-		using TransformMoveQueue = RenderGraph::Frame::EventQueue<const RE::BSShaderMaterial*, kTransformMoves>;
-		TransformMoveQueue& TransformMoves()
-		{
-			static TransformMoveQueue queue;
-			return queue;
-		}
-		// The kept shadow build only runs while DCLF draws shadows. A push past the queue's room would allocate, so a full queue takes no more and
-		// the next drain is told that moves were lost.
-		std::atomic<bool> transformMovesLost{ false };
-		std::atomic<std::uint64_t> transformMovesDropped{ 0 };
-		void PushTransformMove(const RE::BSShaderMaterial* a_material)
-		{
-			if (TransformMoves().Count() < kTransformMoves) {
-				TransformMoves().Push(a_material);
-				return;
-			}
-			transformMovesDropped.fetch_add(1, std::memory_order_relaxed);
-			transformMovesLost.store(true, std::memory_order_release);
 		}
 
 		// ---- Hooks.
@@ -102,7 +80,7 @@ namespace SceneRenderer::MaterialWrites
 
 		// BSLightingShaderPropertyFloatController::Update (AE 108364, vtable slot 0x27). Type 0xb writes the emissive multiplier, types above 0x13
 		// the texture-transform buffers, every other type a material field. A write that moved only the transforms captures nothing, since they are patched
-		// into every row each frame, but the kept shadow build, whose rows read the transform themselves, still hears of it.
+		// into every row each frame from the texcoord records.
 		void OnFloatController(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* controller = SceneWriter::Arg<RE::NiTimeController*>(a_event, 0);
@@ -115,12 +93,8 @@ namespace SceneRenderer::MaterialWrites
 					a_scratch[0] = kEmissive;
 					std::memcpy(&a_scratch[1], &property->emissiveMult, sizeof(property->emissiveMult));
 				} else if (type > 0x13 && property && property->material) {
-					auto* material = static_cast<RE::BSLightingShaderMaterialBase*>(property->material);
 					a_scratch[0] = kTransforms;
-					a_scratch[1] = reinterpret_cast<std::uintptr_t>(material);
-					static_assert(sizeof(material->texCoordOffset) + sizeof(material->texCoordScale) <= 4 * sizeof(std::uintptr_t));
-					std::memcpy(&a_scratch[2], material->texCoordOffset, sizeof(material->texCoordOffset));
-					std::memcpy(&a_scratch[4], material->texCoordScale, sizeof(material->texCoordScale));
+					a_scratch[1] = reinterpret_cast<std::uintptr_t>(property->material);
 				} else if (type <= 0x13 && type != 0xb && property && property->material && ControllerDestinationTablesKnown()) {
 					auto* material = property->material;
 					const auto offset = std::size_t(FloatDestinations()[type]) * sizeof(float);
@@ -139,18 +113,10 @@ namespace SceneRenderer::MaterialWrites
 					QueueShading(property);
 				break;
 			case kTransforms:
-				{
-					auto* material = reinterpret_cast<RE::BSLightingShaderMaterialBase*>(a_scratch[1]);
-					// After a swap during the update, the current material is captured, which the property keeps alive.
-					if (property->material != material && property->material)
-						MaterialPort::PushCaptureOf(*property);
-					const bool moved = property->material != material ||
-					                   std::memcmp(&a_scratch[2], material->texCoordOffset, sizeof(material->texCoordOffset)) != 0 ||
-					                   std::memcmp(&a_scratch[4], material->texCoordScale, sizeof(material->texCoordScale)) != 0;
-					if (moved)
-						PushTransformMove(material);
-					break;
-				}
+				// After a swap during the update, the current material is captured, which the property keeps alive.
+				if (property->material && reinterpret_cast<std::uintptr_t>(property->material) != a_scratch[1])
+					MaterialPort::PushCaptureOf(*property);
+				break;
 			case kDestination:
 				{
 					auto* material = reinterpret_cast<RE::BSShaderMaterial*>(a_scratch[1]);
@@ -586,24 +552,6 @@ namespace SceneRenderer::MaterialWrites
 			if (entry.property)
 				EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(entry.property)));
 		}
-	}
-}
-
-namespace SceneRenderer::Extensions
-{
-	bool DrainTransformMoves(std::vector<const RE::BSShaderMaterial*>& a_out)
-	{
-		using namespace MaterialWrites;
-		// The flag before the drain, so a move dropped after this read is told to the next call.
-		const bool lost = transformMovesLost.exchange(false, std::memory_order_acq_rel);
-		TransformMoves().Drain([&](const RE::BSShaderMaterial* a_material) { a_out.push_back(a_material); });
-		return lost;
-	}
-
-	TransformMoveCounts TransformMoveStats()
-	{
-		using namespace MaterialWrites;
-		return { TransformMoves().Spilled(), transformMovesDropped.load(std::memory_order_relaxed) };
 	}
 }
 

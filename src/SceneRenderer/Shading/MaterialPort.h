@@ -11,7 +11,7 @@
 #include <winrt/base.h>
 
 #include "SceneRenderer/EngineAccess/Capture/PushStack.h"
-#include "SceneRenderer/Extensions/MaterialWrites.h"
+#include "SceneRenderer/Api/MaterialWrites.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/MaterialPortFrame.h"

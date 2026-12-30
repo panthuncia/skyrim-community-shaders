@@ -212,7 +212,7 @@ namespace DCLF::Features::TextureTransforms
 			std::size_t firstStale = 0;
 			for (std::size_t i = 0; i < entries.size(); ++i) {
 				std::array<float, 4> found{};
-				if (entries[i].components || !records.AtForCheck(entries[i].material, a_buffer, a_flips, found))
+				if (entries[i].components || !records.AtForCheck(SceneRenderer::TexcoordRecords::Follower::MainRows, entries[i].material, a_buffer, a_flips, found))
 					continue;
 				++checked;
 				if (std::memcmp(found.data(), a_values.values[i].data(), sizeof(found)) != 0 && stale++ == 0)

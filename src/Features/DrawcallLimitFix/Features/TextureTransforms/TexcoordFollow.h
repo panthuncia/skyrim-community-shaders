@@ -67,9 +67,10 @@ namespace DCLF::Features::TextureTransforms
 		std::size_t Read(const List& a_list, const List* a_last, const std::vector<Value>& a_values, std::vector<Value>& a_out, Records& a_records,
 			std::uint32_t a_buffer, std::uint64_t a_flips)
 		{
+			constexpr auto kSelf = Records::Follower::MainRows;
 			// Before the notes are taken, so a write in between is at worst read twice.
 			writes = a_records.Writes();
-			a_records.TakeWritten([&](const void* a_material) { again.insert(static_cast<const Material*>(a_material)); });
+			a_records.TakeWritten(kSelf, [&](const void* a_material) { again.insert(static_cast<const Material*>(a_material)); });
 			if (&a_list == a_last)
 				a_out = a_values;
 			else
@@ -78,12 +79,12 @@ namespace DCLF::Features::TextureTransforms
 			for (const auto* material : again) {
 				const auto it = a_list.index.first.find(material);
 				if (it == a_list.index.first.end()) {
-					a_records.Forget(material);
+					a_records.Forget(kSelf, material);
 					rested.push_back(material);
 					continue;
 				}
 				Value value{};
-				const auto read = a_records.Follow(material, a_buffer, a_flips, value);
+				const auto read = a_records.Follow(kSelf, material, a_buffer, a_flips, value);
 				using Found = decltype(read);
 				if (read == Found::NotHeld) {
 					missing = material;

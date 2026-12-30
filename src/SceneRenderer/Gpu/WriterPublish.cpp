@@ -1160,7 +1160,5 @@ namespace SceneRenderer::WriterPublish
 		return held ? TexcoordRead::Read : TexcoordRead::NotHeld;
 	}
 
-	bool TexcoordBuffersDiffer(const RE::BSShaderMaterial* a_material) { return Objects::g_texcoords.BuffersDiffer(a_material); }
-
 	TexcoordRecords& FollowedTexcoords() { return Objects::g_texcoords; }
 }

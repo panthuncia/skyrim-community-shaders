@@ -1,8 +1,8 @@
 // The shadow list, material rows and frame record, mostly kept across builds in ShadowKept. Runs on DCLF's pool.
 
 #include "RenderGraph/Fatal.h"
-#include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Gpu/TexcoordRecords.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Dropped.h"
@@ -64,42 +64,6 @@ namespace SceneRenderer::Draws
 				a_record, SunCasterExclusionOf(a_tables, a_object) };
 		}
 
-		/** @brief Watches a slot while its two buffers differ and for 2 builds after its last move, so both buffers' values reach the row. */
-		template <class MarkRow>
-		void WatchTransformMoves(ShadowKept& k, std::uint64_t a_build, MarkRow&& a_markRow)
-		{
-			std::vector<const RE::BSShaderMaterial*> moved;
-			const bool lost = Extensions::DrainTransformMoves(moved);
-			if (k.transformWatchBuild.size() < k.slotMaterial.size())
-				k.transformWatchBuild.resize(k.slotMaterial.size(), 0);
-			const auto watch = [&](std::uint32_t a_slot) {
-				if (!k.transformWatchBuild[a_slot])
-					k.transformWatch.push_back(a_slot);
-				k.transformWatchBuild[a_slot] = a_build;
-			};
-			// Moves were dropped while no build ran.
-			if (lost)
-				for (std::uint32_t slot = 1; slot < k.slotMaterial.size(); ++slot)
-					if (k.slotMaterial[slot])
-						watch(slot);
-			for (const auto* material : moved)
-				if (const auto it = k.slotOf.find(material); it != k.slotOf.end())
-					watch(it->second);
-			for (std::size_t w = 0; w < k.transformWatch.size();) {
-				const std::uint32_t slot = k.transformWatch[w];
-				const auto* material = k.slotMaterial[slot];
-				const bool keep = material && k.transformWatchBuild[slot] && (a_build - k.transformWatchBuild[slot] <= 2 || WriterPublish::TexcoordBuffersDiffer(material));
-				if (!keep) {
-					k.transformWatchBuild[slot] = 0;
-					k.transformWatch[w] = k.transformWatch.back();
-					k.transformWatch.pop_back();
-					continue;
-				}
-				a_markRow(slot);
-				++w;
-			}
-		}
-
 		/** @brief A cleared entry leaves the list at its next pass. */
 		void SetMark(std::vector<std::uint32_t>& a_list, std::vector<std::uint8_t>& a_mark, std::uint32_t o, bool a_on)
 		{
@@ -135,7 +99,6 @@ namespace SceneRenderer::Draws
 			ShadowKept& k;
 			ResidentRegion* scene;  // null in the shared half
 			std::uint32_t objects;
-			std::uint64_t build;
 			std::uint32_t transformBuffer = 0;
 			// Rewritten after the modes update.
 			std::vector<std::uint32_t> touched;
@@ -152,14 +115,18 @@ namespace SceneRenderer::Draws
 					++k.rowsWritten;
 				}
 			}
+			/** @brief False when the row must be written again at the next build. */
 			bool MaterialRow(std::uint32_t a_slot)
 			{
+				using Texcoords = TexcoordRecords;
 				auto* diffuse = k.slotDiffuse[a_slot].get();
 				const auto textureIt = diffuse ? lookups.shadowTextures.find(diffuse) : lookups.shadowTextures.end();
 				ShadowMaterialRow row;
 				// A material not captured yet has no texcoord records.
-				const bool ready = textureIt != lookups.shadowTextures.end() && textureIt->second != Lookups::kNone &&
-				                   WriterPublish::TexcoordsAt(k.slotMaterial[a_slot], transformBuffer, in.textureFlips, row.texcoord);
+				const auto read = textureIt != lookups.shadowTextures.end() && textureIt->second != Lookups::kNone ?
+				                      WriterPublish::FollowedTexcoords().Follow(Texcoords::Follower::ShadowRows, k.slotMaterial[a_slot], transformBuffer, in.textureFlips, row.texcoord) :
+				                      Texcoords::Read::NotHeld;
+				const bool ready = read != Texcoords::Read::NotHeld;
 				// A shared slot keeps drawing its written row until its changed diffuse resolves, as its owner holds the old texture. With one user
 				// the slot was released, so its row waits.
 				k.slotReady[a_slot] = ready || k.slotOwner[a_slot] ? 1 : 0;
@@ -173,7 +140,7 @@ namespace SceneRenderer::Draws
 					k.slotOwner[a_slot] = std::move(held);
 					k.ownersChanged = true;
 				}
-				return true;
+				return read == Texcoords::Read::AtRest;
 			}
 			void MarkRow(std::uint32_t a_slot) { SetMark(k.rowDirty, k.rowDirtyMark, a_slot, true); }
 			// 0 for the plain row, the material's slot (acquired if new), or kNoRecord. When a shared material's texture changed, its slot names
@@ -222,8 +189,6 @@ namespace SceneRenderer::Draws
 						k.slotOwner[slot].reset();
 						k.ownersChanged = true;
 					}
-					if (slot < k.transformWatchBuild.size())
-						k.transformWatchBuild[slot] = 0;
 					k.freeSlots.insert(slot);
 				}
 				k.objectRecord[o] = ShadowKept::kNoRecord;
@@ -392,8 +357,11 @@ namespace SceneRenderer::Draws
 					if (k.slotMaterial[slot])
 						b.MarkRow(slot);
 			}
-			WatchTransformMoves(k, b.build, [&](std::uint32_t a_slot) { b.MarkRow(a_slot); });
-			// A slot whose texture is not resolved stays dirty.
+			WriterPublish::FollowedTexcoords().TakeWritten(TexcoordRecords::Follower::ShadowRows, [&](const void* a_material) {
+				if (const auto it = k.slotOf.find(static_cast<const RE::BSShaderMaterial*>(a_material)); it != k.slotOf.end())
+					b.MarkRow(it->second);
+			});
+			// A slot whose texture is not resolved or whose texcoords still move stays dirty.
 			for (std::size_t d = 0; d < k.rowDirty.size();) {
 				const std::uint32_t slot = k.rowDirty[d];
 				if (slot < k.slotMaterial.size() && k.slotMaterial[slot] && !b.MaterialRow(slot)) {
@@ -491,8 +459,7 @@ namespace SceneRenderer::Draws
 		DCLF_ZONE("CS.DCLF.BuildShadow.KeptShared");
 		const std::uint32_t objects = static_cast<std::uint32_t>(a_tables.objects.size());
 		++k.builds;
-		const std::uint64_t build = ++k.build;
-		KeptShadowBuild b{ a_in, a_tables, a_lookups, a_out, k, nullptr, objects, build };
+		KeptShadowBuild b{ a_in, a_tables, a_lookups, a_out, k, nullptr, objects };
 		// The last build was abandoned before its region half.
 		const bool carried = a_split.pending;
 		b.touched.swap(a_split.touched);
@@ -517,7 +484,6 @@ namespace SceneRenderer::Draws
 		UpdateMaterialRows(b);
 		for (const std::uint32_t o : changed)
 			b.Touch(o);
-		a_split.build = build;
 		a_split.transformBuffer = b.transformBuffer;
 		a_split.resync = resync || (carried && a_split.resync);
 		b.touched.swap(a_split.touched);
@@ -528,7 +494,7 @@ namespace SceneRenderer::Draws
 	{
 		DCLF_ZONE("CS.DCLF.BuildShadow.Kept");
 		const std::uint32_t objects = static_cast<std::uint32_t>(a_tables.objects.size());
-		KeptShadowBuild b{ a_in, a_tables, a_lookups, a_out, k, &a_scene, objects, a_split.build };
+		KeptShadowBuild b{ a_in, a_tables, a_lookups, a_out, k, &a_scene, objects };
 		b.transformBuffer = a_split.transformBuffer;
 		b.touched.swap(a_split.touched);
 		BeginRegion(b, a_split.resync);

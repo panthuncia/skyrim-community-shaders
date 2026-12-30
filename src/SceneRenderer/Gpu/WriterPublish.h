@@ -205,8 +205,6 @@ namespace SceneRenderer::WriterPublish
 	};
 	/** @brief TexcoordsAt for the render thread, never waiting for a writer. a_out is written only for Read. */
 	TexcoordRead TryTexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out);
-	/** @brief Any thread. Whether the newest record's two buffers differ. */
-	bool TexcoordBuffersDiffer(const RE::BSShaderMaterial* a_material);
-	/** @brief Game half, for the texture transforms' frame start (TexcoordRecords::Follow). */
+	/** @brief For those who keep values and follow the writes (TexcoordRecords::Follower). */
 	TexcoordRecords& FollowedTexcoords();
 }

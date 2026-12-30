@@ -100,6 +100,6 @@
     "src/SceneRenderer/Scene/Coordinator/Walk.cpp": 2,
     "src/SceneRenderer/Scene/Model/SceneMirror.cpp": 2,
     "src/SceneRenderer/Shading/GeometryPort.cpp": 1,
-    "src/SceneRenderer/Shading/MaterialWrites.cpp": 9
+    "src/SceneRenderer/Shading/MaterialWrites.cpp": 7
   }
 }
