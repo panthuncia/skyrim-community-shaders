@@ -955,7 +955,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	{
 		auto* const side = Side();
 		// A mirror stands for its engine texture, which plugins can read and not write.
-		if (a_destination && (IsHandle(a_destination) || EngineMirrors::OfTexture(a_destination)))
+		if (a_destination && (IsHandle(a_destination) || EngineMirrors::Of(a_destination)))
 			return;
 		EngineMirrors::MirrorPtr mirror;
 		if (a_source && IsHandle(a_source)) {
@@ -963,7 +963,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			if (!source)
 				return;
 		} else
-			mirror = EngineMirrors::OfTexture(a_source);
+			mirror = EngineMirrors::Of(a_source);
 		RunCompute();
 		auto* record = t_record.get();
 		// An overlay writes one constant buffer before each of its draws, and each draw must keep its values when the list runs again.
@@ -1076,7 +1076,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			}
 			ID3D11DepthStencilView* depth = a_depth;
 			if (a_depth) {
-				EngineMirrors::MirrorPtr used = IsHandle(a_depth) ? nullptr : EngineMirrors::UsedBy(a_depth);
+				EngineMirrors::MirrorPtr used = IsHandle(a_depth) ? nullptr : EngineMirrors::Of(a_depth);
 				if (IsHandle(a_depth))
 					depth = EngineMirrors::DepthStencil(*Side(), a_depth, used);
 				UseMirror(t_record.get(), used);
@@ -1674,7 +1674,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		if (IsHandle(a_view))
 			view = EngineMirrors::ShaderResource(*Side(), a_view, used);
 		else
-			used = EngineMirrors::UsedBy(a_view);
+			used = EngineMirrors::Of(a_view);
 		UseMirror(t_record.get(), used);
 		return view;
 	}
@@ -1809,7 +1809,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			{
 				BeginFreshWatches();
 				ran |= Readbacks::Collect(side);
-				EngineMirrors::DropUnheldViews();
 				if (ran) {
 					side.EnsureWork();
 					side.immediate->Flush();

@@ -193,7 +193,7 @@ namespace RenderGraph::Engine::SideTextures
 			winrt::com_ptr<ID3D11Resource> resource;
 			a_view->GetResource(resource.put());
 			// A mirror's contents are native's own, and only current in a present that draws with it.
-			if (!resource || Tripwire::IsHandle(resource.get()) || ForeignDraws::EngineMirrors::OfTexture(resource.get()))
+			if (!resource || Tripwire::IsHandle(resource.get()) || ForeignDraws::EngineMirrors::Of(resource.get()))
 				return nullptr;
 			const auto texture = resource.try_as<ID3D11Texture2D>();
 			if (!texture)
