@@ -64,7 +64,6 @@ namespace Testing
 			{ .name = "CS_GPU_COUNTERS_SAMPLES", .key = "cs.gpu_counters_samples", .type = Int },
 			{ .name = "CS_GPU_COUNTERS_START_FRAME", .key = "cs.gpu_counters_start_frame", .type = Int },
 			{ .name = "CS_GPU_EVENT_TIMERS", .key = "cs.gpu_event_timers", .type = Int },
-			{ .name = "CS_GRASS_COLLISION_STATS", .type = Bool },
 			{ .name = "CS_HANG_WATCHDOG", .key = "cs.hang_watchdog", .type = Int },
 			{ .name = "CS_HAVOK_TIMING", .key = "cs.havok_timing", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_HOLDERS_STRESS", .key = "cs.holders_stress", .type = Int, .defaultValue = "0" },

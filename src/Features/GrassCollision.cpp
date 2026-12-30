@@ -19,7 +19,6 @@
 #include "State.h"
 #include "Utils/ActorUtils.h"
 #include "Utils/D3D.h"
-#include "Utils/Switches.h"
 #include "Wind.h"
 
 #define I18N_KEY_PREFIX "feature.grass_collision."
@@ -233,7 +232,6 @@ namespace
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	GrassCollision::Settings,
 	EnableGrassCollision,
-	TrackRagdolls,
 	WindFollowShared,
 	WindStormBoost,
 	WindGustStrength,
@@ -322,35 +320,30 @@ void GrassCollision::DrawWindSettings()
 	}
 }
 
-float GrassCollision::GetWindSwayScale() const
-{
-	return loaded ? 1.0f + settings.WindStormBoost * Wind::Get().storminess : 1.0f;
-}
-
 GrassCollision::GrassWindCB GrassCollision::StepWindConstants(const RE::NiPoint3& eyePosition)
 {
 	GrassWindCB params{};
 	const auto& wind = Wind::Get();
-	params.gust = std::clamp(settings.WindGustStrength, 0.0f, 2.0f);
+	params.gust = settings.WindGustStrength;
 	// Flutter follows the gust at each instance: 0 as a gust starts, most at its peak, 0 as it ends.
 	// Calm-weather gusts peak lower, so the gain is raised to match: a calm gust shakes the grass as much as a storm gust at its peak,
 	// and rainy weather shakes it a little more. Storms still shake more overall because they bring more and longer gusts.
 	const float storm = std::clamp(wind.storminess, 0.0f, 1.0f);
 	const float peak = Wind::GetGustPeak(storm);
-	params.flutter = std::clamp(settings.WindFlutterStrength, 0.0f, 2.0f) * (1.0f + 0.25f * std::clamp(wind.rain, 0.0f, 1.0f)) / peak;
+	params.flutter = settings.WindFlutterStrength * (1.0f + 0.25f * std::clamp(wind.rain, 0.0f, 1.0f)) / peak;
 
-	params.rippleScale = std::lerp(1.0f, std::clamp(settings.WindStormRipple, 0.0f, 1.0f), storm);
+	params.rippleScale = std::lerp(1.0f, settings.WindStormRipple, storm);
 
 	// With both storm wave sliders at 0 the storm waves equal the normal ones, so the shader skips them.
 	params.stormWave = settings.WindStormWaveSpeed > 0.0f || settings.WindStormWaveVariation > 0.0f ? storm : 0.0f;
-	params.stormVariation = std::clamp(settings.WindStormWaveVariation, 0.0f, 1.0f);
+	params.stormVariation = settings.WindStormWaveVariation;
 
 	// Gust front: the shader looks each instance's gust up in this table, shifted by how far downwind it is.
 	const bool front = settings.WindGustFront;
 	// The front sweeps along the weather's wind, not the storm shifts, so a turn does not re-time the whole field.
 	params.frontDir[0] = wind.baseDirection.x;
 	params.frontDir[1] = wind.baseDirection.y;
-	params.frontSecondsPerUnit = front ? 1.0f / std::max(settings.WindFrontSpeed, kMinFrontSpeed) : 0.0f;
+	params.frontSecondsPerUnit = front ? 1.0f / settings.WindFrontSpeed : 0.0f;
 	// The shader measures distance from the camera, so shift the table by the camera's own travel along the wind. That keeps the
 	// front fixed to the land: a moving camera does not carry the front with it. The travel is added up step by step, so a wind
 	// turn rotates the front around the camera and does not re-time it by the camera's distance from the world origin.
@@ -370,7 +363,7 @@ GrassCollision::GrassWindCB GrassCollision::StepWindConstants(const RE::NiPoint3
 	constexpr double twoPi = 6.283185307179586;
 	// The pause-aware clock, so the flutter stops while the game is paused.
 	const double seconds = Wind::GetSeconds();
-	const double rate = static_cast<double>(std::clamp(settings.WindFlutterSpeed, 2.0f, 15.0f)) * twoPi;
+	const double rate = static_cast<double>(settings.WindFlutterSpeed) * twoPi;
 	const double phase = std::fmod(seconds * rate, twoPi * 4096.0);
 	params.flutterPhase = static_cast<float>(phase);
 	// Exactly what the clock moved since the last cull, uncapped, so the motion vectors stay right at low frame rates.
@@ -396,7 +389,7 @@ bool GrassCollision::StepSharedWind(const float (&a_eye)[3], float a_waveStep, G
 	const auto& wind = Wind::Get();
 	a_out.direction[0] = wind.direction.x;
 	a_out.direction[1] = wind.direction.y;
-	a_out.swayScale = self.GetWindSwayScale();
+	a_out.swayScale = 1.0f + self.settings.WindStormBoost * wind.storminess;
 	return true;
 }
 
@@ -406,7 +399,7 @@ void GrassCollision::AdvanceStormTime(float a_step)
 	// The cap only catches pauses and loads (a normal step is well under 1, even at low frame rates).
 	const double step = std::clamp(static_cast<double>(a_step), 0.0, 2.0);
 	stormTimeExtraPrev = stormTimeExtra;
-	stormTimeExtra += step * std::clamp(settings.WindStormWaveSpeed, 0.0f, 2.0f) * std::clamp(Wind::Get().storminess, 0.0f, 1.0f);
+	stormTimeExtra += step * settings.WindStormWaveSpeed * std::clamp(Wind::Get().storminess, 0.0f, 1.0f);
 	if (!std::isfinite(stormTimeExtra))
 		stormTimeExtra = stormTimeExtraPrev = 0.0;
 }
@@ -665,7 +658,7 @@ void GrassCollision::NoteUpdated()
 void GrassCollision::LoadSettings(json& o_json)
 {
 	settings = o_json;
-	// Keep loaded wind values inside the slider ranges so the panel shows what the shader uses.
+	// The wind uses the values unchecked, so only the sliders' ranges get in.
 	settings.WindStormBoost = std::clamp(settings.WindStormBoost, 0.0f, 2.0f);
 	settings.WindGustStrength = std::clamp(settings.WindGustStrength, 0.0f, 2.0f);
 	settings.WindFlutterStrength = std::clamp(settings.WindFlutterStrength, 0.0f, 2.0f);
@@ -693,15 +686,6 @@ void GrassCollision::PostPostLoad()
 	GrassShared::SetWindSource(&GrassCollision::StepSharedWind);
 }
 
-void GrassCollision::LogColliders(const Block& a_block)
-{
-	static const bool requested = Switches::On("CS_GRASS_COLLISION_STATS");
-	const auto frame = globals::state->frameCount;
-	if (!requested || frame % 120 != 0)
-		return;
-	logger::info("[GRASS COLLISION] frame {}: {} colliders, {} collision shapes", frame, a_block.boxes.size(), a_block.collisions.size());
-}
-
 void GrassCollision::EarlyPrepass()
 {
 	auto& graph = GrassCollisionPasses::Get();
@@ -710,7 +694,6 @@ void GrassCollision::EarlyPrepass()
 	const auto& block = PresentedBlock(FrameBlock());
 	const RE::NiPoint3 eye = Snapshot::FrameCamera::DrawnEye();
 	const PerFrame perFrameData = NextPerFrame(eye, block);
-	LogColliders(block);
 
 	graph.Stage(perFrameData, block.boxes, block.collisions, settings.EnableGrassCollision.Adopted());
 

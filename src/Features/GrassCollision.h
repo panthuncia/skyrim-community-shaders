@@ -40,7 +40,6 @@ public:
 	struct Settings
 	{
 		CS::Setting<bool> EnableGrassCollision = true;
-		bool TrackRagdolls = 1;
 		// Grass wind: lean along the shared Wind service direction, and sway harder with storminess (0 = off).
 		bool WindFollowShared = true;
 		float WindStormBoost = 1.0f;
@@ -56,7 +55,7 @@ public:
 		float WindStormWaveVariation = 0.5f;
 		// Gust front: the gust sweeps across the land along the wind at this speed (world units per second). Off = everywhere at once.
 		bool WindGustFront = true;
-		float WindFrontSpeed = 1200.0f;  // world units per second, at least kMinFrontSpeed
+		float WindFrontSpeed = 1200.0f;
 	};
 
 	struct alignas(16) BoundingBoxPacked
@@ -118,9 +117,6 @@ public:
 	/** @brief A dropped stage leaves its changes to the next. */
 	void NoteUpdated();
 
-	/** @brief Logs the colliders of a_block every 120 frames when CS_GRASS_COLLISION_STATS=1. */
-	static void LogColliders(const Block& a_block);
-
 	struct Placement
 	{
 		float2 cellID{ 0, 0 };
@@ -130,9 +126,6 @@ public:
 	std::optional<Placement> updated;      // the last submitted update
 	float unspentTime = 0.0f;              // the game time since that update
 	Snapshot::UpdateTick steppedSnapshot;  // a snapshot drawn again does not step the decay
-
-	/** @brief Grass wind strength multiplier: 1 in calm weather, up to 1 + Storm Sway Boost in a full storm. */
-	[[nodiscard]] float GetWindSwayScale() const;
 
 	using GrassWindCB = GrassShared::WindConstants;
 	/** @brief Steps the wind. Once per drawn frame. */
