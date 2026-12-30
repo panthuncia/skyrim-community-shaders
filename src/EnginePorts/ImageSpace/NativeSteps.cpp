@@ -166,7 +166,7 @@ namespace RenderGraph::Engine::ImageSpace
 			auto& native = Get();
 			const auto frame = Frame::Driver::Current().frame;
 			const auto& now = Snapshot::FrameCamera::Post().data;
-			if (native.frameAt.owner && native.frameAtFrame == frame && std::memcmp(native.frame.data(), &now, kFrameBytes) == 0)
+			if (native.frameAt && native.frameAtFrame == frame && std::memcmp(native.frame.data(), &now, kFrameBytes) == 0)
 				return native.frameAt;
 			std::memcpy(native.frame.data(), &now, kFrameBytes);
 			native.frameAt = Constants::Upload(native.frame);

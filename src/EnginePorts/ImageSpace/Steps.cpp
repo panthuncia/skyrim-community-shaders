@@ -270,11 +270,8 @@ namespace RenderGraph::Engine::ImageSpace
 			CheckSizeRows(*a_spec, a_effect);
 #endif
 		Pending pending{ .entry = a_entry, .compute = kEffects[a_effect].compute, .groups = a_groups };
-		std::vector<std::shared_ptr<const void>> blocks;
-		StepSource::StepConstants(pending, blocks, a_spec, a_effect);
+		StepSource::StepConstants(pending, a_spec, a_effect);
 		a_client.batch.push_back(std::move(pending));
-		for (auto& block : blocks)
-			state.postKeep.push_back(std::move(block));
 		++state.taken;
 	}
 }

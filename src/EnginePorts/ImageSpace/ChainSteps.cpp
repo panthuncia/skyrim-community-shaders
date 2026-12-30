@@ -947,8 +947,6 @@ namespace RenderGraph::Engine::ImageSpace
 				*staged = std::move(pass);
 			else
 				a_client.batch.push_back(std::move(pass));
-			state.postKeep.push_back(pixelAt.owner);
-			state.postKeep.push_back(vertexAt.owner);
 			++state.taken;
 		}
 	}

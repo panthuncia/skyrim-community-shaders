@@ -45,12 +45,12 @@ namespace RenderGraph::Engine::ImageSpace
 			auto& native = NativeSteps::Get();
 			a_pixel = native.rows.size ? Constants::Upload({ native.rows.bytes.data(), native.rows.size }) : Constants::Location{};
 			a_vertex = native.sprite.vertex.size ? Constants::Upload({ native.sprite.vertex.bytes.data(), native.sprite.vertex.size }) : Constants::Location{};
-			if (!a_pixel.owner || !a_vertex.owner)
+			if (!a_pixel || !a_vertex)
 				return "a lens flare sprite has no PerGeometry for a stage; it draws nothing";
 			return nullptr;
 		}
 
-		void StepConstants(Pending& a_pending, std::vector<std::shared_ptr<const void>>& a_blocks, const Spec* a_spec, std::size_t a_effect)
+		void StepConstants(Pending& a_pending, const Spec* a_spec, std::size_t a_effect)
 		{
 			auto& native = NativeSteps::Get();
 			if (kEffects[a_effect].compute) {
@@ -58,22 +58,19 @@ namespace RenderGraph::Engine::ImageSpace
 				if (rows.empty())
 					RenderGraph::Fatal(kEffects[a_effect].effectName, "nothing wrote compute constants for its dispatch");
 				const auto rowsAt = Constants::Upload(rows);
-				if (!rowsAt.owner)
-					RenderGraph::Fatal(kEffects[a_effect].effectName, "its computed constants have no ring chunk");
+				if (!rowsAt)
+					RenderGraph::Fatal(kEffects[a_effect].effectName, "its computed constants could not be uploaded");
 				a_pending.at = { .srv = rowsAt.srvIndex, .offset = rowsAt.offset, .size = static_cast<std::uint32_t>(rows.size()), .rowsView = rowsAt.constantView };
-				a_blocks.push_back(rowsAt.owner);
 				return;
 			}
 			const auto frameAt = NativeSteps::FrameLocation();
-			const auto rowsAt = native.rowsAt.owner ? native.rowsAt : native.rows.size ? Constants::Upload({ native.rows.bytes.data(), native.rows.size }) :
-			                                                                             frameAt;
-			if (!frameAt.owner || !rowsAt.owner)
-				RenderGraph::Fatal(kEffects[a_effect].effectName, "its computed constants have no ring chunk");
+			const auto rowsAt = native.rowsAt ? native.rowsAt : native.rows.size ? Constants::Upload({ native.rows.bytes.data(), native.rows.size }) :
+			                                                                       frameAt;
+			if (!frameAt || !rowsAt)
+				RenderGraph::Fatal(kEffects[a_effect].effectName, "its computed constants could not be uploaded");
 			a_pending.at = { .srv = rowsAt.srvIndex, .offset = rowsAt.offset, .frameSrv = frameAt.srvIndex, .frameOffset = frameAt.offset, .size = native.rows.size, .frameSize = frameAt.size, .rowsView = rowsAt.constantView, .frameView = frameAt.constantView };
 			const auto jitterUv = globals::features::upscaling.RenderJitterUv();
 			a_pending.at.jitterUv = { jitterUv.x, jitterUv.y };
-			a_blocks.push_back(rowsAt.owner);
-			a_blocks.push_back(frameAt.owner);
 			if (a_spec && a_spec->latchViewport)
 				a_pending.vertices = 6;
 		}

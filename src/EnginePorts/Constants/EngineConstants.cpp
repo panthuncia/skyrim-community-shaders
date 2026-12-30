@@ -9,20 +9,19 @@
 #include "Utils/Align.h"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
-#include <bit>
 #include <cstring>
 #include <memory>
 #include <mutex>
-#include <utility>
+#include <span>
 #include <vector>
 
 namespace RenderGraph::Engine::Constants
 {
 	namespace
 	{
-		constexpr std::uint32_t kChunkBytes = 1u << 20;
+		// A frame's uploads mostly fit in one region.
+		constexpr std::uint32_t kRegionBytes = 256u << 10;
 		// A shader may read each upload through a constant buffer view.
 		constexpr std::uint32_t kAlignment = org::ConstantViews::kAlignment;
 		// D3D11 constant buffers are whole rows.
@@ -38,84 +37,19 @@ namespace RenderGraph::Engine::Constants
 			return block.get();
 		}
 
-		/**
-		* @brief Upload memory handed out front to back, one current chunk at a time. A chunk is a frame arena staging region that shaders read as a
-		* ByteAddressBuffer, kept for the process. It is parked when the next request does not fit, and comes back once the GPU is done with the
-		* frame's work. Any thread.
-		*/
-		class ConstantsRing
+		/** @brief The staging regions the frame's uploads lie in. They are put in the last one, front to back. Render owner. */
+		struct FrameUploads
 		{
-		public:
-			static ConstantsRing& Get()
-			{
-				// Never destroyed, because retired chunks may come back during shutdown.
-				static auto* ring = new ConstantsRing;
-				return *ring;
-			}
-
-			/** @brief The chunk and the offset in it. No chunk when one can't be made. */
-			std::pair<RenderGraph::Staging, std::uint32_t> Allocate(std::uint32_t a_bytes)
-			{
-				std::scoped_lock lock(mutex);
-				std::uint32_t at = Util::AlignUp(offset, kAlignment);
-				if (!current || at > current->size || a_bytes > current->size - at) {
-					if (current)
-						parked.push_back(std::move(current));
-					current = Take(a_bytes);
-					if (!current)
-						return {};
-					at = 0;
-				}
-				offset = at + a_bytes;
-				return { current, at };
-			}
-
-			/** @brief Releases the frame's chunks behind the work issued so far. */
-			void EndFrame()
-			{
-				std::scoped_lock lock(mutex);
-				if (current)
-					parked.push_back(std::move(current));
-				current = nullptr;
-				offset = 0;
-				auto& runtime = RenderGraphRuntime::Get();
-				for (const auto& chunk : parked)
-					runtime.ReleaseAfterGpu(std::shared_ptr<const void>(chunk.get(), [this, chunk](const void*) {
-						std::scoped_lock free(freeMutex);
-						freeChunks.push_back(chunk);
-					}));
-				parked.clear();
-			}
-
-		private:
-			/** @brief Call with the ring's lock. */
-			RenderGraph::Staging Take(std::uint32_t a_bytes)
-			{
-				{
-					std::scoped_lock free(freeMutex);
-					const auto it = std::ranges::find_if(freeChunks, [&](const auto& a_chunk) { return a_chunk->size >= a_bytes; });
-					if (it != freeChunks.end()) {
-						auto chunk = std::move(*it);
-						freeChunks.erase(it);
-						return chunk;
-					}
-				}
-				auto made = RenderGraph::AcquireStaging("engine constants", (std::max)(kChunkBytes, a_bytes));
-				if (!made->mapped || made->size < a_bytes)
-					return nullptr;
-				if (++count > 4 && std::has_single_bit(count))
-					logger::info("[ORG] engine constants: the upload ring has {} chunks", count);
-				return made;
-			}
-
-			std::mutex mutex;      // everything but the free list
-			std::mutex freeMutex;  // the free list, also taken on the thread that ends ReleaseAfterGpu's owners
-			std::vector<RenderGraph::Staging> freeChunks;
-			std::vector<RenderGraph::Staging> parked;
-			RenderGraph::Staging current;
-			std::uint32_t offset = 0;
-			std::uint32_t count = 0;  // chunks made
+			std::vector<RenderGraph::Staging> regions;
+			std::uint32_t used = 0;  // of the last region
 		};
+
+		FrameUploads& Uploads()
+		{
+			// Never destroyed, since the arena may be gone by then.
+			static auto* const uploads = new FrameUploads;
+			return *uploads;
+		}
 
 		/**
 		* @brief The engine's pool buffers, each a block of memory that every map of it gives out. Runs on whichever thread drives the immediate
@@ -239,20 +173,27 @@ namespace RenderGraph::Engine::Constants
 		if (!Active() || !FrameAnchors::IsRenderOwner() || a_bytes.empty() || a_bytes.size() > kMaxUploadBytes)
 			return {};
 		const auto size = static_cast<std::uint32_t>(Util::AlignUp<std::size_t>(a_bytes.size(), kRowBytes));
-		const auto [region, offset] = ConstantsRing::Get().Allocate(size);
-		if (!region)
-			RenderGraph::Fatal("engine constants", "a ring chunk could not be made");
-		auto* const data = region->mapped + offset;
+		auto& uploads = Uploads();
+		auto offset = Util::AlignUp(uploads.used, kAlignment);
+		if (uploads.regions.empty() || offset + size > uploads.regions.back()->size) {
+			uploads.regions.push_back(RenderGraph::AcquireStaging("engine constants", (std::max)(kRegionBytes, size)));
+			offset = 0;
+		}
+		uploads.used = offset + size;
+		const auto& region = *uploads.regions.back();
+		auto* const data = region.mapped + offset;
 		std::memcpy(data, a_bytes.data(), a_bytes.size());
 		std::memset(data + a_bytes.size(), 0, size - a_bytes.size());
-		return { region, region->srvIndex, static_cast<std::uint32_t>(region->offset) + offset, size, region->ConstantView(offset) };
+		return { region.srvIndex, static_cast<std::uint32_t>(region.offset) + offset, size, region.ConstantView(offset) };
 	}
 
 	void EndFrame()
 	{
 		if (!FrameAnchors::IsRenderOwner())
 			return;
-		// Every execution of the frame has been submitted, so its chunks go behind the work issued by now.
-		ConstantsRing::Get().EndFrame();
+		// Every execution of the frame has been submitted, so the arena takes the regions back once the GPU is done with the work issued by now.
+		auto& uploads = Uploads();
+		uploads.regions.clear();
+		uploads.used = 0;
 	}
 }

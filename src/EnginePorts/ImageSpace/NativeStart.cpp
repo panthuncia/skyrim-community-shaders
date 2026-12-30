@@ -65,8 +65,8 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto bytes = std::as_bytes(std::span(rows));
 				auto& native = NativeSteps::Get();
 				native.rowsAt = Constants::Upload(bytes);
-				if (!native.rowsAt.owner)
-					RenderGraph::Fatal("ISWaterDisplacementWadingRipple", "its computed constants have no ring chunk");
+				if (!native.rowsAt)
+					RenderGraph::Fatal("ISWaterDisplacementWadingRipple", "its computed constants could not be uploaded");
 				native.rows.size = static_cast<std::uint32_t>(bytes.size());
 			}
 

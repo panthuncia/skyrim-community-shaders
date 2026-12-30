@@ -788,7 +788,5 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		Flush();
 		state.frame = frame;
-		// Last frame's segments are submitted, so nothing reads their constant chunks any more.
-		state.postKeep.clear();
 	}
 }

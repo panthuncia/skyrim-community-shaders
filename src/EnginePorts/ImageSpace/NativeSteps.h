@@ -33,7 +33,7 @@ namespace RenderGraph::Engine::ImageSpace
 				std::uint32_t triangles = 0;
 				ID3D11ShaderResourceView* view = nullptr;  // a loaded texture, unwrapped
 			} sprite;
-			// The rows where the ripples' draw already put them in the ring. Null to upload rows.
+			// The rows where the ripples' draw already uploaded them. Empty to upload rows.
 			Constants::Location rowsAt;
 			// Uploaded last, reused while they do not change.
 			std::array<std::byte, kFrameBytes> frame{};
