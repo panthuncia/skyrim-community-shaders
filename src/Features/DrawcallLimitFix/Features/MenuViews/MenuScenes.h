@@ -89,7 +89,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		return a_view == View::WorldMembrane || a_view == View::FirstPersonMembrane || a_view == View::WorldBlockOut;
 	}
 
-	/** @brief The view's name for logs and client ids. */
+	/** @brief The view's name for logs, client ids and the passes a graphics debugger shows. */
 	const char* NameOf(View a_view);
 
 	/** @brief RE::RENDER_TARGET values the batches draw into. */
@@ -250,7 +250,7 @@ namespace DCLF::Features::MenuViews::Scenes
 	inline constexpr std::uint32_t kEffectHolesVariant = 4;
 	/**
 	 * @brief Where such a draw finds its object, in place of vsGeometry's World and PreviousWorld: the frame values the object's own
-	 * draws read. Only a view whose client declares those reads may use it (ReadsObjectRows).
+	 * draws read. Only for a view of the world (DrawsInWorld), whose passes declare those reads.
 	 */
 	struct EffectObjectRows
 	{
@@ -291,7 +291,7 @@ namespace DCLF::Features::MenuViews::Scenes
 	{
 		Shader shader = Shader::Utility;
 		Family::ProgramKey key;
-		std::shared_ptr<const void> program;              // the RasterProgram (MenuScenesDraws.cpp)
+		std::shared_ptr<const void> program;              // the RasterProgram (MenuScenesDraws.cpp), never null in a run
 		std::array<std::uint8_t, kMaxColours> colours{};  // indices into the view's imports (TargetsOf)
 		std::uint32_t colourCount = 0;
 		bool intoHdrUi = false;           // its first target is HDR's UI texture, whose alpha says how much of the scene is hidden
@@ -325,12 +325,6 @@ namespace DCLF::Features::MenuViews::Scenes
 			return static_cast<std::uint32_t>(offset);
 		}
 	};
-
-	/** @brief The stage whose step holds a_view's client: the world stage for the world's membranes, the UI stage for the rest. */
-	std::uint32_t SegmentOf(View a_view);
-
-	/** @brief Whether a_view's passes declare the frame values (FrameValues::DeclareReadsBySlot), so its draws may name scene objects (EffectObjectRows). */
-	bool ReadsObjectRows(View a_view);
 
 	/**
 	 * @brief The menu scenes (MenuScenesNative.cpp): a menu scene's draws computed by CS from the menu's scene graph, lights and

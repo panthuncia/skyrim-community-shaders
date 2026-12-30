@@ -55,8 +55,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 {
 	namespace
 	{
-		using ::RenderGraph::Engine::Tripwire::Unwrap;
-
 		constexpr std::size_t kViews = static_cast<std::size_t>(View::Count);
 		constexpr std::size_t kMaxImports = 6;
 
@@ -83,7 +81,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			// One per instance, so that a later menu scene of the frame keeps what the earlier ones committed.
 			std::array<Family::RunDraws<Run>, kMenuScenePlaces> draws;
 			std::uint32_t instances = 1;
-			bool objectRows = false;  // its draws may read scene objects by slot (ReadsObjectRows)
 		};
 
 		/** @brief What a pass draws into. */
@@ -129,28 +126,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			std::shared_ptr<const SceneConstants> scene;  // a pass of a DCLF epoch's
 		};
 
-		const char* DebugName(View a_view)
-		{
-			switch (a_view) {
-			case View::LocalMap:
-				return "LocalMap";
-			case View::LocalMapFog:
-				return "LocalMapFog";
-			case View::MenuDepth:
-				return "MenuDepth";
-			case View::MenuShadow:
-				return "MenuShadow";
-			case View::WorldMembrane:
-				return "WorldMembrane";
-			case View::FirstPersonMembrane:
-				return "FirstPersonMembrane";
-			case View::WorldBlockOut:
-				return "WorldBlockOut";
-			default:
-				return "MenuColour";
-			}
-		}
-
 		/** @brief Records a run's draws in engine order. */
 		class ScenePass final : public org::TypedRenderGraphPass<ScenePass, Frame, Bindings>
 		{
@@ -180,10 +155,11 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 				for (std::uint32_t slice = 0; slice < targets.depthSlices; ++slice)
 					bindings.depth[slice] = declared.View(slice);
 				client->inputs.Declare(a_builder);
-				// A DCLF epoch's graph is recorded again when the frame values' buffers change, so its passes declare them.
-				if (client->objectRows && scene)
+				// The draws of a view of the world read scene objects by slot (EffectObjectRows). A DCLF epoch's graph is recorded again when
+				// the frame values' buffers change, so its passes declare them.
+				if (scene)
 					FrameValues::Get().DeclareReads(a_builder);
-				else if (client->objectRows)
+				else if (DrawsInWorld(client->view))
 					FrameValues::Get().DeclareReadsBySlot(a_builder);
 				return bindings;
 			}
@@ -203,13 +179,11 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			/** @brief A run whose commit opened no draw records only the pass's barriers. */
 			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.client || a_frame.client->draws[a_frame.instance].Skips(a_recording.Run());
+				return a_frame.client->draws[a_frame.instance].Skips(a_recording.Run());
 			}
 
 			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				if (!a_frame.client)
-					return;
 				const org::RunRef latchRun = a_recording.Run();
 				const auto committed = a_frame.client->draws[a_frame.instance].Find(latchRun);
 				if (!committed)
@@ -223,18 +197,12 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 				bool clearDepth = a_frame.instance > 0 || c.view == View::LocalMap;
 				for (std::uint32_t i = 0; i < run.draws.size(); ++i) {
 					const auto& draw = run.draws[i];
-					if (!draw.program || draw.depthSlice >= c.depthSlices)
+					if (draw.depthSlice >= c.depthSlices)
 						continue;
 					const auto& program = *static_cast<const RasterProgram*>(draw.program.get());
 					std::array<RasterProgram::Colour, kMaxColours> colours{};
-					bool targetsOk = true;
-					for (std::uint32_t k = 0; k < draw.colourCount; ++k) {
-						targetsOk = targetsOk && draw.colours[k] < c.colourCount;
-						if (targetsOk)
-							colours[k] = { .view = &a_bindings.colours[draw.colours[k]] };
-					}
-					if (!targetsOk)
-						continue;
+					for (std::uint32_t k = 0; k < draw.colourCount; ++k)
+						colours[k] = { .view = &a_bindings.colours[draw.colours[k]] };
 					const RasterProgram::Depth depth{ .view = &a_bindings.depth[draw.depthSlice],
 						.readOnly = false,
 						.load = clearDepth ? rhi::LoadOp::Clear : rhi::LoadOp::Load,
@@ -246,7 +214,7 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 					desc.colours = std::span<const RasterProgram::Colour>(colours.data(), draw.colourCount);
 					desc.depth = &depth;
 					desc.constants = ShaderBindings::Data(block);
-					desc.debugName = DebugName(c.view);
+					desc.debugName = NameOf(c.view);
 					program.Draw(a_recording, desc);
 				}
 			}
@@ -318,7 +286,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			auto client = std::make_shared<Client>();
 			client->view = View::FirstPersonMembrane;
 			client->id = std::string("cs.menu-scenes.") + NameOf(client->view);
-			client->objectRows = ReadsObjectRows(client->view);
 			client->depthTarget = static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY);
 			return client;
 		}
@@ -385,13 +352,12 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 		{
 			auto client = std::make_shared<Client>();
 			client->view = a_view;
-			client->segment = static_cast<::RenderGraph::Frame::SegmentId>(SegmentOf(a_view));
-			client->instances = a_view == View::MenuColour ? kMenuScenePlaces : 1;
-			client->objectRows = ReadsObjectRows(a_view);
-			client->id = std::string("cs.menu-scenes.") + NameOf(a_view);
 			// The world's membranes draw into the world's targets. Every other view is in the UI stage, after the upscale, where kMAIN and
 			// its depth are the display pair's.
 			const bool afterUpscale = !DrawsInWorld(a_view);
+			client->segment = afterUpscale ? ::RenderGraph::Frame::SegmentId::Ui : ::RenderGraph::Frame::SegmentId::Deferred;
+			client->instances = a_view == View::MenuColour ? kMenuScenePlaces : 1;
+			client->id = std::string("cs.menu-scenes.") + NameOf(a_view);
 			for (const auto target : TargetsOf(a_view)) {
 				if (client->colourCount >= kMaxImports)
 					break;
@@ -443,8 +409,7 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			if (!a_run->latch.empty())
 				storage->latch->Write(a_at, 0, std::span<const std::byte>(a_run->latch));
 			for (std::uint32_t i = 0; i < a_run->draws.size(); ++i)
-				if (a_run->draws[i].program)
-					storage->gate->OpenDraw(a_at, i, a_run->draws[i].indexCount, 1);
+				storage->gate->OpenDraw(a_at, i, a_run->draws[i].indexCount, 1);
 		}
 
 		/** @brief The registration of a_client. Its targets were imported at setup. */
@@ -628,15 +593,5 @@ namespace DCLF::Features::MenuViews::Scenes
 			return kFirstPersonTargets;
 		// MenuDepth and MenuShadow bind no colour target.
 		return {};
-	}
-
-	bool ReadsObjectRows(View a_view)
-	{
-		return DrawsInWorld(a_view);
-	}
-
-	std::uint32_t SegmentOf(View a_view)
-	{
-		return static_cast<std::uint32_t>(DrawsInWorld(a_view) ? ::RenderGraph::Frame::SegmentId::Deferred : ::RenderGraph::Frame::SegmentId::Ui);
 	}
 }
