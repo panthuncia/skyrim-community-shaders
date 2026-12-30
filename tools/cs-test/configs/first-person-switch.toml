@@ -23,7 +23,9 @@ world-ready  pin SkyrimClear 13
 +10          console coc WhiterunDragonsreach
 held-frame   burst load-in:180
 # Facing the east aisle, the references' view.
-world-ready  console player.setangle z 90
+# SkyrimClear. The weather colours the hall, and the game picks it at random.
+world-ready  console fw 81a
++1           console player.setangle z 90
 +400         shot interior-first
 +1           console player.setangle x 70
 +300         shot interior-shadow
