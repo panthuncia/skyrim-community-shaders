@@ -1,4 +1,5 @@
 #include "RenderGraph/Native/D3D12Device.h"
+#include "Aftermath.h"
 
 #include "Compat/ReShade.h"
 #include "RenderGraph/Backend.h"
@@ -314,6 +315,7 @@ namespace RenderGraph::Engine
 		ci.enableDebugLabels = a_options.debugLabels;
 		// ReShade wraps the devices of D3D12CreateDevice, not a factory's, and draws nothing on a device it didn't wrap.
 		ci.d3d12DeviceFactory = runtime.factoryIsGlobal && Compat::ReShade::WrapsD3D12() ? nullptr : factory.get();
+		ci.d3d12DeviceCreated = &Aftermath::InitializeD3D12;
 		ci.streamlineHost = static_cast<const rhi::DeviceCreateInfo::StreamlineHost*>(a_options.streamlineHost);
 		const auto pipelineCache = PipelineCache::PathFor(rhi::Backend::D3D12);
 		ci.pipelineCachePath = pipelineCache.empty() ? nullptr : pipelineCache.c_str();
