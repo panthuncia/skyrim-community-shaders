@@ -45,8 +45,6 @@ namespace SceneRenderer::Api
 	 *   null texture until one is. Empty: they read what the main view reads.
 	 * - graphId: render thread, per colour commit and per epoch of a view with its own frame constants. Picks one of graphResources, or
 	 *   returns empty for none, which reads the null texture. Without it the first of graphResources is read once that is published.
-	 * - imported: render thread, as often as graphId. The index of a texture from outside the graph, for when graphId's is not read. It adds what
-	 *   keeps the texture alive to a_owners. kInvalidIndex, which counts as a defect, for one that cannot be read.
 	 * - standingGraphId: what the main view reads when graphId is empty, left from an earlier frame. The faces don't read it.
 	 * - depth: the vertex stages and the Z-prepass read it too. The producer writes it before the depth pass and not again
 	 *   before the colour pass, or the two place the same vertex differently.
@@ -61,7 +59,6 @@ namespace SceneRenderer::Api
 		std::array<std::string_view, kFrameTextureGraphIds> facesGraphResources{};
 		std::string_view (*graphId)() = nullptr;
 		std::string_view (*standingGraphId)() = nullptr;
-		std::uint32_t (*imported)(std::vector<std::shared_ptr<const void>>& a_owners) = nullptr;
 		bool depth = false;
 		org::runtime::NullViewKind declared{};
 
