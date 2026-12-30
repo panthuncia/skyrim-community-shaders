@@ -21,8 +21,7 @@ namespace SceneRenderer
 namespace SceneRenderer::Api
 {
 	// The listed roots of one tables, valid while those tables are held. The producer fills rows, nodes and index, and Core the rest.
-	// Empty before
-	// its family's first write.
+	// Empty before its family's first write.
 	class RootListView
 	{
 	public:

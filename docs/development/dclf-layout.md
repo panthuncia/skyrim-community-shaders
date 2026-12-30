@@ -77,15 +77,15 @@ contract's header documents its thread and lifetime.
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | `ObjectContributors.h`                                             | the objects DCLF takes: techniques, geometry types, category roots, entry classes, and material ports for other shaders        |
 | `Materials.h`, `MaterialWrites.h`                                  | a CS feature's part of `SetupMaterial`, and notes that a material was written in place                                         |
-| `EngineEvents.h`                                                   | event channels for its engine hooks, move writers, node captures, vetoes on show writes                                        |
+| `EngineEvents.h`                                                   | event channels for its engine hooks, reports of moves, observers of the owned fade roots                                       |
 | `CoordinatorComponents.h`, `TableFamilies.h`                       | state on the scene lane that follows the members, and columns of its own in the tables                                         |
 | `EntryRanges.h`                                                    | parts of an index list that an entry draws, such as LOD segments                                                               |
 | `LightRecords.h`                                                   | nothing: it gives a CS feature the published values of the scene's lights                                                      |
 | `RayScene.h`                                                       | nothing: it gives a pass outside DCLF the ray scene ([ray-scene.md](./ray-scene.md))                                           |
 | `Epochs.h`                                                         | the frame's epochs and the engine points they are submitted at, which passes and views name                                    |
 | `ClassifyInputs.h`                                                 | a fact about the world that classification reads                                                                               |
-| `FrameValues.h`, `VertexStreams.h`                                 | rows sampled in every frame, palette rows, a second vertex stream                                                              |
-| `ShadingFields.h`, `AncestorValues.h`                              | per-object values that belong to an owner, or to a node above the object                                                       |
+| `FrameValues.h`                                                    | rows sampled in every frame, palette rows                                                                                      |
+| `ShadingFields.h`                                                  | per-object values that belong to an owner                                                                                      |
 | `FrameBindings.h`                                                  | what every draw reads at a fixed register: buffers, textures, data from the CPU                                                |
 | `Commits.h`                                                        | its part of a commit's frame data                                                                                              |
 | `SceneResources.h`, `Payload.h`                                    | GPU buffers held with the scene's tables, and data built with each payload                                                     |
@@ -98,9 +98,16 @@ contract's header documents its thread and lifetime.
 | `Reports.h`                                                        | lines in the periodic report                                                                                                   |
 
 What only one feature can answer is not registered. Core declares a function in `SceneRenderer/Api`, the feature defines it, and the linker
-connects them: `RootStates.h` (fade states, `Features/Fades`), `LightVolumes.h` (`Features/LocalLights`), `SunVolume.h`
-(`Features/Shadows/Sun`), `DepthPyramid.h` (`Features/GpuOcclusion`), the near twin of `MainRanges.h` (`Integrations/TerrainBlending`) and
-`LatePoses.h` (`Integrations/ImprovedCamera`). The function itself answers for a feature that is switched off or not installed.
+connects them. The function itself answers for a feature that is switched off or not installed.
+
+- `RootStates.h`: the fade states (`Features/Fades`)
+- `LightVolumes.h` (`Features/LocalLights`), `SunVolume.h` (`Features/Shadows/Sun`) and `DepthPyramid.h` (`Features/GpuOcclusion`)
+- `VertexStreams.h`: the second vertex stream (`Features/Faces`)
+- `AncestorValues.h`: a value of a node above the object (`Integrations/LightLimitFix`)
+- `LatePoses.h` (`Integrations/ImprovedCamera`)
+- parts of `ObjectContributors.h`: a tree's shading (`Features/TreeWind`), the roots of mesh particles (`Features/Particles`), and what
+  Subsurface Scattering, Extended Translucency and TruePBR decide for a Lighting object
+- parts of `MainRanges.h` (the near twin, `Integrations/TerrainBlending`) and `EngineEvents.h` (ordered child lists, `Features/Decals`)
 
 A feature that needs an engine hook in place before DCLF's own hooks names it in `Api::Feature::earlyHooks`.
 
