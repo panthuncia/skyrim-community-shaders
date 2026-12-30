@@ -68,7 +68,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 			return Api::MaterialOutcome::Made;
 		}
 
-		void Lines(std::string& a_text)
+		void HeightBoundsLines(std::string& a_text)
 		{
 			if (globals::features::extendedMaterials.loaded)
 				a_text += "[DCLF] parallax height bounds: " + DCLF::HeightBounds::Get().Describe() + "\n";
@@ -82,6 +82,6 @@ namespace DCLF::Integrations::ExtendedMaterials
 			.order = 1,
 			.sample = &Sample,
 			.evaluate = &Evaluate });
-		a_context.RegisterReportLines({ .name = "parallax height bounds", .text = &Lines });
+		a_context.RegisterReportLines({ .name = "parallax height bounds", .text = &HeightBoundsLines });
 	}
 }
