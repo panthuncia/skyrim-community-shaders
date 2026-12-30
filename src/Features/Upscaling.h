@@ -105,15 +105,11 @@ public:
 	// Runtime state
 	bool hardwareKnown = false;  // SetupResources ran: Streamline says what the adapter supports
 
-	/** @brief Returns whether the game window is minimized. */
-	static bool IsWindowMinimized();
-
-	static void NotifyWindowFocus(bool a_focused);        // WM_ACTIVATEAPP / WM_ACTIVATE
 	static void NotifyWindowModifying(bool a_modifying);  // WM_ENTERSIZEMOVE / WM_EXITSIZEMOVE
 
 	/**
 	* @brief Whether frame generation, the PCL markers and HDR's composite are suspended: the window is minimized, unfocused (unless
-	* CS_UPSCALE_UNFOCUSED=1), or being sized or moved. Once frames begin, this is LatchWindowState's answer for the frame.
+	* CS_UPSCALE_UNFOCUSED=1), or being sized or moved. LatchWindowState's answer for the frame.
 	*/
 	static bool IsWindowUnusable();
 
@@ -136,7 +132,6 @@ public:
 	static inline std::atomic<bool> s_windowModifying{ false };
 	static inline std::atomic<bool> s_windowUnusableLatched{ false };
 	static inline std::atomic<bool> s_upscalerSuspendedLatched{ false };
-	static inline std::atomic<bool> s_windowLatched{ false };  // LatchWindowState has run
 
 	// Timing and scaling
 	double refreshRate = 0.0;

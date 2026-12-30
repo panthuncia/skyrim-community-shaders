@@ -760,11 +760,6 @@ void Upscaling::Upscale()
 {
 	ZoneScoped;
 
-	if (IsWindowMinimized()) {
-		Streamline::NoteWorldWithoutUpscaler();
-		return;
-	}
-
 	auto state = globals::state;
 	auto* streamline = Streamline::GetSingleton();
 	const auto method = FrameUpscaleMethod();
