@@ -91,12 +91,12 @@ namespace SceneRenderer::Draws
 		FoliageStages StagesOf(const Resources& a_resources, std::shared_ptr<const PassFrame> a_frame)
 		{
 			FoliageStages stages;
-			if (!a_frame || !a_resources.frameBlocks || !a_resources.dispatchSignature)
+			if (!a_frame || !a_resources.frameBlocks || !a_resources.buildDraws)
 				return stages;
 			stages.frame = std::move(a_frame);
 			stages.framePushWords = MainFramePushWords(a_resources.frameConstantsAddress, a_resources.frameConstantsRef, a_resources.frameBlocks.get());
 			stages.frameTextures = a_resources.frameBlocks->textures;
-			stages.dispatch = a_resources.dispatchSignature->GetHandle();
+			stages.dispatch = a_resources.buildDraws->dispatchSignature->GetHandle();
 			return stages;
 		}
 

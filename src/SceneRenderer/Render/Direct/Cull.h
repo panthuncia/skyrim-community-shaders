@@ -184,6 +184,8 @@ namespace SceneRenderer::Direct
 	const CulledBatch& CullBatch(const ViewBatch& a_batch, std::uint32_t a_parity, const CullView& a_view, const CullFrame& a_frame, CullArena& a_arena);
 	/** @brief Any pool thread, once after each CullBatch. True for the frame's last batch to stamp, whose thread then calls DiffVisibility. */
 	bool LastStamps(const CullView& a_view, const CullFrame& a_frame);
+	/** @brief Any thread. The first diff of a_sceneFrame or a later one reports every verdict again. A frame may end without a diff. */
+	void RestartVisibilityReports(std::uint32_t a_sceneFrame);
 	/** @brief Posts what changed in the frame's verdicts (kAccumulated). Reads every object, so a cull job calls it after handing on its draws. */
 	void DiffVisibility(const CullFrame& a_frame);
 

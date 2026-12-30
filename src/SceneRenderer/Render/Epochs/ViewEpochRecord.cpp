@@ -8,6 +8,7 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 
+#include <ORGModuleServices/Passes/DispatchPass.h>
 #include <Render/RenderGraph/RenderGraph.h>
 
 namespace SceneRenderer
@@ -32,89 +33,41 @@ namespace SceneRenderer
 				::RenderGraph::Fatal("Drawcall Limit Fix", "a view pass was made without its view in the build state");
 			}
 
-			struct BuildBindings
-			{
-				org::DeclaredViewToken sequences, count, visibility, poolFirsts;
-				org::DeclaredViewToken bucketCounts;
-				org::DeclaredViewToken objectGates;  // for a set that takes shadow volumes
-			};
-
-			struct BuildPrepared
-			{
-				std::shared_ptr<const ComputeProgram> program;
-				std::shared_ptr<const org::LatchBlock> latch;
-				rhi::CommandSignatureHandle signature{};
-				BuildDrawsConstants constants{};
-			};
-
 			/** @brief One scan of the inputs (BuildDrawsCS's ViewFaces) tests each against every drawn face and writes face-major bucket counts. */
-			class ViewBuildDrawsPass final : public org::TypedRenderGraphPass<ViewBuildDrawsPass, BuildPrepared, BuildBindings>
+			std::shared_ptr<org::RenderPass> MakeViewBuildDrawsPass(std::shared_ptr<ViewResources> a_resources, std::shared_ptr<Resources> a_main)
 			{
-			public:
-				ViewBuildDrawsPass(std::shared_ptr<ViewResources> a_resources, std::shared_ptr<Resources> a_main) :
-					resources(std::move(a_resources)), mainResources(std::move(a_main)) {}
-
-				BuildBindings Declare(org::PassBuilder& a_builder)
-				{
-					a_builder.PreferQueue(org::QueueKind::Graphics);
+				using Constants = BuildDrawsConstants;
+				org::services::DispatchPassDesc<Constants> desc;
+				desc.declare = [resources = a_resources, mainResources = std::move(a_main)](org::PassBuilder& a_builder, auto& a_views) {
 					const auto& main = *mainResources;
-					BuildBindings bindings{};
-					bindings.sequences = a_builder.UnorderedAccess(*resources->sequences).View();
-					bindings.count = a_builder.UnorderedAccess(resources->count).View();
-					bindings.visibility = a_builder.UnorderedAccess(*main.visibility).View();
-					bindings.poolFirsts = a_builder.ShaderResource(*main.scene->pool->firsts).View();
-					bindings.bucketCounts = a_builder.UnorderedAccess(*resources->bucketCounts).View();
+					a_views.Bind(&Constants::sequencesIndex, a_builder.UnorderedAccess(*resources->sequences).View());
+					a_views.Bind(&Constants::countIndex, a_builder.UnorderedAccess(resources->count).View());
+					a_views.Bind(&Constants::visibilityIndex, a_builder.UnorderedAccess(*main.visibility).View());
+					a_views.Bind(&Constants::poolFirstsIndex, a_builder.ShaderResource(*main.scene->pool->firsts).View());
+					a_views.Bind(&Constants::bucketCountsIndex, a_builder.UnorderedAccess(*resources->bucketCounts).View());
 					if (TakesShadowVolumes(*resources->traits))
 						if (const auto& gates = Extensions::CullBindingBuffer(Api::CullBindingSlot::ObjectGates, *main.scene))
-							bindings.objectGates = a_builder.ShaderResource(*gates).View();
+							a_views.Bind(&Constants::objectGatesIndex, a_builder.ShaderResource(*gates).View());
 					FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements | FrameValues::kReadRowSets);
 					DeclarePayloadReads(a_builder);
-					return bindings;
-				}
-
-				void Revision(std::vector<std::uint64_t>&) const {}
-
-				BuildPrepared Prepare(const BuildBindings&, const org::PassPrepareContext& a_preparation) const
-				{
-					BuildPrepared prepared{};
+				};
+				desc.prepare = [resources = std::move(a_resources)](const org::PassPrepareContext& a_preparation) {
+					org::services::Dispatch<Constants> dispatch;
 					const auto frame = CurrentViewFrame(a_preparation, resources->traits->kind);
-					if (!frame || !frame->latch || !resources->buildDraws || !resources->dispatchSignature)
-						return prepared;
-					prepared.program = resources->buildDraws;
-					prepared.latch = frame->latch;
-					prepared.signature = resources->dispatchSignature->GetHandle();
-					const std::uint32_t faces = resources->traits->faces;
-					auto& constants = prepared.constants;
+					if (!frame || !frame->latch)
+						return dispatch;
+					dispatch.kernel = resources->buildDraws;
+					dispatch.latch = frame->latch;
+					dispatch.latchedGroups = 0u;
+					auto& constants = dispatch.constants;
 					SetRowStrides(constants);
 					constants.phaseBits = 0;  // frustum only, nothing published
-					// ViewFaces reads the face count and the counts' face stride from these two words.
-					constants.rootProgramsIndex = faces;
-					constants.memberQueriesIndex = frame->latchLayout.buckets;
-					return prepared;
-				}
-
-				static void Record(const BuildBindings& a_bindings, const BuildPrepared& a_prepared, org::PassRecordContext& a_recording)
-				{
-					if (!a_prepared.program || !a_prepared.latch)
-						return;
-					auto viewed = a_prepared.constants;
-					viewed.sequencesIndex = a_recording.Index(a_bindings.sequences);
-					viewed.countIndex = a_recording.Index(a_bindings.count);
-					viewed.visibilityIndex = a_recording.Index(a_bindings.visibility);
-					viewed.poolFirstsIndex = a_recording.Index(a_bindings.poolFirsts);
-					auto& commands = a_recording.Commands();
-					commands.BindLayout(a_prepared.program->Layout(a_recording));
-					commands.BindPipeline(a_prepared.program->Pipeline(a_recording));
-					viewed.bucketCountsIndex = a_recording.Index(a_bindings.bucketCounts);
-					if (a_bindings.objectGates.layout)
-						viewed.objectGatesIndex = a_recording.Index(a_bindings.objectGates);
-					RecordLatchedDispatch(viewed, *a_prepared.latch, a_prepared.signature, 0, a_recording);
-				}
-
-			private:
-				std::shared_ptr<ViewResources> resources;
-				std::shared_ptr<Resources> mainResources;
-			};
+					constants.faceCount = resources->traits->faces;
+					constants.faceBucketStride = frame->latchLayout.buckets;
+					return dispatch;
+				};
+				return org::services::MakeDispatchPass(std::move(desc));
+			}
 
 			enum class DrawMode : std::uint8_t
 			{
@@ -295,52 +248,6 @@ namespace SceneRenderer
 				DrawMode mode;
 			};
 
-			class ViewExtension final : public org::IRenderGraphExtension
-			{
-			public:
-				ViewExtension(std::shared_ptr<const BuildState> a_build, ViewBuild a_view) :
-					build(std::move(a_build)), view(std::move(a_view)), resources(view.resources) {}
-
-				void PrepareForBuild(org::RenderGraph& a_graph) override
-				{
-					// Under the main extension's identifiers.
-					const auto& main = *view.main;
-					Register(a_graph, org::ResourceIdentifier("cs.dclf.visibility"), main.visibility);
-					RegisterSceneBuffers(a_graph, *main.scene);
-					const auto& traits = *resources->traits;
-					const auto id = [&](std::string_view a_name) { return org::ResourceIdentifier(fmt::format("{}.{}", traits.prefix, a_name)); };
-					Register(a_graph, id("draw-count"), resources->count);
-					Register(a_graph, id(traits.blocks), resources->blocks);
-					Register(a_graph, id("frame-constants"), resources->frameConstants);
-					if (const auto& frameBuffers = view.frameBuffers)
-						for (const auto& frameBuffer : *frameBuffers)
-							Register(a_graph, id(fmt::format("frame-buffer.t{}", frameBuffer.textureRegister)), frameBuffer.copy);
-					Register(a_graph, id("depth"), view.depth);
-					Register(a_graph, id(traits.target), view.target);
-					for (std::size_t d = 0; d < Extensions::kDrawFamilies && traits.trees; ++d)
-						if (Extensions::DrawFamilyHasFaces(static_cast<Api::DrawFamily>(d)))
-							for (std::uint32_t f = 0; f < traits.faces; ++f)
-								Register(a_graph, id(fmt::format("{}{}", Extensions::DrawFamilies()[d].rowName, f)), resources->faceRows[d][f]);
-				}
-
-				void GatherStructuralPasses(org::RenderGraph& a_graph, std::vector<org::ExternalPassDesc>& a_out) override
-				{
-					if (!view.main || !ViewPassesReady(view, *view.main))
-						return;
-					// A hosted epoch's passes are in its host's extension.
-					Api::PassContext context{};
-					context.main = &view.main;
-					context.view = &resources;
-					context.build = build.get();
-					GatherScheduled(Api::EpochShape::View, resources->traits->kind, context, a_graph.PassEpochFilter(), a_out);
-				}
-
-			private:
-				std::shared_ptr<const BuildState> build;  // held for the build
-				ViewBuild view;
-				std::shared_ptr<ViewResources> resources;
-			};
-
 			std::shared_ptr<org::RenderPass> ViewLatchedCopies(const Api::PassContext& a_context)
 			{
 				auto view = ViewBuildOf(a_context);
@@ -353,7 +260,7 @@ namespace SceneRenderer
 			std::shared_ptr<org::RenderPass> ViewBuildDraws(const Api::PassContext& a_context)
 			{
 				auto view = ViewBuildOf(a_context);
-				return std::make_shared<ViewBuildDrawsPass>(a_context.View(), std::move(view.main));
+				return MakeViewBuildDrawsPass(a_context.View(), std::move(view.main));
 			}
 
 			/** @brief None when a_stage is not one of the set's stages (Api::ViewStages). */
@@ -410,10 +317,31 @@ namespace SceneRenderer
 		{
 			if (!a_build)
 				return nullptr;
-			auto view = a_build->View(a_kind);
-			if (!view.resources)
+			const auto& built = a_build->View(a_kind);
+			if (!built.resources)
 				return nullptr;
-			return std::make_unique<ViewExtension>(std::move(a_build), std::move(view));
+			auto registers = [view = built](org::RenderGraph& a_graph) {
+				// Under the main extension's identifiers.
+				const auto& main = *view.main;
+				Register(a_graph, org::ResourceIdentifier("cs.dclf.visibility"), main.visibility);
+				RegisterSceneBuffers(a_graph, *main.scene);
+				const auto& resources = view.resources;
+				const auto& traits = *resources->traits;
+				const auto id = [&](std::string_view a_name) { return org::ResourceIdentifier(fmt::format("{}.{}", traits.prefix, a_name)); };
+				Register(a_graph, id("draw-count"), resources->count);
+				Register(a_graph, id(traits.blocks), resources->blocks);
+				Register(a_graph, id("frame-constants"), resources->frameConstants);
+				if (const auto& frameBuffers = view.frameBuffers)
+					for (const auto& frameBuffer : *frameBuffers)
+						Register(a_graph, id(fmt::format("frame-buffer.t{}", frameBuffer.textureRegister)), frameBuffer.copy);
+				Register(a_graph, id("depth"), view.depth);
+				Register(a_graph, id(traits.target), view.target);
+				for (std::size_t d = 0; d < Extensions::kDrawFamilies && traits.trees; ++d)
+					if (Extensions::DrawFamilyHasFaces(static_cast<Api::DrawFamily>(d)))
+						for (std::uint32_t f = 0; f < traits.faces; ++f)
+							Register(a_graph, id(fmt::format("{}{}", Extensions::DrawFamilies()[d].rowName, f)), resources->faceRows[d][f]);
+			};
+			return MakeEpochExtension(std::move(a_build), Api::EpochShape::View, a_kind, std::move(registers));
 		}
 	}
 }

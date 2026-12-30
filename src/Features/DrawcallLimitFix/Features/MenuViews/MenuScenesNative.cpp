@@ -1716,7 +1716,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (slot == Family::SlotResult::Published) {
 				// A target a graph pass writes, such as the shadow mask, is read by its published id, so the graph orders the write first.
 				const auto id = PublishedResources::ExportedId(view);
-				const auto result = SceneDraws::ReadPublished(a_run.view, id, a_index);
+				const auto result = SceneDraws::Clients().ReadPublished(id, a_index, a_run.view);
 				if (result != Family::InputResult::Graph) {
 					// A plugin can put any of the world's objects in a menu. A target the client cannot read is the null texture there.
 					static Util::ReasonLog s_unread("[DCLF] menu scenes: a slot reads the null texture", spdlog::level::warn);
@@ -1859,7 +1859,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					return why;
 			}
 			bool building = false;
-			draw.program = SceneDraws::LightingProgram(draw.key, &building);
+			draw.program = SceneDraws::LightingPrograms().Get(draw.key, &building);
 			if (!draw.program)
 				return building ? kBuilding : "its ORG program cannot be built";
 			if (a_facts.vertex & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::Skinned)) {
@@ -2042,7 +2042,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (a_result.holes)
 				draw.key.variant |= kEffectHolesVariant;
 			bool building = false;
-			draw.program = SceneDraws::EffectProgram(draw.key, &building);
+			draw.program = SceneDraws::EffectPrograms().Get(draw.key, &building);
 			if (!draw.program)
 				return building ? kBuilding : "its ORG program cannot be built";
 			if (a_result.vertex & Effects::EffectFlag::Skinned) {
@@ -2210,7 +2210,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					return "its sampler modes have no graph sampler";
 			}
 			bool building = false;
-			draw.program = SceneDraws::UtilityProgram(draw.key, &building);
+			draw.program = SceneDraws::UtilityPrograms().Get(draw.key, &building);
 			if (!draw.program)
 				return building ? kBuilding : "its ORG program cannot be built";
 			if (r.vertex & 0x4u) {
@@ -2402,7 +2402,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				return why;
 		}
 		bool building = false;
-		draw.program = SceneDraws::WaterProgram(draw.key, &building);
+		draw.program = SceneDraws::WaterPrograms().Get(draw.key, &building);
 		if (!draw.program)
 			return building ? kBuilding : "its ORG program cannot be built";
 		const auto frame = std::as_bytes(std::span<const float[4]>(a_view.frame, kFrameRows));
@@ -2450,11 +2450,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (MapColours(a_view, { kLocalMapSwapTarget, -1, -1 }, 1, draw) || DescribeStates(draw, a_state))
 				return;
 			if (a_shader == Shader::Utility)
-				SceneDraws::UtilityProgram(draw.key);
+				SceneDraws::UtilityPrograms().Get(draw.key);
 			else if (a_shader == Shader::Lighting)
-				SceneDraws::LightingProgram(draw.key);
+				SceneDraws::LightingPrograms().Get(draw.key);
 			else
-				SceneDraws::WaterProgram(draw.key);
+				SceneDraws::WaterPrograms().Get(draw.key);
 			++queued;
 		};
 		using UF = SIE::ShaderCache::UtilityShaderFlags;

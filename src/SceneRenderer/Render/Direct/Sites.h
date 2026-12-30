@@ -97,8 +97,8 @@ namespace SceneRenderer::Direct
 	/** @brief Render thread, once the anchor pass's run holds a_run. Calls a_ready when a_run's culls are in: at once, or on the thread that finishes the last. */
 	void WhenWaterRunRecordable(const detail::SiteRun& a_run, std::function<void()> a_ready);
 
-	/** @brief The thread recording the anchor pass. Records a_run's water draws into a rendering of a_colours and the main depth. False with nothing to draw. */
-	bool RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const Attachment> a_colours, const Attachment& a_depth);
+	/** @brief The thread recording the anchor pass. Records a_run's water draws into a rendering of a_colours and the main depth. */
+	void RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const Attachment> a_colours, const Attachment& a_depth);
 
 	/** @brief Whether a view's site draws in CPU mode. An epoch whose site is not live is not covered. */
 	bool ViewSiteLive(std::uint32_t a_view);

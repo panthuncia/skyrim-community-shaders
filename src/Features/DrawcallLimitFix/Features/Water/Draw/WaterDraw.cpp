@@ -113,8 +113,8 @@ namespace DCLF::Features::Water::Indirect
 		}
 
 		/** @brief Whether the view's water pass, which draws its range, is in the graphs. */
-		bool MaskHostReady() { return WaterDraws::Registered(View::Mask); }
-		bool SurfaceHostReady() { return WaterDraws::Registered(View::Surface); }
+		bool MaskHostReady() { return WaterDraws::Clients().Registered(View::Mask); }
+		bool SurfaceHostReady() { return WaterDraws::Clients().Registered(View::Surface); }
 
 		/** @brief t8 of a Flowmap draw. */
 		void* FlowMapView()

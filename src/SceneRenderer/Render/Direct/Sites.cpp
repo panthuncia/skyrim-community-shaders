@@ -556,22 +556,12 @@ namespace SceneRenderer::Direct::detail
 		}
 	}
 
-	/** @brief The colour commit's culled water list, with each key's range pipeline and stencil reference. */
-	void RecordWaterSite(rhi::CommandList& a_list, SiteRun& a_run, std::span<const Attachment> a_colours, const Attachment& a_depth)
+	void RecordRangePass(rhi::CommandList& a_list, const SiteRendering& a_pass, const std::function<void()>& a_draws)
 	{
-		auto& slot = *a_run.slot;
-		if (!a_run.water || a_colours.empty() || a_colours.size() > Api::kDeferredRangeTargets)
-			return;
-		const auto batches = AwaitAll(a_run, *a_run.water);
-		if (std::ranges::none_of(batches, [](const CulledBatch* a_batch) { return a_batch->count != 0; }))
-			return;
-		const bool mask = a_run.site == Site::WaterMask;
-		a_list.BeginPass(SiteRendering(mask ? "DCLF direct water mask" : "DCLF direct water surface", a_colours, a_depth, MainArea(a_run)).begin);
-		RecordContext context{ a_list, *slot.set, ViewType::Water, 0, a_run.site, mask, a_run.bindings, &slot.counters };
-		if (BeginList(context))
-			for (const auto* batch : batches)
-				if (batch->count)
-					RecordBatch(context, *batch);
+		const rhi::GlobalBarrier full = rhi::FullMemoryBarrier();
+		a_list.Barriers({ {}, {}, { &full, 1 } });
+		a_list.BeginPass(a_pass.begin);
+		a_draws();
 		a_list.EndPass();
 		// A list's reference starts at 0, and later passes on this list expect that.
 		a_list.SetStencilRef(0);
@@ -1323,17 +1313,24 @@ namespace SceneRenderer::Direct
 			a_ready();
 	}
 
-	bool RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const Attachment> a_colours, const Attachment& a_depth)
+	void RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const Attachment> a_colours, const Attachment& a_depth)
 	{
-		if (!a_run || !a_run->valid || !a_run->water)
-			return false;
-		// Another epoch wrote the colour commit's uploads that these draws read.
-		const rhi::GlobalBarrier full = rhi::FullMemoryBarrier();
-		a_list.Barriers({ {}, {}, { &full, 1 } });
+		if (!a_run || !a_run->valid || !a_run->water || a_colours.empty())
+			return;
 		const auto start = Clock::now();
-		RecordWaterSite(a_list, *a_run, a_colours, a_depth);
-		Add(a_run->slot->counters.recordUs[static_cast<std::size_t>(a_run->site)], MicrosecondsSince(start));
-		return true;
+		auto& slot = *a_run->slot;
+		const auto batches = AwaitAll(*a_run, *a_run->water);
+		if (std::ranges::any_of(batches, [](const CulledBatch* a_batch) { return a_batch->count != 0; })) {
+			const bool mask = a_run->site == Site::WaterMask;
+			RecordRangePass(a_list, SiteRendering(mask ? "DCLF direct water mask" : "DCLF direct water surface", a_colours, a_depth, MainArea(*a_run)), [&] {
+				RecordContext context{ a_list, *slot.set, ViewType::Water, 0, a_run->site, mask, a_run->bindings, &slot.counters };
+				if (BeginList(context))
+					for (const auto* batch : batches)
+						if (batch->count)
+							RecordBatch(context, *batch);
+			});
+		}
+		Add(slot.counters.recordUs[static_cast<std::size_t>(a_run->site)], MicrosecondsSince(start));
 	}
 
 	WindowCounters TakeWindowCounters()

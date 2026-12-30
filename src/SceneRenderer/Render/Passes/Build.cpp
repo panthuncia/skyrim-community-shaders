@@ -1,6 +1,5 @@
-// The main view's culling, both phases.
+// The main view's culling, both phases, and its member objects' portal queries.
 
-#include "RenderGraph/LinearDispatch.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -15,10 +14,9 @@ namespace SceneRenderer::Draws
 	struct BuildDrawsBindings
 	{
 		org::DeclaredViewToken sequences, count, hzb, visibility, frustum;
-		org::DeclaredViewToken memberQueries, memberResults;
+		org::DeclaredViewToken memberResults;
 		org::DeclaredViewToken fadeRoots;
 		org::DeclaredViewToken bucketCounts, poolFirsts;        // the depth segment's
-		org::DeclaredViewToken rootPrograms;                    // each root's portal program, for the main member queries
 		org::DeclaredViewToken plainCounts;                     // colour segment
 		org::DeclaredViewToken objectGates;                     // colour segment, strict lights
 		org::DeclaredViewToken retests, retestDispatch;         // phase 1 appends, phase 2 reads
@@ -28,55 +26,26 @@ namespace SceneRenderer::Draws
 
 	struct BuildDrawsFrame
 	{
-		std::shared_ptr<const ComputeProgram> program, clearQueries;
-		std::uint32_t queryGroups = 0;
+		std::shared_ptr<const ComputeProgram> program;
 		BuildDrawsConstants constants{};
 		// The constants that the recording sets to a declared view's bindless index.
 		std::vector<std::pair<std::uint32_t BuildDrawsConstants::*, org::DeclaredViewToken>> views;
 		std::shared_ptr<const org::LatchBlock> latch;
-		rhi::CommandSignatureHandle signature{};
 		// Phase 2's retest list is dispatched from phase 1's groups, not the latch's.
 		bool retestIndirect = false;
 	};
 
-	void RecordLatchedDispatch(BuildDrawsConstants a_constants, const org::LatchBlock& a_latch,
-		rhi::CommandSignatureHandle a_signature, std::uint32_t a_latchOffset, org::PassRecordContext& a_recording)
-	{
-		auto& commands = a_recording.Commands();
-		const auto region = a_latch.At(a_recording.Run());
-		const std::uint64_t offset = region.offset + a_latchOffset;
-		a_constants.latchIndex = region.srvIndex;
-		a_constants.latchOffset = static_cast<std::uint32_t>(offset);
-		commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&a_constants));
-		commands.ExecuteIndirect(a_signature, region.buffer->GetAPIResource().GetHandle(), offset, {}, 0, 1);
-	}
-
 	class BuildDrawsPass final : public org::TypedRenderGraphPass<BuildDrawsPass, BuildDrawsFrame, BuildDrawsBindings>
 	{
 	public:
-		BuildDrawsPass(std::shared_ptr<Resources> a_resources, const GraphConditions& a_conditions, RenderGraphRuntime::Segment a_segment, std::uint32_t a_phase = 0,
-			bool a_queries = false) :
-			resources(std::move(a_resources)), conditions(a_conditions), segment(a_segment), fixedPhase(a_phase), queries(a_queries) {}
+		BuildDrawsPass(std::shared_ptr<Resources> a_resources, const GraphConditions& a_conditions, RenderGraphRuntime::Segment a_segment, std::uint32_t a_phase) :
+			resources(std::move(a_resources)), conditions(a_conditions), segment(a_segment), fixedPhase(a_phase) {}
 
 		BuildDrawsBindings Declare(org::PassBuilder& a_builder)
 		{
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			BuildDrawsBindings bindings{};
 			const bool depth = segment == RenderGraphRuntime::Segment::ZPrepass;
-			if (queries) {
-				const auto bind = [&](Api::CullBindingSlot slot, bool writable) {
-					const auto& buffer = Extensions::CullBindingBuffer(slot, *resources->scene);
-					return buffer ? (writable ? a_builder.UnorderedAccess(*buffer).View() : a_builder.ShaderResource(*buffer).View()) : org::DeclaredViewToken{};
-				};
-				bindings.memberQueries = bind(Api::CullBindingSlot::MemberQueries, true);
-				bindings.rootPrograms = bind(Api::CullBindingSlot::RootPrograms, false);
-				// Late-bound, so the copies that fill them come first on whatever queue this pass runs.
-				Extensions::DeclareCullBindingPublications(a_builder, *resources->scene,
-					{ Api::CullBindingSlot::Programs, Api::CullBindingSlot::LightContexts, Api::CullBindingSlot::StrictGates });
-				FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements);
-				DeclarePayloadReads(a_builder);
-				return bindings;
-			}
 			Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::LightContexts, Api::CullBindingSlot::StrictGates });
 			FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements | FrameValues::kReadRowSets);
 			if (const auto& results = Extensions::CullBindingBuffer(Api::CullBindingSlot::MemberResults, *resources->scene); results && depth && fixedPhase != 2)
@@ -125,37 +94,21 @@ namespace SceneRenderer::Draws
 		{
 			a_out.push_back(static_cast<std::uint64_t>(segment));
 			a_out.push_back(fixedPhase);
-			a_out.push_back(queries);
 		}
 
 		BuildDrawsFrame Prepare(const BuildDrawsBindings& a_bindings, const org::PassPrepareContext& a_preparation) const
 		{
 			BuildDrawsFrame prepared{};
 			const auto frame = CurrentFrame(a_preparation, segment);
-			if (!frame || !resources->buildDraws || !frame->latch || !resources->dispatchSignature)
+			if (!frame || !resources->buildDraws || !frame->latch)
 				return prepared;
 			const bool depth = segment == RenderGraphRuntime::Segment::ZPrepass;
 			const std::uint32_t phase = Phase();
 			prepared.program = resources->buildDraws;
 			prepared.latch = frame->latch;
-			prepared.signature = resources->dispatchSignature->GetHandle();
 			auto& constants = prepared.constants;
 			using Constants = BuildDrawsConstants;
 			const auto view = [&](std::uint32_t Constants::* a_field, const org::DeclaredViewToken& a_view) { prepared.views.emplace_back(a_field, a_view); };
-			if (queries) {
-				if (!a_bindings.memberQueries.layout)
-					return {};
-				prepared.program = resources->preparePortalQueries;
-				prepared.clearQueries = resources->clearPortalQueries;
-				prepared.signature = resources->portalQuerySignature->GetHandle();
-				constants.phaseBits = 1u << 4;
-				view(&Constants::memberQueriesIndex, a_bindings.memberQueries);
-				const auto capacity = NamedUnitsOf(a_preparation, Extensions::CullBindingBuffer(Api::CullBindingSlot::MemberQueries, *resources->scene));
-				prepared.queryGroups = static_cast<std::uint32_t>((capacity + 63) / 64);
-				if (RootRowsCurrent(*resources->scene) && a_bindings.rootPrograms.layout)
-					view(&Constants::rootProgramsIndex, a_bindings.rootPrograms);
-				return prepared;
-			}
 			if (phase == 1 && a_bindings.memberResults.layout)
 				view(&Constants::memberResultsIndex, a_bindings.memberResults);
 
@@ -192,8 +145,8 @@ namespace SceneRenderer::Draws
 				view(&Constants::poolFirstsIndex, a_bindings.poolFirsts);
 			// Without them foliage draws as any other object.
 			if (HasFoliageBuffers(a_preparation, a_bindings.foliageRecords)) {
-				view(&Constants::memberClaimsIndex, a_bindings.foliageRecords);
-				view(&Constants::memberQueriesIndex, a_bindings.foliageNumbers);
+				view(&Constants::foliageRecordsIndex, a_bindings.foliageRecords);
+				view(&Constants::foliageNumbersIndex, a_bindings.foliageNumbers);
 				constants.foliagePoseGroups = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, resources->scene->foliage->posed));
 			}
 			constants.decalStride = frame->sequenceDecals;
@@ -208,29 +161,14 @@ namespace SceneRenderer::Draws
 		{
 			if (!a_frame.program || !a_frame.latch)
 				return;
-			auto& commands = a_recording.Commands();
 			auto constants = a_frame.constants;
 			for (const auto& [field, view] : a_frame.views)
 				constants.*field = a_recording.Index(view);
 			SetLatchWords(constants, *a_frame.latch, a_recording.Run());
-			if (a_frame.clearQueries) {
-				commands.BindLayout(a_frame.clearQueries->Layout(a_recording));
-				commands.BindPipeline(a_frame.clearQueries->Pipeline(a_recording));
-				commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-				const auto grid = ::RenderGraph::LinearGroups(a_frame.queryGroups);
-				commands.Dispatch(grid.x, grid.y, 1);
-				const auto barrier = rhi::FullMemoryBarrier();
-				commands.Barriers(rhi::BarrierBatch{ {}, {}, { &barrier, 1 } });
-			}
-
-			commands.BindLayout(a_frame.program->Layout(a_recording));
-			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
-			if (a_frame.retestIndirect) {
-				commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-				commands.ExecuteIndirect(a_frame.signature, a_recording.Resolve(a_bindings.retestArguments).GetHandle(), 0, {}, 0, 1);
-				return;
-			}
-			RecordLatchedDispatch(constants, *a_frame.latch, a_frame.signature, 0, a_recording);
+			if (a_frame.retestIndirect)
+				a_frame.program->DispatchIndirect(a_recording, ConstantWords(constants), a_recording.Resolve(a_bindings.retestArguments).GetHandle(), 0);
+			else
+				a_frame.program->DispatchIndirect(a_recording, ConstantWords(constants), *a_frame.latch, 0);
 		}
 
 		std::uint32_t Phase() const
@@ -245,12 +183,92 @@ namespace SceneRenderer::Draws
 		GraphConditions conditions;  // the build's
 		RenderGraphRuntime::Segment segment;
 		std::uint32_t fixedPhase = 0;
-		bool queries = false;
 	};
 
 	std::shared_ptr<org::RenderPass> MakeBuildDrawsPass(std::shared_ptr<Resources> a_resources, const GraphConditions& a_conditions, RenderGraphRuntime::Segment a_segment,
-		std::uint32_t a_phase, bool a_queries)
+		std::uint32_t a_phase)
 	{
-		return std::make_shared<BuildDrawsPass>(std::move(a_resources), a_conditions, a_segment, a_phase, a_queries);
+		return std::make_shared<BuildDrawsPass>(std::move(a_resources), a_conditions, a_segment, a_phase);
+	}
+
+	namespace
+	{
+		struct MemberQueryBindings
+		{
+			org::DeclaredViewToken queries;
+			org::DeclaredViewToken rootPrograms;  // each root's portal program
+		};
+
+		struct MemberQueryFrame
+		{
+			std::shared_ptr<const ComputeProgram> clear, prepare;
+			std::uint32_t clearGroups = 0;
+			bool rootPrograms = false;
+			std::shared_ptr<const org::LatchBlock> latch;
+		};
+
+		/** @brief Clears the member queries and writes those of the depth phase's inputs. */
+		class MemberQueriesPass final : public org::TypedRenderGraphPass<MemberQueriesPass, MemberQueryFrame, MemberQueryBindings>
+		{
+		public:
+			MemberQueriesPass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment) :
+				resources(std::move(a_resources)), segment(a_segment) {}
+
+			MemberQueryBindings Declare(org::PassBuilder& a_builder)
+			{
+				a_builder.PreferQueue(org::QueueKind::Graphics);
+				MemberQueryBindings bindings{};
+				if (const auto& queries = Extensions::CullBindingBuffer(Api::CullBindingSlot::MemberQueries, *resources->scene))
+					bindings.queries = a_builder.UnorderedAccess(*queries).View();
+				if (const auto& programs = Extensions::CullBindingBuffer(Api::CullBindingSlot::RootPrograms, *resources->scene))
+					bindings.rootPrograms = a_builder.ShaderResource(*programs).View();
+				// Late-bound, so the copies that fill them come first on whatever queue this pass runs.
+				Extensions::DeclareCullBindingPublications(a_builder, *resources->scene,
+					{ Api::CullBindingSlot::Programs, Api::CullBindingSlot::LightContexts, Api::CullBindingSlot::StrictGates });
+				FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements);
+				DeclarePayloadReads(a_builder);
+				return bindings;
+			}
+
+			void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(static_cast<std::uint64_t>(segment)); }
+
+			MemberQueryFrame Prepare(const MemberQueryBindings& a_bindings, const org::PassPrepareContext& a_preparation) const
+			{
+				const auto frame = CurrentFrame(a_preparation, segment);
+				if (!frame || !frame->latch || !a_bindings.queries.layout)
+					return {};
+				const auto capacity = NamedUnitsOf(a_preparation, Extensions::CullBindingBuffer(Api::CullBindingSlot::MemberQueries, *resources->scene));
+				return { .clear = resources->clearPortalQueries,
+					.prepare = resources->preparePortalQueries,
+					.clearGroups = static_cast<std::uint32_t>((capacity + 63) / 64),
+					.rootPrograms = RootRowsCurrent(*resources->scene) && a_bindings.rootPrograms.layout,
+					.latch = frame->latch };
+			}
+
+			static void Record(const MemberQueryBindings& a_bindings, const MemberQueryFrame& a_frame, org::PassRecordContext& a_recording)
+			{
+				if (!a_frame.clear || !a_frame.prepare)
+					return;
+				BuildDrawsConstants constants{};
+				constants.phaseBits = 1u << 4;
+				constants.memberQueriesIndex = a_recording.Index(a_bindings.queries);
+				if (a_frame.rootPrograms)
+					constants.rootProgramsIndex = a_recording.Index(a_bindings.rootPrograms);
+				SetLatchWords(constants, *a_frame.latch, a_recording.Run());
+				RecordDispatch(a_recording, *a_frame.clear, constants, a_frame.clearGroups);
+				const auto barrier = rhi::FullMemoryBarrier();
+				a_recording.Commands().Barriers(rhi::BarrierBatch{ {}, {}, { &barrier, 1 } });
+				a_frame.prepare->DispatchIndirect(a_recording, ConstantWords(constants), *a_frame.latch, 0);
+			}
+
+		private:
+			std::shared_ptr<Resources> resources;
+			RenderGraphRuntime::Segment segment;
+		};
+	}
+
+	std::shared_ptr<org::RenderPass> MakeMemberQueriesPass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment)
+	{
+		return std::make_shared<MemberQueriesPass>(std::move(a_resources), a_segment);
 	}
 }

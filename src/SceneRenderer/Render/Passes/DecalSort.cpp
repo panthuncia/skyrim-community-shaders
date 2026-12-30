@@ -81,49 +81,4 @@ namespace SceneRenderer::Draws
 	{
 		return std::make_shared<DecalSortPass>(std::move(a_resources));
 	}
-
-	std::array<std::uint32_t, kFramePushWords> MainFramePushWords(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews* a_blocks)
-	{
-		return FramePushWords(a_frameConstants, a_frameConstantsRef, a_blocks ? a_blocks->TableBase(0) : 0u);
-	}
-
-	void MainShadowLayoutPush(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, std::uint32_t (&a_out)[kShadowPushWords])
-	{
-		auto split = [](std::uint32_t* a_words, std::uint64_t a_value) {
-			a_words[0] = static_cast<std::uint32_t>(a_value);
-			a_words[1] = static_cast<std::uint32_t>(a_value >> 32);
-		};
-		split(a_out + kShadowPushFrameRecord, a_frameConstants + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes);
-		const RenderGraph::BufferRef recordRef = a_frameConstantsRef + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes;
-		a_out[kShadowPushFrameRecordRef] = recordRef.viewSlot;
-		a_out[kShadowPushFrameRecordRef + 1] = recordRef.byteOffset;
-		split(a_out + kShadowPushViewBlock, a_frameConstants + FrameSlotOffset(false, 0));
-		split(a_out + kShadowPushPerFrame, a_frameConstants + FrameSlotOffset(false, kPerFrameVertexRegister));
-		split(a_out + kShadowPushZeros, a_frameConstants + std::uint64_t(kFrameSlotSharedLight) * kFrameSlotBytes);
-		split(a_out + kShadowPushSharedData, a_frameConstants + FrameSlotOffset(false, kSharedDataRegister));
-		split(a_out + kShadowPushFeatureData, a_frameConstants + FrameSlotOffset(false, kFeatureDataRegister));
-	}
-
-	void MainShadowLayoutViews(RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews& a_blocks, std::uint32_t (&a_out)[kShadowPushWords])
-	{
-		auto ref = [&](std::uint32_t a_word, RenderGraph::BufferRef a_ref) {
-			a_out[a_word] = a_ref.viewSlot;
-			a_out[a_word + 1] = a_ref.byteOffset;
-		};
-		ref(kShadowPushViewBlock, a_frameConstantsRef + FrameSlotOffset(false, 0));
-		ref(kShadowPushPerFrame, a_frameConstantsRef + FrameSlotOffset(false, kPerFrameVertexRegister));
-		ref(kShadowPushZeros, a_frameConstantsRef + std::uint64_t(kFrameSlotSharedLight) * kFrameSlotBytes);
-		auto view = [&](std::uint32_t a_word, std::uint32_t a_register) {
-			a_out[a_word] = a_blocks.indices[FrameBlockOrdinal(false, a_register)];
-			a_out[a_word + 1] = 0;
-		};
-		view(kShadowPushSharedData, kSharedDataRegister);
-		view(kShadowPushFeatureData, kFeatureDataRegister);
-		a_out[kShadowPushRecordView] = a_blocks.TableBase(0) + kFrameTableRecord;
-	}
-
-	std::uint64_t LodFadeFrameAddress(std::uint64_t a_frameConstants)
-	{
-		return a_frameConstants + std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes + sizeof(FrameLighting);
-	}
 }

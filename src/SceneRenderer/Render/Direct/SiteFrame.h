@@ -304,6 +304,11 @@ namespace SceneRenderer::Direct::detail
 		/** @brief Starts at the far plane. */
 		void ClearDepth();
 	};
+	/**
+	 * @brief Records a deferred range's pass, for both pipelines. A full barrier comes first, because another epoch wrote what a_draws
+	 * reads and the stage's pass declares none of it. Leaves the stencil reference at 0.
+	 */
+	void RecordRangePass(rhi::CommandList& a_list, const SiteRendering& a_pass, const std::function<void()>& a_draws);
 	/** @brief The main view's rectangle and depth range, for a main site's run. */
 	Area MainArea(const SiteRun& a_run);
 

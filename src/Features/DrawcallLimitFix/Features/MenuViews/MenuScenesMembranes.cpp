@@ -450,7 +450,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		{
 			const auto* captured = static_cast<const MembraneCapture*>(TicketPartOf(TicketPart::Membranes));
 			const auto chosen = [&](const MembraneCopy& a_copy) { return CutsHoles(FactsOf(a_copy)) == a_cut; };
-			if (!captured || std::ranges::none_of(captured->world, chosen) || !SceneDraws::CanTake(a_view))
+			if (!captured || std::ranges::none_of(captured->world, chosen) || !SceneDraws::Clients().CanTake(a_view))
 				return;
 			const auto in = SampleWorldInputs();
 			ShadowCameras::Planes planes;
@@ -472,7 +472,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (draws)
 				taken = SceneDraws::Hand(run);
 			else
-				SceneDraws::Keep(std::move(run->owners));
+				SceneDraws::Clients().Keep(std::move(run->owners));
 			log.Drawn(geometries.size(), draws, taken);
 		}
 	}
@@ -507,7 +507,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (draws)
 			SceneDraws::StageFirstPerson(std::move(run), *a_context.owners);
 		else
-			SceneDraws::Keep(std::move(run->owners));
+			SceneDraws::Clients().Keep(std::move(run->owners));
 		log.Drawn(geometries.size(), draws, draws != 0);
 	}
 }

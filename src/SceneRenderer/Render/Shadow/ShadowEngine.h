@@ -188,7 +188,7 @@ namespace SceneRenderer
 		enum class ShadowWait : std::uint32_t
 		{
 			Graph,
-			Signatures,  // the dispatch signatures, and the views' constant block views
+			Signatures,  // the views' constant block views
 			Addresses,   // a buffer's device address
 			MapTexture,
 			MapDescription,

@@ -25,6 +25,7 @@
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include <ORGModuleServices/Passes/DispatchPass.h>
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
 #include <Render/PreparedTablePublisher.h>
@@ -41,77 +42,31 @@
 
 namespace SceneRenderer::Draws
 {
-	struct ShadowCasterRowsBindings
-	{
-		org::DeclaredViewToken rows, firsts, used;
-	};
-
-	struct ShadowCasterRowsPrepared
-	{
-		std::shared_ptr<const ComputeProgram> program;
-		std::shared_ptr<const org::LatchBlock> latch;
-		rhi::CommandSignatureHandle signature{};
-		std::uint32_t listOffset = 0, dispatchOffset = 0;  // in the frame slot's region (ShadowLatchLayout)
-		std::uint32_t rowCapacity = 0;                     // the rows the revision's version of the caster rows holds
-	};
-
 	/** @brief Hands out the frame's caster rows, which the culling writes and the views' draws read. */
-	class ShadowCasterRowsPass final : public org::TypedRenderGraphPass<ShadowCasterRowsPass, ShadowCasterRowsPrepared, ShadowCasterRowsBindings>
+	static std::shared_ptr<org::RenderPass> MakeShadowCasterRowsPass(std::shared_ptr<ShadowResources> a_resources)
 	{
-	public:
-		explicit ShadowCasterRowsPass(std::shared_ptr<ShadowResources> a_resources) :
-			resources(std::move(a_resources)) {}
-
-		ShadowCasterRowsBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			ShadowCasterRowsBindings bindings{};
-			bindings.rows = a_builder.UnorderedAccess(*resources->casterRows).View();
-			bindings.firsts = a_builder.UnorderedAccess(*resources->casterFirsts).View();
-			bindings.used = a_builder.UnorderedAccess(resources->casterRowsUsed).View();
-			return bindings;
-		}
-
-		void Revision(std::vector<std::uint64_t>&) const {}
-
-		ShadowCasterRowsPrepared Prepare(const ShadowCasterRowsBindings&, const org::PassPrepareContext& a_preparation) const
-		{
-			ShadowCasterRowsPrepared prepared{};
+		using Constants = BuildDrawsConstants;
+		org::services::DispatchPassDesc<Constants> desc;
+		desc.declare = [resources = a_resources](org::PassBuilder& a_builder, auto& a_views) {
+			a_views.Bind(&Constants::visibilityIndex, a_builder.UnorderedAccess(*resources->casterRows).View());
+			a_views.Bind(&Constants::sequencesIndex, a_builder.UnorderedAccess(*resources->casterFirsts).View());
+			a_views.Bind(&Constants::countIndex, a_builder.UnorderedAccess(resources->casterRowsUsed).View());
+		};
+		desc.prepare = [resources = std::move(a_resources)](const org::PassPrepareContext& a_preparation) {
+			org::services::Dispatch<Constants> dispatch;
 			const auto frame = CurrentShadowFrame(a_preparation);
-			if (!frame || frame->views.empty() || !resources->assignCasterRows || !frame->latch || !resources->rowsDispatchSignature)
-				return prepared;
-			prepared.program = resources->assignCasterRows;
-			prepared.latch = frame->latch;
-			prepared.signature = resources->rowsDispatchSignature->GetHandle();
-			prepared.listOffset = frame->latchLayout.RowsInputsOffset();
-			prepared.dispatchOffset = frame->latchLayout.RowsDispatchOffset();
-			prepared.rowCapacity = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, resources->casterRows));
-			return prepared;
-		}
-
-		static void Record(const ShadowCasterRowsBindings& a_bindings, const ShadowCasterRowsPrepared& a_prepared, org::PassRecordContext& a_recording)
-		{
-			if (!a_prepared.program || !a_prepared.latch)
-				return;
-			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_prepared.program->Layout(a_recording));
-			commands.BindPipeline(a_prepared.program->Pipeline(a_recording));
-			const auto at = a_prepared.latch->At(a_recording.Run());
-			const std::uint64_t region = at.offset;
-			BuildDrawsConstants constants{};
-			constants.latchIndex = at.srvIndex;
-			constants.latchOffset = static_cast<std::uint32_t>(region + a_prepared.listOffset);
-			constants.sequencesIndex = a_recording.Index(a_bindings.firsts);
-			constants.countIndex = a_recording.Index(a_bindings.used);
-			constants.visibilityIndex = a_recording.Index(a_bindings.rows);
-			constants.casterRowCapacity = a_prepared.rowCapacity;
-			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-			commands.ExecuteIndirect(a_prepared.signature, at.buffer->GetAPIResource().GetHandle(), region + a_prepared.dispatchOffset, {}, 0, 1);
-		}
-
-	private:
-		std::shared_ptr<ShadowResources> resources;
-	};
+			if (!frame || frame->views.empty() || !frame->latch)
+				return dispatch;
+			dispatch.kernel = resources->assignCasterRows;
+			dispatch.latch = frame->latch;
+			dispatch.latchOffset = frame->latchLayout.RowsInputsOffset();
+			dispatch.latchedGroups = frame->latchLayout.RowsDispatchOffset();
+			// The rows the revision's version of the caster rows holds.
+			dispatch.constants.casterRowCapacity = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, resources->casterRows));
+			return dispatch;
+		};
+		return org::services::MakeDispatchPass(std::move(desc));
+	}
 
 	struct ShadowBuildBindings
 	{
@@ -126,7 +81,6 @@ namespace SceneRenderer::Draws
 	{
 		std::shared_ptr<const ComputeProgram> program;
 		std::shared_ptr<const org::LatchBlock> latch;
-		rhi::CommandSignatureHandle signature{};
 		// latchOffset is set at record time.
 		BuildDrawsConstants constants{};
 		std::uint32_t dispatchOffset = 0;  // ShadowLatchLayout::BuildDispatchOffset
@@ -174,7 +128,7 @@ namespace SceneRenderer::Draws
 		{
 			ShadowBuildPrepared prepared{};
 			const auto frame = CurrentShadowFrame(a_preparation);
-			if (!frame || frame->views.empty() || !resources->buildDraws || !frame->latch || !resources->dispatchSignature)
+			if (!frame || frame->views.empty() || !resources->buildDraws || !frame->latch)
 				return prepared;
 			std::vector<ShadowBuildView> rows;
 			rows.reserve(frame->views.size());
@@ -195,7 +149,6 @@ namespace SceneRenderer::Draws
 				return prepared;
 			prepared.program = resources->buildDraws;
 			prepared.latch = frame->latch;
-			prepared.signature = resources->dispatchSignature->GetHandle();
 			prepared.dispatchOffset = frame->latchLayout.BuildDispatchOffset();
 			prepared.views = static_cast<std::uint32_t>(rows.size());
 			auto& constants = prepared.constants;
@@ -211,19 +164,12 @@ namespace SceneRenderer::Draws
 		{
 			if (!a_prepared.program || !a_prepared.latch || !a_prepared.views)
 				return;
-			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_prepared.program->Layout(a_recording));
-			commands.BindPipeline(a_prepared.program->Pipeline(a_recording));
-			const auto at = a_prepared.latch->At(a_recording.Run());
-			const std::uint64_t region = at.offset;
 			auto constants = a_prepared.constants;
-			constants.latchIndex = at.srvIndex;
-			constants.latchOffset = static_cast<std::uint32_t>(region);
+			SetLatchWords(constants, *a_prepared.latch, a_recording.Run());
 			constants.poolFirstsIndex = a_recording.Index(a_bindings.poolFirsts);
 			constants.fadeRootsIndex = a_prepared.fadeRoots ? a_recording.Index(a_bindings.fadeRoots) : 0u;
 			constants.objectGatesIndex = a_bindings.objectGates.layout ? a_recording.Index(a_bindings.objectGates) : 0u;
-			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-			commands.ExecuteIndirect(a_prepared.signature, at.buffer->GetAPIResource().GetHandle(), region + a_prepared.dispatchOffset, {}, 0, 1);
+			a_prepared.program->DispatchIndirect(a_recording, ConstantWords(constants), *a_prepared.latch, a_prepared.dispatchOffset);
 		}
 
 	private:
@@ -468,7 +414,7 @@ namespace DCLF::Features::Shadows::Engine
 
 		std::shared_ptr<org::RenderPass> CasterRows(const Api::PassContext& a_context)
 		{
-			return std::make_shared<Draws::ShadowCasterRowsPass>(a_context.Shadow());
+			return Draws::MakeShadowCasterRowsPass(a_context.Shadow());
 		}
 
 		std::shared_ptr<org::RenderPass> BuildDraws(const Api::PassContext& a_context)

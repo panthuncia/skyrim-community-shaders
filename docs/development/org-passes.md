@@ -67,6 +67,28 @@ a_client.passes = builder.TakeOrFatal("New Feature");
 `Bind` has a kind for each entry a shader's list can hold: `Srv`, `Uav`, `Latch` (an offset in the client's latch), `Shared` (CS's shared constants),
 `Published` (another feature's resource) and more. The passes record on workers, and per-frame values reach them only through the latch and the gate.
 
+### One dispatch without a class
+
+A compute pass outside the anchors that is a single dispatch is described with `org::services::MakeDispatchPass`
+(`extern/ORGModuleServices/include/ORGModuleServices/Passes/DispatchPass.h`). `declare` declares the accesses and binds each view to the field of
+the constant block that takes its index. `prepare` returns the run's program, constants, latch and group counts:
+
+```cpp
+org::services::DispatchPassDesc<MyConstants> desc;
+desc.declare = [state](org::PassBuilder& a_builder, auto& a_views) {
+	a_views.Bind(&MyConstants::rowsIndex, a_builder.UnorderedAccess(*state->rows).View());
+};
+desc.prepare = [state](const org::PassPrepareContext& a_preparation) {
+	org::services::Dispatch<MyConstants> dispatch;
+	dispatch.kernel = state->program;
+	dispatch.Groups(::RenderGraph::LinearGroups(GroupsFor(a_preparation, *state)));
+	return dispatch;
+};
+return org::services::MakeDispatchPass(std::move(desc));
+```
+
+What the dispatch depends on beyond the preparation's values goes in the optional `revision`.
+
 ### A pass class of your own
 
 Write one when the work does not fit. It derives from `org::TypedRenderGraphPass<Derived, FrameData, Bindings>`

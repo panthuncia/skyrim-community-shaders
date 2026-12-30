@@ -57,7 +57,7 @@ namespace SceneRenderer::Family
 
 	/**
 	 * @brief Puts slot a_slot's texture and sampler (address and filter modes) into a draw's constants. A target the graph writes is read by its
-	 * published id through a_read, the client's ReadPublished, so the graph orders the write before the draw.
+	 * published id through a_read (PublishedReader), so the graph orders the write before the draw.
 	 */
 	template <class Constants, class Read>
 	PassResult BindSlot(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_slot, std::uint32_t a_address, std::uint32_t a_filter,
@@ -68,8 +68,8 @@ namespace SceneRenderer::Family
 		const auto slot = SlotTexture(a_view, a_kind, GpuTextures::Tag(GpuTextures::Source::FrameSlot, a_slot), a_out.textures[a_slot], a_owners, &failure);
 		if (slot == SlotResult::Published) {
 			const auto id = PublishedResources::ExportedId(a_view);
-			if (const auto read = a_read(id, a_out.textures[a_slot]); read != InputResult::Graph) {
-				a_why = std::format("t{} holds '{}': {}", a_slot, id, ReasonOf(read));
+			if (std::string why; !a_read(id, a_out.textures[a_slot], why)) {
+				a_why = std::format("t{} holds '{}': {}", a_slot, id, why);
 				return PassResult::Failed;
 			}
 		} else if (slot != SlotResult::Ok) {

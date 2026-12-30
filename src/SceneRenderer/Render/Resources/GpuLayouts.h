@@ -170,7 +170,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t rootsIndex = 0, statesIndex = 0, frameIndex = 0, frustumIndex = 0;
 		std::uint32_t rootReportedIndex = 0, objectReportedIndex = 0, eventsIndex = 0, eventCapacity = 0;
 		std::uint32_t rootSlots = 0, objectSlots = 0;
-		std::uint32_t trackLatchIndex = 0, trackLatchOffset = 0;  // the depth latch while the fade track runs, else 0
+		std::uint32_t latchIndex = 0, latchOffset = 0;  // the depth latch while the fade track runs, else 0
 	};
 	static_assert(sizeof(VisibilityEventsConstants) == 48);
 	constexpr std::uint32_t kVisibilityEventsConstantWords = sizeof(VisibilityEventsConstants) / 4;
@@ -325,12 +325,22 @@ namespace SceneRenderer::Draws
 		std::uint32_t bucketCountsIndex;
 		// Each geometry's first index in the index pool. Shadow views and the depth segment.
 		std::uint32_t poolFirstsIndex;
-		std::uint32_t rootProgramsIndex;
+		union
+		{
+			std::uint32_t rootProgramsIndex;  // PreparePortalQueries: each root's program
+			std::uint32_t faceCount;          // ViewFaces
+		};
 		// Depth phases: the pose groups the posed foliage vertices have room for. The raster draws take an object past them.
 		std::uint32_t foliagePoseGroups;
 		// Colour segment only.
 		std::uint32_t plainCountsIndex;
-		std::uint32_t memberQueriesIndex = 0, memberResultsIndex = 0, memberClaimsIndex = 0;
+		union
+		{
+			std::uint32_t memberQueriesIndex = 0;  // PreparePortalQueries
+			std::uint32_t faceBucketStride;        // ViewFaces: each face's bucket count words
+			std::uint32_t foliageNumbersIndex;     // the main view's culls
+		};
+		std::uint32_t memberResultsIndex = 0, foliageRecordsIndex = 0;
 		// The depth phases' retest list. Phase 1 grows phase 2's indirect dispatch by a group per 64 entries. With none, phase 2 runs over
 		// every input.
 		std::uint32_t retestsIndex = 0, retestDispatchIndex = 0;

@@ -54,7 +54,7 @@ namespace SceneRenderer::Draws
 	/** @brief Whether BuildDraws runs in the segment. Keep in step with BuildDrawsPass::Prepare. */
 	inline bool BuildsDraws(const org::PassPrepareContext& a_preparation, const Resources& a_resources, RenderGraphRuntime::Segment a_segment)
 	{
-		const auto frame = a_resources.buildDraws && a_resources.dispatchSignature ? CurrentFrame(a_preparation, a_segment) : nullptr;
+		const auto frame = a_resources.buildDraws ? CurrentFrame(a_preparation, a_segment) : nullptr;
 		return frame && frame->latch;
 	}
 }

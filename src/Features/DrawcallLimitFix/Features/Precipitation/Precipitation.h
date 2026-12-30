@@ -11,6 +11,7 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
+#include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
 #include "SceneRenderer/EngineAccess/Family/LitHeaders.h"
 
 #include <d3d11.h>
@@ -77,14 +78,7 @@ namespace DCLF::Features::Precipitation
 	};
 	static_assert(sizeof(DrawConstants) == 720, "ParticleOrgDraw's layout");
 
-	/** @brief One draw's latch region: Light Limit Fix's block and the directional shadow record follow the values, as the water's. */
-	struct DrawLatch
-	{
-		DrawConstants constants;
-		std::byte strictLights[Family::LitHeaders::kStrictLightBytes];
-		std::byte directionalShadow[Family::LitHeaders::kDirectionalShadowBytes];
-	};
-	static_assert(sizeof(DrawLatch) % 16 == 0, "a draw's latch region keeps 16-byte rows");
+	using DrawLatch = Family::LitHeaders::DrawLatch<DrawConstants>;
 
 	struct Draw
 	{
@@ -99,12 +93,9 @@ namespace DCLF::Features::Precipitation
 	struct Run
 	{
 		std::vector<Draw> draws;
-		std::array<std::uint32_t, Family::LitHeaders::kRegisters.size()> headerIndices{};
+		Family::LitHeaders::Indices headerIndices{};
 		Family::Owners owners;
 	};
-
-	/** @brief False, reported, when a header cannot be read. Render thread. */
-	bool ResolveRunHeaders(Run& a_run);
 
 	Api::Feature Feature();
 
@@ -120,14 +111,7 @@ namespace DCLF::Features::Precipitation
 	{
 		/** @brief Main thread, at CS's setup. */
 		void Setup();
-		/** @brief False is a tap error. */
-		bool CanTake();
-		Family::InputResult ReadPublished(std::string_view a_id, std::uint32_t& a_index);
-		/** @brief Null with a_building set while the program is still building. */
-		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building);
-		/** @brief Keeps a refused draw's imports and leases as long as a run's. */
-		void Keep(Family::Owners&& a_owners);
-		/** @brief False means the draws were not drawn. Logged. */
-		bool Submit(std::shared_ptr<Run> a_run);
+		Family::Client<Run>& Clients();
+		Family::EngineDrawPrograms& Programs();
 	}
 }

@@ -150,7 +150,6 @@ namespace SceneRenderer::Draws
 		Versioned casterFirsts;
 		std::shared_ptr<org::Buffer> casterRowsUsed;
 		std::shared_ptr<const ComputeProgram> assignCasterRows;
-		rhi::CommandSignaturePtr rowsDispatchSignature;
 		// Per view slot. Each must fit the scene's whole casting bound, so slots that never draw in the same frame share one buffer.
 		std::vector<Versioned> drawArgs;
 		// The slot whose arguments each slot uses. Slots past the end own theirs.
@@ -173,7 +172,6 @@ namespace SceneRenderer::Draws
 		std::array<std::uint32_t, kShadowDepthTargets> depthLayers{};
 		// Declared by the latched-copies pass.
 		std::atomic<std::shared_ptr<const std::vector<const void*>>> latchedTargets;
-		rhi::CommandSignaturePtr dispatchSignature;
 	};
 
 	/** @brief The variant a pass is being prepared for, or null. */

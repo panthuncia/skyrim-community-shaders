@@ -2,7 +2,7 @@
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
-#include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
+#include "SceneRenderer/EngineAccess/Family/DrawPass.h"
 
 #include "Deferred.h"
 #include "EnginePorts/Queries/OcclusionQueries.h"
@@ -48,7 +48,6 @@ namespace DCLF::Features::Sky::SkyDraws
 		// An anchor's own epoch uses instance 0 alone.
 		constexpr std::uint32_t kFaceInstances = kFaces;
 		constexpr std::uint32_t kDrawStride = static_cast<std::uint32_t>(sizeof(DrawConstants));
-		constexpr std::size_t kViews = static_cast<std::size_t>(View::Count);
 
 		/** @brief Sky.hlsl's push block (SKY_ORG_RESOURCES). */
 		struct SkyBlock
@@ -98,7 +97,6 @@ namespace DCLF::Features::Sky::SkyDraws
 			std::array<FrameAnchors::Texture, kCloudLayers> layers;
 			std::uint32_t null2D = GpuTextures::kInvalid, nullCube = GpuTextures::kInvalid;
 			Family::Owners nullOwners;
-			Family::PublishedInputs inputs;
 			// Kept per run, since a pass may record after the render thread published the next one.
 			std::array<Family::RunDraws<Run>, kFaceInstances> draws;
 			std::uint32_t instances = 1;
@@ -250,16 +248,14 @@ namespace DCLF::Features::Sky::SkyDraws
 					std::copy(a_colours.begin(), a_colours.end(), colours.begin());
 					if (clears && !colours.empty())
 						colours[0].load = rhi::LoadOp::Clear;
-					return a_program.Draw(passes, { .colours = { colours.data(), a_colours.size() },
-													  .depth = part == Part::FaceClouds ? nullptr : &depth,
-													  .viewport = { .x = latched.viewport.rect[0], .y = latched.viewport.rect[1], .width = latched.viewport.rect[2], .height = latched.viewport.rect[3], .minDepth = latched.viewport.depthRange[0], .maxDepth = latched.viewport.depthRange[1] },
-													  .constants = effect ? ShaderBindings::Data(effectBlock) : ShaderBindings::Data(block),
-													  .debugName = effect ? "SkyEffect" : "Sky",
-													  .stencilReference = latched.stencilRef,
-													  .indirect = &storage.gate->Latch(),
-													  .indirectOffset = storage.gate->Offset(a_index),
-													  .occlusionPool = a_queries,
-													  .occlusionIndex = a_query });
+					auto desc = Family::DescOf(latched, storage, a_index);
+					desc.colours = { colours.data(), a_colours.size() };
+					desc.depth = part == Part::FaceClouds ? nullptr : &depth;
+					desc.constants = effect ? ShaderBindings::Data(effectBlock) : ShaderBindings::Data(block);
+					desc.debugName = effect ? "SkyEffect" : "Sky";
+					desc.occlusionPool = a_queries;
+					desc.occlusionIndex = a_query;
+					return a_program.Draw(passes, desc);
 				};
 
 				if (part == Part::Sun) {
@@ -340,7 +336,7 @@ namespace DCLF::Features::Sky::SkyDraws
 		/** @brief Render thread. */
 		struct DrawsState
 		{
-			Family::Client<Run, Client, kViews> clients{ "sky" };
+			Family::Client<Run, View> clients{ "sky" };
 			Family::EngineDrawPrograms programs{ "sky", { .source = kShader,
 															.languageVersion = L"2018",
 															.constantWords = ShaderBindings::Words<SkyBlock>(),
@@ -386,12 +382,14 @@ namespace DCLF::Features::Sky::SkyDraws
 			switch (a_view) {
 			case View::Main:
 				client->id = "cs.sky.main";
+				client->segment = ::RenderGraph::Frame::SegmentId::PreMain;
 				client->anchor = FrameAnchors::Anchor::Sky;
 				client->colours = { colour(RE::RENDER_TARGETS::kMAIN, "kMAIN"), colour(RE::RENDER_TARGETS::kMOTION_VECTOR, "kMOTION_VECTOR"),
 					colour(static_cast<std::uint32_t>(NORMALROUGHNESS), "the normals and roughness target") };
 				break;
 			case View::Face:
 				client->id = "cs.sky.faces";
+				client->segment = ::RenderGraph::Frame::SegmentId::PreDepth;
 				client->anchor = FrameAnchors::Anchor::SkyReflections;
 				client->instances = kFaceInstances;
 				client->cubemap = needed(FrameAnchors::EngineTexture(FrameAnchors::Cubemap(static_cast<std::uint32_t>(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS))), "the reflection cubemap");
@@ -399,6 +397,7 @@ namespace DCLF::Features::Sky::SkyDraws
 				break;
 			case View::Sun:
 				client->id = "cs.sky.sun";
+				client->segment = ::RenderGraph::Frame::SegmentId::Sun;
 				client->anchor = FrameAnchors::Anchor::EngineQueries;
 				client->colours[0] = colour(RE::RENDER_TARGETS::kMAIN, "kMAIN");
 				client->queries = Queries::QueryRing::Create(client->id + ".queries", 1);
@@ -409,6 +408,7 @@ namespace DCLF::Features::Sky::SkyDraws
 				break;
 			default:
 				client->id = "cs.sky.glare";
+				client->segment = ::RenderGraph::Frame::SegmentId::Sun;
 				client->anchor = FrameAnchors::Anchor::EngineDraws;
 				client->colours[0] = colour(RE::RENDER_TARGETS::kMAIN, "kMAIN");
 				break;
@@ -483,7 +483,7 @@ namespace DCLF::Features::Sky::SkyDraws
 			}
 			a_desc.commit = [client = a_client](const FrameAnchors::Point&) {
 				const auto run = client->Current();
-				const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
+				const org::RunRef latchRun = Family::CommittingRun();
 				// The k-th face the pre-depth stage's run draws this frame.
 				const std::uint32_t instance = (std::min)(FrameAnchors::TapInstance(), client->instances - 1);
 				const auto storage = client->draws[instance].Store(client->id, latchRun, run, run ? run->latchBytes : 0);
@@ -508,10 +508,8 @@ namespace DCLF::Features::Sky::SkyDraws
 				// The engine decides late how many faces it draws. Unused instances stay closed.
 				a_desc.instances = [n = a_client->instances] { return n; };
 			}
-			const auto late = a_client->inputs.Unregistered();
-			logger::info("[DCLF] sky: the {} client is made (cloud shadows {}, published inputs it may read: {}{})",
-				a_client->id, a_client->cloudShadows ? "on" : "off",
-				a_client->inputs.Describe(), late.empty() ? std::string() : std::format("; not published yet: {}", late));
+			logger::info("[DCLF] sky: the {} client is made (cloud shadows {}, published inputs it may read: {})", a_client->id, a_client->cloudShadows ? "on" : "off",
+				a_client->inputs.Describe());
 			return true;
 		}
 	}
@@ -528,7 +526,7 @@ namespace DCLF::Features::Sky::SkyDraws
 			const auto client = MakeClient(view);
 			// Only a query readback chunk made later changes the key.
 			state.clients.Declare<ClientKey>(
-				static_cast<std::size_t>(view), client, client->readbacks ? RF::DependsOn(client->readbacks->Var()) : RF::DependsOn(),
+				view, client, client->readbacks ? RF::DependsOn(client->readbacks->Var()) : RF::DependsOn(),
 				[client](const RF::Inputs& a_in) -> std::optional<ClientKey> {
 					const auto* readbacks = client->readbacks ? client->readbacks->Get(a_in) : nullptr;
 					return ClientKey{ readbacks ? *readbacks : 0 };
@@ -537,43 +535,12 @@ namespace DCLF::Features::Sky::SkyDraws
 		}
 	}
 
-	bool CanTake(View a_view)
-	{
-		namespace RF = ::RenderGraph::Frame;
-		const auto segment = a_view == View::Face ? RF::SegmentId::PreDepth : a_view == View::Main ? RF::SegmentId::PreMain :
-		                                                                                             RF::SegmentId::Sun;
-		return GetState().clients.CanTake(static_cast<std::size_t>(a_view), static_cast<std::uint32_t>(segment));
-	}
-
-	Family::InputResult ReadPublished(View a_view, std::string_view a_id, std::uint32_t& a_index)
-	{
-		const auto& client = GetState().clients.At(static_cast<std::size_t>(a_view));
-		return client ? client->inputs.Resolve(a_id, a_index) : Family::InputResult::NotListed;
-	}
-
-	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building)
-	{
-		return GetState().programs.Get(a_key, a_building);
-	}
-
-	std::uint64_t ProgramEpoch()
-	{
-		return GetState().programs.Epoch();
-	}
-
-	std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, bool* a_building)
-	{
-		return GetState().effects.Get(a_key, a_building);
-	}
-
-	void Keep(Family::Owners&& a_owners)
-	{
-		GetState().clients.Keep(std::move(a_owners));
-	}
+	Family::Client<Run, View>& Clients() { return GetState().clients; }
+	Family::EngineDrawPrograms& Programs() { return GetState().programs; }
+	Family::EngineDrawPrograms& Effects() { return GetState().effects; }
 
 	bool Submit(std::shared_ptr<Run> a_run)
 	{
-		const auto view = static_cast<std::size_t>(a_run->view);
 		// Each 16-byte aligned, after every draw's constants.
 		std::size_t bytes = a_run->draws.size() * kDrawStride;
 		for (auto& draw : a_run->draws) {
@@ -585,7 +552,7 @@ namespace DCLF::Features::Sky::SkyDraws
 		}
 		a_run->latchBytes = static_cast<std::uint32_t>(bytes);
 		a_run->revision = a_run->Hash();
-		return GetState().clients.Submit(view, std::move(a_run));
+		return GetState().clients.Submit(std::move(a_run));
 	}
 }
 

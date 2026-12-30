@@ -2,7 +2,7 @@
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
-#include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
+#include "SceneRenderer/EngineAccess/Family/DrawPass.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Passes/DeferredRanges.h"
@@ -41,19 +41,6 @@ namespace DCLF::Features::Water::WaterDraws
 	namespace
 	{
 		constexpr const char* kShader = "Water.hlsl";
-		constexpr std::uint32_t kDrawStride = static_cast<std::uint32_t>(sizeof(DrawLatch));
-		constexpr std::size_t kViews = static_cast<std::size_t>(View::Count);
-
-		/** @brief Water.hlsl's push block (WATER_ORG_RESOURCES). */
-		struct WaterBlock
-		{
-			SharedConstants::Handles shared;
-			ShaderBindings::Latch draw, strictLights;
-			std::array<ShaderBindings::Handle, Family::LitHeaders::kBeforeShadow> headers;                   // t17 to t77
-			ShaderBindings::Latch directionalShadow;                                                         // t98
-			std::array<ShaderBindings::Handle, Family::LitHeaders::kRegisters.size() - Family::LitHeaders::kBeforeShadow> lateHeaders;  // t102, t103
-		};
-		static_assert(sizeof(WaterBlock) == 120, "Water.hlsl's push block is 120 bytes");
 
 		/**
 		 * @brief A commit's DCLF water, drawn just before the run's draw number at, the first of its own batch. The draws of a batch committed
@@ -73,7 +60,6 @@ namespace DCLF::Features::Water::WaterDraws
 			Shape shape;
 			std::array<FrameAnchors::Texture, 3> colours;
 			FrameAnchors::Texture depth;
-			Family::PublishedInputs inputs;
 			// Kept per run, since the pass may record after the render thread published the next one.
 			Family::RunDraws<Run> draws;
 			::RenderGraph::RunSlots<ClaimedDraws> claimedRuns;
@@ -157,21 +143,13 @@ namespace DCLF::Features::Water::WaterDraws
 				}
 				const auto& run = *committed->run;
 				const auto& storage = *committed->storage;
-				const auto shared = SharedConstants::Index(a_recording, a_bindings.shared);
-				const auto& headers = run.headerIndices;
+				Family::LitHeaders::Block block{ .shared = SharedConstants::Index(a_recording, a_bindings.shared) };
 				for (std::uint32_t i = 0; i < run.draws.size(); ++i) {
 					if (claimed && i == claimed->at)
 						RecordClaimed(a_bindings, *a_frame.client, *claimed, a_recording);
 					const auto& draw = run.draws[i];
 					const auto& program = *static_cast<const RasterProgram*>(draw.program.get());
-					const std::uint32_t offset = i * kDrawStride;
-					WaterBlock block{};
-					block.shared = shared;
-					block.draw = ShaderBindings::LatchOf(*storage.latch, latchRun, offset);
-					block.strictLights = ShaderBindings::LatchOf(*storage.latch, latchRun, offset + static_cast<std::uint32_t>(offsetof(DrawLatch, strictLights)));
-					block.directionalShadow = ShaderBindings::LatchOf(*storage.latch, latchRun, offset + static_cast<std::uint32_t>(offsetof(DrawLatch, directionalShadow)));
-					std::copy_n(headers.begin(), Family::LitHeaders::kBeforeShadow, block.headers.begin());
-					std::copy(headers.begin() + Family::LitHeaders::kBeforeShadow, headers.end(), block.lateHeaders.begin());
+					Family::LitHeaders::Fill<DrawConstants>(block, run.headerIndices, *storage.latch, latchRun, i * static_cast<std::uint32_t>(sizeof(DrawLatch)));
 
 					std::array<RasterProgram::Colour, 2> colours{};
 					const std::uint32_t colourCount = Water::TargetsOf(run.view);
@@ -185,14 +163,12 @@ namespace DCLF::Features::Water::WaterDraws
 					if (!targetsOk)
 						continue;
 					const RasterProgram::Depth depth{ .view = &a_bindings.depth, .readOnly = false };
-					program.Draw(a_recording, { .colours = std::span<const RasterProgram::Colour>(colours.data(), colourCount),
-												  .depth = &depth,
-												  .viewport = { .x = draw.viewport.rect[0], .y = draw.viewport.rect[1], .width = draw.viewport.rect[2], .height = draw.viewport.rect[3], .minDepth = draw.viewport.depthRange[0], .maxDepth = draw.viewport.depthRange[1] },
-												  .constants = ShaderBindings::Data(block),
-												  .debugName = run.view == View::Mask ? "WaterMask" : "Water",
-												  .stencilReference = draw.stencilRef,
-												  .indirect = &storage.gate->Latch(),
-												  .indirectOffset = storage.gate->Offset(i) });
+					auto desc = Family::DescOf(draw, storage, i);
+					desc.colours = std::span<const RasterProgram::Colour>(colours.data(), colourCount);
+					desc.depth = &depth;
+					desc.constants = ShaderBindings::Data(block);
+					desc.debugName = run.view == View::Mask ? "WaterMask" : "Water";
+					program.Draw(a_recording, desc);
 				}
 				if (claimed && claimed->at >= run.draws.size())
 					RecordClaimed(a_bindings, *a_frame.client, *claimed, a_recording);
@@ -227,7 +203,7 @@ namespace DCLF::Features::Water::WaterDraws
 				if (a_claimed.water.gpuRange)
 					Draws::RecordGpuRange(*a_claimed.water.gpuRange, a_recording.Commands(), std::span<const Direct::Attachment>(colours.data(), count), depth);
 				else
-					(void)Direct::RecordWaterDraws(a_claimed.water.cpuRun, a_recording.Commands(), std::span(colours.data(), count), depth);
+					Direct::RecordWaterDraws(a_claimed.water.cpuRun, a_recording.Commands(), std::span(colours.data(), count), depth);
 			}
 
 			std::shared_ptr<Client> client;
@@ -243,9 +219,9 @@ namespace DCLF::Features::Water::WaterDraws
 		/** @brief Render thread. */
 		struct DrawsState
 		{
-			Family::Client<Run, Client, kViews> clients{ "water" };
+			Family::Client<Run, View> clients{ "water" };
 			Family::EngineDrawPrograms programs{ "water", { .source = kShader,
-															  .constantWords = ShaderBindings::Words<WaterBlock>(),
+															  .constantWords = ShaderBindings::Words<Family::LitHeaders::Block>(),
 															  .shaderType = static_cast<std::uint32_t>(RE::BSShader::Type::Water),
 															  .stagesOf = &StagesOf } };
 		};
@@ -286,6 +262,8 @@ namespace DCLF::Features::Water::WaterDraws
 			auto client = std::make_shared<Client>();
 			client->shape = a_shape;
 			client->id = a_shape.view == View::Mask ? "cs.water.mask" : "cs.water.surface";
+			// The mask and the above-water surface belong to the deferred+water stage, the surface under water to the sun stage.
+			client->segment = ::RenderGraph::Frame::SegmentId::Deferred;
 			const auto& targets = TargetListOf(a_shape);
 			for (std::size_t i = 0; i < targets.size(); ++i) {
 				if (targets[i] < 0)
@@ -315,7 +293,7 @@ namespace DCLF::Features::Water::WaterDraws
 				.atExecution = true });
 			a_desc.commit = [client = a_client](const FrameAnchors::Point&) {
 				const auto run = client->Current();
-				const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
+				const org::RunRef latchRun = Family::CommittingRun();
 				// A frame's surface batches share a stage run, so a later one's draws follow the earlier ones.
 				const auto frame = ::RenderGraph::Frame::Driver::Current().frame;
 				auto drawn = run;
@@ -346,9 +324,7 @@ namespace DCLF::Features::Water::WaterDraws
 					client->claimedRuns.Store(latchRun, std::make_shared<const ClaimedDraws>(ClaimedDraws{ run->claimed, client->shape.view == View::Mask ? 0u : 1u, written }));
 			};
 			a_desc.repeats = true;
-			const auto late = a_client->inputs.Unregistered();
-			logger::info("[DCLF] water: the {} client is made (published inputs it may read: {}{})", a_client->id, a_client->inputs.Describe(),
-				late.empty() ? std::string() : std::format("; not published yet: {}", late));
+			logger::info("[DCLF] water: the {} client is made (published inputs it may read: {})", a_client->id, a_client->inputs.Describe());
 			return true;
 		}
 	}
@@ -361,49 +337,11 @@ namespace DCLF::Features::Water::WaterDraws
 		for (const auto view : { View::Mask, View::Surface }) {
 			const auto client = MakeClient({ .view = view });
 			state.clients.Declare<Family::NoKey>(
-				static_cast<std::size_t>(view), client, RF::DependsOn(), [](const RF::Inputs&) -> std::optional<Family::NoKey> { return Family::NoKey{}; },
+				view, client, RF::DependsOn(), [](const RF::Inputs&) -> std::optional<Family::NoKey> { return Family::NoKey{}; },
 				[client](const Family::NoKey&, FrameAnchors::ClientDesc& a_desc) { return MakeDesc(client, a_desc); });
 		}
 	}
 
-	bool CanTake(View a_view)
-	{
-		// The mask and the above-water surface belong to the deferred+water stage, the surface under water to the sun stage.
-		return GetState().clients.CanTake(static_cast<std::size_t>(a_view), static_cast<std::uint32_t>(::RenderGraph::Frame::SegmentId::Deferred));
-	}
-
-	bool Registered(View a_view)
-	{
-		return GetState().clients.Registered(static_cast<std::size_t>(a_view));
-	}
-
-	Family::InputResult ReadPublished(View a_view, std::string_view a_id, std::uint32_t& a_index)
-	{
-		const auto& client = GetState().clients.At(static_cast<std::size_t>(a_view));
-		return client ? client->inputs.Resolve(a_id, a_index) : Family::InputResult::NotListed;
-	}
-
-	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building)
-	{
-		DCLF_ZONE("CS.DCLF.Water.Program");
-		return GetState().programs.Get(a_key, a_building);
-	}
-
-	std::uint64_t ProgramEpoch()
-	{
-		return GetState().programs.Epoch();
-	}
-
-	void Keep(Family::Owners&& a_owners)
-	{
-		GetState().clients.Keep(std::move(a_owners));
-	}
-
-	bool Submit(std::shared_ptr<Run> a_run)
-	{
-		if (!a_run)
-			return false;
-		const auto view = static_cast<std::size_t>(a_run->view);
-		return GetState().clients.Submit(view, std::move(a_run));
-	}
+	Family::Client<Run, View>& Clients() { return GetState().clients; }
+	Family::EngineDrawPrograms& Programs() { return GetState().programs; }
 }

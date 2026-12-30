@@ -62,7 +62,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					why = "it could not be imported";
 				else if (header.publishedId.empty())
 					indices[i] = header.index;
-				else if (const auto read = SceneDraws::ReadPublished(a_run.view, header.publishedId, indices[i]); read != Family::InputResult::Graph)
+				else if (const auto read = SceneDraws::Clients().ReadPublished(header.publishedId, indices[i], a_run.view); read != Family::InputResult::Graph)
 					why = std::format("'{}': {}", header.publishedId, Family::ReasonOf(read));
 				if (why.empty())
 					continue;

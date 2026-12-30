@@ -20,10 +20,10 @@ namespace DCLF::Features::ShadowMask
 		void SubmitMaskRun(std::shared_ptr<Run> a_run)
 		{
 			if (a_run->draws.empty()) {
-				ShadowMaskDraws::Keep(std::move(a_run->owners));
+				ShadowMaskDraws::Clients().Keep(std::move(a_run->owners));
 			} else {
 				DCLF_ZONE("CS.DCLF.ShadowMask.Submit");
-				ShadowMaskDraws::Submit(std::move(a_run));
+				ShadowMaskDraws::Clients().Submit(std::move(a_run));
 			}
 		}
 
@@ -33,7 +33,7 @@ namespace DCLF::Features::ShadowMask
 			Family::BeginBatch();
 			if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kSHADOW_MASK, a_clear))
 				::RenderGraph::Fatal("shadow masks", std::format("kSHADOW_MASK's clear at the {} masks was not taken", NameOf(a_view)));
-			if (!ShadowMaskDraws::CanTake(a_view))
+			if (!ShadowMaskDraws::Clients().CanTake(a_view))
 				return nullptr;
 			auto run = std::make_shared<Run>();
 			run->view = a_view;

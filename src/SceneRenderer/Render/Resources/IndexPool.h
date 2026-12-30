@@ -40,7 +40,6 @@ namespace SceneRenderer::Draws
 			TableSizes::Turnover turnover;  // when the pool may shrink
 		};
 		std::shared_ptr<const ComputeProgram> program;
-		rhi::CommandSignaturePtr dispatchSignature;
 		LogCursor cursor;
 		std::uint64_t firstsSerial = 0;  // new whenever slotFirst or a range's contents may have changed
 	};

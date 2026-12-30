@@ -336,7 +336,7 @@ namespace DCLF::Features::Water::Native
 				return Failed;
 			}
 			const ProgramInputs inputs{ .blend = blend, .depthStencil = depthStencil, .raster = raster, .shader = &a_shader, .descriptor = vertexDescriptor, .colourFormats = a_frame.colourFormats, .depthFormat = a_frame.inputs.depthFormat };
-			if (const auto* cached = s_programs.Find(WaterDraws::ProgramEpoch(), inputs)) {
+			if (const auto* cached = s_programs.Find(WaterDraws::Programs().Epoch(), inputs)) {
 				a_draw.key = cached->key;
 				a_draw.program = cached->program;
 			} else {
@@ -350,7 +350,10 @@ namespace DCLF::Features::Water::Native
 				a_draw.key.colourFormats = a_frame.colourFormats;
 				a_draw.key.depthFormat = a_frame.inputs.depthFormat;
 				bool building = false;
-				a_draw.program = WaterDraws::Program(a_draw.key, &building);
+				{
+					DCLF_ZONE("CS.DCLF.Water.Program");
+					a_draw.program = WaterDraws::Programs().Get(a_draw.key, &building);
+				}
 				if (!a_draw.program) {
 					a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 					return building ? LeftOut : Failed;
@@ -390,7 +393,7 @@ namespace DCLF::Features::Water::Native
 			std::array<Slot, kMaterialSlots> slots;
 			if (!SlotsOf(a_frame, descriptor, a_object.material->data(), slots, a_why))
 				return Failed;
-			const auto read = [&](std::string_view a_id, std::uint32_t& a_index) { return WaterDraws::ReadPublished(a_frame.inputs.view, a_id, a_index); };
+			const auto read = WaterDraws::Clients().Reader(a_frame.inputs.view);
 			for (std::uint32_t t = 0; t < kMaterialSlots; ++t)
 				if (const auto bound = Family::BindSlot(slots[t].view, MaterialKind(t), t, slots[t].address, slots[t].filter, read, c, a_owners, a_why); bound != Drawn)
 					return bound;

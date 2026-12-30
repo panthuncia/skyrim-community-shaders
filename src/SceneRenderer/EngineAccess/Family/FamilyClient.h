@@ -4,6 +4,7 @@
 // binds other targets and frame resources. Render thread unless a function says otherwise.
 
 #include "RenderGraph/Frame/Declare.h"
+#include "RenderGraph/Frame/SegmentId.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Family/DrawStorage.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
@@ -14,12 +15,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -31,6 +30,9 @@ namespace SceneRenderer::Family
 	{
 		std::string id;
 		FrameAnchors::Anchor anchor = FrameAnchors::Anchor::EngineDraws;
+		::RenderGraph::Frame::SegmentId segment{};  // the stage whose step holds it
+		// What its draws may read by published id. Fixed at setup, so a new Publish needs no new client.
+		PublishedInputs inputs;
 		// Written by the render thread, read by the host's thread through Current().
 		org::async::PublishedValue<const Run> run;
 		// What run reads, for the commits of its submission. Null outside Client::Submit. Render thread.
@@ -46,11 +48,19 @@ namespace SceneRenderer::Family
 		bool operator==(const NoKey&) const = default;
 	};
 
-	/** @brief Run needs owners. State derives from ClientState<Run>. kCount is the number of client slots, one per view. */
-	template <class Run, class State, std::size_t kCount = 1>
+	/** @brief The view of a family that has one client. */
+	enum class OnlyView : std::uint8_t
+	{
+		Only,
+		Count
+	};
+
+	/** @brief A family's clients, one per View, an enum that ends in Count. Run needs owners, and with more views than one, view. */
+	template <class Run, class View = OnlyView>
 	class Client
 	{
-		static_assert(std::is_base_of_v<ClientState<Run>, State>, "a family's client state derives from Family::ClientState");
+		using State = ClientState<Run>;
+		static constexpr auto kCount = static_cast<std::size_t>(View::Count);
 
 	public:
 		/** @brief a_family must outlive it (a literal). */
@@ -59,7 +69,7 @@ namespace SceneRenderer::Family
 
 		/** @brief Main thread, at setup. The client registers with the next frame revision, adopted before the first world frame. */
 		template <class Key>
-		void Declare(std::size_t a_index, std::shared_ptr<State> a_client, ::RenderGraph::Frame::Dependencies a_dependencies,
+		void Declare(View a_view, std::shared_ptr<State> a_client, ::RenderGraph::Frame::Dependencies a_dependencies,
 			std::function<std::optional<Key>(const ::RenderGraph::Frame::Inputs&)> a_key, std::function<bool(const Key&, FrameAnchors::ClientDesc&)> a_make)
 		{
 			auto make = [made = std::move(a_make), client = a_client](const Key& a_from, FrameAnchors::ClientDesc& a_desc) {
@@ -71,49 +81,65 @@ namespace SceneRenderer::Family
 				};
 				return true;
 			};
-			declarations[a_index] = ::RenderGraph::Frame::DeclareClient<Key>(a_client->id, std::move(a_dependencies), std::move(a_key), std::move(make));
-			clients[a_index] = std::move(a_client);
+			const auto index = static_cast<std::size_t>(a_view);
+			declarations[index] = ::RenderGraph::Frame::DeclareClient<Key>(a_client->id, std::move(a_dependencies), std::move(a_key), std::move(make));
+			clients[index] = std::move(a_client);
 		}
 
-		/** @brief Null when it was not declared. */
-		const std::shared_ptr<State>& At(std::size_t a_index) const { return a_index < kCount ? clients[a_index] : None(); }
-
-		/** @brief Render thread. Whether the graph draws the client's batch now, at its anchor in a_segment (HeldForBatch). */
-		bool CanTake(std::size_t a_index, std::uint32_t a_segment) const
+		/** @brief Render thread. Whether the graph draws the view's batch now, at its client's anchor. A tap error when not (HeldForBatch). */
+		bool CanTake(View a_view = {}) const
 		{
-			const auto& client = At(a_index);
-			return client ? Family::HeldForBatch(family, client->id, declarations[a_index].Registered(), a_segment, client->anchor) :
-			                Family::HeldForBatch(family, "its undeclared client", false, a_segment, FrameAnchors::Anchor::EngineDraws);
+			const auto& client = At(a_view);
+			return client ? HeldForBatch(family, client->id, Registered(a_view), static_cast<std::uint32_t>(client->segment), client->anchor) :
+			                HeldForBatch(family, "its undeclared client", false, 0, FrameAnchors::Anchor::EngineDraws);
 		}
 
 		/** @brief Any thread. A frame revision registered the client, so its passes are in the graphs. */
-		bool Registered(std::size_t a_index) const { return At(a_index) && declarations[a_index].Registered(); }
+		bool Registered(View a_view = {}) const { return At(a_view) && declarations[static_cast<std::size_t>(a_view)].Registered(); }
+
+		/** @brief Render thread. On Graph, a_index gets the bindless index of a published id the view's draws may read. */
+		InputResult ReadPublished(std::string_view a_id, std::uint32_t& a_index, View a_view = {}) const
+		{
+			const auto& client = At(a_view);
+			return client ? client->inputs.Resolve(a_id, a_index) : InputResult::NotListed;
+		}
+
+		/** @brief ReadPublished for one view, as a PublishedReader. */
+		auto Reader(View a_view = {}) const
+		{
+			return [this, a_view](std::string_view a_id, std::uint32_t& a_index, std::string& a_why) {
+				const auto result = ReadPublished(a_id, a_index, a_view);
+				if (result == InputResult::Graph)
+					return true;
+				a_why = ReasonOf(result);
+				return false;
+			};
+		}
 
 		/** @brief Keeps the imports and leases of a batch that ran nothing for the next frame's batch (RecentOwners). */
 		void Keep(Owners&& a_owners) { RecentOwners::Add(std::make_shared<const Owners>(std::move(a_owners))); }
 
-		/** @brief Runs the client's anchor. The submission holds the run's owners until the GPU is done. False when nothing submitted (logged). */
-		bool Submit(std::size_t a_index, std::shared_ptr<Run> a_run)
+		/** @brief Runs the anchor of the run's view. The submission holds the run's owners until the GPU is done. False when nothing submitted (logged). */
+		bool Submit(std::shared_ptr<Run> a_run)
 		{
 			if (!a_run)
 				return false;
-			const auto& client = At(a_index);
+			View view{};
+			if constexpr (requires { a_run->view; })
+				view = a_run->view;
+			const auto& client = At(view);
 			if (!client)
 				return false;
 			client->owners = std::make_shared<const Owners>(std::move(a_run->owners));
 			RecentOwners::Add(client->owners);
 			client->run.Publish(std::move(a_run));
-			const bool ran = Family::RunClient(family, client->id);
+			const bool ran = RunClient(family, client->id);
 			client->owners.reset();
 			return ran;
 		}
 
 	private:
-		static const std::shared_ptr<State>& None()
-		{
-			static const std::shared_ptr<State> none;
-			return none;
-		}
+		const std::shared_ptr<State>& At(View a_view) const { return clients[static_cast<std::size_t>(a_view)]; }
 
 		std::string_view family;
 		std::array<std::shared_ptr<State>, kCount> clients{};

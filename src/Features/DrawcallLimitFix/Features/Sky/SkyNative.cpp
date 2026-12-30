@@ -490,7 +490,7 @@ namespace DCLF::Features::Sky::Native
 					0u };
 				programInputs.depthFormat = cloud.occlusion ? 0u : inputs.depthFormat;
 			}
-			if (const auto* cached = s_programs.Find(SkyDraws::ProgramEpoch(), programInputs)) {
+			if (const auto* cached = s_programs.Find(SkyDraws::Programs().Epoch(), programInputs)) {
 				a_draw.key = cached->key;
 				a_draw.program = cached->program;
 				a_draw.occlusionProgram = cached->occlusionProgram;
@@ -508,7 +508,7 @@ namespace DCLF::Features::Sky::Native
 				a_draw.key.colourFormats = programInputs.colourFormats;
 				a_draw.key.depthFormat = programInputs.depthFormat;
 				bool building = false;
-				a_draw.program = SkyDraws::Program(a_draw.key, &building);
+				a_draw.program = SkyDraws::Programs().Get(a_draw.key, &building);
 				if (!a_draw.program) {
 					a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 					return building ? PassResult::LeftOut : PassResult::Failed;
@@ -516,7 +516,7 @@ namespace DCLF::Features::Sky::Native
 				if (cloud.occlusion) {
 					auto occlusionKey = a_draw.key;
 					occlusionKey.maskedTargets = 1;
-					a_draw.occlusionProgram = SkyDraws::Program(occlusionKey, &building);
+					a_draw.occlusionProgram = SkyDraws::Programs().Get(occlusionKey, &building);
 					if (!a_draw.occlusionProgram) {
 						a_why = building ? Family::kProgramBuilding : "its occlusion program cannot be built";
 						return building ? PassResult::LeftOut : PassResult::Failed;
@@ -628,7 +628,7 @@ namespace DCLF::Features::Sky::Native
 					a_why = "a cloud layer with no occlusion texture";
 					return PassResult::Failed;
 				}
-				if (SkyDraws::ReadPublished(View::Main, id, c.textures[3]) != Family::InputResult::Graph) {
+				if (SkyDraws::Clients().ReadPublished(id, c.textures[3], View::Main) != Family::InputResult::Graph) {
 					a_why = std::format("a cloud layer whose occlusion '{}' its client cannot read", id);
 					return PassResult::Failed;
 				}
@@ -1288,7 +1288,7 @@ namespace DCLF::Features::Sky::Native
 				a_draw.key.colourFormats[0] = inputs.colourFormats[0];
 			a_draw.key.depthFormat = inputs.depthFormat;
 			bool building = false;
-			a_draw.program = SkyDraws::EffectProgram(a_draw.key, &building);
+			a_draw.program = SkyDraws::Effects().Get(a_draw.key, &building);
 			if (!a_draw.program) {
 				a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 				return building ? PassResult::LeftOut : PassResult::Failed;
@@ -1326,7 +1326,7 @@ namespace DCLF::Features::Sky::Native
 			if (null.owner)
 				a_owners.push_back(std::move(null.owner));
 			// A soft effect samples a depth copy, which a graph pass writes.
-			const auto read = [&](std::string_view a_id, std::uint32_t& a_index) { return SkyDraws::ReadPublished(inputs.view, a_id, a_index); };
+			const auto read = SkyDraws::Clients().Reader(inputs.view);
 			for (std::uint32_t t = 0; t < Scenes::kEffectSlots; ++t) {
 				const bool written = t < Scenes::kEffectSlotsRead && ((result.record.textureWritten >> t) & 1);
 				const std::uint32_t filter = result.record.filterModes[t] == kUnwrittenFilterMode ? 0u : result.record.filterModes[t];

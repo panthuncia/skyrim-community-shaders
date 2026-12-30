@@ -14,6 +14,7 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
+#include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
 #include "SceneRenderer/EngineAccess/Family/LitHeaders.h"
 
 #include <array>
@@ -86,14 +87,8 @@ namespace DCLF::Features::Water
 	};
 	static_assert(sizeof(DrawConstants) == 1232, "WaterOrgDraw's layout");
 
-	/** @brief One draw's latch region: its values, its Light Limit Fix block, then the directional shadow record. */
-	struct DrawLatch
-	{
-		DrawConstants constants;
-		std::byte strictLights[Family::LitHeaders::kStrictLightBytes];
-		std::byte directionalShadow[Family::LitHeaders::kDirectionalShadowBytes];
-	};
-	static_assert(sizeof(DrawLatch) == 1616 && sizeof(DrawLatch) % 16 == 0, "a draw's latch region keeps 16-byte rows");
+	using DrawLatch = Family::LitHeaders::DrawLatch<DrawConstants>;
+	static_assert(sizeof(DrawLatch) == 1616);
 
 	struct Draw
 	{
@@ -126,7 +121,7 @@ namespace DCLF::Features::Water
 	{
 		View view = View::Surface;
 		std::vector<Draw> draws;
-		std::array<std::uint32_t, Family::LitHeaders::kRegisters.size()> headerIndices{};  // every header's heap index (an import, a published id's, a null view)
+		Family::LitHeaders::Indices headerIndices{};
 		Integrations::PhysicalSky::LatchedHandles physSky{};                 // Physical Sky's resources and samplers, latched with every draw
 		Family::Owners owners;                                               // the textures' imports and the buffers' leases
 		// Its owners are in owners.
@@ -147,19 +142,7 @@ namespace DCLF::Features::Water
 	{
 		/** @brief Makes both views' clients and queues their programs. Main thread, at CS's setup. */
 		void Setup();
-		/** @brief Whether a_view's batch is taken now. Logs a tap error when not. */
-		bool CanTake(View a_view);
-		/** @brief Whether a frame revision registered a_view's client, so the stages that hold it can draw DCLF's water. */
-		bool Registered(View a_view);
-		/** @brief Resolves a published id for a_view's client. */
-		Family::InputResult ReadPublished(View a_view, std::string_view a_id, std::uint32_t& a_index);
-		/** @brief The program for a key, or null. a_building is then true when it is still building. */
-		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building);
-		/** @brief Changes when a program Program returned may be replaced, so a kept one must be dropped. */
-		std::uint64_t ProgramEpoch();
-		/** @brief Keeps a batch's imports and leases alive when it ran nothing, so the next batches find them. */
-		void Keep(Family::Owners&& a_owners);
-		/** @brief False means the draws were not drawn, and that is logged. */
-		bool Submit(std::shared_ptr<Run> a_run);
+		Family::Client<Run, View>& Clients();
+		Family::EngineDrawPrograms& Programs();
 	}
 }

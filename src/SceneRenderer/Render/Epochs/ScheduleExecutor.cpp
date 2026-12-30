@@ -8,9 +8,9 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 
+#include <Render/RenderGraph/RenderGraph.h>
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <string>
 
 namespace SceneRenderer::Draws
@@ -368,77 +368,111 @@ namespace SceneRenderer::Draws
 		return out;
 	}
 
-	void GatherScheduled(Api::EpochShape a_shape, Api::ViewSetId a_view, const Api::PassContext& a_base, std::uint32_t a_graphEpoch,
-		std::vector<org::ExternalPassDesc>& a_out)
+	namespace
 	{
-		const auto& state = State();
-		// The build state's, never the live resources or the attached conditions.
-		const auto* build = a_base.build;
-		if (!build) {
-			static std::atomic<bool> logged{ false };
-			if (!logged.exchange(true))
-				logger::error("[DCLF] a graph build gathered its passes without a build state; its epochs get no passes");
-			return;
-		}
-		// The CPU pipeline's sites draw at their epochs' points, so its graph keeps only CPU-pipeline passes, all on the graphics queue.
-		const bool cpu = build->conditions.cpuPipeline;
-		const auto cpuPass = [](const PassEntry& a_entry) { return a_entry.cpuPipeline && a_entry.make; };
-		for (const auto& epoch : state.epochs[static_cast<std::size_t>(a_shape)]) {
-			if (a_shape == Api::EpochShape::View && epoch.view != a_view)
-				continue;
-			auto context = a_base;
-			context.build = build;
-			context.row = epoch.row;
-			context.segment = epoch.segment;
-			context.epoch = RenderGraphRuntime::EpochOf(epoch.segment);
-			// Another epoch's graph would drop these passes.
-			constexpr std::uint32_t kAllEpochs = UINT32_MAX;  // org::persistent::AllEpochs
-			if (a_graphEpoch != kAllEpochs && context.epoch != kAllEpochs && context.epoch != a_graphEpoch)
-				continue;
-			// Each is added only while its view's passes can be.
-			std::array<std::shared_ptr<ViewResources>, kViews> hostedViews{};
-			std::vector<std::shared_ptr<ViewResources>> hosted;
-			for (std::uint32_t row = 0; a_shape == Api::EpochShape::Main && row < state.schedule.size(); ++row) {
-				if (!((epoch.hosts >> row) & 1))
-					continue;
-				const auto view = state.traits[row].index;
-				auto resources = build->mainViews[view];
-				const auto* viewBuild = resources ? build->ViewOf(resources.get()) : nullptr;
-				if (viewBuild && ViewPassesReady(*viewBuild, *context.Main()))
-					hosted.push_back(hostedViews[view] = std::move(resources));
+		/** @brief Only a_graphEpoch's passes are made, UINT32_MAX for every epoch. */
+		void GatherScheduled(const BuildState& a_build, Api::EpochShape a_shape, Api::ViewSetId a_view, std::uint32_t a_graphEpoch, std::vector<org::ExternalPassDesc>& a_out)
+		{
+			const auto& state = State();
+			Api::PassContext base{};
+			// The build state's, never the live resources or the attached conditions.
+			base.build = &a_build;
+			if (a_shape == Api::EpochShape::Main) {
+				base.main = &a_build.main;
+			} else if (a_shape == Api::EpochShape::Shadow) {
+				base.shadow = &a_build.shadow;
+			} else {
+				// A hosted epoch's passes are in its host's extension.
+				const auto& view = a_build.View(a_view);
+				if (!view.main || !ViewPassesReady(view, *view.main))
+					return;
+				base.main = &view.main;
+				base.view = &view.resources;
 			}
-			context.hosted = hosted;
-			Api::PassOut out(a_out, context.epoch);
-			for (const auto& [index, hostedEpoch] : epoch.passes) {
-				const auto& entry = state.passes[index];
-				context.view = a_base.view;
-				if (hostedEpoch != kNoEpoch) {
-					const auto& view = hostedViews[state.traits[hostedEpoch].index];
-					if (!view)
+			// The CPU pipeline's sites draw at their epochs' points, so its graph keeps only CPU-pipeline passes, all on the graphics queue.
+			const bool cpu = a_build.conditions.cpuPipeline;
+			const auto cpuPass = [](const PassEntry& a_entry) { return a_entry.cpuPipeline && a_entry.make; };
+			for (const auto& epoch : state.epochs[static_cast<std::size_t>(a_shape)]) {
+				if (a_shape == Api::EpochShape::View && epoch.view != a_view)
+					continue;
+				auto context = base;
+				context.row = epoch.row;
+				context.segment = epoch.segment;
+				context.epoch = RenderGraphRuntime::EpochOf(epoch.segment);
+				// Another epoch's graph would drop these passes.
+				constexpr std::uint32_t kAllEpochs = UINT32_MAX;  // org::persistent::AllEpochs
+				if (a_graphEpoch != kAllEpochs && context.epoch != kAllEpochs && context.epoch != a_graphEpoch)
+					continue;
+				// Each is added only while its view's passes can be.
+				std::array<std::shared_ptr<ViewResources>, kViews> hostedViews{};
+				std::vector<std::shared_ptr<ViewResources>> hosted;
+				for (std::uint32_t row = 0; a_shape == Api::EpochShape::Main && row < state.schedule.size(); ++row) {
+					if (!((epoch.hosts >> row) & 1))
 						continue;
-					context.view = &view;
+					const auto view = state.traits[row].index;
+					auto resources = a_build.mainViews[view];
+					const auto* viewBuild = resources ? a_build.ViewOf(resources.get()) : nullptr;
+					if (viewBuild && ViewPassesReady(*viewBuild, *context.Main()))
+						hosted.push_back(hostedViews[view] = std::move(resources));
 				}
-				if (cpu ? !cpuPass(entry) : entry.recordAtExecution && !entry.gpuLate)
-					continue;
-				if (entry.present && !entry.present())
-					continue;
-				if (entry.emit) {
-					if (!cpu)
-						entry.emit(context, out);
-					continue;
-				}
-				context.state = nullptr;
-				if (entry.setup) {
-					const auto& states = build->passStates;
-					if (index >= states.size() || !states[index])
+				context.hosted = hosted;
+				Api::PassOut out(a_out, context.epoch);
+				for (const auto& [index, hostedEpoch] : epoch.passes) {
+					const auto& entry = state.passes[index];
+					context.view = base.view;
+					if (hostedEpoch != kNoEpoch) {
+						const auto& view = hostedViews[state.traits[hostedEpoch].index];
+						if (!view)
+							continue;
+						context.view = &view;
+					}
+					if (cpu ? !cpuPass(entry) : entry.recordAtExecution && !entry.gpuLate)
 						continue;
-					context.state = states[index];
+					if (entry.present && !entry.present())
+						continue;
+					if (entry.emit) {
+						if (!cpu)
+							entry.emit(context, out);
+						continue;
+					}
+					context.state = nullptr;
+					if (entry.setup) {
+						const auto& states = a_build.passStates;
+						if (index >= states.size() || !states[index])
+							continue;
+						context.state = states[index];
+					}
+					if (auto pass = entry.make(context))
+						AddPass(a_out, entry.kind, NameOf(entry, context), std::move(pass), context.epoch,
+							cpu && entry.queue == Api::PassQueue::Compute ? Api::PassQueue::Default : entry.queue, entry.recordAtExecution);
 				}
-				if (auto pass = entry.make(context))
-					AddPass(a_out, entry.kind, NameOf(entry, context), std::move(pass), context.epoch,
-						cpu && entry.queue == Api::PassQueue::Compute ? Api::PassQueue::Default : entry.queue, entry.recordAtExecution);
 			}
 		}
+
+		class EpochExtension final : public org::IRenderGraphExtension
+		{
+		public:
+			EpochExtension(std::shared_ptr<const BuildState> a_build, Api::EpochShape a_shape, Api::ViewSetId a_view, std::function<void(org::RenderGraph&)> a_register) :
+				build(std::move(a_build)), shape(a_shape), view(a_view), registers(std::move(a_register)) {}
+
+			void PrepareForBuild(org::RenderGraph& a_graph) override { registers(a_graph); }
+			void GatherStructuralPasses(org::RenderGraph& a_graph, std::vector<org::ExternalPassDesc>& a_out) override
+			{
+				GatherScheduled(*build, shape, view, a_graph.PassEpochFilter(), a_out);
+			}
+
+		private:
+			std::shared_ptr<const BuildState> build;  // held for the build
+			Api::EpochShape shape;
+			Api::ViewSetId view;
+			std::function<void(org::RenderGraph&)> registers;
+		};
+	}
+
+	std::unique_ptr<org::IRenderGraphExtension> MakeEpochExtension(std::shared_ptr<const BuildState> a_build, Api::EpochShape a_shape, Api::ViewSetId a_view,
+		std::function<void(org::RenderGraph&)> a_register)
+	{
+		return std::make_unique<EpochExtension>(std::move(a_build), a_shape, a_view, std::move(a_register));
 	}
 }
 

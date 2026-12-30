@@ -138,15 +138,18 @@ namespace SceneRenderer::Draws
 	// An engine target's slot resolves the id, so the id follows the slot's versions.
 	void Register(org::RenderGraph& a_graph, org::ResourceIdentifier a_id, const FrameAnchors::Texture& a_texture);
 
+	template <class Constants>
+	std::span<const std::uint32_t> ConstantWords(const Constants& a_constants)
+	{
+		static_assert(sizeof(Constants) % sizeof(std::uint32_t) == 0);
+		return { reinterpret_cast<const std::uint32_t*>(&a_constants), sizeof(Constants) / sizeof(std::uint32_t) };
+	}
+
 	// More than 65535 groups wrap into rows, which the shader folds back (LinearThread).
 	template <class Constants>
 	void RecordDispatch(org::RecordingContext& a_recording, const ComputeProgram& a_program, const Constants& a_constants, std::uint32_t a_groups)
 	{
-		auto& commands = a_recording.Commands();
-		commands.BindLayout(a_program.Layout(a_recording));
-		commands.BindPipeline(a_program.Pipeline(a_recording));
-		commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, static_cast<std::uint32_t>(sizeof(Constants) / 4), reinterpret_cast<const std::uint32_t*>(&a_constants));
 		const auto grid = ::RenderGraph::LinearGroups(a_groups);
-		commands.Dispatch(grid.x, grid.y, 1);
+		a_program.Dispatch(a_recording, ConstantWords(a_constants), grid.x, grid.y, 1);
 	}
 }

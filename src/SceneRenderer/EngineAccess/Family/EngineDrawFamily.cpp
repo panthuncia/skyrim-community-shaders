@@ -427,19 +427,15 @@ namespace SceneRenderer::Family
 
 	std::string PublishedInputs::Describe() const
 	{
-		std::string out;
-		for (const auto& id : ids)
-			out += std::format("{}{}", out.empty() ? "" : ", ", id);
-		return out.empty() ? std::string("none") : out;
-	}
-
-	std::string PublishedInputs::Unregistered() const
-	{
-		std::string out;
-		for (const auto& id : ids)
+		std::string listed, late;
+		for (const auto& id : ids) {
+			listed += std::format("{}{}", listed.empty() ? "" : ", ", id);
 			if (!PublishedResources::IsRegistered(id))
-				out += std::format("{}{}", out.empty() ? "" : ", ", id);
-		return out;
+				late += std::format("{}{}", late.empty() ? "" : ", ", id);
+		}
+		if (listed.empty())
+			return "none";
+		return late.empty() ? listed : std::format("{}; not published yet: {}", listed, late);
 	}
 
 	std::uint32_t SlotSampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode, Owners& a_owners)
@@ -504,6 +500,29 @@ namespace SceneRenderer::Family
 		if (binding.owner)
 			a_owners.push_back(std::move(binding.owner));
 		return a_out.index != DCLF::GpuTextures::kInvalid;
+	}
+
+	bool ResolveHeaders(std::span<const std::uint32_t> a_registers, std::span<const DCLF::GpuTextures::ViewKind> a_kinds, std::span<std::uint32_t> a_indices, Owners& a_owners,
+		const PublishedReader& a_read, RefusalLog& a_refusals, std::string_view a_batch)
+	{
+		using GpuTextures = DCLF::GpuTextures;
+		for (std::size_t h = 0; h < a_registers.size(); ++h) {
+			Header header;
+			Util::Outcome failure;
+			ID3D11ShaderResourceView* view = nullptr;
+			if (!ResolveHeader(a_registers[h], a_kinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)), header, a_owners, &failure, &view)) {
+				a_refusals.Report(ResultOf(failure), std::format("{} whose t{} could not be imported", a_batch, a_registers[h]),
+					GpuTextures::DescribeFailure(view, a_registers[h], failure));
+				return false;
+			}
+			a_indices[h] = header.index;
+			std::string why;
+			if (!header.publishedId.empty() && !a_read(header.publishedId, a_indices[h], why)) {
+				a_refusals.Report(std::format("{} whose t{} holds '{}'", a_batch, a_registers[h], header.publishedId), why);
+				return false;
+			}
+		}
+		return true;
 	}
 
 	bool RunClient(std::string_view a_family, std::string_view a_client)

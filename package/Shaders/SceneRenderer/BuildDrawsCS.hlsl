@@ -48,7 +48,7 @@ cbuffer BuildDrawsConstants : register(b0)
 	uint PlainCountsIndex;   // Colour segment: a count word per plain bucket. 0 elsewhere
 	uint MemberQueriesIndex;  // ViewFaces: each face's bucket count words, the stride of its face-major counts. Main: the foliage numbers
 	uint MemberResultsIndex;
-	uint MemberClaimsIndex;  // Main: the foliage records
+	uint MainFoliageRecordsIndex;
 	// Depth phases: phase 1's OccludedRetest inputs, and phase 2's dispatch over them. At 0 phase 2 runs over every input.
 	uint RetestsIndex;
 	uint RetestDispatchIndex;
@@ -59,7 +59,6 @@ cbuffer BuildDrawsConstants : register(b0)
 #define FaceCount RootProgramsIndex
 #define FaceBucketStride MemberQueriesIndex
 #define MainFoliageNumbersIndex MemberQueriesIndex
-#define MainFoliageRecordsIndex MemberClaimsIndex
 
 // The view being built: from the push constants, or from ShadowViews' row.
 static uint SequencesIndex;
