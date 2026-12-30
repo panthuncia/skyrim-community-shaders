@@ -80,11 +80,7 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 
 const std::vector<EngineFix*>& EngineFix::GetOnDataLoadedFixesList()
 {
-	static AutoDynamicResolutionIniFix autoDynamicResolutionIniFix;
-
-	static std::vector<EngineFix*> fixes = {
-		&autoDynamicResolutionIniFix
-	};
+	static std::vector<EngineFix*> fixes = {};
 
 	return fixes;
 }
