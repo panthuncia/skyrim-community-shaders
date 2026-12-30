@@ -11,15 +11,16 @@
 namespace SceneRenderer
 {
 	/**
-	 * @brief The order of the frame values' sampling and upload jobs, which run one at a time, so the rows they keep need no lock. Jobs are
-	 * dispatched in kick order, except that an upload passes a sampling job newer than its ticket that still waits: a render never waits for
-	 * a newer update. A sampling job waits until its copy group started and its step's scene table is made, in either order. Any thread.
+	 * @brief The order of the frame values' sampling and upload jobs, which run one at a time, so the rows they keep need no lock. A job is
+	 * dispatched once the one before it called End, so no thread waits for a turn. The order is the kicks', except that an upload passes a
+	 * sampling job newer than its ticket that still waits: a render never waits for a newer update. A sampling job waits until its copy group
+	 * started and its step's scene table is made, in either order. Any thread.
 	 */
 	class ValuesChain
 	{
 	public:
-		/** @brief Gets the job's place, from 1. Called under the lock: it must only dispatch. */
-		using Dispatch = std::function<void(std::uint64_t)>;
+		/** @brief Called under the lock: it must only dispatch. */
+		using Dispatch = std::function<void()>;
 
 		enum class Condition : std::uint8_t
 		{
@@ -41,6 +42,14 @@ namespace SceneRenderer
 			job->missing &= ~static_cast<std::uint8_t>(a_condition);
 			Pump();
 			return true;
+		}
+
+		/** @brief The last thing the running job does. */
+		void End()
+		{
+			const std::scoped_lock guard(lock);
+			running = false;
+			Pump();
 		}
 
 	private:
@@ -74,13 +83,19 @@ namespace SceneRenderer
 					++it;
 					continue;
 				}
-				it->dispatch(++placed);
+				ready.push_back(std::move(it->dispatch));
 				it = queue.erase(it);
 			}
+			if (running || ready.empty())
+				return;
+			running = true;
+			ready.front()();
+			ready.pop_front();
 		}
 
 		std::mutex lock;
-		std::deque<Job> queue;     // in kick order
-		std::uint64_t placed = 0;
+		std::deque<Job> queue;       // in kick order
+		std::deque<Dispatch> ready;  // in the order they will run
+		bool running = false;
 	};
 }

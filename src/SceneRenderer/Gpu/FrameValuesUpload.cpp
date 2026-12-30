@@ -70,8 +70,6 @@ namespace SceneRenderer
 		DCLF_ZONE("CS.DCLF.FrameValues");
 		using Step = StallProbe::ValuesStep;
 		BeginProbe(a_job);
-		WaitTurn(a_job.chain);
-		EndStep(Step::Turn);
 		// With one of the last render's views held, this job's first write would copy the whole array. That render's thread reads none until this job is
 		// done, since it kicked it.
 		renderRows.reset();
@@ -166,7 +164,7 @@ namespace SceneRenderer
 			probed.sentKb = static_cast<std::uint32_t>((bytes.load(std::memory_order_relaxed) - bytesBefore) / 1024);
 		}
 		EndProbe();
-		EndTurn(a_job.chain);
+		chain.End();
 	}
 
 	namespace

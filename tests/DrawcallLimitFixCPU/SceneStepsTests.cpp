@@ -281,23 +281,28 @@ namespace
 	struct Chain
 	{
 		ValuesChain chain;
-		std::vector<std::pair<std::string, std::uint64_t>> ran;
+		std::vector<std::string> ran;
+		std::size_t ended = 0;
 
 		auto Job(std::string a_name)
 		{
-			return [this, a_name](std::uint64_t a_place) { ran.emplace_back(a_name, a_place); };
+			return [this, a_name] {
+				Require(ran.size() == ended, "a job starts while another runs");
+				ran.push_back(a_name);
+			};
 		}
-		bool Ran(std::initializer_list<const char*> a_names) const
+		/** @brief Ends the jobs that run until none does. */
+		void Finish()
 		{
-			if (ran.size() != a_names.size())
-				return false;
-			std::size_t i = 0;
-			for (const char* name : a_names) {
-				if (ran[i].first != name || ran[i].second != i + 1)
-					return false;
-				++i;
+			while (ended < ran.size()) {
+				++ended;
+				chain.End();
 			}
-			return true;
+		}
+		bool Ran(std::initializer_list<const char*> a_names)
+		{
+			Finish();
+			return std::ranges::equal(ran, a_names, [](const std::string& a_ran, const char* a_name) { return a_ran == a_name; });
 		}
 	};
 
@@ -326,6 +331,17 @@ namespace
 			Require(c.ran.empty(), "a job waits behind an older one's table");
 			(void)c.chain.Meet(1, Condition::Table);
 			Require(c.Ran({ "s1", "s2" }), "they run in kick order");
+		}
+		{
+			g_case = "one at a time";
+			Chain c;
+			c.chain.PushUpload(0, c.Job("u1"));
+			c.chain.PushSampling(1, c.Job("s1"));
+			c.chain.PushUpload(0, c.Job("u2"));
+			(void)c.chain.Meet(1, Condition::Table);
+			(void)c.chain.Meet(1, Condition::Group);
+			Require(c.ran.size() == 1, "a job starts only once the one before it ended");
+			Require(c.Ran({ "u1", "u2", "s1" }), "the job that waited follows what passed it");
 		}
 		{
 			g_case = "uploads";

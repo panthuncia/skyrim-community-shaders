@@ -148,23 +148,6 @@ namespace SceneRenderer
 		ScenePublish::SetPlacementSampler(&SampleTransformPublished);
 	}
 
-	void FrameValues::Impl::WaitTurn(std::uint64_t a_chain)
-	{
-		// In kick order: each job builds on the rows the previous one left, and upload signals rise monotonically.
-		auto finished = chainDone.load(std::memory_order_acquire);
-		if (finished + 1 >= a_chain)
-			return;
-		ThreadSide::ReportRenderWait("the frame values jobs kicked before");
-		for (; finished + 1 < a_chain; finished = chainDone.load(std::memory_order_acquire))
-			chainDone.wait(finished, std::memory_order_acquire);
-	}
-
-	void FrameValues::Impl::EndTurn(std::uint64_t a_chain)
-	{
-		chainDone.store(a_chain, std::memory_order_release);
-		chainDone.notify_all();
-	}
-
 	FrameValues::FrameValues() :
 		impl(std::make_unique<Impl>())
 	{}
@@ -487,8 +470,7 @@ namespace SceneRenderer
 		// For the stall probe: this job's rows belong to the snapshot being built.
 		pending->snapshotId = StallProbe::On() ? kickId : 0;
 		// Its place in kick order first, then its two conditions, which may already hold.
-		s.chain.PushSampling(seq, [&s, pending](std::uint64_t a_chain) {
-			pending->job.chain = a_chain;
+		s.chain.PushSampling(seq, [&s, pending] {
 			if (pending->snapshotId)
 				pending->dispatchNs = Util::ClockNs();
 			// For a job that never reached RunSample's own release.
@@ -552,15 +534,14 @@ namespace SceneRenderer
 		}
 		const std::uint64_t seq = ++s.sampleSeq;
 		s.sampleKicked.store(seq, std::memory_order_release);
-		s.chain.PushSampling(seq, [&s, seq, unfinished = std::move(unfinished)](std::uint64_t a_chain) mutable {
-			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "frame values world end", [&s, seq, a_chain, unfinished = std::move(unfinished)](const auto&) mutable {
-					s.WaitTurn(a_chain);
+		s.chain.PushSampling(seq, [&s, seq, unfinished = std::move(unfinished)]() mutable {
+			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "frame values world end", [&s, seq, unfinished = std::move(unfinished)](const auto&) mutable {
 					s.ClearKept();
 					s.ClearWrittenSlots();
 					s.HandKeptSet();
 					EngineReleases::PushOwner(std::move(unfinished));
 					s.NoteSampleDone(seq);
-					s.EndTurn(a_chain);
+					s.chain.End();
 				}))
 				::RenderGraph::Fatal("Drawcall Limit Fix", "the frame values' world end was refused by DCLF's executor");
 		});
@@ -669,8 +650,7 @@ namespace SceneRenderer
 		// From here the job is certain to run: its dispatch cannot fail quietly.
 		job.cullPromise = Direct::TakeCullPromise();
 		auto upload = std::make_shared<Impl::Job>(std::move(job));
-		s.chain.PushUpload(a_ticketSample, [&s, upload](std::uint64_t a_chain) {
-			upload->chain = a_chain;
+		s.chain.PushUpload(a_ticketSample, [&s, upload] {
 			if (upload->kickNs)
 				upload->dispatchNs = Util::ClockNs();
 			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "frame values", [&s, upload](const auto&) {

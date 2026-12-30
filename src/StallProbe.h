@@ -236,7 +236,6 @@ namespace StallProbe
 		Member,            // a Submit member's job, name set (value: dispatch to start, us)
 		Kick,              // FrameValues::KickSample on the main thread
 		SampleJob,         // the sampling job from its dispatch to its end (value: dispatch to start, us)
-		SampleTurn,        // the job's wait for its chain turn
 		SampleBegin,       // the sampled builds and MarkDue
 		SampleList,        // listing the items (value: items, value2: items with a palette)
 		SampleRootViews,   // roots marked and the root views applied
@@ -257,7 +256,6 @@ namespace StallProbe
 	/** @brief The steps of a frame values upload job, in their order. */
 	enum class ValuesStep : std::uint8_t
 	{
-		Turn,        // the wait for its turn on the chain
 		Open,        // the versions confirmed and the drawn builds opened
 		Apply,       // the staged tickets applied
 		Still,       // the late rows marked and the still rows drawn

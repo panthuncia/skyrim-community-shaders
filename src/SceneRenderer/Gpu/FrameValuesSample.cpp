@@ -82,20 +82,6 @@ namespace SceneRenderer
 				a_list.resize(a_size, a_value);
 		}
 
-		/** @brief At 100 ms or more, at most once a second. The game's animation jobs wait for every sampling job. */
-		void NoteLongWait(std::chrono::steady_clock::time_point a_start, const char* a_what, std::uint64_t a_seq)
-		{
-			const auto now = std::chrono::steady_clock::now();
-			const auto ms = std::chrono::duration<double, std::milli>(now - a_start).count();
-			if (ms < 100.0)
-				return;
-			static std::atomic<std::int64_t> last{ 0 };
-			const auto tick = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
-			if (auto seen = last.load(std::memory_order_relaxed); tick != seen && last.compare_exchange_strong(seen, tick, std::memory_order_relaxed))
-				logger::warn("[DCLF] frame values job {}: {} took {:.0f} ms (the sampling jobs behind it, and the engine's animation jobs that wait for them, wait too)",
-					a_seq, a_what, ms);
-		}
-
 		// For the stall probe: the snapshot of the sampling job this thread runs, 0 for none.
 		thread_local std::uint64_t t_partSnapshot = 0;
 	}
@@ -103,12 +89,6 @@ namespace SceneRenderer
 	void FrameValues::Impl::RunSample(Job& a_job, Snapshot::CopyGroup::Member& a_member)
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.SampleJob");
-		const auto queued = std::chrono::steady_clock::now();
-		{
-			const StallProbe::GroupPartScope part(StallProbe::GroupPart::SampleTurn, t_partSnapshot);
-			WaitTurn(a_job.chain);
-		}
-		NoteLongWait(queued, "the sampling job's wait for its chain turn", a_job.seq);
 		pendingFieldValues.insert(pendingFieldValues.end(), a_job.fieldValues.begin(), a_job.fieldValues.end());
 		// Game-side pools' builds open at the floors the last upload opened its builds at.
 		for (std::size_t i = 0; i < a_job.registered.size(); ++i)
@@ -131,7 +111,7 @@ namespace SceneRenderer
 			ApplyStaged(staged[staged.size() - kMaxStaged - 1]->seq);
 			DedupeMoving();
 		}
-		EndTurn(a_job.chain);
+		chain.End();
 	}
 
 	void FrameValues::Impl::MarkDue(const Job& a_job)

@@ -141,7 +141,7 @@ namespace SceneRenderer
 	/**
 	 * Three owners share this state:
 	 * - Game half: what the next sampling job is given.
-	 * - Chain: the sampling and upload jobs, one at a time in the order they were kicked (WaitTurn, EndTurn), so they need no lock.
+	 * - Chain: the sampling and upload jobs, one at a time in the order ValuesChain gives them, so they need no lock.
 	 * - Render thread: the frame's kicked buffers, its scatter and what the last submission still holds.
 	 * A sampling job's results wait in a ticket (Staged) for an upload whose render names that sample or a later one.
 	 */
@@ -252,7 +252,6 @@ namespace SceneRenderer
 		// Game half.
 		std::uint64_t sampleSeq = 0;
 		std::atomic<std::uint64_t> sampleKicked{ 0 };
-		std::atomic<std::uint64_t> chainDone{ 0 };
 		ValuesChain chain;
 		// The most object slots a sampling kick's shading rows held, for the perRender row sets.
 		std::atomic<std::uint64_t> shadingSlots{ 0 };
@@ -774,7 +773,6 @@ namespace SceneRenderer
 		struct Job
 		{
 			bool upload = false;  // else a sampling job
-			std::uint64_t chain = 0;
 			std::uint64_t seq = 0;                    // the upload's frame wait value, or the sampling job's sequence
 			std::uint64_t ticketSample = 0;           // an upload's: the newest ticket it may apply
 			std::int64_t kickNs = 0, dispatchNs = 0;  // for the stall probe
@@ -966,8 +964,6 @@ namespace SceneRenderer
 		void MakeRegistered();
 		void KickRegistered(Job& a_job, const FrameGlobals* a_globals, bool a_perRender);
 		void SampleRootViews(const std::vector<std::shared_ptr<const Plan>>& a_plans, const SetSnapshot& a_claims, std::vector<RootViewSample>& a_out);
-		void WaitTurn(std::uint64_t a_chain);
-		void EndTurn(std::uint64_t a_chain);
 		// Leaves the copy group once it has what it needs from the step.
 		void RunSample(Job& a_job, Snapshot::CopyGroup::Member& a_member);
 		void RunUpload(Job& a_job);

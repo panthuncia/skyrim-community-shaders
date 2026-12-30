@@ -104,7 +104,7 @@ namespace StallProbe
 			"pgrass0", "ngrass", "ngrass0", "pivot", "pivot0", "eye0" };
 
 		constexpr std::size_t kValuesJobs = 1 << 17;
-		constexpr const char* kValuesStepNames[static_cast<std::size_t>(ValuesStep::kCount)] = { "turn", "open", "apply", "still", "blend-rows", "blend", "billboards", "held",
+		constexpr const char* kValuesStepNames[static_cast<std::size_t>(ValuesStep::kCount)] = { "open", "apply", "still", "blend-rows", "blend", "billboards", "held",
 			"probe", "live", "forward", "spheres", "pools", "late", "gather", "write", "publish" };
 
 		/** @brief The updates' chain times, by snapshot id in a ring. Written on the game thread, read at Present. */
@@ -139,7 +139,7 @@ namespace StallProbe
 			GroupPart part = GroupPart::kCount;
 		};
 		constexpr const char* kGroupPartNames[static_cast<std::size_t>(GroupPart::kCount)] = { "open", "barrier", "start", "seal", "end", "member", "kick",
-			"sample_job", "sample_turn", "sample_begin", "sample_list", "sample_root_views", "sample_items", "sample_items_work", "sample_roots",
+			"sample_job", "sample_begin", "sample_list", "sample_root_views", "sample_items", "sample_items_work", "sample_roots",
 			"sample_mark", "sample_shading", "sample_registered", "kick_step" };
 		constexpr const char* kHopNames[static_cast<std::size_t>(LookHop::kCount)] = { "poll", "agent_in", "agent_out", "delta_in",
 			"delta_out", "player_in", "player_out", "camera_state", "capture", "camera_out", "sample_in", "sample_out", "draw_in", "draw_out",
