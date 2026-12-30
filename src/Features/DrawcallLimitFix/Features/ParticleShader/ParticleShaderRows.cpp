@@ -69,7 +69,7 @@ namespace DCLF::Features::ParticleShader
 			// The allocation, not the vertex count. A geometry is captured before its first update allocates, so it gets a block for one quad: with that
 			// the rows class follows it, and its writer asks for a bigger block once the allocation outgrows it.
 			const auto& geometry = *static_cast<const RE::BSGeometry*>(a_geometry);  // lifetime-ok: in a_geometry's capture
-			Snapshots::Get().NoteCaptured(geometry);
+			Snapshots::NoteCaptured(geometry);
 			const std::uint32_t quads = AllocatedQuads(geometry);
 			return std::max(quads, 1u) + 1;
 		}
@@ -90,13 +90,6 @@ namespace DCLF::Features::ParticleShader
 				input.scaleAdjust[1] = globals[globalsSlot.first + 1];
 				input.vParams = globals[globalsSlot.first + 2];
 			}
-		}
-
-		void BeginRun(const Api::PaletteRowsRun& a_run)
-		{
-			auto& snapshots = Snapshots::Get();
-			for (auto& item : a_run.items)
-				item.state = snapshots.Follow(item.geometry);
 		}
 
 		/** @brief The geometry's world does not carry such particles. */
@@ -141,13 +134,12 @@ namespace DCLF::Features::ParticleShader
 		void SampleChunk(const Api::PaletteRowsChunk& a_chunk)
 		{
 			const auto& input = a_chunk.input.As<FrameInput>();
-			auto& snapshots = Snapshots::Get();
 			for (auto& write : a_chunk.writes) {
-				auto* record = static_cast<Snapshots::Record*>(write.state);
+				auto* record = static_cast<Snapshots::Table::Record*>(write.state);
 				if (!record || write.rows < 2 * kRowsPerUnit)
 					continue;
 				const std::uint32_t blockQuads = write.rows / kRowsPerUnit - 1;
-				const auto* slot = snapshots.Take(*record, blockQuads);
+				const auto* slot = Snapshots::Take(*record, blockQuads);
 				if (!slot) {
 					// No quads, so every vertex degenerates.
 					std::memset(write.palette, 0, kHeaderRows * 16);
@@ -161,11 +153,6 @@ namespace DCLF::Features::ParticleShader
 				write.placed = true;
 				write.blends = !WorldSpace(*slot);
 			}
-		}
-
-		void EndRun(const Api::PaletteRowsRun&)
-		{
-			Snapshots::Get().EndRun();
 		}
 	}
 
@@ -183,8 +170,8 @@ namespace DCLF::Features::ParticleShader
 			.rule = kBlockRule,
 			.geometrySource = &GeometrySource,
 			.kick = &Kick,
-			.beginRun = &BeginRun,
+			.beginRun = &BeginSnapshotRun<Snapshots::table>,
 			.sampleChunk = &SampleChunk,
-			.endRun = &EndRun });
+			.endRun = &EndSnapshotRun<Snapshots::table> });
 	}
 }

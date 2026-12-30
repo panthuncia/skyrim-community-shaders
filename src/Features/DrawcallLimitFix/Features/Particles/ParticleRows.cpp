@@ -17,34 +17,11 @@ namespace DCLF::Features::Particles
 			return Extensions::QuadPatternSource(a_source.units, a_source);
 		}
 
-		void BeginRun(const Api::PaletteRowsRun& a_run)
-		{
-			auto& snapshots = ParticleSnapshots::Get();
-			for (auto& item : a_run.items)
-				item.state = snapshots.Follow(item.geometry);
-		}
-
-		// The write holds the snapshot and places the row, and the renders make the quads. Without a snapshot the block's rows stay zero.
+		// The renders make the quads. Without a snapshot the block's rows stay zero.
 		void SampleChunk(const Api::PaletteRowsChunk& a_chunk)
 		{
-			auto& snapshots = ParticleSnapshots::Get();
-			for (auto& write : a_chunk.writes) {
-				ParticleSnapshots::Expanded expanded;
-				auto& record = *static_cast<ParticleSnapshots::Record*>(write.state);
-				write.held = snapshots.Hold(record, write.firstPerson, expanded);
-				if (!expanded.snapshot)
-					continue;
-				std::memcpy(write.world, expanded.world, sizeof(write.world));
-				std::memcpy(write.bound, expanded.bound, sizeof(write.bound));
-				write.placed = true;
-				// The bound's centre, which the quads are relative to, is no part of the system's motion.
-				write.blends = !expanded.worldSpace;
-			}
-		}
-
-		void EndRun(const Api::PaletteRowsRun&)
-		{
-			ParticleSnapshots::Get().EndRun();
+			for (auto& write : a_chunk.writes)
+				ParticleSnapshots::Hold(write);
 		}
 
 		ParticleSnapshots::Camera CameraOf(const Api::PaletteRowsCamera& a_camera)
@@ -66,10 +43,9 @@ namespace DCLF::Features::Particles
 
 		void Expand(const Api::PaletteRowsExpand& a_expand)
 		{
-			auto& snapshots = ParticleSnapshots::Get();
 			constexpr auto kRows = ParticleSnapshots::kRowsPerParticle;
 			for (auto& write : a_expand.writes)
-				write.liveRows = kRows * snapshots.ExpandHeld(write.held, CameraOf(*write.camera), write.rows / kRows, write.liveRows / kRows, write.palette);
+				write.liveRows = kRows * ParticleSnapshots::ExpandHeld(write.held, CameraOf(*write.camera), write.rows / kRows, write.liveRows / kRows, write.palette);
 		}
 	}
 
@@ -79,9 +55,9 @@ namespace DCLF::Features::Particles
 			.itemClass = Api::FrameValueItemClass::ParticleSystem,
 			.rule = ParticleSnapshots::kBlockRule,
 			.geometrySource = &GeometrySource,
-			.beginRun = &BeginRun,
+			.beginRun = &BeginSnapshotRun<ParticleSnapshots::quadSnapshots>,
 			.sampleChunk = &SampleChunk,
-			.endRun = &EndRun,
+			.endRun = &EndSnapshotRun<ParticleSnapshots::quadSnapshots>,
 			.expand = &Expand });
 	}
 }

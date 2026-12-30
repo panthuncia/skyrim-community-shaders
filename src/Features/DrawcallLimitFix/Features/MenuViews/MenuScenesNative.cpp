@@ -1929,7 +1929,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		const char* AddParticles(const Inputs& a_in, const RE::NiParticleSystem& a_system, Run& a_run, Draw& a_draw, EffectSceneConstants& a_constants,
 			std::vector<std::byte>& a_block)
 		{
-			using Snapshots = Particles::ParticleSnapshots;
+			namespace Snapshots = Particles::ParticleSnapshots;
 			a_draw.indexCount = 0;
 			const bool isStrips = a_system.GetType().get() == RE::BSGeometry::Type::kStripParticles;
 			const auto strips = isStrips ? Snapshots::StripsNow(a_system) : std::vector<float>{};
