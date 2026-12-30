@@ -604,7 +604,6 @@ static const bool PBRTextures = false;
 #	endif
 
 #	if defined(LIGHTING_ORG)
-#		include "SceneRenderer/LightingOrgTextures.hlsli"
 static float4 FogColor = LightingDraw.PSTechnique[0];
 static float4 ColourOutputClamp = LightingDraw.PSTechnique[1];
 static float4 VPOSOffset = LightingDraw.PSTechnique[2];
@@ -675,16 +674,21 @@ static float4 ProjectedGlintParameters = LightingDraw.MaterialObject[2];
 #	endif  // LIGHTING_ORG
 #endif      // PSHADER
 
-#if defined(PSHADER) && !defined(LIGHTING_ORG)
-// These stay in this file: Drawcall Limit Fix rewrites their lines for its own builds (PulledSource.cpp).
-SamplerState SampTerrainParallaxSampler : register(s1);
+#if defined(PSHADER)
+// The menu build reads its draw's latch instead (LightingOrgBindings.hlsli).
+#	if !defined(LIGHTING_ORG)
+#		define LIGHTING_SRV(T, N, R) T N : register(t##R);
+#		define LIGHTING_SAMPLER(T, N, R) T N : register(s##R);
+#	endif
+// These stay in this file, one to a line: Drawcall Limit Fix rewrites them for its pulled builds (PulledSource.cpp).
+LIGHTING_SAMPLER(SamplerState, SampTerrainParallaxSampler, 1)
 #	if defined(DCLF_BINDLESS)
-SamplerState SampTerrainVTSampler : register(s7);  // EvaluateTechnique's kTerrainVTSamplerSlot
+LIGHTING_SAMPLER(SamplerState, SampTerrainVTSampler, 7)  // EvaluateTechnique's kTerrainVTSamplerSlot
 #	endif
 
 #	if defined(LANDSCAPE)
 
-SamplerState SampColorSampler : register(s0);
+LIGHTING_SAMPLER(SamplerState, SampColorSampler, 0)
 
 #		define SampLandColor2Sampler SampColorSampler
 #		define SampLandColor3Sampler SampColorSampler
@@ -706,176 +710,180 @@ SamplerState SampColorSampler : register(s0);
 
 #	else
 
-SamplerState SampColorSampler : register(s0);
+LIGHTING_SAMPLER(SamplerState, SampColorSampler, 0)
 
 #		define SampNormalSampler SampColorSampler
 
 #		if defined(MODELSPACENORMALS) && !defined(LODLANDNOISE)
-SamplerState SampSpecularSampler : register(s2);
+LIGHTING_SAMPLER(SamplerState, SampSpecularSampler, 2)
 #		endif
 #		if defined(FACEGEN)
-SamplerState SampTintSampler : register(s3);
-SamplerState SampDetailSampler : register(s4);
+LIGHTING_SAMPLER(SamplerState, SampTintSampler, 3)
+LIGHTING_SAMPLER(SamplerState, SampDetailSampler, 4)
 #		elif defined(PARALLAX)
-SamplerState SampParallaxSampler : register(s3);
+LIGHTING_SAMPLER(SamplerState, SampParallaxSampler, 3)
 #		elif defined(PROJECTED_UV) && !defined(SPARKLE)
-SamplerState SampProjDiffuseSampler : register(s3);
+LIGHTING_SAMPLER(SamplerState, SampProjDiffuseSampler, 3)
 #		endif
 
 #		if (defined(ENVMAP) || defined(MULTI_LAYER_PARALLAX) || defined(SNOW_FLAG) || defined(EYE)) && !defined(FACEGEN)
-SamplerState SampEnvSampler : register(s4);
-SamplerState SampEnvMaskSampler : register(s5);
+LIGHTING_SAMPLER(SamplerState, SampEnvSampler, 4)
+LIGHTING_SAMPLER(SamplerState, SampEnvMaskSampler, 5)
 #		endif
 
 #		if defined(TRUE_PBR) && !defined(FACEGEN)
-SamplerState SampParallaxSampler : register(s4);
+LIGHTING_SAMPLER(SamplerState, SampParallaxSampler, 4)
 #		endif
 #		if defined(TRUE_PBR)
-SamplerState SampRMAOSSampler : register(s5);
+LIGHTING_SAMPLER(SamplerState, SampRMAOSSampler, 5)
 #		endif
 
-SamplerState SampGlowSampler : register(s6);
+LIGHTING_SAMPLER(SamplerState, SampGlowSampler, 6)
 
 #		if defined(PROJECTED_MLP)
 // The inner layer shares the diffuse texture's material clamp and filtering.
 #			define SampLayerSampler SampColorSampler
-SamplerState SampProjNormalSampler : register(s8);
+LIGHTING_SAMPLER(SamplerState, SampProjNormalSampler, 8)
 #		elif defined(MULTI_LAYER_PARALLAX)
-SamplerState SampLayerSampler : register(s8);
+LIGHTING_SAMPLER(SamplerState, SampLayerSampler, 8)
 #		elif defined(PROJECTED_UV) && !defined(SPARKLE)
-SamplerState SampProjNormalSampler : register(s8);
+LIGHTING_SAMPLER(SamplerState, SampProjNormalSampler, 8)
 #		endif
 
-SamplerState SampBackLightSampler : register(s9);
+LIGHTING_SAMPLER(SamplerState, SampBackLightSampler, 9)
 
 #		if defined(PROJECTED_UV)
-SamplerState SampProjDetailSampler : register(s10);
+LIGHTING_SAMPLER(SamplerState, SampProjDetailSampler, 10)
 #		endif
 
-SamplerState SampCharacterLightProjNoiseSampler : register(s11);
-SamplerState SampRimSoftLightWorldMapOverlaySampler : register(s12);
+LIGHTING_SAMPLER(SamplerState, SampCharacterLightProjNoiseSampler, 11)
+LIGHTING_SAMPLER(SamplerState, SampRimSoftLightWorldMapOverlaySampler, 12)
 
 #		if defined(WORLD_MAP) && (defined(LODLANDSCAPE) || defined(LODLANDNOISE))
-SamplerState SampWorldMapOverlaySnowSampler : register(s13);
+LIGHTING_SAMPLER(SamplerState, SampWorldMapOverlaySnowSampler, 13)
 #		endif
 
 #	endif
 
 #	if defined(LODLANDNOISE)
-SamplerState SampLandLodNoiseSampler : register(s15);
+LIGHTING_SAMPLER(SamplerState, SampLandLodNoiseSampler, 15)
 #	endif
 
-SamplerState SampShadowMaskSampler : register(s14);
+LIGHTING_SAMPLER(SamplerState, SampShadowMaskSampler, 14)
 
 #	if defined(LANDSCAPE)
 
-Texture2D<float4> TexColorSampler : register(t0);
-Texture2D<float4> TexLandColor2Sampler : register(t1);
-Texture2D<float4> TexLandColor3Sampler : register(t2);
-Texture2D<float4> TexLandColor4Sampler : register(t3);
-Texture2D<float4> TexLandColor5Sampler : register(t4);
-Texture2D<float4> TexLandColor6Sampler : register(t5);
-Texture2D<float4> TexNormalSampler : register(t7);
-Texture2D<float4> TexLandNormal2Sampler : register(t8);
-Texture2D<float4> TexLandNormal3Sampler : register(t9);
-Texture2D<float4> TexLandNormal4Sampler : register(t10);
-Texture2D<float4> TexLandNormal5Sampler : register(t11);
-Texture2D<float4> TexLandNormal6Sampler : register(t12);
+LIGHTING_SRV(Texture2D<float4>, TexColorSampler, 0)
+LIGHTING_SRV(Texture2D<float4>, TexLandColor2Sampler, 1)
+LIGHTING_SRV(Texture2D<float4>, TexLandColor3Sampler, 2)
+LIGHTING_SRV(Texture2D<float4>, TexLandColor4Sampler, 3)
+LIGHTING_SRV(Texture2D<float4>, TexLandColor5Sampler, 4)
+LIGHTING_SRV(Texture2D<float4>, TexLandColor6Sampler, 5)
+LIGHTING_SRV(Texture2D<float4>, TexNormalSampler, 7)
+LIGHTING_SRV(Texture2D<float4>, TexLandNormal2Sampler, 8)
+LIGHTING_SRV(Texture2D<float4>, TexLandNormal3Sampler, 9)
+LIGHTING_SRV(Texture2D<float4>, TexLandNormal4Sampler, 10)
+LIGHTING_SRV(Texture2D<float4>, TexLandNormal5Sampler, 11)
+LIGHTING_SRV(Texture2D<float4>, TexLandNormal6Sampler, 12)
 
-Texture2D<float4> TexLandTHDisp0Sampler : register(t92);
-Texture2D<float4> TexLandTHDisp1Sampler : register(t93);
-Texture2D<float4> TexLandTHDisp2Sampler : register(t94);
-Texture2D<float4> TexLandTHDisp3Sampler : register(t95);
-Texture2D<float4> TexLandTHDisp4Sampler : register(t96);
-Texture2D<float4> TexLandTHDisp5Sampler : register(t97);
+LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp0Sampler, 92)
+LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp1Sampler, 93)
+LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp2Sampler, 94)
+LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp3Sampler, 95)
+LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp4Sampler, 96)
+LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp5Sampler, 97)
 
 #		if defined(TRUE_PBR)
 
-Texture2D<float4> TexLandDisplacement0Sampler : register(t80);
-Texture2D<float4> TexLandDisplacement1Sampler : register(t81);
-Texture2D<float4> TexLandDisplacement2Sampler : register(t82);
-Texture2D<float4> TexLandDisplacement3Sampler : register(t83);
-Texture2D<float4> TexLandDisplacement4Sampler : register(t84);
-Texture2D<float4> TexLandDisplacement5Sampler : register(t85);
+LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement0Sampler, 80)
+LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement1Sampler, 81)
+LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement2Sampler, 82)
+LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement3Sampler, 83)
+LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement4Sampler, 84)
+LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement5Sampler, 85)
 
-Texture2D<float4> TexRMAOSSampler : register(t86);
-Texture2D<float4> TexLandRMAOS2Sampler : register(t87);
-Texture2D<float4> TexLandRMAOS3Sampler : register(t88);
-Texture2D<float4> TexLandRMAOS4Sampler : register(t89);
-Texture2D<float4> TexLandRMAOS5Sampler : register(t90);
-Texture2D<float4> TexLandRMAOS6Sampler : register(t91);
+LIGHTING_SRV(Texture2D<float4>, TexRMAOSSampler, 86)
+LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS2Sampler, 87)
+LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS3Sampler, 88)
+LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS4Sampler, 89)
+LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS5Sampler, 90)
+LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS6Sampler, 91)
 
 #		endif
 
 #	else
 
-Texture2D<float4> TexColorSampler : register(t0);
-Texture2D<float4> TexNormalSampler : register(t1);  // normal in xyz, glossiness in w if not modelspacenormal
+LIGHTING_SRV(Texture2D<float4>, TexColorSampler, 0)
+LIGHTING_SRV(Texture2D<float4>, TexNormalSampler, 1)  // normal in xyz, glossiness in w if not modelspacenormal
 
 #		if defined(MODELSPACENORMALS) && !defined(LODLANDNOISE)
-Texture2D<float4> TexSpecularSampler : register(t2);
+LIGHTING_SRV(Texture2D<float4>, TexSpecularSampler, 2)
 #		endif
 #		if defined(FACEGEN)
-Texture2D<float4> TexTintSampler : register(t3);
-Texture2D<float4> TexDetailSampler : register(t4);
+LIGHTING_SRV(Texture2D<float4>, TexTintSampler, 3)
+LIGHTING_SRV(Texture2D<float4>, TexDetailSampler, 4)
 #		elif defined(PARALLAX)
-Texture2D<float4> TexParallaxSampler : register(t3);
+LIGHTING_SRV(Texture2D<float4>, TexParallaxSampler, 3)
 #		elif defined(PROJECTED_UV) && !defined(SPARKLE)
-Texture2D<float4> TexProjDiffuseSampler : register(t3);
+LIGHTING_SRV(Texture2D<float4>, TexProjDiffuseSampler, 3)
 #		endif
 
 #		if (defined(ENVMAP) || defined(MULTI_LAYER_PARALLAX) || defined(SNOW_FLAG) || defined(EYE)) && !defined(FACEGEN)
-TextureCube<float4> TexEnvSampler : register(t4);
-Texture2D<float4> TexEnvMaskSampler : register(t5);
+LIGHTING_SRV(TextureCube<float4>, TexEnvSampler, 4)
+LIGHTING_SRV(Texture2D<float4>, TexEnvMaskSampler, 5)
 #		endif
 
 #		if defined(TRUE_PBR) && !defined(FACEGEN)
-Texture2D<float4> TexParallaxSampler : register(t4);
+LIGHTING_SRV(Texture2D<float4>, TexParallaxSampler, 4)
 #		endif
 #		if defined(TRUE_PBR)
-Texture2D<float4> TexRMAOSSampler : register(t5);
+LIGHTING_SRV(Texture2D<float4>, TexRMAOSSampler, 5)
 #		endif
 
-Texture2D<float4> TexGlowSampler : register(t6);
+LIGHTING_SRV(Texture2D<float4>, TexGlowSampler, 6)
 
 #		if defined(PROJECTED_MLP)
-Texture2D<float4> TexLayerSampler : register(t7);  // ExtendedMaterials::SetupMaterial, Integrations/ExtendedMaterials/ProjectedMultilayer.cpp
-Texture2D<float4> TexProjNormalSampler : register(t8);
+LIGHTING_SRV(Texture2D<float4>, TexLayerSampler, 7)  // ExtendedMaterials::SetupMaterial, Integrations/ExtendedMaterials/ProjectedMultilayer.cpp
+LIGHTING_SRV(Texture2D<float4>, TexProjNormalSampler, 8)
 #		elif defined(MULTI_LAYER_PARALLAX)
-Texture2D<float4> TexLayerSampler : register(t8);
+LIGHTING_SRV(Texture2D<float4>, TexLayerSampler, 8)
 #		elif defined(PROJECTED_UV) && !defined(SPARKLE)
-Texture2D<float4> TexProjNormalSampler : register(t8);
+LIGHTING_SRV(Texture2D<float4>, TexProjNormalSampler, 8)
 #		endif
 
-Texture2D<float4> TexBackLightSampler : register(t9);
+LIGHTING_SRV(Texture2D<float4>, TexBackLightSampler, 9)
 
 #		if defined(PROJECTED_UV)
-Texture2D<float4> TexProjDetail : register(t10);
+LIGHTING_SRV(Texture2D<float4>, TexProjDetail, 10)
 #		endif
 
-Texture2D<float4> TexCharacterLightProjNoiseSampler : register(t11);
+LIGHTING_SRV(Texture2D<float4>, TexCharacterLightProjNoiseSampler, 11)
+#		if defined(DCLF_BINDLESS)
 // The character light's noise under DCLF. The engine binds it at t11, but it is a render target that alternates every frame: the frame record
 // gives it, not the material row.
-Texture2D<float4> DCLFCharacterLightNoise : register(t125);
-Texture2D<float4> TexRimSoftLightWorldMapOverlaySampler : register(t12);
+LIGHTING_SRV(Texture2D<float4>, DCLFCharacterLightNoise, 125)
+#		endif
+LIGHTING_SRV(Texture2D<float4>, TexRimSoftLightWorldMapOverlaySampler, 12)
 
 #		if defined(WORLD_MAP) && (defined(LODLANDSCAPE) || defined(LODLANDNOISE))
-Texture2D<float4> TexWorldMapOverlaySnowSampler : register(t13);
+LIGHTING_SRV(Texture2D<float4>, TexWorldMapOverlaySnowSampler, 13)
 #		endif
 
 #	endif
 
 #	if defined(LODLANDNOISE)
-Texture2D<float4> TexLandLodNoiseSampler : register(t15);
+LIGHTING_SRV(Texture2D<float4>, TexLandLodNoiseSampler, 15)
 #	endif
 
-Texture2D<float4> TexShadowMaskSampler : register(t14);
+LIGHTING_SRV(Texture2D<float4>, TexShadowMaskSampler, 14)
 
 #	if defined(SKIN) && defined(CS_SKIN)
-Texture2D<float4> TexSkinExtraSampler : register(t71);
-Texture2D<float4> TexSkinWetnessSampler : register(t74);
+LIGHTING_SRV(Texture2D<float4>, TexSkinExtraSampler, 71)
+LIGHTING_SRV(Texture2D<float4>, TexSkinWetnessSampler, 74)
 #	endif
+#endif
 
+#if defined(PSHADER) && !defined(LIGHTING_ORG)
 cbuffer PerMaterial : register(b1)
 {
 	float4 LODTexParams : packoffset(c0);  // TerrainTexOffset in xy, LodBlendingEnabled in z
