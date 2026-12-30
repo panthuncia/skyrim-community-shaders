@@ -194,7 +194,7 @@ namespace PostChain
 			};
 		}
 		constexpr uint32_t kTailWords = 9;
-		constexpr uint32_t kBeamWords = 16;
+		constexpr uint32_t kBeamWords = 12;
 		constexpr uint32_t kResolveWords = 8;
 
 		struct Placed
@@ -215,39 +215,6 @@ namespace PostChain
 			}
 			return block;
 		}
-
-		/**
-		* @brief A buffer whose contents change rarely, such as the ghost paths. A change is a new version, uploaded off the render thread and
-		* adopted at a frame's Begin with every stage that declares the buffer.
-		*/
-		class RevisedBuffer
-		{
-		public:
-			/** @brief Throws when the buffer cannot be made. */
-			RevisedBuffer(const std::string& a_name, uint32_t a_elements, uint32_t a_stride) :
-				elements(a_elements)
-			{
-				auto first = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, a_elements, a_stride, false);
-				first->SetName(a_name);
-				first->Materialize();
-				versions = org::VersionedBuffer::Create(std::move(first));
-			}
-
-			const std::shared_ptr<org::VersionedBuffer>& Versions() const { return versions; }
-
-			/** @brief The payload of the adopted version: what the caller passed with its bytes. Null until one is adopted. */
-			std::shared_ptr<const void> Current() const { return versions->Current()->owner; }
-
-			/** @brief A new version of a_bytes for the next frame revision. Only the newest waiting bytes are uploaded. Any thread. */
-			void Publish(std::vector<std::byte> a_bytes, std::shared_ptr<const void> a_payload)
-			{
-				RenderGraph::Frame::Revision::PublishBuffer(versions, elements, std::move(a_bytes), std::move(a_payload));
-			}
-
-		private:
-			uint32_t elements = 0;
-			std::shared_ptr<org::VersionedBuffer> versions;
-		};
 
 		/** @brief A device-local buffer with a CBV over a_bytes rounded to 256, as SharedConstants makes its blocks. */
 		std::shared_ptr<org::Buffer> MakeConstantBuffer(uint32_t a_bytes, const char* a_name)
@@ -574,7 +541,7 @@ namespace PostChain
 				}
 
 				const bool wave = r.parts.diffraction && configured;
-				const bool drawGhosts = r.parts.ghosts && configured && GhostsReady();
+				const bool drawGhosts = r.parts.ghosts && configured && GhostModel();
 				const bool extract = wave || (r.parts.ghosts && configured);
 				PhysicalLensImaging::DiffractionParameters composite{};
 
@@ -586,7 +553,7 @@ namespace PostChain
 						StageGhostPaths(lens, data);
 					if (drawGhosts) {
 						// A new paths version starts the beams over, as PrepareOptics does.
-						const auto model = paths->Current();
+						const auto model = GhostModel();
 						CopyModel(data, *std::static_pointer_cast<const Parameters>(model));
 						if (model != beamModel) {
 							beamModel = model;
@@ -640,7 +607,7 @@ namespace PostChain
 						}
 					}
 					// Cache only selected paths' plans. A new model or sensor starts the table over.
-					const PlanKey key{ paths->Current(), sensorWidth, sensorHeight };
+					const PlanKey key{ GhostModel(), sensorWidth, sensorHeight };
 					if (!madePlan || madePlan->model != key.model || madePlan->sensorWidth != key.sensorWidth || madePlan->sensorHeight != key.sensorHeight) {
 						a_commit.Open(r.planClearEntry, (kPlanCount + 63) / 64);
 						pendingPlan = key;
@@ -684,18 +651,19 @@ namespace PostChain
 				float sensorWidth = 0, sensorHeight = 0;
 			};
 
-			bool GhostsReady() const { return paths && indices && paths->Current() && indices->Current(); }
+			/** @brief The flare constants the adopted ghost paths were built for. Null until paths are adopted. */
+			std::shared_ptr<const void> GhostModel() const { return paths->Current()->owner; }
 
 			/** @brief Stages the lens model's ghost paths when they changed, with the flare constants they were built for. */
 			void StageGhostPaths(const PhysicalLens& a_lens, const Parameters& a_data)
 			{
-				if (!paths || a_lens.GhostPathsVersion() == stagedPaths)
+				if (a_lens.GhostPathsVersion() == stagedPaths)
 					return;
 				stagedPaths = a_lens.GhostPathsVersion();
 				const auto& source = a_lens.GhostPaths();
 				std::vector<std::byte> bytes(source.size() * sizeof(source[0]));
 				std::memcpy(bytes.data(), source.data(), bytes.size());
-				paths->Publish(std::move(bytes), std::make_shared<const Parameters>(a_data));
+				RenderGraph::Frame::Revision::PublishBuffer(paths, PhysicalLensOptics::MaxPaths, std::move(bytes), std::make_shared<const Parameters>(a_data));
 			}
 
 			/** @brief Copies parts of the effect's own latch on every run, or on runs whose commit opened a_entry. */
@@ -875,7 +843,7 @@ namespace PostChain
 
 				const auto lens = Bind::ConstantBuffer(lensBuffer);
 				const auto lensSources = Bind::Srv(sources);
-				const auto ghostPaths = Bind::SrvBuffer(paths->Versions());
+				const auto ghostPaths = Bind::SrvBuffer(paths);
 				r.ghostEntry = a_builder.Gate();
 				r.jobsEntry = a_builder.Gate();
 				r.planClearEntry = a_builder.Gate();
@@ -906,14 +874,13 @@ namespace PostChain
 
 				// The raster: two bands into the ghost slices, blue and violet packed, then the three area layers.
 				const auto beams = LoadBeamPrograms(a_builder);
-				// beam.hlsl's push block, then its band and area layer from the next 16-byte boundary.
+				// beam.hlsl's push block, then its band and area layer.
 				const auto draw = [&](std::string a_name, const std::shared_ptr<const RasterProgram>& a_program, const GraphResources::Texture2D& a_target,
 									  std::optional<uint32_t> a_slice, uint32_t a_band, uint32_t a_layer, uint32_t a_offset) {
 					a_builder.Draw({ .name = std::move(a_name),
 						.program = a_program,
 						.bindings = { lens, ghostPaths, Bind::Srv(rays), lensSources, Bind::Srv(jobs), Bind::Srv(bundles), Bind::Srv(*atlas), Bind::Sampler(kSampler),
-							Bind::SrvBuffer(indices->Versions()), Bind::Unused(), Bind::Unused(), Bind::Unused(), Bind::Handle(a_band), Bind::Handle(a_layer), Bind::Unused(),
-							Bind::Unused() },
+							Bind::Handle(a_band), Bind::Handle(a_layer), Bind::Unused(), Bind::Unused() },
 						.target = { a_target.Graph() },
 						.slice = a_slice,
 						.load = a_layer && a_band ? rhi::LoadOp::Load : rhi::LoadOp::Clear,
@@ -973,14 +940,11 @@ namespace PostChain
 					"PostProcessing::PhysicalLens::GhostWaveAtlas", persistent);
 				material = std::make_unique<GraphResources::Texture2D>(TextureDesc(PhysicalLensGhostWave::Size, PhysicalLensGhostWave::Size, 1, DXGI_FORMAT_R32G32B32A32_FLOAT),
 					"PostProcessing::PhysicalLens::GhostPupilMaterial", persistent);
-				paths = std::make_unique<RevisedBuffer>("PostProcessing::PhysicalLens::Paths", PhysicalLensOptics::MaxPaths,
-					static_cast<uint32_t>(sizeof(PhysicalLensOptics::GhostPath)));
-				indices = std::make_unique<RevisedBuffer>("PostProcessing::PhysicalLens::BeamIndices", PhysicalLensOptics::BeamDrawVertices, 4u);
-				// The beam's 16-bit index list as 32-bit words, for the vertex stage's pull.
-				const auto list = PhysicalLensOptics::BeamIndices<std::uint32_t>();
-				std::vector<std::byte> bytes(sizeof(list));
-				std::memcpy(bytes.data(), list.data(), bytes.size());
-				indices->Publish(std::move(bytes), std::make_shared<const int>(0));
+				auto firstPaths = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, PhysicalLensOptics::MaxPaths,
+					static_cast<uint32_t>(sizeof(PhysicalLensOptics::GhostPath)), false);
+				firstPaths->SetName("PostProcessing::PhysicalLens::Paths");
+				firstPaths->Materialize();
+				paths = org::VersionedBuffer::Create(std::move(firstPaths));
 			}
 
 			/** @brief A new size is a new set. A build of the old size keeps its own until it is dropped. */
@@ -1041,7 +1005,8 @@ namespace PostChain
 			std::array<std::unique_ptr<GraphResources::Texture2D>, 3> waveTextures;  // 1024, 512 and 1024 squared, 3 bands; 0 and 2 are scratch
 			std::unique_ptr<GraphResources::Texture2D> waveMax, atlas, material;
 			std::shared_ptr<const LensSized> sized;  // the newest size's
-			std::unique_ptr<RevisedBuffer> paths, indices;
+			// A changed model is a new version, uploaded off the render thread and adopted with every stage that declares the buffer.
+			std::shared_ptr<org::VersionedBuffer> paths;
 			std::uint64_t stagedPaths = 0;
 
 			std::shared_ptr<RunReadback> readback;                           // kept across builds; each build has its stamp region

@@ -45,18 +45,6 @@ namespace PhysicalLensOptics
 	inline constexpr unsigned SourceCount = 16, PathsPerSource = 24, Grid = PHYSICAL_LENS_PUPIL_GRID;
 	inline constexpr unsigned Vertices = Grid * Grid;
 	inline constexpr unsigned BeamDrawVertices = 6 + 12 * (Grid - 1) * (Grid - 1);
-	template <class Index = std::uint16_t>
-	inline std::array<Index, BeamDrawVertices> BeamIndices()
-	{
-		static_assert(sizeof(Index) > 2 || 4 + 8 * (Grid - 1) * (Grid - 1) <= 65536);
-		std::array<Index, BeamDrawVertices> indices{ 0, 1, 2, 2, 1, 3 };
-		unsigned at = 6;
-		for (unsigned quad = 0; quad < 2 * (Grid - 1) * (Grid - 1); ++quad) {
-			unsigned first = 4 + quad * 4;
-			for (unsigned corner : { 0u, 1u, 2u, 2u, 1u, 3u }) indices[at++] = Index(first + corner);
-		}
-		return indices;
-	}
 	struct Surface
 	{
 		float radius, thickness, nd, dispersion, semiDiameter;
