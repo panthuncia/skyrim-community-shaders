@@ -69,7 +69,7 @@ namespace SceneRenderer::Direct::detail
 			return;
 		const auto record = [&](const SiteRendering& a_pass, std::span<const FamilyDraw> a_draws) {
 			a_list.BeginPass(a_pass.begin);
-			RecordContext context{ a_list, *slot.set, ViewType::Main, 0, a_run.site, a_depthPass, a_run.bindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, ViewType::Main, a_run.site, a_depthPass, a_run.bindings, &slot.counters };
 			if (BeginList(context))
 				RecordFamilyDraws(context, a_draws);
 			a_list.EndPass();

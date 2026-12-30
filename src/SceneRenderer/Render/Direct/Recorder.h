@@ -149,7 +149,6 @@ namespace SceneRenderer::Direct
 		rhi::CommandList& list;
 		const ViewBatchSet& set;
 		ViewType view = ViewType::Main;
-		std::uint32_t viewIndex = 0;
 		Site site = Site::Depth;
 		bool depthPass = false;  // with view Decal, the decal depth pass
 		const RecordBindings& bindings;

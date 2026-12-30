@@ -93,7 +93,6 @@ namespace SceneRenderer::Direct
 		kLaneFadeTest = 1u << 0,    // the fade distance test (kObjectFadeTest)
 		kLaneHeightTest = 1u << 1,  // the tree height test (kObjectHeightTest)
 		kLaneSunTest = 1u << 2,     // sun-miss bit computed per draw (kObjectSunTest)
-		kLaneMover = 1u << 3,       // its sphere is resampled per frame (the live column)
 		kLaneForward = 1u << 4,
 		kLaneLandscapeLights = 1u << 7,
 		// Terrain Blending's groups. In depth they draw with the rest, in colour by their own range after the decals.
@@ -139,9 +138,7 @@ namespace SceneRenderer::Direct
 		float* fadeDistance = nullptr;
 		// DrawInput::ranges. The cull picks a LOD skin's sequences (kLodSequences). Other lanes draw all of theirs.
 		std::uint32_t* ranges = nullptr;
-		// Snapshot spheres, for static lanes.
-		float *cx = nullptr, *cy = nullptr, *cz = nullptr, *r = nullptr;
-		// Live spheres per frame parity, written for movers by FrameValues' producer.
+		// Spheres per frame parity. A static lane has the snapshot's in both, and FrameValues' producer writes a mover's every frame.
 		struct Spheres
 		{
 			float *cx = nullptr, *cy = nullptr, *cz = nullptr, *r = nullptr;
@@ -199,7 +196,7 @@ namespace SceneRenderer::Direct
 		RenderGraph::BufferRef sequencesRef;
 		std::uint32_t sequenceCount = 0;
 		// Rows in the sequences are offsets from these bases (kDirectFlagRelativeRows), pushed once per list.
-		std::uint64_t pipelineRowsBase = 0, materialRowsBase = 0, shadowRowsBase = 0;
+		std::uint64_t pipelineRowsBase = 0, materialRowsBase = 0;
 		RenderGraph::BufferRef pipelineRowsRef, materialRowsRef, shadowRowsRef;
 		// The first persistentSequences are in persistentArgs, the rest in sequenceArgs. Read through Args.
 		std::shared_ptr<const ArgsChunks> persistentArgs;
@@ -308,7 +305,6 @@ namespace SceneRenderer::Direct
 	struct CulledBatch
 	{
 		const ViewBatch* batch = nullptr;
-		std::uint32_t view = 0;
 		std::uint32_t count = 0;
 		const std::uint16_t* lanes = nullptr;
 		const std::uint32_t* objectWords = nullptr;  // index, local shadow mask, cross-fade copy, sun miss

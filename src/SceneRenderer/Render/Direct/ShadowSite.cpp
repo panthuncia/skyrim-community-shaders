@@ -63,7 +63,7 @@ namespace SceneRenderer::Direct::detail
 
 	void RecordShadowSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteTargets& a_targets)
 	{
-		const auto* state = static_cast<const ShadowState*>(a_run.shadowState.get());
+		const auto* state = static_cast<const ShadowState*>(a_run.state.get());
 		if (!state)
 			return;
 		for (const auto& pass : state->passes) {
@@ -101,7 +101,7 @@ namespace SceneRenderer::Direct
 		state->sunEntry.assign(a_inputs.sunEntry.begin(), a_inputs.sunEntry.end());
 		if (resources.scene)
 			state->strict = FrameStrictGates(*resources.scene, slot->sceneFrame);
-		run.shadowState = state;
+		run.state = state;
 		RecordBindings common{};
 		common.resourceHeap = shape.resourceHeap;
 		common.samplerHeap = shape.samplerHeap;

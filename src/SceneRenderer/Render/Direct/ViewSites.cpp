@@ -195,7 +195,7 @@ namespace SceneRenderer::Direct::detail
 			auto& slot = *a_run.slot;
 			Barrier(a_list, kAttachments);
 			a_list.BeginPass(a_begin);
-			RecordContext context{ a_list, *slot.set, a_view.type, a_face.face, a_run.site, false, a_face.bindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, a_view.type, a_run.site, false, a_face.bindings, &slot.counters };
 			if (BeginList(context))
 				for (const auto& draw : a_view.families)
 					if (drawn(draw) && draw.family < Extensions::kDrawFamilies)
@@ -254,12 +254,12 @@ namespace SceneRenderer::Direct::detail
 				frame.firstPerson = view;
 			run->views.push_back(std::move(view));
 		}
-		a_depth.viewState = std::move(run);
+		a_depth.state = std::move(run);
 	}
 
 	void RecordHostedDepthViews(rhi::CommandList& a_list, SiteRun& a_run, const SiteTargets& a_targets)
 	{
-		const auto* run = static_cast<const HostedRun*>(a_run.viewState.get());
+		const auto* run = static_cast<const HostedRun*>(a_run.state.get());
 		if (!run)
 			return;
 		for (const auto& view : run->views) {
@@ -283,7 +283,7 @@ namespace SceneRenderer::Direct::detail
 			BeginRefractionNormals(a_list, a_targets.colours[Draws::kForwardTargets], a_targets.depth, { .width = shape.width, .height = shape.height }, a_run.clearsRefraction,
 				"DCLF direct first-person refraction normals");
 			TakeSortRows(a_slot, a_run.refraction);
-			RecordContext context{ a_list, *a_slot.set, ViewType::Refraction, 0, Site::FirstPerson, false, a_run.refraction, &a_slot.counters };
+			RecordContext context{ a_list, *a_slot.set, ViewType::Refraction, Site::FirstPerson, false, a_run.refraction, &a_slot.counters };
 			if (BeginList(context))
 				RecordForward(context, a_batches);
 			a_list.EndPass();
@@ -292,7 +292,7 @@ namespace SceneRenderer::Direct::detail
 
 	void RecordFirstPersonSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteTargets& a_targets, SitePart a_part)
 	{
-		auto* run = static_cast<FirstPersonRun*>(a_run.viewState.get());
+		auto* run = static_cast<FirstPersonRun*>(a_run.state.get());
 		if (!run || !run->view || !run->view->valid)
 			return;
 		auto& slot = *a_run.slot;
@@ -314,11 +314,11 @@ namespace SceneRenderer::Direct::detail
 		if (forwardPart) {
 			// Farthest first.
 			TakeSortRows(slot, run->forward);
-			RecordContext context{ a_list, *slot.set, run->view->type, 0, Site::FirstPerson, false, run->forward, &slot.counters };
+			RecordContext context{ a_list, *slot.set, run->view->type, Site::FirstPerson, false, run->forward, &slot.counters };
 			if (BeginList(context))
 				RecordForward(context, batches);
 		} else {
-			RecordContext context{ a_list, *slot.set, run->view->type, 0, Site::FirstPerson, false, run->colour, &slot.counters };
+			RecordContext context{ a_list, *slot.set, run->view->type, Site::FirstPerson, false, run->colour, &slot.counters };
 			context.mainTargets = false;  // kMAIN and the motion vectors only
 			if (BeginList(context))
 				for (const auto* batch : batches)
@@ -390,7 +390,7 @@ namespace SceneRenderer::Direct
 			state->clearsRefraction = !std::exchange(slot->refractionBegun, true);
 		// The depth site's view, for the drawn counts and the late pass's drain.
 		run.views.push_back(face.site);
-		run.viewState = std::move(state);
+		run.state = std::move(state);
 		// A GPU-driven frame's graph draws the buckets, and the run is only the forward part.
 		if (!slot->ownsEpochs)
 			return HandOffRun(run);

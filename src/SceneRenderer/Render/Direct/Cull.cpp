@@ -458,7 +458,6 @@ namespace SceneRenderer::Direct
 	{
 		auto& out = *new (a_arena.Make<CulledBatch>(1)) CulledBatch{};
 		out.batch = &a_batch;
-		out.view = a_view.viewIndex;
 		const std::uint32_t count = a_batch.count;
 		auto* lanes = a_arena.Make<std::uint16_t>(std::max(count, 1u));
 		auto* words = a_arena.Make<std::uint32_t>(std::max(count, 1u));

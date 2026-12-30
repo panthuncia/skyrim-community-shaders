@@ -98,8 +98,8 @@ namespace SceneRenderer::Direct::detail
 		SiteView* water = nullptr;  // the water mask's or surface's list
 		// False once its epoch was not submitted.
 		bool valid = true;
-		// Per-file state for this run.
-		std::shared_ptr<void> shadowState, viewState, familyState;
+		// What the site's file keeps for the run: ShadowState, HostedRun or FirstPersonRun.
+		std::shared_ptr<void> state;
 		// Opens when its late pass would not wait for any view (SitePass::WhenRecordable). Armed by AdoptSiteRun. With marksOnly the run
 		// records only its focus marks.
 		std::shared_ptr<RecordLatch> recordable = std::make_shared<RecordLatch>();
@@ -151,7 +151,7 @@ namespace SceneRenderer::Direct::detail
 		bool refractionBegun = false;
 		// The water mask's and surface's runs, opened by the colour commit.
 		std::array<SiteRun*, 2> waterRuns{};
-		std::shared_ptr<void> shadowState, viewState, familyState;
+		std::shared_ptr<void> viewState, familyState;
 		// Pool work still running for this slot's frame. The slot is released only once none is left, and a continuation that starts after
 		// the slot moved on does nothing.
 		std::atomic<std::uint32_t> outstanding{ 0 };

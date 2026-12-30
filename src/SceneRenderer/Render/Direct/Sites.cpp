@@ -421,7 +421,7 @@ namespace SceneRenderer::Direct::detail
 		std::vector<const CulledBatch*> batches;
 		batches.reserve(a_view.list->size());
 		a_list.BeginPass(a_begin);
-		RecordContext context{ a_list, *slot.set, a_view.type, a_view.view.viewIndex, a_run.site, a_view.depthPass, a_bindings, &slot.counters };
+		RecordContext context{ a_list, *slot.set, a_view.type, a_run.site, a_view.depthPass, a_bindings, &slot.counters };
 		context.markRef = a_view.focusMark;
 		if (DrawsIndirect(a_run, a_view))
 			context.indirect = &slot.indirect;
@@ -478,7 +478,7 @@ namespace SceneRenderer::Direct::detail
 			decals = AwaitAll(a_run, *a_run.decal);
 		if (!decals.empty() && Extensions::MainRanges().anyDepthPrepass) {
 			a_list.BeginPass(SiteRendering("DCLF direct decal depth", {}, a_targets.depth, MainArea(a_run)).begin);
-			RecordContext context{ a_list, *slot.set, ViewType::Decal, 0, Site::Colour, true, a_run.bindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, ViewType::Decal, Site::Colour, true, a_run.bindings, &slot.counters };
 			if (BeginList(context))
 				for (const auto& range : ranges)
 					if (range.depthPrepass && range.slot < Draws::kDecalGroups)
@@ -493,8 +493,8 @@ namespace SceneRenderer::Direct::detail
 		if (ranges.empty() || (decals.empty() && main.empty()))
 			return;
 		a_list.BeginPass(SiteRendering("DCLF direct second pass", a_targets.colours, a_targets.depth, MainArea(a_run)).begin);
-		RecordContext decal{ a_list, *slot.set, ViewType::Decal, 0, Site::Colour, false, a_run.bindings, &slot.counters };
-		RecordContext terrain{ a_list, *slot.set, ViewType::Main, 0, Site::Colour, false, a_run.bindings, &slot.counters };
+		RecordContext decal{ a_list, *slot.set, ViewType::Decal, Site::Colour, false, a_run.bindings, &slot.counters };
+		RecordContext terrain{ a_list, *slot.set, ViewType::Main, Site::Colour, false, a_run.bindings, &slot.counters };
 		if (a_run.main && DrawsIndirect(a_run, *a_run.main))
 			terrain.indirect = &slot.indirect;
 		for (const auto& range : ranges) {
@@ -526,7 +526,7 @@ namespace SceneRenderer::Direct::detail
 		if (a_run.forward) {
 			AwaitStaged(*a_run.forward);
 			a_list.BeginPass(SiteRendering("DCLF direct forward", colours.first(Draws::kForwardTargets), a_targets.depth, MainArea(a_run)).begin);
-			RecordContext context{ a_list, *slot.set, ViewType::Forward, 0, Site::Forward, false, a_run.bindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, ViewType::Forward, Site::Forward, false, a_run.bindings, &slot.counters };
 			if (BeginList(context))
 				RecordStagedForward(context, a_run.forward->stagedDraws);
 			a_list.EndPass();
@@ -534,7 +534,7 @@ namespace SceneRenderer::Direct::detail
 		if (const auto& normals = colours[Draws::kForwardTargets]; a_run.refractionView && a_run.refraction && normals.resource.valid()) {
 			AwaitStaged(*a_run.refractionView);
 			BeginRefractionNormals(a_list, normals, a_targets.depth, MainArea(a_run), true, "DCLF direct refraction normals");
-			RecordContext context{ a_list, *slot.set, ViewType::Refraction, 0, Site::Forward, false, a_run.refractionBindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, ViewType::Refraction, Site::Forward, false, a_run.refractionBindings, &slot.counters };
 			if (BeginList(context))
 				RecordStagedForward(context, a_run.refractionView->stagedDraws);
 			a_list.EndPass();
@@ -628,7 +628,7 @@ namespace SceneRenderer::Direct::detail
 		 */
 		struct ReleasedFrame
 		{
-			std::shared_ptr<void> familyState, viewState, shadowState;
+			std::shared_ptr<void> familyState, viewState;
 			std::function<void()> colourDispatch;
 			std::unique_ptr<std::atomic<const CulledBatch*>[]> mainDepth;
 			std::shared_ptr<const ViewBatchSet> set;
@@ -696,7 +696,6 @@ namespace SceneRenderer::Direct::detail
 		released->set = std::move(a_slot.set);
 		released->mainDepth = std::move(a_slot.mainDepth);
 		released->colourDispatch = std::exchange(a_slot.colourDispatch, nullptr);
-		released->shadowState = std::move(a_slot.shadowState);
 		released->viewState = std::move(a_slot.viewState);
 		released->familyState = std::move(a_slot.familyState);
 		ReleaseLater(std::move(released));
@@ -1299,7 +1298,7 @@ namespace SceneRenderer::Direct
 		if (std::ranges::any_of(batches, [](const CulledBatch* a_batch) { return a_batch->count != 0; })) {
 			const bool mask = a_run->site == Site::WaterMask;
 			RecordRangePass(a_list, SiteRendering(mask ? "DCLF direct water mask" : "DCLF direct water surface", a_colours, a_depth, MainArea(*a_run)), [&] {
-				RecordContext context{ a_list, *slot.set, ViewType::Water, 0, a_run->site, mask, a_run->bindings, &slot.counters };
+				RecordContext context{ a_list, *slot.set, ViewType::Water, a_run->site, mask, a_run->bindings, &slot.counters };
 				if (BeginList(context))
 					for (const auto* batch : batches)
 						if (batch->count)
