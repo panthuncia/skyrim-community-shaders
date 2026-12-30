@@ -23,12 +23,8 @@ namespace RenderGraph::Engine::Tripwire
 		/** @brief What every handle answers GetDevice with, without a reference: the first device paired with a context. */
 		extern std::atomic<ID3D11Device*> pairedDevice;
 
-		extern std::atomic<ContextObserver> contextObserver;
-
 		extern std::atomic<const NativeServices*> nativeServices;
 		inline const NativeServices& Services() { return *nativeServices.load(std::memory_order_acquire); }
-
-		extern std::atomic<const MapHooks*> mapHooks;
 	}
 
 	/** @brief Immutable; Retarget swaps in a new one and retires the old. */
@@ -60,12 +56,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 
 		/** @brief A context call that reaches nothing. */
-		void Trip(std::uint16_t a_slot, const char* a_method, void* a_caller) const
-		{
-			if (const auto observer = Detail::contextObserver.load(std::memory_order_relaxed))
-				observer(a_slot, a_caller);
-			Record(a_slot, a_method, a_caller, false, {});
-		}
+		void Trip(std::uint16_t a_slot, const char* a_method, void* a_caller) const;
 
 		/** @brief Counts a call at a_caller and logs the first one. */
 		void Record(std::uint16_t a_slot, const char* a_method, void* a_caller, bool a_forwarded, std::string_view a_detail) const;

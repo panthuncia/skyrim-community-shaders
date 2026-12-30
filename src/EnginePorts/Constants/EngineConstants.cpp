@@ -2,7 +2,6 @@
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "RenderGraph/Fatal.h"
 
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Frame/TapErrors.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameStaging.h"
@@ -228,13 +227,14 @@ namespace RenderGraph::Engine::Constants
 			std::vector<Pool> pools;  // sorted by key, fixed once built
 		};
 
-		bool MapEnginePool(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT, D3D11_MAPPED_SUBRESOURCE* a_out)
-		{
-			return EnginePools::Get().Map(a_resource, a_subresource, a_type, a_out);
-		}
-
-		bool UnmapEnginePool(ID3D11Resource* a_resource, UINT a_subresource) { return EnginePools::Get().Unmap(a_resource, a_subresource); }
 	}
+
+	bool MapPool(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, D3D11_MAPPED_SUBRESOURCE* a_out)
+	{
+		return EnginePools::Get().Map(a_resource, a_subresource, a_type, a_out);
+	}
+
+	bool UnmapPool(ID3D11Resource* a_resource, UINT a_subresource) { return EnginePools::Get().Unmap(a_resource, a_subresource); }
 
 	bool Active() { return RenderGraphRuntime::Get().IsActive(); }
 
@@ -251,8 +251,6 @@ namespace RenderGraph::Engine::Constants
 		std::memset(data + a_bytes.size(), 0, size - a_bytes.size());
 		return { region, region->srvIndex, static_cast<std::uint32_t>(region->offset) + offset, size, region->ConstantView(offset) };
 	}
-
-	void InstallGameHooks() { Tripwire::SetMapHooks({ .map = &MapEnginePool, .unmap = &UnmapEnginePool }); }
 
 	void EndFrame()
 	{

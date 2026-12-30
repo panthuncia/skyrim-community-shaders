@@ -5,7 +5,6 @@
 #include "EnginePorts/Bink/Bink.h"
 #include "EnginePorts/Bink/BinkGraph.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
-#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/DrawCensus/DrawCensus.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/PostChain.h"
@@ -32,7 +31,6 @@ namespace RenderGraph::Engine
 		DrawCensus::Install();
 		Textures::InstallHooks();
 		Buffers::InstallGameHooks();
-		Constants::InstallGameHooks();
 		Bink::InstallHooks();
 		// The frame driver detours Renderer::Begin. After the Bink hooks, which mark their own ticks.
 		Frame::Driver::Install();

@@ -421,18 +421,6 @@ namespace RenderGraph::Engine::DrawCensus
 #endif
 		}
 
-		void Observe(std::uint16_t a_slot, void* a_caller)
-		{
-			const auto& config = GetConfig();
-			const SlotClass type = a_slot < kSlots ? config.slots[a_slot] : SlotClass::Other;
-			if (type == SlotClass::Other)
-				return;
-			if ((type == SlotClass::Dispatch && t_dispatchScope > 0) || InDrawFunction(a_caller))
-				NoteDropped(a_slot, a_caller);
-			else
-				NoteOutside(a_slot, a_caller);
-		}
-
 		/** @brief Renderer::DispatchCSShader, so a dropped dispatch names its engine site. */
 		struct DispatchCSShader
 		{
@@ -491,11 +479,22 @@ namespace RenderGraph::Engine::DrawCensus
 		stl::detour_thunk<SubmitAccumulator>(REL::RelocationID(99789, 106436));
 		if (!SubmitAccumulator::func.address())
 			logger::error("[ORG] scene views: the SubmitAccumulator detour did not attach; engine scene views are not counted");
-		Tripwire::SetContextObserver(&Observe);
 		MainTick::Add("Engine draw census", [] { Tick(); });
 		logger::info("[ORG] engine draws: the engine's context keeps binds and drops draws, reports every {} frames", kReportFrames);
 		logger::info("[ORG] engine draws: a dropped engine draw is {}, and a game draw outside the draw functions is {} (CS_ORG_ENGINE_DRAW_TAP=1, CS_ORG_ENGINE_CENSUS_TAP=0)",
 			EngineDrawTap() ? "an EngineDraw tap error" : "logged (of grass or tree LOD groups: an EngineDraw tap error)", EngineCensusTap() ? "an EngineDraw tap error" : "logged");
+	}
+
+	void NoteCall(std::uint16_t a_slot, void* a_caller)
+	{
+		const auto& config = GetConfig();
+		const SlotClass type = a_slot < kSlots ? config.slots[a_slot] : SlotClass::Other;
+		if (type == SlotClass::Other)
+			return;
+		if ((type == SlotClass::Dispatch && t_dispatchScope > 0) || InDrawFunction(a_caller))
+			NoteDropped(a_slot, a_caller);
+		else
+			NoteOutside(a_slot, a_caller);
 	}
 
 	void SetForeignSubmit(bool (*a_take)(const void* a_caller, void* a_camera, void* a_accumulator))

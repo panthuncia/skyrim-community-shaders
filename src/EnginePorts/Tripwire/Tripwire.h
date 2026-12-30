@@ -293,22 +293,4 @@ namespace RenderGraph::Engine::Tripwire
 
 	/** @brief Installs the native services once, before the device, context and swap chain handles are made. */
 	void SetNativeServices(const NativeServices& a_services);
-
-	/** @brief Told of every context call that reaches nothing. It must be cheap and must not call the context. Any thread. */
-	using ContextObserver = void (*)(std::uint16_t a_slot, void* a_caller);
-
-	/** @brief The single observer (DrawCensus.h). Null removes it. */
-	void SetContextObserver(ContextObserver a_observer);
-
-	/**
-	 * @brief Lets EngineConstants answer a Map or Unmap of the engine's pool constant buffers from CS memory. a_resource is the handle the engine
-	 * passed. Must not call the context.
-	 */
-	struct MapHooks
-	{
-		bool (*map)(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out) = nullptr;
-		bool (*unmap)(ID3D11Resource* a_resource, UINT a_subresource) = nullptr;
-	};
-
-	void SetMapHooks(const MapHooks& a_hooks);
 }

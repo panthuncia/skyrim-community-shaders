@@ -1,5 +1,6 @@
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "EnginePorts/Buffers/PluginGeometry.h"
+#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "EnginePorts/Tripwire/TripwireInternal.h"
@@ -130,7 +131,7 @@ namespace RenderGraph::Engine::Tripwire
 			Detail::Zero(a_out);
 			return E_INVALIDARG;
 		}
-		if (const auto* hooks = Detail::mapHooks.load(std::memory_order_acquire); hooks && hooks->map && a_out && hooks->map(a_resource, a_subresource, a_type, a_flags, a_out))
+		if (a_out && Constants::MapPool(a_resource, a_subresource, a_type, a_out))
 			return S_OK;
 		return Detail::Services().map(a_resource, a_subresource, a_type, a_flags, a_out);
 	}
@@ -146,7 +147,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_FOREIGN_IMMEDIATE(return, Unmap(a_resource, a_subresource), a_resource);
 		if (DropsUnbacked("Unmap", false, { a_resource }))
 			return;
-		if (const auto* hooks = Detail::mapHooks.load(std::memory_order_acquire); hooks && hooks->unmap && hooks->unmap(a_resource, a_subresource))
+		if (Constants::UnmapPool(a_resource, a_subresource))
 			return;
 		Detail::Services().unmap(a_resource, a_subresource);
 	}

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <d3d11.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -31,7 +33,11 @@ namespace RenderGraph::Engine::Constants
 	/** @brief Copies a_bytes into this frame's ring, padded to whole rows (at most 64 KiB). Empty when inactive. Render owner. */
 	Location Upload(std::span<const std::byte> a_bytes);
 
-	void InstallGameHooks();
+	/** @brief The engine's Map of one of its pool buffers. False for any other resource. The thread that drives the engine's context. */
+	bool MapPool(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, D3D11_MAPPED_SUBRESOURCE* a_out);
+
+	/** @brief False when MapPool did not answer the map. */
+	bool UnmapPool(ID3D11Resource* a_resource, UINT a_subresource);
 
 	/** @brief After Present, on the presenting thread. */
 	void EndFrame();

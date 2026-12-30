@@ -1,3 +1,4 @@
+#include "EnginePorts/DrawCensus/DrawCensus.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "EnginePorts/Tripwire/TripwireInternal.h"
@@ -557,18 +558,7 @@ namespace RenderGraph::Engine::Tripwire
 	namespace Detail
 	{
 		std::atomic<ID3D11Device*> pairedDevice{ nullptr };
-		std::atomic<ContextObserver> contextObserver{ nullptr };
 		std::atomic<const NativeServices*> nativeServices{ nullptr };
-		std::atomic<const MapHooks*> mapHooks{ nullptr };
-	}
-
-	void SetContextObserver(ContextObserver a_observer) { Detail::contextObserver.store(a_observer, std::memory_order_release); }
-
-	void SetMapHooks(const MapHooks& a_hooks)
-	{
-		// The context reads it without a lock.
-		static const MapHooks hooks = a_hooks;
-		Detail::mapHooks.store(&hooks, std::memory_order_release);
 	}
 
 	void SetNativeServices(const NativeServices& a_services)
@@ -719,6 +709,12 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		std::unique_lock guard(nameLock);
 		name = std::move(a_name);
+	}
+
+	void HandleCore::Trip(std::uint16_t a_slot, const char* a_method, void* a_caller) const
+	{
+		DrawCensus::NoteCall(a_slot, a_caller);
+		Record(a_slot, a_method, a_caller, false, {});
 	}
 
 	void HandleCore::Record(std::uint16_t a_slot, const char* a_method, void* a_caller, bool a_forwarded, std::string_view a_detail) const
