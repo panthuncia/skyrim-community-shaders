@@ -938,6 +938,14 @@ namespace SceneRenderer
 		const auto family = Extensions::FamilyOfShader(static_cast<std::uint8_t>(type));
 		if (!lighting && !utility && (family == Api::ProgramFamily::Count || !Extensions::FamilyRules(ProgramFamilySlotOf(family).keyBit).deferredRanges))
 			return;
+		{
+			// The engine lists a descriptor many times, and most pixel descriptors are the same with and without the deferred pass.
+			static std::mutex mutex;
+			static ankerl::unordered_dense::set<std::uint64_t> queued;
+			std::scoped_lock lock(mutex);
+			if (!queued.insert(std::uint64_t(static_cast<std::uint32_t>(type)) << 33 | std::uint64_t(a_pixel) << 32 | a_descriptor).second)
+				return;
+		}
 		StartupStages::Queue([this, shader = &a_shader, lighting, utility, a_pixel, a_descriptor] {
 			DCLF_ZONE("CS.DCLF.Shaders.StartupStages");
 			// A pulled pixel stage, and a family's pulled vertex stage, take their key's runtime descriptors as literals, which are not known here.

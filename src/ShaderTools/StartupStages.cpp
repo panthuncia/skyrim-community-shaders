@@ -108,6 +108,8 @@ namespace StartupStages
 				asking.store(false);
 				if (!taken)
 					return;
+				// From here the stages it started count in its place.
+				total.fetch_sub(1, std::memory_order_relaxed);
 				Remove();
 			}
 		}

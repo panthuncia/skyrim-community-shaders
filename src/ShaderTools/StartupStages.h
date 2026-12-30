@@ -10,7 +10,7 @@
  */
 namespace StartupStages
 {
-	/** @brief Any thread. a_ask requests stages, and calls Begin for each one it starts. It counts as unfinished until it ran. */
+	/** @brief Any thread. a_ask requests stages, and calls Begin for each one it starts. It counts as one stage until it ran. */
 	void Queue(std::function<void()> a_ask);
 
 	/** @brief Any thread. A stage's compile starts, or ended. */
@@ -26,7 +26,7 @@ namespace StartupStages
 
 	struct Progress
 	{
-		std::uint64_t done = 0, total = 0;  // asks and stages, since the game started
+		std::uint64_t done = 0, total = 0;  // stages since the game started, and the asks that did not run yet
 		bool busy = false;
 		double milliseconds = 0;  // how long the last batch took, or takes so far
 	};
