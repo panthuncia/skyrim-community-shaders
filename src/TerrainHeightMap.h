@@ -1,8 +1,15 @@
 #pragma once
 
 #include "Buffer.h"
+#include "Utils/FileLane.h"
 
 #include <filesystem>
+#include <memory>
+
+namespace DirectX
+{
+	class ScratchImage;
+}
 
 /**
  * @brief Shared terrain heightmap for the current land worldspace, the one Terrain Shadows captured into the adopted snapshot.
@@ -28,13 +35,10 @@ public:
 
 	/**
 	 * @brief Loads the current land worldspace's DDS if it differs from the cached map. The file is read off the
-	 * render thread, and the first call after the read takes it. Callers use GetLoadGeneration() to detect reloads. A failed load is retried once
-	 * per entry into its worldspace.
+	 * render thread, and the first call after the read takes it and hands it to TerrainShadowsPasses. A failed load is retried once per
+	 * entry into its worldspace.
 	 */
 	void LoadForCurrentWorldspace();
-
-	/** @brief Cache version, incremented after each successful load. */
-	uint32_t GetLoadGeneration() const { return loadGeneration; }
 
 	/** @brief True when the cached map matches the current land worldspace. */
 	bool IsReady() const;
@@ -64,8 +68,7 @@ private:
 	void ParseHeightmapPath(std::filesystem::path p, bool xlodgen_style);
 
 	bool discovered = false;
-	bool reading = false;  // A file's read is posted, and its result not taken yet.
-	uint32_t loadGeneration = 0;
+	Util::FileRead<std::shared_ptr<const DirectX::ScratchImage>> read;  // lastWorldspace's file, null when it could not be read
 	std::string lastWorldspace;  // Land worldspace at the previous load call; empty in interiors.
 	std::unordered_map<std::string, Metadata> heightmaps;
 	Metadata* cachedHeightmap = nullptr;

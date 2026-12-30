@@ -37,10 +37,8 @@ public:
 		CS::Setting<bool> EnableTerrainShadow = true;
 	} settings;
 
-	bool needRefresh = false;  // a new heightmap's shadows were not asked for yet
 	uint shadowUpdateIdx = 0;
-	std::uint32_t handledTimeJumpRefreshGeneration = 0;
-	std::uint32_t handledHeightMapGeneration = 0;
+	std::uint32_t timeJumpsSeen = 0;  // Block::timeJumps when a refresh was last asked for
 
 	struct ShadowUpdateCB
 	{
@@ -108,9 +106,8 @@ public:
 	/**
 	 * @brief Queues the shadow update's stripes for the current sun direction.
 	 * @param a_refreshImmediately Whether to update the full map without temporal blending.
-	 * @return True when the stripes were queued.
 	 */
-	bool UpdateShadow(bool a_refreshImmediately);
+	void UpdateShadow(bool a_refreshImmediately);
 
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;

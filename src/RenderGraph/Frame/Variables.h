@@ -78,14 +78,6 @@ namespace RenderGraph::Frame::Vars
 		friend bool operator==(const UpscalerOptions&, const UpscalerOptions&) = default;
 	};
 
-	/** @brief Terrain Shadows' heightmap. A new one has a new id even at the same size. */
-	struct HeightMapIdentity
-	{
-		std::uint64_t id = 0;  // 0 for none
-		Extent2D size{};
-		friend bool operator==(const HeightMapIdentity&, const HeightMapIdentity&) = default;
-	};
-
 	/** @brief The loops the engine's ImageSpace effects run, and the water's textures. ImageSpace.cpp (RaiseShape) writes it at events. */
 	struct ImageSpaceShape
 	{
@@ -138,7 +130,6 @@ namespace RenderGraph::Frame::Vars
 		Detail::Row<ShadowMapShape>{ "EngineShadowMap" },
 		Detail::Row<ShadowMapShape>{ "ShadowCascades" },
 		Detail::Row<CubemapShape>{ "ReflectionCubemap" },
-		Detail::Row<HeightMapIdentity>{ "HeightMap" },
 		Detail::Row<SurfaceFormat>{ "PresenterFormat" },
 		Detail::Row<ImageSpaceShape>{ "EngineImageSpace" },
 		Detail::Row<FrameGen::PresentationConfig>{ "PresentationConfig" },
@@ -200,7 +191,6 @@ namespace RenderGraph::Frame::Vars
 	/** @brief kSHADOWMAPS_ESRAM, which Volumetric Shadows reads. */
 	constexpr Var<ShadowMapShape> ShadowCascades() { return Detail::TableVar<ShadowMapShape>("ShadowCascades"); }
 	constexpr Var<CubemapShape> ReflectionCubemap() { return Detail::TableVar<CubemapShape>("ReflectionCubemap"); }
-	constexpr Var<HeightMapIdentity> HeightMap() { return Detail::TableVar<HeightMapIdentity>("HeightMap"); }
 	/** @brief The presenter's committed format. Frame generation's hudless colour takes it in SDR. */
 	constexpr Var<SurfaceFormat> PresenterFormat() { return Detail::TableVar<SurfaceFormat>("PresenterFormat"); }
 	/** @brief Named ...Var, since the struct has the plain name. Upscaling writes it from its settings. */
@@ -367,11 +357,6 @@ namespace RenderGraph::Frame::Vars
 		return std::format("{} quality {} output {}{}", Describe(a_value.method), a_value.qualityMode, Describe(a_value.output), a_value.hdr ? " HDR" : "");
 	}
 
-	inline std::string Describe(const HeightMapIdentity& a_value)
-	{
-		return a_value.id ? std::format("#{} {}", a_value.id, Describe(a_value.size)) : "none";
-	}
-
 	inline std::string Describe(const ImageSpaceShape& a_value)
 	{
 		return std::format("luminance {} displacement {} flow copies {} flow map {:#x} effects {} states {}{}{}{}", a_value.luminanceLevels,
@@ -391,7 +376,7 @@ namespace RenderGraph::Frame::Vars
 	template <class T>
 	concept Described = std::is_same_v<T, Extent2D> || std::is_same_v<T, Extent3D> || std::is_same_v<T, CubemapShape> || std::is_same_v<T, SurfaceFormat> ||
 	                    std::is_same_v<T, Upscaler> || std::is_same_v<T, ShadowMapShape> || std::is_same_v<T, UpscalerOptions> ||
-	                    std::is_same_v<T, HeightMapIdentity> || std::is_same_v<T, ImageSpaceShape> || std::is_same_v<T, ::RenderGraph::Engine::Targets::ShapeTable>;
+	                    std::is_same_v<T, ImageSpaceShape> || std::is_same_v<T, ::RenderGraph::Engine::Targets::ShapeTable>;
 }
 
 template <RenderGraph::Frame::Vars::Described T>
