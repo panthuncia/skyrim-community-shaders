@@ -3,7 +3,6 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/SceneSet.h"
-#include "SceneRenderer/Settings/Toggles.h"
 
 // The DCLF set and the claims: the waiting slots, the commit's queue and decision, and the claims pool.
 
@@ -11,7 +10,6 @@ namespace SceneRenderer::Scene
 {
 	struct CoordinatorSet
 	{
-		LogCursor setCommitCursor;
 		// Bound slots waiting for readiness, read again when a source moved.
 		std::vector<std::uint32_t> setWaiting;
 		std::vector<std::uint8_t> setWaitingMark;
@@ -21,22 +19,12 @@ namespace SceneRenderer::Scene
 		std::array<std::uint32_t, 3> setLackingCount{};  // per occlusion map, then the reflection
 		std::vector<std::uint8_t> setPartialMark;        // per slot: out of the set with some phases ready
 		std::uint32_t setPartialCount = 0;
-		// The last commit's decision, for the next ApplySet.
-		std::vector<std::uint8_t> setPhasesNext, setLackingNext;
-		std::vector<std::pair<std::uint32_t, const RE::BSGeometry*>> setApply;
-		std::vector<const RE::BSGeometry*> setGeometryNext;
-		std::vector<std::uint32_t> setApplyMark;  // per slot: its index in setApply + 1, or 0
-		std::uint32_t setCommitFrame = 0;
-		std::uint32_t setCommitToggles = 0;  // of the last commit
-		ToggleSet setCommitToggleSet{};
-		std::vector<std::uint8_t> setPhasesApplied;
-		std::vector<const RE::BSGeometry*> setGeometryApplied;
 		LogCursor claimCheckCursor;
 		std::uint32_t claimCheckLookups = 0;  // development builds: Lookups::generation at the last check
 		// Claims whose tables do not draw them. A defect.
 		std::uint64_t undrawnClaims = 0;
 		std::string undrawnFirst;
-		std::vector<const RE::BSGeometry*> setGeometry;  // per slot: the geometry a base is published under
+		std::vector<const RE::BSGeometry*> setGeometry;  // per slot: the geometry its claim is published under. A layer has none
 		ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint32_t> setMemberSlot;
 		LogCursor setCursor;
 		static constexpr std::uint32_t kWaitSources = 4;

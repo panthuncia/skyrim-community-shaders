@@ -232,7 +232,7 @@ namespace SceneRenderer::LoadHold
 		/** @brief Whether a_publication's pass saw the load. Until then its waits say nothing, since the load's objects are not in its tables. */
 		bool Fresh(const ScenePublication* a_publication)
 		{
-			return a_publication && a_publication->built && a_publication->passFrame >= hold.firstFrame + kJoinFrames;
+			return a_publication && a_publication->built && a_publication->commitFrame >= hold.firstFrame + kJoinFrames;
 		}
 
 		/** @brief Once a frame. Whether the claims are other ones than in the frame before. */

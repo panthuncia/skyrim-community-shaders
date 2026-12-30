@@ -25,9 +25,6 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const RetirementNode> publishedRetirement;
 		using PublicationDeltas = SceneRenderer::PublicationDeltas;
 		std::uint64_t publicationSequence = 0;
-		std::uint32_t publicationCommitFrame = 0;  // of the commit the next publication applies
-		std::uint32_t publicationCommitToggles = 0;
-		ToggleSet publicationCommitToggleSet{};
 		std::shared_ptr<const SetSnapshot> publicationClaims;
 		std::vector<const RE::BSGeometry*> publicationJoined;
 	};

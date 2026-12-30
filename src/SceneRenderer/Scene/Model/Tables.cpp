@@ -172,7 +172,7 @@ namespace SceneRenderer
 		const auto before = ColumnsOf(a_slot);
 		FreeExtras(a_slot);
 		FreeBones(a_slot);
-		// The set is applied once a frame, so a slot freed after it must leave every phase now. The shadow builds read setPhases.
+		// A free slot draws in no phase, also before the next commit.
 		if (a_slot < setPhases.size() && setPhases[a_slot]) {
 			setPhases[a_slot] = 0;
 			NotePublished(a_slot);

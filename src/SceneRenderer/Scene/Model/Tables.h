@@ -248,7 +248,7 @@ namespace SceneRenderer
 		// Api::FeatureObjectBit, written by the Lighting join, since the object flags' bits are all taken.
 		std::vector<std::uint32_t> featureBits;  // parallel to objects
 		std::vector<std::uint8_t> residentSlot;  // parallel to objects
-		// Written only by CommitSet, and every build selects by it. kObjectMember is the main phase's copy for the GPU.
+		// Written only by Coordinator::WriteSetPhases, and every build selects by it. kObjectMember is the main phase's copy for the GPU.
 		std::vector<std::uint8_t> setPhases;  // parallel to objects
 		// One entry per write that changes a slot's columns. A consumer behind the trim, or on a new tables generation, rereads everything.
 		struct Change

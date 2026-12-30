@@ -288,9 +288,9 @@ namespace SceneRenderer::Scene
 				if (p.lookupsMoved[w])
 					lookupsWords += fmt::format("{}{} {}", lookupsWords.empty() ? "" : ", ", kLookupsNames[w], p.lookupsMoved[w]);
 			logger::info(
-				"[DCLF] publication causes (the passes that needed one, each cause counted): {} forced or first, {} set applications, {} set snapshot "
+				"[DCLF] publication causes (the passes that needed one, each cause counted): {} forced or first, {} set snapshot "
 				"or node sets, {} deltas ({}), {} publish key moved ({}; lookups: {})",
-				p.neededBy[0], p.neededBy[1], p.neededBy[2], p.neededBy[3], deltas.empty() ? "none" : deltas, p.neededBy[4],
+				p.neededBy[0], p.neededBy[1], p.neededBy[2], deltas.empty() ? "none" : deltas, p.neededBy[3],
 				moved.empty() ? "none" : moved, lookupsWords.empty() ? "none" : lookupsWords);
 			const double columns = static_cast<double>(p.replayColumns + p.replaySkipped);
 			logger::info(
@@ -348,7 +348,7 @@ namespace SceneRenderer::Scene
 			.pipelines = tables.pipelines.size(),
 			.materials = tables.materials.size(),
 			.entryCandidates = entryCandidatesGeneration,
-			.commitToggles = setCommitToggles,
+			.commitToggles = sceneInputs.togglesGeneration,
 			.streamRows = tables.streamStamp,
 			.lookups = lookups.ChangeKey(),
 			.catalog = lookupsCatalog.get(),
@@ -358,7 +358,7 @@ namespace SceneRenderer::Scene
 	bool Coordinator::PublicationNeeded()
 	{
 		const PublishKey key = CurrentPublishKey();
-		const std::array<bool, 5> causes{ !publishedKey || publishForced, !setApply.empty(), setSnapshotDirty, DeltasPending(),
+		const std::array<bool, 4> causes{ !publishedKey || publishForced, setSnapshotDirty, DeltasPending(),
 			!(key == publishedKey) };
 		bool needed = false;
 		for (std::size_t c = 0; c < causes.size(); ++c)
@@ -370,7 +370,7 @@ namespace SceneRenderer::Scene
 			++pumpStats.unchanged;
 			return false;
 		}
-		if (causes[3]) {
+		if (causes[2]) {
 			const std::array<bool, 10> deltas{ !publicationJoined.empty(), static_cast<bool>(placementPlanReady), !placementPlansHeld.empty(),
 				!shadingNamed.empty(), !componentSeedRequests.empty(), !switchesApplied.empty(), switchResync, !retiredImports.empty(),
 				tables.ClassMemberChangesPending(), !componentDeltaRequests.empty() };

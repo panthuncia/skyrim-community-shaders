@@ -728,16 +728,10 @@ namespace SceneRenderer::Scene
 	void Coordinator::LeaveMainForRebind(std::uint32_t a_slot)
 	{
 		// A join never patches a member, so a rebinding record first leaves the main phases. The commit later readmits it if ready.
-		if (a_slot < setPhasesNext.size() && (setPhasesNext[a_slot] & kSetMain))
+		if (PhasesIn(tables, a_slot) & kSetMain)
 			++setStats.rebinding;
 		// Every view's member draws with its main bindings, so it leaves those too.
-		const auto phases = static_cast<std::uint8_t>(kSetMain | Extensions::Views().phases);
-		LeaveSet(a_slot, phases);
-		if (PhasesIn(tables, a_slot) & phases) {
-			tables.setPhases[a_slot] = 0;
-			tables.objects[a_slot].flags &= ~kObjectMember;
-			tables.NoteChange(a_slot, kChangeBindings);
-		}
+		LeaveSet(a_slot, static_cast<std::uint8_t>(kSetMain | Extensions::Views().phases));
 	}
 
 	bool Coordinator::RefractionGroupWaits(std::uint32_t a_slot, const void* a_group, std::uint32_t a_pipeline) const
@@ -788,7 +782,7 @@ namespace SceneRenderer::Scene
 
 	bool Coordinator::RebindKeepsDrawing(std::uint32_t a_slot) const
 	{
-		if (a_slot >= tables.objects.size() || a_slot >= setPhasesNext.size() || !(setPhasesNext[a_slot] & kSetMain) || !IsResidentSlot(a_slot))
+		if (a_slot >= tables.objects.size() || !(PhasesIn(tables, a_slot) & kSetMain) || !IsResidentSlot(a_slot))
 			return false;
 		return !tables.IsLayer(a_slot) && (a_slot >= tables.layerOf.size() || tables.layerOf[a_slot] == kNoObjectSlot);
 	}

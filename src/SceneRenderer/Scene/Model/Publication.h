@@ -92,11 +92,9 @@ namespace SceneRenderer
 	struct ScenePublication
 	{
 		std::uint64_t sequence = 0;
-		std::uint32_t commitFrame = 0;  // of the commit it applies, for stats
-		// Of its pass's frame inputs, set even when the pass committed nothing. A load's hold reads it.
-		std::uint32_t passFrame = 0;
+		std::uint32_t commitFrame = 0;  // of its pass's frame inputs
 		bool mapHidesWorld = false;
-		std::uint32_t togglesGeneration = 0;  // of the commit
+		std::uint32_t togglesGeneration = 0;
 		ToggleSet toggles{};
 		std::uint32_t tablesGeneration = 0;
 		HeldTables<"scene publication (tables)"> tables;

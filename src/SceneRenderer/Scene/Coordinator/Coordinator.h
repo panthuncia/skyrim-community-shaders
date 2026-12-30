@@ -324,7 +324,6 @@ namespace SceneRenderer
 		/** @brief Decides the DCLF set after the joins. An object joins only once everything its phases draw with is ready. */
 		void CommitSet();
 		/** @brief Applies the set commits since the last publication. A slot freed or reassigned since then takes no phase. */
-		void ApplySet();
 
 		/** @brief One scene pass. dclf-architecture.md, "One scene pass", follows an object through it. */
 		void RunSceneWork();
@@ -993,8 +992,9 @@ namespace SceneRenderer
 		/**
 		 * @brief Takes a rebound slot out of the applied set, with its layer or base. Otherwise the commit's copy keeps phases that nobody draws.
 		 */
+		/** @brief The one place that writes a slot's phases and what the claims name for it. */
+		void WriteSetPhases(std::uint32_t a_slot, std::uint8_t a_phases);
 		void LeaveSet(std::uint32_t a_slot, std::uint8_t a_lost, bool a_partner = true);
-		void MarkSetApply(std::uint32_t a_slot);
 		/** @brief Changes only on a toggle, load, failure or setup, so the views the engine asks for never change the set. */
 		static std::uint32_t SetCapability();
 		std::uint8_t SetParticipation(std::uint32_t a_slot, std::uint32_t a_drawn) const;
