@@ -1441,11 +1441,18 @@ struct FxRuntime::Impl
 		return twin ? twin : FrameAnchors::EngineTexture(main);
 	}
 
+	/** @brief What was observed of a preset that runs, else null. */
+	const FxObserved* RunningAt(const RF::Inputs& a_in) const
+	{
+		const auto* now = observed.Get(a_in);
+		return now && now->ready && now->effects[static_cast<std::size_t>(Fx::Effect)].effect ? now : nullptr;
+	}
+
 	/** @brief The default shape while no preset runs. An input the graph cannot take is fatal. Render thread. */
 	FxShape ShapeOf(const RF::Inputs& a_in) const
 	{
-		const auto* now = observed.Get(a_in);
-		if (!now || !now->ready || !now->effects[static_cast<std::size_t>(Fx::Effect)].effect)
+		const auto* now = RunningAt(a_in);
+		if (!now)
 			return {};
 		const auto& seen = *now;
 		if (!seen.input || !seen.output)
@@ -1488,6 +1495,9 @@ struct FxRuntime::Impl
 	/** @brief Null while no chain runs. The revision started once its plan was built, so the plan is there. */
 	std::shared_ptr<const FxPlan> PlanAt(const RF::Inputs& a_in) const
 	{
+		// Declaring the textures asks before the programs' first build, when no preset runs yet.
+		if (!RunningAt(a_in))
+			return nullptr;
 		auto plan = programs.For(a_in);
 		return plan && plan->draws ? plan : nullptr;
 	}
@@ -1586,7 +1596,7 @@ struct FxRuntime::Impl
 		if (!linearSampler)
 			Fatal("its linear sampler could not be made");
 		gate = RenderGraph::RunGate::Create("cs.effects11.gate");
-		// The first plan is empty (nothing is observed yet), so the declaration builds nothing. Later plans build on the lane.
+		// The first plan is empty (nothing is observed yet). Later plans build on the lane.
 		programs = RF::DeclareProgram(
 			"Effects11::FxChain", ShapeDependencies(), [this](const RF::Inputs& a_in) { return FxPlanKey{ ShapeOf(a_in), CommonDefines::Resolve() }; },
 			[store = store, device = org::host::Device(*RenderGraphRuntime::Get().Host())](const FxPlanKey& a_key) { return BuildPlan(*store, device, a_key); },
