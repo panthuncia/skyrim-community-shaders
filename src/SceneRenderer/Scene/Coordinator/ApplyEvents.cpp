@@ -864,7 +864,7 @@ namespace SceneRenderer::Scene
 			if (!record || pin == recordPins.end())
 				continue;
 			auto* geometry = static_cast<RE::BSGeometry*>(pin->second.get());  // lifetime-ok: the record's pin holds it
-			MeshReleaseWatch::NoteHolder(RE::NiPointer<RE::BSGeometry>(geometry), record->rendererData);
+			MeshReleaseWatch::NoteHolder(RE::NiPointer<RE::BSGeometry>(geometry), record->rendererData, nullptr);
 		}
 	}
 

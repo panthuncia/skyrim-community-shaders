@@ -315,7 +315,7 @@ namespace SceneRenderer
 			sample.boneRows = a_item.boneRows;
 			sample.blockGeneration = a_item.blockGeneration;
 			if (a_item.skinPartition && std::ranges::find(watched, a_item.skinPartition) != watched.end())
-				SkinPartitionWatch::NoteHolder(&geometry, a_item.skinPartition);
+				MeshReleaseWatch::NoteHolder(a_item.geometry, nullptr, a_item.skinPartition);
 			const float* current = nullptr;
 			const float* previous = nullptr;
 			if (!SceneRenderer::SkinPalettes::Sample(geometry, a_item.boneRows, current, previous))
@@ -374,8 +374,7 @@ namespace SceneRenderer
 		auto views = std::make_shared<RootViews>();
 		if (a_claims)
 			s.SampleRootViews(a_plans, *a_claims, views->samples);
-		// A main-thread write point: the skins the sampling jobs named are read here, and the meshes of the shapes the scene lane named.
-		SkinPartitionWatch::CheckHolders();
+		// A main-thread write point: the shapes the sampling jobs and the scene lane named are read here.
 		MeshReleaseWatch::CheckHolders();
 		MaterialWrites::ReadAfterSetters();
 		return views;

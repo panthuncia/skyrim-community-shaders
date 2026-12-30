@@ -1070,9 +1070,9 @@ namespace SceneRenderer
 		const WriterPublish::ActorGeometry* a_published, const WriterPublish::ActorRecord* a_record)
 	{
 		const auto& item = a_item;
-		// RaceMenu may have stored a new partition. The main thread reads the skin (SkinPartitionWatch::CheckHolders).
+		// RaceMenu may have stored a new partition. The main thread reads the skin (MeshReleaseWatch::CheckHolders).
 		if (item.skinPartition && a_out.watched && a_out.watched->contains(item.skinPartition))
-			SkinPartitionWatch::NoteHolder(item.geometry.get(), item.skinPartition);
+			MeshReleaseWatch::NoteHolder(item.geometry, nullptr, item.skinPartition);
 		auto& geometry = *item.geometry;
 		const float* current = nullptr;
 		const bool parts = g_paletteParts.load(std::memory_order_relaxed);
