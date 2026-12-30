@@ -116,6 +116,10 @@ Three commands stand for the console steps most configs share (`cstest/steps.py`
 
 `[[steps]]` tables with `at`, `frames`, `do`, `arg`, `wait`, `wait_s` and `await` mean the same and still load.
 
+**A held spell needs the AI on.** `pin` and `tai` stop the game's update of the player's caster too: the hand keeps its casting pose, and the
+stream ends within a second or so. Put `console tai` after `pin`, and read the `[TEST] cast at` lines, which `cast` logs twice a second: the
+caster's state, the spell's projectiles and the hand's art as the game has them.
+
 **Pin the scene** of a config with shots: guards and animals move, and the clock and the weather run. `game.god_mode`, on in `base`, puts
 a `tgm` at world-ready unless the steps have one of their own. `game.survival_prompt`, off in `base`, keeps Survival Mode's question from
 pausing a new game, in Release builds too.

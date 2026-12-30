@@ -401,10 +401,15 @@ namespace Testing
 						return;
 					Send(state.left, 1.0f, 0.0f);
 					state.phase = Phase::Hold;
+					state.nextReport = 0.0f;
 					return;
 				case Phase::Hold:
 					{
 						const float held = since - kDrawSeconds;
+						if (held >= state.nextReport) {
+							state.nextReport += kReportSeconds;
+							AddTask([left = state.left, held] { Report(left, held); });
+						}
 						if (held < state.hold) {
 							Send(state.left, 1.0f, held);
 							return;
@@ -437,9 +442,66 @@ namespace Testing
 				float hold = 0.0f;
 				std::chrono::steady_clock::time_point start;
 				Phase phase = Phase::Idle;
+				float nextReport = 0.0f;
 			};
 			static constexpr float kDrawSeconds = 1.5f;
+			static constexpr float kReportSeconds = 0.5f;
 			static State state;  // defined after the class: Clang needs State's member initializers complete
+
+			/**
+			 * @brief Logs what the game itself has of the held cast, on the main thread: the caster's state, the magicka, and the spell's
+			 * projectiles and the hand's art with their live particles. A picture without a stream is a drawing defect only if these are there.
+			 */
+			static void Report(bool a_left, float a_held)
+			{
+				auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
+				auto* lists = CS_ENGINE_READ(Player, RE::ProcessLists::GetSingleton());
+				auto* manager = CS_ENGINE_READ(Player, RE::Projectile::Manager::GetSingleton());
+				auto* caster = player ? player->GetMagicCaster(a_left ? RE::MagicSystem::CastingSource::kLeftHand : RE::MagicSystem::CastingSource::kRightHand) : nullptr;
+				if (!caster || !lists || !manager)
+					return;
+				std::uint32_t count = 0;
+				std::string text;
+				{
+					RE::BSSpinLockGuard lock(manager->projectileLock);
+					for (const auto* list : { &manager->unlimited, &manager->limited, &manager->pending }) {
+						for (const auto& handle : *list) {
+							const auto projectile = handle.get();
+							if (!projectile || projectile->GetProjectileRuntimeData().shooter.get().get() != player)
+								continue;
+							++count;
+							text += fmt::format(" [{:08X} age {:.2f} s, {}]", projectile->GetFormID(), projectile->GetProjectileRuntimeData().livingTime, Shapes(projectile->Get3D()));
+						}
+					}
+				}
+				logger::info("[TEST] cast at {:.2f} s: caster state {} timer {:.2f}, magicka {:.0f}, AI {}, {} projectiles{}, the hand's art: {}", a_held, static_cast<int>(caster->state.underlying()),
+					caster->castingTimer, player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka), lists->runSchedules ? "on" : "off", count, text, Shapes(caster->GetMagicNode()));
+			}
+
+			/** @brief What hangs below a node: its shapes, how many of them the game hides, and its particle systems' live particles. */
+			static std::string Shapes(RE::NiAVObject* a_root)
+			{
+				if (!a_root)
+					return "no 3D";
+				std::uint32_t shapes = 0, hidden = 0, systems = 0, particles = 0;
+				float updated = 0.0f;
+				RE::BSVisit::TraverseScenegraphGeometries(a_root, [&](RE::BSGeometry* a_geometry) {
+					++shapes;
+					for (RE::NiAVObject* at = a_geometry; at; at = at->parent)
+						if (at->GetAppCulled()) {
+							++hidden;
+							break;
+						}
+					if (auto* system = netimmerse_cast<RE::NiParticleSystem*>(a_geometry)) {
+						++systems;
+						updated = std::max(updated, system->GetParticleSystemRuntimeData().lastUpdate);
+						if (const auto& data = system->GetParticlesRuntimeData().particleData)
+							particles += data->GetActiveVertexCount();
+					}
+					return RE::BSVisit::BSVisitControl::kContinue;
+				});
+				return fmt::format("'{}' {} shapes, {} hidden, {} systems with {} particles, updated at {:.2f}", a_root->name.c_str(), shapes, hidden, systems, particles, updated);
+			}
 
 			/** @brief One mouse button event for the hand's attack, on the main thread. The left button is the left hand's. */
 			static void Send(bool a_left, float a_value, float a_held)

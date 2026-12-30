@@ -2,7 +2,10 @@
 # button is held. Compose it: native-vulkan+cast-open.
 extends = ["fp-spells"]
 steps = """
-world-ready  pin SkyrimClear 13
+# At night: in sunlight the effects are too faint to judge.
+world-ready  pin SkyrimClear 0
+# pin switches the game's AI off. The game then stops updating the player's caster and a held spell ends within a second or so: on again.
++1           console tai
 +1           moveto 32216 -16692 -4446 look 0 200
 +30          pov first
 +1           console player.setangle x 0
