@@ -309,11 +309,11 @@ namespace
 		auto groupDefines = volumeDefines;
 		groupDefines.emplace_back("GROUP_REDUCE");
 
-		a_programs.depth = QueueProgram("VolumetricFogConservativeDepthCS.hlsl", volumeDefines, 8);
-		a_programs.depthGroupReduce = QueueProgram("VolumetricFogConservativeDepthCS.hlsl", groupDefines, 8);
-		a_programs.material = QueueProgram("VolumetricFogMaterialCS.hlsl", volumeDefines, 8);
-		a_programs.scattering = QueueProgram("VolumetricFogLightScatteringCS.hlsl", scatteringDefines, 32);
-		a_programs.integration = QueueProgram("VolumetricFogIntegrationCS.hlsl", volumeDefines, 9);
+		a_programs.depth = QueueProgram("VolumetricFogConservativeDepthCS.hlsl", volumeDefines, SharedConstants::kWords + 4);
+		a_programs.depthGroupReduce = QueueProgram("VolumetricFogConservativeDepthCS.hlsl", groupDefines, SharedConstants::kWords + 4);
+		a_programs.material = QueueProgram("VolumetricFogMaterialCS.hlsl", volumeDefines, SharedConstants::kWords + 4);
+		a_programs.scattering = QueueProgram("VolumetricFogLightScatteringCS.hlsl", scatteringDefines, SharedConstants::kWords + 28);
+		a_programs.integration = QueueProgram("VolumetricFogIntegrationCS.hlsl", volumeDefines, SharedConstants::kWords + 5);
 	}
 }
 

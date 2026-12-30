@@ -32,6 +32,7 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "State.h"
@@ -278,8 +279,8 @@ namespace RenderGraph::Engine::ImageSpace
 			// The sources use vector conditions in ?:.
 			desc.languageVersion = L"2018";
 			const auto latched = LatchedSlots(effectIndex, permutation);
-			// Shared (4), SRVs, samplers, the sky's transmittance, feature handles, latch (2), sources' latch (2).
-			desc.constantWords = 4 + effect.slots - static_cast<std::uint32_t>(std::popcount(latched)) + effect.samplers + (ListsSkyTransmittance(effect) ? 1 : 0) +
+			// The shared handles, SRVs, samplers, the sky's transmittance, feature handles, latch (2), sources' latch (2).
+			desc.constantWords = SharedConstants::kWords + effect.slots - static_cast<std::uint32_t>(std::popcount(latched)) + effect.samplers + (ListsSkyTransmittance(effect) ? 1 : 0) +
 			                     (effect.features ? kFeatureWords : 0) + 2 + (latched ? 2 : 0);
 			desc.defines = DefinesOf(effectIndex, permutation);
 			if (latchViewport && !effect.geometry && !effect.vertexStage) {
@@ -302,8 +303,8 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto& effect = kEffects[a_effect];
 			ComputeProgram::Desc desc{};
 			desc.source = effect.source;
-			// Shared (4), SRVs, samplers, UAVs, latch (2).
-			desc.constantWords = 4 + effect.slots + effect.samplers + effect.targets + 2;
+			// The shared handles, SRVs, samplers, UAVs, latch (2).
+			desc.constantWords = SharedConstants::kWords + effect.slots + effect.samplers + effect.targets + 2;
 			desc.defines = DefinesOf(a_effect);
 			return desc;
 		}

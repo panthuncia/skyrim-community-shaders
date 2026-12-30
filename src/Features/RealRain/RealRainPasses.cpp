@@ -24,6 +24,7 @@
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Logging.h"
@@ -58,7 +59,7 @@ namespace
 	constexpr float kHistoryRate = 60.0f;   // Frames per second that share was set for
 
 	// The push blocks of the shaders' resource lists: the shared constants, the sampler, two latches, then one handle an entry
-	constexpr std::uint32_t kCommonWords = 4 + 1 + 2 + 2;
+	constexpr std::uint32_t kCommonWords = SharedConstants::kWords + 1 + 2 + 2;
 	constexpr std::uint32_t kSkyTableWords = kCommonWords + 1;
 	constexpr std::uint32_t kFieldsWords = kCommonWords + 2;
 	constexpr std::uint32_t kShellsWords = kCommonWords + 6;

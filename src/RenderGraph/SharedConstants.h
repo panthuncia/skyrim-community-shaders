@@ -27,6 +27,8 @@ namespace SharedConstants
 	{
 		ShaderBindings::Handle frameBuffer = 0, sharedData = 0, featureData = 0;
 	};
+	/** @brief Push words of a SHARED entry. */
+	inline constexpr std::uint32_t kWords = ShaderBindings::Words<Handles>();
 
 	struct Bindings
 	{

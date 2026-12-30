@@ -30,6 +30,7 @@
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 #include "State.h"
 
 #include <Render/LatchBlock.h>
@@ -64,7 +65,7 @@ namespace
 	constexpr std::uint32_t kEntries = 4;
 
 	// Reflection.cs.hlsl: the shared handles, the sampler, the multiscatter LUT, the headers' 18 EXTERN entries, then the outputs.
-	constexpr std::uint32_t kCommonWords = 4 + 1 + 1 + 18;
+	constexpr std::uint32_t kCommonWords = SharedConstants::kWords + 1 + 1 + 18;
 	constexpr std::uint32_t kSkyWords = kCommonWords + 1;
 	constexpr std::uint32_t kMediumWords = kCommonWords + 2;
 

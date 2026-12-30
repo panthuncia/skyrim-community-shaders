@@ -33,6 +33,7 @@
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 #include "State.h"
 #include "Utils/Game.h"
 
@@ -58,9 +59,9 @@ namespace
 	constexpr const char* kPyramidBaseShader = "Common/HiZ/FarthestDepth4x4CS.hlsl";
 	constexpr const char* kPyramidMipsShader = "Common/HiZ/SPD.hlsl";
 	// LightScattering.cs.hlsl: the shared handles, the table, two latches, the grid, the parameters and the shadow light.
-	constexpr std::uint32_t kInjectWords = 4 + 2 + 2 + 2 + 1 + 1 + 1;
+	constexpr std::uint32_t kInjectWords = SharedConstants::kWords + 2 + 2 + 2 + 1 + 1 + 1;
 	// Integrate.cs.hlsl: the shared handles, the table, the grid and the parameters.
-	constexpr std::uint32_t kIntegrateWords = 4 + 2 + 1 + 1;
+	constexpr std::uint32_t kIntegrateWords = SharedConstants::kWords + 2 + 1 + 1;
 	constexpr std::uint32_t kGrids = 3;
 
 	// FarthestDepth4x4CS.hlsl's HIZ_DOWNSAMPLE_FACTOR, and SPD.hlsl's outputs: a group covers 64x64 texels down to one.

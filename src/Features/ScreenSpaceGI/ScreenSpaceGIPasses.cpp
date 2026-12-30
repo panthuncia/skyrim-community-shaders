@@ -17,6 +17,7 @@
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 #include "State.h"
 #include "Utils/Game.h"
 
@@ -76,8 +77,8 @@ namespace
 		{ "upsample", "ScreenSpaceGI/upsample.cs.hlsl", 5 + 4 },
 	} };
 
-	// Four shared constant handles, the constants' handle, point and linear samplers, then the views.
-	constexpr std::uint32_t kFixedWords = 4 + 1 + 2;
+	// The shared handles, the constants' handle, point and linear samplers, then the views.
+	constexpr std::uint32_t kFixedWords = SharedConstants::kWords + 1 + 2;
 
 	/** @brief One revision's shape settings. */
 	struct Config

@@ -7,6 +7,7 @@
 #include "Features/PostProcessing/DoF.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 
 #include <algorithm>
 #include <format>
@@ -28,7 +29,7 @@ namespace PostChain
 		// DOF_RESOURCES, then the DoFFrame latch, then the BokehSamples latch region.
 		struct DoFBlock
 		{
-			ShaderBindings::Handle shared[4];
+			SharedConstants::Handles shared;
 			ShaderBindings::Handle rwTexOut, rwFocus, rwTexCoC, rwTexCoCTile, linearSampler;
 			ShaderBindings::Handle texColor, texPreviousFocus, depthTexture, texCoCInput, texFarBlur, texNearBlur, texPostSmoothInput,
 				texBokehShape, texCoCHalf, texCoCTile, texCoCTileDilated;

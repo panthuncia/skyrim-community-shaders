@@ -28,6 +28,7 @@
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 #include "State.h"
 #include "Utils/Logging.h"
 
@@ -60,7 +61,7 @@ namespace
 	static_assert(sizeof(ViewAtmosphere::Parameters) == kParametersBytes);
 
 	// Composite.cs.hlsl: the shared constants, then twelve handles of its own and five of Physical Sky's.
-	constexpr std::uint32_t kCompositeWords = 4 + 12 + 5;
+	constexpr std::uint32_t kCompositeWords = SharedConstants::kWords + 12 + 5;
 
 	D3D11_TEXTURE3D_DESC VolumeDesc(UINT a_bind)
 	{

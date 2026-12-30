@@ -30,6 +30,7 @@
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 #include "State.h"
 #include "Utils/Game.h"
 
@@ -64,11 +65,11 @@ namespace
 	constexpr std::uint32_t kPrepassEntries = 3;
 	// The push blocks' words. ShadowAccum: the shared handles, depth, shadow map, light latch (two), heights, cloud shadow, shadow
 	// volume, output and sampler.
-	constexpr std::uint32_t kShadowAccumWords = 4 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1;
+	constexpr std::uint32_t kShadowAccumWords = SharedConstants::kWords + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1;
 	// LutGen's SKY_TAIL: LutGen's, then the cloud shadow volume, its mean and the cloud diffuse transport.
-	constexpr std::uint32_t kSkyTailWords = 4 + 3 + 1 + 3 + 3;
+	constexpr std::uint32_t kSkyTailWords = SharedConstants::kWords + 3 + 1 + 3 + 3;
 	// ApplyAerialPerspectiveCS's: the shared handles, kMAIN, depth, five Physical Sky textures and SampSv.
-	constexpr std::uint32_t kApplyApWords = 4 + 1 + 1 + 5 + 1;
+	constexpr std::uint32_t kApplyApWords = SharedConstants::kWords + 1 + 1 + 5 + 1;
 	// The fog reads none of it, so only the order key decides.
 	constexpr std::int32_t kPrepassOrder = 200;
 	// After cs.deferred's composite (order 0).
@@ -120,7 +121,7 @@ namespace
 	// DiskPhaseFrame, at the latch's start.
 	constexpr std::uint32_t kDiskPhaseBytes = 12 * sizeof(float);
 	// The shared handles, three SRVs, the output and three samplers. The sky view adds the sun's transmittance.
-	constexpr std::uint32_t kLutGenWords = 4 + 3 + 1 + 3;
+	constexpr std::uint32_t kLutGenWords = SharedConstants::kWords + 3 + 1 + 3;
 	constexpr std::uint32_t kDiskPhaseWords = 1 + 2;
 
 	constexpr std::array<std::string_view, kLutCount> kLutIds{ PhysicalSkyPasses::kTransmittanceLutId, PhysicalSkyPasses::kMultiscatterLutId, PhysicalSkyPasses::kSkyViewLutId,

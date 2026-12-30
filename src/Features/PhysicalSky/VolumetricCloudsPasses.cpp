@@ -6,6 +6,7 @@
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 #include "Snapshot/FrameCamera.h"
 #include "State.h"
 
@@ -15,11 +16,11 @@ namespace
 	constexpr const char* kMiddleBoundsShader = "PhysicalSky/MidCloudBounds.cs.hlsl";
 	constexpr const char* kBoundaryShader = "PhysicalSky/CloudBoundary.hlsl";
 	// The push blocks' words. Volumetrics.cs.hlsl: the shared handles, the table, the cloud constants, then nine latches.
-	constexpr std::uint32_t kCloudWords = 4 + 2 + 1 + 9 * 2;
+	constexpr std::uint32_t kCloudWords = SharedConstants::kWords + 2 + 1 + 9 * 2;
 	// MidCloudBounds.cs.hlsl: the weather map, the finer mip and the output mip.
 	constexpr std::uint32_t kMiddleBoundsWords = 3;
 	// CloudBoundary.hlsl: the shared handles, the NDF height and modeling maps, the sampler and the parameters' latch.
-	constexpr std::uint32_t kBoundaryWords = 4 + 1 + 1 + 1 + 2;
+	constexpr std::uint32_t kBoundaryWords = SharedConstants::kWords + 1 + 1 + 1 + 2;
 
 	struct CloudProgramDesc
 	{

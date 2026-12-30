@@ -19,6 +19,7 @@
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 
 #include <Render/LatchBlock.h>
 
@@ -42,7 +43,7 @@ namespace
 	// LOCAL_CONTACT_RESOURCES
 	struct Block
 	{
-		ShaderBindings::Handle shared[4];
+		SharedConstants::Handles shared;
 		ShaderBindings::Latch constants;
 		ShaderBindings::Handle sceneDepth, traceTexture, output;
 	};

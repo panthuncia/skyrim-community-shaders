@@ -776,15 +776,15 @@ try {
 			ComputeProgram::Desc{ .source = a_source, .constantWords = a_words, .defines = computeDefines });
 	};
 	fixed->noise = compute("ISPerlinNoiseCS.hlsl", 3);
-	fixed->generate = compute("ISVolumetricLightingAccumulateCS.hlsl", 17 + (fixed->windows ? WindowEntries::kCascades : 0));
+	fixed->generate = compute("ISVolumetricLightingAccumulateCS.hlsl", SharedConstants::kWords + 13 + (fixed->windows ? WindowEntries::kCascades : 0));
 	computeDefines.emplace_back(L"WINDOW", std::to_wstring(VolumetricLighting::BlurWindow));
-	fixed->blurH = compute("ISVolumetricLightingBlurHCS.hlsl", 9);
-	fixed->blurV = compute("ISVolumetricLightingBlurVCS.hlsl", 9);
+	fixed->blurH = compute("ISVolumetricLightingBlurHCS.hlsl", SharedConstants::kWords + 5);
+	fixed->blurV = compute("ISVolumetricLightingBlurVCS.hlsl", SharedConstants::kWords + 5);
 	RasterProgram::Desc apply{};
 	apply.pixelSource = "ISApplyVolumetricLighting.hlsl";
 	// An FXC-era source.
 	apply.languageVersion = L"2018";
-	apply.constantWords = 18;
+	apply.constantWords = SharedConstants::kWords + 14;
 	apply.defines = defines;
 	apply.targets = { { .format = fixed->outputFormat } };
 	fixed->apply = RenderGraph::Programs::Queue("VolumetricLighting", std::move(apply));
