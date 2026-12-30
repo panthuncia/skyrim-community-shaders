@@ -471,8 +471,7 @@ namespace SceneRenderer
 				continue;
 			l.setPipelines[i] = l.setSlots[i]->Load();
 			const auto* built = static_cast<const Built*>(l.setPipelines[i].get());
-			l.usage[i] = built->usage;
-			l.constantTables[i] = built->tables;
+			l.reflections[i] = built->reflection;
 			++main;
 		}
 		if (main) {
@@ -524,8 +523,7 @@ namespace SceneRenderer
 			out.failed = entry.failed;
 			if (entry.index != kNotReady) {
 				out.setIndex = entry.index;
-				out.usage = l.usage[entry.index];
-				out.tables = l.constantTables[entry.index];
+				out.reflection = l.reflections[entry.index];
 			}
 			catalog->entries.emplace(key, out);
 		}

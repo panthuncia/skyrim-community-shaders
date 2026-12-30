@@ -360,14 +360,12 @@ namespace SceneRenderer
 				l.freeIndices.pop_back();
 				l.setPipelines[index] = artifact.payload;
 				l.setSlots[index] = RegisterLive(a_done.live, artifact.payload);
-				l.usage[index] = built->usage;
-				l.constantTables[index] = built->tables;
+				l.reflections[index] = built->reflection;
 			} else {
 				index = static_cast<std::uint32_t>(l.setPipelines.size());
 				l.setPipelines.push_back(artifact.payload);
 				l.setSlots.push_back(RegisterLive(a_done.live, artifact.payload));
-				l.usage.push_back(built->usage);
-				l.constantTables.push_back(built->tables);
+				l.reflections.push_back(built->reflection);
 			}
 			entry.slot = index;
 			IndexMainBuilt(index, *built);
@@ -523,8 +521,7 @@ namespace SceneRenderer
 		}
 		l.setPipelines[a_index] = {};
 		l.setSlots[a_index] = {};
-		l.usage[a_index] = {};
-		l.constantTables[a_index] = {};
+		l.reflections[a_index] = {};
 		l.freeIndices.push_back(a_index);
 		++l.setSerial;
 		l.dirty = true;
@@ -604,11 +601,14 @@ namespace SceneRenderer
 		CheckBindings(pixel, true);
 		CheckVertexAttributes(a_program->vertexAttributes, a_key.vertexLayout);
 		auto built = std::make_shared<Built>();
-		for (const auto variant : { kColorVariant, kDepthVariant }) {
-			AddUsage(vertex, false, built->usage[variant]);
-			AddUsage(pixel, true, built->usage[variant]);
+		auto reflection = std::make_shared<PipelineReflection>();
+		for (auto& usage : reflection->usage) {
+			AddUsage(vertex, false, usage);
+			AddUsage(pixel, true, usage);
 		}
-		built->tables = std::make_shared<const ConstantTables>(ConstantTables{ ConstantTableOf({ &vertex }, false, a_key), ConstantTableOf({ &pixel }, true, a_key) });
+		reflection->vsTable = ConstantTableOf({ &vertex }, false, a_key);
+		reflection->psTable = ConstantTableOf({ &pixel }, true, a_key);
+		built->reflection = std::move(reflection);
 		built->zKey.vertex = ModuleHash(a_program->vertex) ^ a_slot.zSalt;  // never shared with a Lighting pipeline
 		built->zKey.vertexBytes = static_cast<std::uint32_t>(a_program->vertex.size());
 		built->zKey.pixel = ModuleHash(a_program->pixel);
@@ -785,11 +785,14 @@ namespace SceneRenderer
 		CheckVertexAttributes(a_program->vertexAttributes, a_key.vertexLayout);
 		auto built = std::make_shared<Built>();
 		const bool pulledPixel = DefersDepth(a_program->pulledDepthPixel);
-		AddUsage(vertex, false, built->usage[kColorVariant]);
-		AddUsage(pixel, true, built->usage[kColorVariant]);
-		AddUsage(vertex, false, built->usage[kDepthVariant]);
-		AddUsage(depthPixel, true, built->usage[kDepthVariant]);
-		built->tables = std::make_shared<const ConstantTables>(ConstantTables{ ConstantTableOf({ &vertex }, false, a_key), ConstantTableOf({ &pixel, &depthPixel }, true, a_key) });
+		auto reflection = std::make_shared<PipelineReflection>();
+		AddUsage(vertex, false, reflection->usage[kColorVariant]);
+		AddUsage(pixel, true, reflection->usage[kColorVariant]);
+		AddUsage(vertex, false, reflection->usage[kDepthVariant]);
+		AddUsage(depthPixel, true, reflection->usage[kDepthVariant]);
+		reflection->vsTable = ConstantTableOf({ &vertex }, false, a_key);
+		reflection->psTable = ConstantTableOf({ &pixel, &depthPixel }, true, a_key);
+		built->reflection = std::move(reflection);
 		// An opaque-group decal writes depth in the decal depth pass, a blended one writes none, and a multi-index layer writes depth from its colour
 		// draw after its host is shaded.
 		const std::uint32_t decalGroup = a_state.valid ? RasterDecalGroup(a_key.rasterFlags) : 0u;
@@ -1080,10 +1083,13 @@ namespace SceneRenderer
 	{
 		const auto& own = *a_programs.programs.front();
 		auto built = std::make_shared<Built>();
+		auto reflection = std::make_shared<PipelineReflection>();
+		built->reflection = reflection;
 		// Its constant tables, and a Z key that no bucket ever takes.
 		{
 			auto [vertex, pixel] = Parse<2>({ own.vertex, own.pixel });
-			built->tables = std::make_shared<const ConstantTables>(ConstantTables{ ConstantTableOf({ &vertex }, false, a_key), ConstantTableOf({ &pixel }, true, a_key) });
+			reflection->vsTable = ConstantTableOf({ &vertex }, false, a_key);
+			reflection->psTable = ConstantTableOf({ &pixel }, true, a_key);
 		}
 		built->zKey.vertex = ModuleHash(own.vertex) ^ a_slot.zSalt;
 		built->zKey.vertexBytes = static_cast<std::uint32_t>(own.vertex.size());
@@ -1103,9 +1109,9 @@ namespace SceneRenderer
 				CheckPulledBindings(pulledPixel, true);
 				CheckVertexAttributes(a_from.vertexAttributes, a_key.vertexLayout);
 				// The unpulled stages bind the registers the pulled ones read, so the commit resolves them for both.
-				for (const auto variant : { kColorVariant, kDepthVariant }) {
-					AddUsage(vertex, false, built->usage[variant]);
-					AddUsage(pixel, true, built->usage[variant]);
+				for (auto& usage : reflection->usage) {
+					AddUsage(vertex, false, usage);
+					AddUsage(pixel, true, usage);
 				}
 				PipelineDesc desc(a_zLayout, a_from.pulledVertex, a_from.pulledPixel, a_depthFormat);
 				desc.raster.rs.cull = range.twoSided ? rhi::CullMode::None : rhi::CullMode::Back;

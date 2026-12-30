@@ -24,7 +24,7 @@ namespace SceneRenderer::Draws
 		{
 			std::uint32_t setIndex = Lookups::kNone;
 			std::span<const std::uint8_t> vsTable, psTable;
-			std::array<const Lookups::RegisterUsageBits*, 2> usage{};  // per segment, its variant's
+			std::array<const RegisterUsage*, 2> usage{};  // per segment, its variant's
 			std::uint32_t shadowMaskIndex = Lookups::kNone;
 			std::uint64_t tables = 0;
 		};
@@ -367,10 +367,11 @@ namespace SceneRenderer::Draws
 			if (!tables.PipelineConstantsCurrent(p) || !tables.TechniqueConstantsValid(p))
 				continue;
 			blocks.setIndex = entry.setIndex;
-			blocks.vsTable = entry.vsTable;
-			blocks.psTable = entry.psTable;
-			blocks.usage[kAsyncColour] = &entry.usage[kColorVariant];
-			blocks.usage[kAsyncZPrepass] = &entry.usage[kDepthVariant];
+			const auto& reflection = *entry.reflection;
+			blocks.vsTable = reflection.vsTable;
+			blocks.psTable = reflection.psTable;
+			blocks.usage[kAsyncColour] = &reflection.usage[kColorVariant];
+			blocks.usage[kAsyncZPrepass] = &reflection.usage[kDepthVariant];
 			blocks.shadowMaskIndex = entry.shadowMaskIndex;
 			auto& hashed = rows.tablesHashes[p];
 			if (hashed.instance != lookups.instance || hashed.version != entry.version)

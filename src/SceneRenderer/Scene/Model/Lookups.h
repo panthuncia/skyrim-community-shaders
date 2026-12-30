@@ -27,6 +27,8 @@ namespace RE
 
 namespace SceneRenderer
 {
+	struct PipelineReflection;
+
 	/**
 	 * @brief 64 entries a chunk, shared copy-on-write with published copies. Sharing is decided by a stamp that Snapshot moves, never by a
 	 * reference count a releasing thread moves, and a replaced chunk goes with its last holder.
@@ -46,21 +48,11 @@ namespace SceneRenderer
 		static constexpr std::uint32_t kNone = ~0u;
 		static constexpr std::uint32_t kTextureSlots = 16;
 
-		struct RegisterUsageBits
-		{
-			std::uint32_t vertexConstants = 0;  // b0-b13, bit per register
-			std::uint32_t pixelConstants = 0;
-			std::array<std::uint64_t, 2> textures{};  // pixel t0-t127
-			std::uint32_t samplers = 0;               // pixel s0-s15
-		};
-
 		struct Pipeline
 		{
 			PipelineKey key{};
 			std::uint32_t setIndex = kNone;  // in the published PipelineCatalog; kNone while compiling or unused
-			bool requested = false;          // key asked of the pipeline lane (DrawPipelines::RequestLighting), once per key
-			std::vector<std::uint8_t> vsTable, psTable;
-			std::array<RegisterUsageBits, 2> usage{};  // by variant (kColorVariant, kDepthVariant)
+			std::shared_ptr<const PipelineReflection> reflection;  // the catalog entry's, null while setIndex is kNone
 			// The technique's shadow mask (t14), if it binds one.
 			std::uint32_t shadowMaskIndex = kNone;
 			std::shared_ptr<const void> shadowMaskOwner;

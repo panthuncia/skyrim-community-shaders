@@ -561,7 +561,6 @@ namespace SceneRenderer
 		struct Built
 		{
 			std::array<rhi::PipelinePtr, kVariantCount> pipelines;
-			std::array<RegisterUsage, kVariantCount> usage;
 			bool discards = false;
 			std::shared_ptr<const ZPipelines> z;  // null for a program family's key
 			rhi::PipelinePtr pulledColour;
@@ -574,7 +573,7 @@ namespace SceneRenderer
 			std::array<rhi::PipelinePtr, Api::kDeferredRanges> pulledDeferredAlternate;
 			std::array<std::uint8_t, Api::kDeferredRanges> deferredStencil{};
 			ZPipelineKey zKey;
-			std::shared_ptr<const ConstantTables> tables;
+			std::shared_ptr<const PipelineReflection> reflection;  // null for a shadow pipeline
 		};
 
 		/** @brief The engine's state behind a key's RasterStateBits, in RHI terms. */
@@ -760,8 +759,7 @@ namespace SceneRenderer
 			std::vector<ZPipelineKey> zGroupKeys;
 			std::vector<std::uint32_t> freeZGroups;
 			ankerl::unordered_dense::map<ZPipelineKey, std::uint32_t, ZPipelineKeyHash> zGroups;
-			std::vector<std::array<RegisterUsage, kVariantCount>> usage;
-			std::vector<std::shared_ptr<const ConstantTables>> constantTables;
+			std::vector<std::shared_ptr<const PipelineReflection>> reflections;  // by set index
 			// The keys the scene uses, with the slot that named each first. Any other build warms the caches and is dropped.
 			ankerl::unordered_dense::map<PipelineKey, std::uint32_t, PipelineKeyHash> used;
 			// Built once this session, so a later build is no precompile miss.
