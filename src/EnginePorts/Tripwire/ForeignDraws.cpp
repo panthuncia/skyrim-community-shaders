@@ -2100,7 +2100,6 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			}
 			const UINT width = static_cast<UINT>(viewport.Width), height = static_cast<UINT>(viewport.Height);
 			const bool shows = overlayRtv && overlaySrv && EnsureComposer(state.composer);
-			ScopedPerfEvent event("CS foreign draws");
 			for (auto& job : jobs) {
 				if (!shows) {
 					run(pieces(job.ring->layer, true));

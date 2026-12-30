@@ -522,7 +522,6 @@ void State::SaveCoreToJson(json& settings)
 	advanced["Developer Mode"] = enableDeveloperMode;
 	advanced["Shader Defines"] = GetDefinesString();
 	advanced["Use FileWatcher"] = shaderCache->UseFileWatcher();
-	advanced["Frame Annotations"] = frameAnnotations;
 	advanced["Shader Store Max MB"] = shaderStoreMaxMB.load(std::memory_order_relaxed);
 	advanced["Update Rate Cap"] = updateRateCap.load(std::memory_order_relaxed);
 	advanced["Simulation Lane"] = { { "Mode", Simulation::Setting() == Simulation::Variant::EngineUpdate ? "Off" : "Decoupled" },
@@ -666,8 +665,6 @@ void State::LoadFromJson(nlohmann::json& settings)
 			SetDefines(advanced["Shader Defines"]);
 		if (advanced.contains("Use FileWatcher") && advanced["Use FileWatcher"].is_boolean())
 			shaderCache->SetFileWatcher(advanced["Use FileWatcher"]);
-		if (advanced.contains("Frame Annotations") && advanced["Frame Annotations"].is_boolean())
-			frameAnnotations = advanced["Frame Annotations"];
 		if (advanced.contains("Shader Store Max MB") && advanced["Shader Store Max MB"].is_number_unsigned())
 			shaderStoreMaxMB.store(static_cast<uint32_t>(std::clamp<uint64_t>(advanced["Shader Store Max MB"].get<uint64_t>(), kShaderStoreMinMB, kShaderStoreMaxMB)), std::memory_order_relaxed);
 		if (advanced.contains("Update Rate Cap") && advanced["Update Rate Cap"].is_number_unsigned())
@@ -1298,15 +1295,6 @@ uint32_t State::GetRuntimePixelBits(const RE::BSShader& a_shader)
 	return a_shader.shaderType.get() == RE::BSShader::Type::Water ? static_cast<uint32_t>(SIE::ShaderCache::WaterShaderFlags::Wading) : 0u;
 }
 
-bool State::AnnotateDraws() const
-{
-#ifdef TRACY_ENABLE
-	return frameAnnotations && TracyIsConnected;
-#else
-	return false;
-#endif
-}
-
 void State::BeginPerfEvent([[maybe_unused]] std::string_view title)
 {
 #ifdef TRACY_ENABLE
@@ -1337,19 +1325,6 @@ void State::EndPerfEvent()
 	if (zone)
 		TracyCZoneEnd(*zone);
 #endif
-}
-
-ScopedPerfEvent::ScopedPerfEvent(std::string_view a_name) :
-	active(globals::state && globals::state->frameAnnotations)
-{
-	if (active)
-		globals::state->BeginPerfEvent(a_name);
-}
-
-ScopedPerfEvent::~ScopedPerfEvent()
-{
-	if (active)
-		globals::state->EndPerfEvent();
 }
 
 void State::SetAdapterDescription(const std::wstring& description)

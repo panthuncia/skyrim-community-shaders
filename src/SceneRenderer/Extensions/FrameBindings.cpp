@@ -13,6 +13,7 @@
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/D3D.h"
 
 #include <Render/PassBuilders.h>
 #include <Render/PreparedPass.h>
@@ -623,7 +624,7 @@ namespace SceneRenderer::Extensions
 			return what + fmt::format(", the export of '{}'", id);
 		char name[128]{};
 		UINT size = sizeof(name) - 1;
-		if (resource && SUCCEEDED(resource->GetPrivateData(WKPDID_D3DDebugObjectName, &size, name)))
+		if (resource && SUCCEEDED(resource->GetPrivateData(Util::WKPDID_D3DDebugObjectNameT, &size, name)))
 			what += fmt::format(", '{}'", name);
 		return what;
 	}

@@ -4614,8 +4614,6 @@
     "menu.advanced.enable_developer_mode_tooltip": "Разблокирует параметры и инструменты только для разработчиков. Также включается автоматически при уровне журнала debug или trace. Используйте на свой страх и риск.",
     "menu.advanced.enable_file_watcher": "Включить наблюдение за файлами",
     "menu.advanced.enable_file_watcher_tooltip": "Автоматически перекомпилировать шейдеры при изменении файла. Предназначено для разработки.",
-    "menu.advanced.frame_annotations": "Аннотации кадров",
-    "menu.advanced.frame_annotations_tooltip": "Включить детальные аннотации кадров для отладки проходов рендеринга и вызовов отрисовки.",
     "menu.advanced.infinite_core_efficiency": "Эффективность бесконечных ядер",
     "menu.advanced.infinite_core_efficiency_metric": "Эффективность бесконечных ядер (S/T_p): %.1f%%",
     "menu.advanced.infinite_core_efficiency_tooltip_1": "Насколько время выполнения близко к нижней границе бесконечных ядер.",

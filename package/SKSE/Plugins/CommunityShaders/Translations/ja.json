@@ -4590,8 +4590,6 @@
     "menu.advanced.enable_developer_mode_tooltip": "開発者専用のオプションとツールを使えるようにします。ログのレベルがデバッグまたはトレースの場合も自動的に有効になります。自己責任で使用してください。",
     "menu.advanced.enable_file_watcher": "ファイル監視を有効化",
     "menu.advanced.enable_file_watcher_tooltip": "ファイルの変更時にシェーダーを自動的に再コンパイルします。開発用です。",
-    "menu.advanced.frame_annotations": "フレームの注釈",
-    "menu.advanced.frame_annotations_tooltip": "描画のパスと描画呼び出しをデバッグするため、詳細なフレームの注釈を有効にします。",
     "menu.advanced.infinite_core_efficiency": "無限コアの効率",
     "menu.advanced.infinite_core_efficiency_metric": "無限コアの効率 (S/T_p): %.1f%%",
     "menu.advanced.infinite_core_efficiency_tooltip_1": "実行時間が無限コアの下限にどれだけ近いかです。",

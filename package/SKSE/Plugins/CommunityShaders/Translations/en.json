@@ -5229,8 +5229,6 @@
     "menu.advanced.enable_developer_mode_tooltip": "Unlocks developer-only options and tooling. Also enabled automatically when Log Level is debug or trace. Use at your own risk.",
     "menu.advanced.enable_file_watcher": "Enable File Watcher",
     "menu.advanced.enable_file_watcher_tooltip": "Automatically recompile shaders on file change. Intended for developing.",
-    "menu.advanced.frame_annotations": "Frame Annotations",
-    "menu.advanced.frame_annotations_tooltip": "Enable detailed frame annotations for debugging render passes and draw calls.",
     "menu.advanced.infinite_core_efficiency": "Infinite-core efficiency",
     "menu.advanced.infinite_core_efficiency_metric": "Infinite-core efficiency (S/T_p): %.1f%%",
     "menu.advanced.infinite_core_efficiency_tooltip_1": "How close runtime is to the infinite-core lower bound.",

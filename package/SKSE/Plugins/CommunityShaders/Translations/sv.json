@@ -4592,8 +4592,6 @@
     "menu.advanced.enable_developer_mode_tooltip": "Låser upp alternativ och verktyg endast för utvecklare. Aktiveras också automatiskt när loggnivån är debug eller trace. Använd på egen risk.",
     "menu.advanced.enable_file_watcher": "Aktivera filövervakare",
     "menu.advanced.enable_file_watcher_tooltip": "Kompilera automatiskt om shaders när filer ändras. Avsett för utveckling.",
-    "menu.advanced.frame_annotations": "Bildruteanteckningar",
-    "menu.advanced.frame_annotations_tooltip": "Aktivera detaljerade bildruteanteckningar för felsökning av renderingspass och ritanrop.",
     "menu.advanced.infinite_core_efficiency": "Effektivitet med oändligt många kärnor",
     "menu.advanced.infinite_core_efficiency_metric": "Effektivitet med oändligt många kärnor (S/T_p): %.1f %%",
     "menu.advanced.infinite_core_efficiency_tooltip_1": "Hur nära körtiden ligger den nedre gränsen med oändligt många kärnor.",

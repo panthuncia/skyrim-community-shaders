@@ -4592,8 +4592,6 @@
     "menu.advanced.enable_developer_mode_tooltip": "Schaltet Optionen und Werkzeuge nur für Entwickler frei. Wird auch automatisch aktiviert, wenn die Protokollstufe auf debug oder trace steht. Die Nutzung erfolgt auf eigene Gefahr.",
     "menu.advanced.enable_file_watcher": "Dateiüberwachung aktivieren",
     "menu.advanced.enable_file_watcher_tooltip": "Kompiliert Shader bei Dateiänderungen automatisch neu. Gedacht für die Entwicklung.",
-    "menu.advanced.frame_annotations": "Frame-Annotationen",
-    "menu.advanced.frame_annotations_tooltip": "Aktiviert detaillierte Frame-Annotationen zum Debuggen von Render-Durchgängen und Draw-Calls.",
     "menu.advanced.infinite_core_efficiency": "Effizienz bei unendlich vielen Kernen",
     "menu.advanced.infinite_core_efficiency_metric": "Effizienz bei unendlich vielen Kernen (S/T_p): %.1f %%",
     "menu.advanced.infinite_core_efficiency_tooltip_1": "Wie nah die Laufzeit an der Untergrenze für unendlich viele Kerne liegt.",

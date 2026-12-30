@@ -25,14 +25,13 @@ from cpp_code import sources  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# The ports themselves (what they hook is their own entry), and code that only names draws in a capture.
+# The ports themselves: what they hook is their own entry.
 EXCLUDED = (
     "src/EnginePorts/",
     "src/RenderGraph/",
     "src/SceneRenderer/",
     "src/Snapshot/",
     "src/Simulation/",
-    "src/FrameAnnotations.cpp",  # draw names for the D3D11 frame debuggers
 )
 
 RENDER_VTABLE_RE = re.compile(

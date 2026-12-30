@@ -18,7 +18,6 @@
 #include "Features/RemoteControl/GpuCountersTrace.h"
 #include "Features/RenderDoc.h"
 #include "Features/Upscaling.h"
-#include "FrameAnnotations.h"
 #include "GameExit.h"
 #include "Globals.h"
 #include "HangWatchdog.h"
@@ -240,7 +239,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				Hooks::Install();
 				Util::EditorIDCache::Install();
 				EngineFix::InstallOnPostPostLoadFixes();
-				FrameAnnotations::OnPostPostLoad();
 
 				globals::state->flatWorldMapLoaded = Compat::IsLoaded(Compat::Mod::FlatMapMarkers);
 				if (globals::state->flatWorldMapLoaded)
@@ -294,7 +292,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				Simulation::Physics::OnDataLoaded();
 				UnifiedPresetCatalog::GetSingleton().ShowStartupConflicts();
 				EngineFix::InstallOnDataLoadedFixes();
-				FrameAnnotations::OnDataLoaded();
 
 				auto shaderCache = globals::shaderCache;
 				shaderCache->menuLoaded = true;

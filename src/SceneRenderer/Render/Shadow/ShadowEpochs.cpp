@@ -571,7 +571,6 @@ namespace SceneRenderer
 			pending.clear();
 			return mapsNotDrawn(0);
 		}
-		ScopedPerfEvent event("CS DCLF: shadow views (CPU)");
 		const auto start = std::chrono::steady_clock::now();
 		auto notReady = [&](ShadowNotReady a_reason) {
 			shadowStats.notReady += static_cast<std::uint32_t>(pending.size());

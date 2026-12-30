@@ -226,7 +226,4 @@ struct RenderGraphRuntime::Impl
 	void MarkEpoch(std::uint64_t a_hostFrame, Segment a_segment);
 
 	static const char* SegmentLabel(Segment a_segment);
-
-	// Named after the segment's feature, so that the GPU idle trace sums it there.
-	static const char* InputsLabel(Segment a_segment);
 };

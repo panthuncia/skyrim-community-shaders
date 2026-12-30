@@ -16,15 +16,6 @@ const char* RenderGraphRuntime::Impl::SegmentLabel(Segment a_segment)
 	return "CS render graph";
 }
 
-const char* RenderGraphRuntime::Impl::InputsLabel(Segment a_segment)
-{
-	if (const char* label = RenderGraph::Frame::Revision::FragmentSegmentLabel(static_cast<std::uint32_t>(a_segment), true))
-		return label;
-	if (const auto* anchor = FrameAnchors::NamesOf(static_cast<std::uint32_t>(a_segment)))
-		return anchor->inputs;
-	return "CS render graph: feature inputs";
-}
-
 std::uint64_t RenderGraphRuntime::TakeSubmittedSegments()
 {
 	return impl ? std::exchange(impl->submittedSegments, std::uint64_t{ 0 }) : 0;
@@ -112,7 +103,6 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 	ZoneText(Impl::SegmentLabel(a_segment), std::strlen(Impl::SegmentLabel(a_segment)));
 	// Undeclared accesses made on this thread meanwhile name this epoch.
 	RenderGraph::UndeclaredAccess::EpochScope undeclaredScope(Impl::SegmentLabel(a_segment));
-	ScopedPerfEvent epochEvent(Impl::SegmentLabel(a_segment));
 	const auto start = std::chrono::steady_clock::now();
 	impl->TakeCompletedEpochs();
 	const auto completed = std::chrono::steady_clock::now();
@@ -123,7 +113,6 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		std::function<void(org::RenderGraph&)> beforePrepare;
 		if (a_beforePrepare) {
 			beforePrepare = [&](org::RenderGraph& a_graph) {
-				ScopedPerfEvent inputsEvent(Impl::InputsLabel(a_segment));
 				if (const auto commit = epochCommitHook.load(std::memory_order_acquire))  // other modules' work in this epoch's graph goes first
 					commit(a_segment);
 				a_beforePrepare(a_graph);
