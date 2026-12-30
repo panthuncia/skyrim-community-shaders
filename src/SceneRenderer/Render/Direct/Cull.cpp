@@ -27,8 +27,6 @@ namespace SceneRenderer::Direct
 	namespace
 	{
 		constexpr std::uint32_t kNoRoot = 0xFFFFFFFFu;
-		constexpr std::uint32_t kNoProgram = 0xFFFFFFFFu;  // must match Portals' kPortalNoProgram
-		constexpr std::uint32_t kDrawAll = 0xFFFFu;
 		constexpr std::uint32_t kStampMask = Draws::kFrustumStampMask;
 		constexpr std::uint32_t kStampFadeHidden = Draws::kFrustumFadeHidden;
 		// Skylighting's occlusion map draws only bounds with a radius above 32.
@@ -156,7 +154,7 @@ namespace SceneRenderer::Direct
 					const float* plane = volume.planes[p];
 					inside = plane[0] * a_bound[0] + plane[1] * a_bound[1] + plane[2] * a_bound[2] - plane[3] >= -radius;
 				}
-				if (inside && volume.portalContext && a_view.strict && a_view.strict->rejects &&
+				if (inside && volume.portalContext && a_view.strict &&
 					a_view.strict->rejects(*a_view.strict, volume.portalContext - 1, a_object, a_bound, radius))
 					inside = false;
 				if (inside)
@@ -229,7 +227,7 @@ namespace SceneRenderer::Direct
 		 */
 		bool LodMask(const CullFrame& a_frame, std::uint32_t a_ranges, std::uint32_t a_root, bool a_mainFamily, std::uint32_t& a_mask)
 		{
-			a_mask = kDrawAll;
+			a_mask = kDrawAllSequences;
 			if (!(a_ranges & kRangeLod))
 				return true;
 			const std::uint32_t rootWord = a_root != kNoRoot ? RootWordOf(a_frame, a_root) : 0u;
@@ -315,7 +313,7 @@ namespace SceneRenderer::Direct
 			const bool rejected = (a_view.cullFlags & Draws::kCullParabolic) && !a_parabolicDecided ? ParabolicRejected(a_view, a_lane.bound) : !a_inFrustum;
 			if (rejected)
 				return false;
-			if (a_view.strictContext && a_view.strict && a_view.strict->rejects && a_lane.bound[3] >= 0.0f &&
+			if (a_view.strictContext && a_view.strict && a_lane.bound[3] >= 0.0f &&
 				a_view.strict->rejects(*a_view.strict, a_view.strictContext - 1, a_lane.object, a_lane.bound, a_lane.bound[3] + a_view.planeMargin))
 				return false;
 			return true;
@@ -326,8 +324,6 @@ namespace SceneRenderer::Direct
 			std::uint8_t* a_rejected)
 		{
 			std::memset(a_rejected, 0, a_count);
-			if (a_frame.programs.empty() || !a_batch.fadeRoot)
-				return;
 			const std::uint32_t programs = a_frame.programs.size() > 32 ? a_frame.programs[28] : 0u;  // the header's program count, word 112 / 4
 			if (!programs)
 				return;
@@ -337,20 +333,13 @@ namespace SceneRenderer::Direct
 			firsts.assign(std::size_t(programs) + 2, 0u);
 			programOf.resize(a_count);
 			for (std::uint32_t i = 0; i < a_count; ++i) {
-				std::uint32_t program = kNoProgram;
-				if (a_pass[i]) {
-					const std::uint32_t root = a_batch.fadeRoot[i] ? a_batch.fadeRoot[i] - 1 : kNoRoot;
-					if (root != kNoRoot && root < a_frame.rootPrograms.size())
-						program = a_frame.rootPrograms[root];
-				}
+				// Past every program without a root, or for a root that only the frustum tests.
+				std::uint32_t program = ~0u;
+				if (const std::uint32_t root = a_batch.fadeRoot[i]; a_pass[i] && root && root <= a_frame.rootPrograms.size())
+					program = a_frame.rootPrograms[root - 1];
 				programOf[i] = program;
-				if (program == kNoProgram)
-					continue;
-				if (program >= programs) {
-					a_rejected[i] = 1;
-					continue;
-				}
-				++firsts[std::size_t(program) + 2];
+				if (program < programs)
+					++firsts[std::size_t(program) + 2];
 			}
 			for (std::size_t p = 2; p < firsts.size(); ++p)
 				firsts[p] += firsts[p - 1];
@@ -378,9 +367,9 @@ namespace SceneRenderer::Direct
 		{
 			Lane lane;
 			lane.object = a_batch.object[a_i] & kObjectIndexMask;
-			lane.flags = a_batch.flags ? a_batch.flags[a_i] : 0u;
-			lane.root = a_batch.fadeRoot && a_batch.fadeRoot[a_i] ? a_batch.fadeRoot[a_i] - 1 : kNoRoot;
-			lane.fadeDistance = a_batch.fadeDistance ? a_batch.fadeDistance[a_i] : 0.0f;
+			lane.flags = a_batch.flags[a_i];
+			lane.root = a_batch.fadeRoot[a_i] ? a_batch.fadeRoot[a_i] - 1 : kNoRoot;
+			lane.fadeDistance = a_batch.fadeDistance[a_i];
 			lane.bound[0] = a_spheres.x[a_i];
 			lane.bound[1] = a_spheres.y[a_i];
 			lane.bound[2] = a_spheres.z[a_i];
@@ -454,7 +443,7 @@ namespace SceneRenderer::Direct
 		}
 	}
 
-	const CulledBatch& CullBatch(const ViewBatch& a_batch, std::uint32_t a_parity, const CullView& a_view, const CullFrame& a_frame, CullArena& a_arena)
+	CulledBatch& CullBatch(const ViewBatch& a_batch, std::uint32_t a_parity, const CullView& a_view, const CullFrame& a_frame, CullArena& a_arena)
 	{
 		auto& out = *new (a_arena.Make<CulledBatch>(1)) CulledBatch{};
 		out.batch = &a_batch;
@@ -492,8 +481,8 @@ namespace SceneRenderer::Direct
 			                               ViewKept(a_view, a_frame, lane, pass[i] != 0, parabolicDecided);
 			if (!keep)
 				return;
-			std::uint32_t mask = kDrawAll;
-			if (a_batch.ranges && !LodMask(a_frame, a_batch.ranges[i], lane.root, mainFamily, mask))
+			std::uint32_t mask = kDrawAllSequences;
+			if (!LodMask(a_frame, a_batch.ranges[i], lane.root, mainFamily, mask))
 				return;
 			lanes[kept] = static_cast<std::uint16_t>(i);
 			words[kept] = ObjectWordOf(a_view, lane.object, lane.flags, lane.bound);
@@ -515,7 +504,7 @@ namespace SceneRenderer::Direct
 		       a_frame.pendingStamps.fetch_sub(1, std::memory_order_acq_rel) == 1;
 	}
 
-	const CulledBatch& ColourObjectWords(const CulledBatch& a_depth, const CullView& a_colour, const CullFrame& a_frame, CullArena& a_arena)
+	CulledBatch& ColourObjectWords(const CulledBatch& a_depth, const CullView& a_colour, const CullFrame& a_frame, CullArena& a_arena)
 	{
 		auto& out = *new (a_arena.Make<CulledBatch>(1)) CulledBatch(a_depth);
 		auto* words = a_arena.Make<std::uint32_t>(std::max(a_depth.count, 1u));
@@ -526,6 +515,7 @@ namespace SceneRenderer::Direct
 			words[k] = ObjectWordOf(a_colour, lane.object, lane.flags, lane.bound);
 		}
 		out.objectWords = words;
+		out.runs = nullptr;
 		return out;
 	}
 

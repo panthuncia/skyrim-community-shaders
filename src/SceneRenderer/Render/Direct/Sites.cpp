@@ -182,23 +182,6 @@ namespace SceneRenderer::Direct::detail
 
 	void ArriveColour(FrameSlot& a_slot);
 
-	/** @brief A culled batch for the queue, with its indirect draws written if its view has them. */
-	CulledBatch* FinishCulled(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view, CullArena& a_arena, const CulledBatch& a_culled,
-		const RecordBindings& a_bindings)
-	{
-		auto* out = a_arena.Make<CulledBatch>(1);
-		*out = a_culled;
-		out->hasRuns = false;
-		// A focus mark view's runs bind the mark pipelines, as BeginList does for its direct draws.
-		const RecordPass pass = a_view.focusMark ? RecordPass::FocusMark : PassOf(a_view.type, a_view.depthPass);
-		if (DrawsIndirect(a_run, a_view))
-			if (const auto indices = WriteIndirectDraws(*out, *a_slot.set, a_view.type, pass, a_bindings, a_slot.indirect, a_arena)) {
-				std::atomic_ref<std::uint64_t>(a_slot.counters.indices[static_cast<std::size_t>(a_run.site)]).fetch_add(indices, std::memory_order_relaxed);
-				std::atomic_ref<std::uint64_t>(a_slot.counters.viewIndices[static_cast<std::size_t>(a_view.type)]).fetch_add(indices, std::memory_order_relaxed);
-			}
-		return out;
-	}
-
 	/** @brief Returns whether the caller is to report the frame's visibility (DiffVisibility) once the draws are handed on. */
 	bool CullJob(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view, const CullFrame& a_frame, std::size_t a_batch)
 	{
@@ -212,7 +195,7 @@ namespace SceneRenderer::Direct::detail
 		const bool depthMain = a_run.site == Site::Depth && a_view.type == ViewType::Main && !a_view.focusMark;
 		const auto& bindings = a_view.bindings ? *a_view.bindings : a_run.bindings;
 		bool lastStamps = false;
-		const CulledBatch* culled = nullptr;
+		CulledBatch* culled = nullptr;
 		if (a_view.colourWords) {
 			const CulledBatch* depth = a_batch < a_slot.mainDepthCount ? a_slot.mainDepth[a_batch].load(std::memory_order_acquire) : nullptr;
 			if (!depth) {
@@ -224,10 +207,16 @@ namespace SceneRenderer::Direct::detail
 			culled = &CullBatch(batch, parity, a_view.view, a_frame, arena);
 			lastStamps = LastStamps(a_view.view, a_frame);
 		}
-		auto* out = FinishCulled(a_slot, a_run, a_view, arena, *culled, bindings);
+		if (DrawsIndirect(a_run, a_view)) {
+			// A focus mark view's runs bind the mark pipelines, as BeginList does for its direct draws.
+			const RecordPass pass = a_view.focusMark ? RecordPass::FocusMark : PassOf(a_view.type, a_view.depthPass);
+			const std::uint64_t indices = WriteIndirectDraws(*culled, *a_slot.set, a_view.type, pass, bindings, a_slot.indirect, arena);
+			Add(a_slot.counters.indices[static_cast<std::size_t>(a_run.site)], indices);
+			Add(a_slot.counters.viewIndices[static_cast<std::size_t>(a_view.type)], indices);
+		}
 		if (depthMain && a_batch < a_slot.mainDepthCount)
-			a_slot.mainDepth[a_batch].store(out, std::memory_order_release);
-		a_view.queue->Push(out);
+			a_slot.mainDepth[a_batch].store(culled, std::memory_order_release);
+		a_view.queue->Push(culled);
 		Add(a_slot.counters.cullUs[static_cast<std::size_t>(a_view.type)], MicrosecondsSince(start));
 		if (depthMain && a_slot.mainDepthPending.fetch_sub(1, std::memory_order_acq_rel) == 1)
 			ArriveColour(a_slot);

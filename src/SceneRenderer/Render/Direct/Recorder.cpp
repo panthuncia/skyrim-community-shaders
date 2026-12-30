@@ -257,14 +257,13 @@ namespace SceneRenderer::Direct
 
 		// In the object word.
 		constexpr std::uint32_t kCrossfadeCopyBit = 1u << 30;
-		constexpr std::uint32_t kRecorderDrawAll = 0xFFFFu;
 
 		/** @brief Whether a lane's sequence is drawn under a_mask. Sequences past the mask's 16 are drawn only when all are, never as the copy. */
 		bool SequenceDrawn(std::uint32_t a_mask, std::uint32_t a_sequence, std::uint32_t a_objectWord, std::uint32_t& a_word)
 		{
 			a_word = a_objectWord;
 			if (a_sequence >= 16)
-				return (a_mask & kRecorderDrawAll) == kRecorderDrawAll;
+				return (a_mask & kDrawAllSequences) == kDrawAllSequences;
 			if (!((a_mask >> a_sequence) & 1u))
 				return false;
 			if ((a_mask >> (16 + a_sequence)) & 1u)
@@ -274,11 +273,8 @@ namespace SceneRenderer::Direct
 
 		void DrawLane(RecordContext& a_context, const ViewBatch& a_batch, std::uint32_t a_lane, std::uint32_t a_objectWord, std::uint32_t a_mask)
 		{
-			const std::uint32_t count = a_batch.sequenceCount ? a_batch.sequenceCount[a_lane] : 1u;
-			if (!(a_mask & kRecorderDrawAll) || !count)
-				return;
-			const std::uint32_t bucket = a_batch.pipelineBucket ? a_batch.pipelineBucket[a_lane] : 0u;
-			if (!BindBucket(a_context, bucket))
+			const std::uint32_t count = a_batch.sequenceCount[a_lane];
+			if (!count || !BindBucket(a_context, a_batch.pipelineBucket[a_lane]))
 				return;
 			const std::uint32_t first = a_batch.sequence[a_lane];
 			for (std::uint32_t s = 0; s < count; ++s) {
@@ -288,10 +284,7 @@ namespace SceneRenderer::Direct
 			}
 		}
 
-		std::uint32_t MaskOf(const CulledBatch& a_batch, std::uint32_t a_kept) { return a_batch.drawMasks ? a_batch.drawMasks[a_kept] : kRecorderDrawAll; }
-
 		constexpr std::uint32_t kTerrainLanes = kLaneTerrainGroup1 | kLaneTerrainGroup2;
-		std::uint32_t FlagsOf(const ViewBatch& a_batch, std::uint32_t a_lane) { return a_batch.flags ? a_batch.flags[a_lane] : 0u; }
 
 		void CountDrawn(RecordContext& a_context, std::uint32_t a_drawn)
 		{
@@ -466,29 +459,23 @@ namespace SceneRenderer::Direct
 
 	std::uint64_t WriteIndirectDraws(CulledBatch& a_batch, const ViewBatchSet& a_set, ViewType a_view, RecordPass a_pass, const RecordBindings& a_bindings, const IndirectBuffer& a_buffer, CullArena& a_arena)
 	{
-		a_batch.hasRuns = false;
 		std::uint64_t indices = 0;
-		if (!a_batch.batch || !a_batch.count)
-			return indices;
 		const ViewBatch& batch = *a_batch.batch;
 		// Main colour draws the terrain groups apart, in the second pass.
 		const bool parts = a_view == ViewType::Main && a_pass == RecordPass::Colour;
 		const auto partOf = [&](std::uint32_t a_lane) -> std::uint32_t {
 			if (!parts)
 				return 0u;
-			const std::uint32_t flags = FlagsOf(batch, a_lane);
+			const std::uint32_t flags = batch.flags[a_lane];
 			return (flags & kLaneTerrainGroup1) ? 1u : (flags & kLaneTerrainGroup2) ? 2u :
 			                                                                          0u;
 		};
 		org::services::IndirectRunCounts<3> counts;
 		for (std::uint32_t k = 0; k < a_batch.count; ++k) {
 			const std::uint32_t lane = a_batch.lanes[k];
-			const std::uint32_t mask = MaskOf(a_batch, k);
-			const std::uint32_t count = batch.sequenceCount ? batch.sequenceCount[lane] : 1u;
-			if (!(mask & kRecorderDrawAll) || !count)
-				continue;
-			const std::uint32_t bucket = batch.pipelineBucket ? batch.pipelineBucket[lane] : 0u;
-			counts.Lane(partOf(lane), bucket, (mask & kRecorderDrawAll) == kRecorderDrawAll ? count : static_cast<std::uint32_t>(std::popcount(mask & kRecorderDrawAll)));
+			const std::uint32_t drawn = a_batch.drawMasks[k] & kDrawAllSequences;
+			if (const std::uint32_t count = batch.sequenceCount[lane])
+				counts.Lane(partOf(lane), batch.pipelineBucket[lane], drawn == kDrawAllSequences ? count : static_cast<std::uint32_t>(std::popcount(drawn)));
 		}
 		const auto first = org::services::ReserveIndirectDraws(*a_buffer.cursor, a_buffer.capacity, counts.Draws());
 		if (!first)
@@ -506,13 +493,8 @@ namespace SceneRenderer::Direct
 		const auto poolFirsts = a_bindings.poolFirsts;
 		for (std::uint32_t k = 0; k < a_batch.count; ++k) {
 			const std::uint32_t lane = a_batch.lanes[k];
-			const std::uint32_t mask = MaskOf(a_batch, k);
-			const std::uint32_t count = batch.sequenceCount ? batch.sequenceCount[lane] : 1u;
-			if (!(mask & kRecorderDrawAll) || !count)
-				continue;
-			const std::uint32_t part = partOf(lane);
-			const std::uint32_t bucket = batch.pipelineBucket ? batch.pipelineBucket[lane] : 0u;
-			if (!writer.Bucket(part, bucket, bind))
+			const std::uint32_t mask = a_batch.drawMasks[k], count = batch.sequenceCount[lane], part = partOf(lane);
+			if (!count || !writer.Bucket(part, batch.pipelineBucket[lane], bind))
 				continue;
 			const std::uint32_t objectWord = a_batch.objectWords[k];
 			const std::uint32_t sequence = batch.sequence[lane];
@@ -548,15 +530,12 @@ namespace SceneRenderer::Direct
 		}
 		writer.Finish(a_batch.runStart);
 		a_batch.runs = runs;
-		a_batch.hasRuns = true;
 		return indices;
 	}
 
 	void RecordBatch(RecordContext& a_context, const CulledBatch& a_batch)
 	{
-		if (!a_batch.batch || !a_batch.count)
-			return;
-		if (a_context.indirect && a_batch.hasRuns) {
+		if (a_batch.runs) {
 			RecordRuns(a_context, a_batch, 0);
 			return;
 		}
@@ -565,22 +544,17 @@ namespace SceneRenderer::Direct
 		const bool skipTerrain = a_context.view == ViewType::Main && a_context.pass == RecordPass::Colour;
 		for (std::uint32_t k = 0; k < a_batch.count; ++k) {
 			const std::uint32_t lane = a_batch.lanes[k];
-			if (!skipTerrain || !(FlagsOf(batch, lane) & kTerrainLanes))
-				DrawLane(a_context, batch, lane, a_batch.objectWords[k], MaskOf(a_batch, k));
+			if (!skipTerrain || !(batch.flags[lane] & kTerrainLanes))
+				DrawLane(a_context, batch, lane, a_batch.objectWords[k], a_batch.drawMasks[k]);
 		}
 		CountDrawn(a_context, a_context.drawn - before);
 	}
 
 	void RecordTerrainGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches)
 	{
-		const std::uint32_t flag = a_group == 1 ? kLaneTerrainGroup1 : a_group == 2 ? kLaneTerrainGroup2 :
-		                                                                              0u;
-		if (!flag)
-			return;
+		const std::uint32_t flag = a_group == 1 ? kLaneTerrainGroup1 : kLaneTerrainGroup2;
 		for (const CulledBatch* culled : a_batches) {
-			if (!culled || !culled->batch)
-				continue;
-			if (a_context.indirect && culled->hasRuns) {
+			if (culled->runs) {
 				RecordRuns(a_context, *culled, a_group);  // counts its own draws
 				continue;
 			}
@@ -588,8 +562,8 @@ namespace SceneRenderer::Direct
 			const ViewBatch& batch = *culled->batch;
 			for (std::uint32_t k = 0; k < culled->count; ++k) {
 				const std::uint32_t lane = culled->lanes[k];
-				if (FlagsOf(batch, lane) & flag)
-					DrawLane(a_context, batch, lane, culled->objectWords[k], MaskOf(*culled, k));
+				if (batch.flags[lane] & flag)
+					DrawLane(a_context, batch, lane, culled->objectWords[k], culled->drawMasks[k]);
 			}
 			CountDrawn(a_context, a_context.drawn - before);
 		}
@@ -612,25 +586,23 @@ namespace SceneRenderer::Direct
 			const auto& m = a_bindings.viewProj;
 			a_draws.clear();
 			for (const CulledBatch* culled : a_batches) {
-				if (!culled || !culled->batch)
-					continue;
 				const ViewBatch& batch = *culled->batch;
 				for (std::uint32_t k = 0; k < culled->count; ++k) {
 					const std::uint32_t lane = culled->lanes[k];
-					if ((FlagsOf(batch, lane) & a_laneBits) != a_lanes)
+					const std::uint32_t flags = batch.flags[lane];
+					if ((flags & a_laneBits) != a_lanes)
 						continue;
 					const std::uint32_t object = batch.object[lane];
 					// A BSOrderedNode group's leaf sorts at its node's centre.
 					ForwardDraw draw{};
 					draw.object = object;
 					// The refraction pass has two pipelines, whatever the list's buckets are.
-					draw.bucket = (FlagsOf(batch, lane) & kLaneRefraction) ? ((FlagsOf(batch, lane) & kLaneRefractionLines) ? 1u : 0u) :
-					              batch.pipelineBucket                     ? batch.pipelineBucket[lane] :
-					                                                         0u;
-					draw.phase = (FlagsOf(batch, lane) & kLaneBlockOutHost) ? 0u : (FlagsOf(batch, lane) & kLaneForwardLast) ? 2u :
-					                                                                                                           1u;
+					draw.bucket = !(flags & kLaneRefraction) ? batch.pipelineBucket[lane] : (flags & kLaneRefractionLines) ? 1u :
+					                                                                                                         0u;
+					draw.phase = (flags & kLaneBlockOutHost) ? 0u : (flags & kLaneForwardLast) ? 2u :
+					                                                                             1u;
 					const std::uint32_t laneWord = culled->objectWords[k];
-					const std::uint32_t mask = MaskOf(*culled, k);
+					const std::uint32_t mask = culled->drawMasks[k];
 					if (object < a_bindings.sortRows.size()) {
 						const ForwardSortRow& placement = a_bindings.sortRows[object];
 						draw.ordinal = std::bit_cast<std::uint32_t>(placement.forwardSort[3]);
@@ -641,8 +613,7 @@ namespace SceneRenderer::Direct
 							draw.group = (std::bit_cast<std::uint32_t>(centre[0]) * 0x9E3779B1u) ^ (std::bit_cast<std::uint32_t>(centre[1]) * 0x85EBCA77u) ^
 							             (std::bit_cast<std::uint32_t>(centre[2]) * 0xC2B2AE3Du);
 					}
-					const std::uint32_t count = batch.sequenceCount ? batch.sequenceCount[lane] : 1u;
-					for (std::uint32_t s = 0; s < count; ++s) {
+					for (std::uint32_t s = 0; s < batch.sequenceCount[lane]; ++s) {
 						if (!SequenceDrawn(mask, s, laneWord, draw.objectWord))
 							continue;
 						draw.sequence = batch.sequence[lane] + s;
@@ -702,8 +673,6 @@ namespace SceneRenderer::Direct
 			return;
 		const std::uint32_t before = a_context.drawn;
 		for (const CulledBatch* culled : a_batches) {
-			if (!culled || !culled->batch)
-				continue;
 			const ViewBatch& batch = *culled->batch;
 			const std::uint64_t base = std::uint64_t(batch.index) * kBatchLanes;
 			if (base >= to || base + batch.count <= from)
@@ -711,7 +680,7 @@ namespace SceneRenderer::Direct
 			for (std::uint32_t k = 0; k < culled->count; ++k) {
 				const std::uint32_t lane = culled->lanes[k];
 				if (base + lane >= from && base + lane < to)
-					DrawLane(a_context, batch, lane, culled->objectWords[k], MaskOf(*culled, k));
+					DrawLane(a_context, batch, lane, culled->objectWords[k], culled->drawMasks[k]);
 			}
 		}
 		CountDrawn(a_context, a_context.drawn - before);

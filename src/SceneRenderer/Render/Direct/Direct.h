@@ -128,7 +128,7 @@ namespace SceneRenderer::Direct
 	{
 		std::uint32_t count = 0;
 		std::uint32_t index = 0;  // in its list
-		// Per lane:
+		// Per lane, all set:
 		std::uint32_t* object = nullptr;  // bits 0-25 of the object word
 		std::uint32_t* sequence = nullptr;
 		std::uint16_t* sequenceCount = nullptr;   // its drawn ranges' sequences, consecutive from sequence
@@ -301,6 +301,9 @@ namespace SceneRenderer::Direct
 
 	using IndirectRun = org::services::IndirectRun;  // ORGModuleServices/Passes/IndirectRuns.h
 
+	/** @brief A draw mask's low half when every sequence of the lane is drawn. */
+	inline constexpr std::uint32_t kDrawAllSequences = 0xFFFFu;
+
 	/** @brief A batch's culled draws for one view, in the culling job's arena until the frame slot retires. */
 	struct CulledBatch
 	{
@@ -308,12 +311,11 @@ namespace SceneRenderer::Direct
 		std::uint32_t count = 0;
 		const std::uint16_t* lanes = nullptr;
 		const std::uint32_t* objectWords = nullptr;  // index, local shadow mask, cross-fade copy, sun miss
-		// Per kept lane: bits 0-15 the sequences drawn, bits 16-31 those drawn as the LOD cross-fade copy. Null draws every sequence.
+		// Per kept lane: bits 0-15 the sequences drawn, bits 16-31 those drawn as the LOD cross-fade copy.
 		const std::uint32_t* drawMasks = nullptr;
 		// The indirect runs by part: 0 the pass's draws, 1 and 2 main colour's terrain groups. Null draws the lanes directly.
 		const IndirectRun* runs = nullptr;
 		std::array<std::uint32_t, 4> runStart{};
-		bool hasRuns = false;
 	};
 
 	/** @brief Cull jobs push and the site's late pass drains. */

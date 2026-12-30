@@ -384,7 +384,7 @@ namespace SceneRenderer::Direct
 		state->refraction.viewProj = face.view.viewProj;
 		state->drawsRefraction = view->refractionTarget && state->refraction.main->refraction.valid() &&
 		                         std::ranges::any_of(slot->set->List(view->type), [](const ViewBatch& a_batch) {
-									 return a_batch.flags && std::any_of(a_batch.flags, a_batch.flags + a_batch.count, [](std::uint32_t a_flags) { return (a_flags & kLaneRefraction) != 0; });
+									 return std::any_of(a_batch.flags, a_batch.flags + a_batch.count, [](std::uint32_t a_flags) { return (a_flags & kLaneRefraction) != 0; });
 								 });
 		if (state->drawsRefraction)
 			state->clearsRefraction = !std::exchange(slot->refractionBegun, true);
