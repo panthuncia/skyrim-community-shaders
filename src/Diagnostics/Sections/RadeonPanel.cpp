@@ -65,7 +65,6 @@ namespace Diagnostics::Sections::Radeon
 			State state = State::Off;
 			std::string detail;         // the connected process, why it failed, or its exit code
 			std::filesystem::path dir;  // this session's folder
-			std::filesystem::path previousDir;
 			// The capture whose profile is awaited: its id, whether the request went out, and the tool's reply. Empty: the profile is saved.
 			std::uint32_t captureId = 0;
 			bool requested = false;
@@ -210,8 +209,8 @@ namespace Diagnostics::Sections::Radeon
 			}
 		}
 
-		/** @brief Makes room for this session among kKeptSessions folders. Returns the newest left, or empty. */
-		std::filesystem::path PruneSessions(const std::filesystem::path& a_root)
+		/** @brief Makes room for this session among kKeptSessions folders. */
+		void PruneSessions(const std::filesystem::path& a_root)
 		{
 			std::vector<std::filesystem::path> folders;
 			std::error_code error;
@@ -224,7 +223,6 @@ namespace Diagnostics::Sections::Radeon
 				std::filesystem::remove_all(folders.front(), error);
 				folders.erase(folders.begin());
 			}
-			return folders.empty() ? std::filesystem::path{} : folders.back();
 		}
 
 		/** @brief The text after a_key in a_line, trimmed. */
@@ -448,27 +446,6 @@ namespace Diagnostics::Sections::Radeon
 			a_writer.Note(a_section, error ? fmt::format("failed: {}", error.message()) : fmt::format("ok, {:.1f} MB", size / 1048576.0));
 		}
 
-		/** @brief Returns how many files it added. */
-		std::size_t AddCrashFiles(Capture::Writer& a_writer, const std::filesystem::path& a_from, std::string_view a_label)
-		{
-			if (a_from.empty())
-				return 0;
-			std::size_t added = 0;
-			std::error_code error;
-			for (const auto& entry : std::filesystem::directory_iterator(a_from, error)) {
-				if (!entry.is_regular_file(error))
-					continue;
-				const auto name = entry.path().filename().wstring();
-				const auto extension = entry.path().extension().wstring();
-				if (_wcsnicmp(name.c_str(), L"cli.", 4) == 0)
-					continue;
-				if (_wcsicmp(extension.c_str(), L".rgd") != 0 && _wcsicmp(extension.c_str(), L".txt") != 0 && _wcsicmp(extension.c_str(), L".json") != 0)
-					continue;
-				AddFile(a_writer, entry.path(), a_writer.Folder() / "amd" / a_label, fmt::format("amd/{}/{}", a_label, Util::PathHelpers::ToUtf8(entry.path().filename())));
-				++added;
-			}
-			return added;
-		}
 	}
 
 	void Launch()
@@ -504,9 +481,9 @@ namespace Diagnostics::Sections::Radeon
 			setState(State::StartFailed, "no log folder");
 			return;
 		}
-		const auto root = *logDir / "AmdGpuCapture";
+		const auto root = *logDir / kFolder;
 		StopLeftovers(root);
-		const auto previous = PruneSessions(root);
+		PruneSessions(root);
 		const auto dir = root / Util::FileStamp();
 		std::filesystem::create_directories(dir, error);
 		if (error) {
@@ -517,7 +494,6 @@ namespace Diagnostics::Sections::Radeon
 		{
 			std::lock_guard lock(tool.mutex);
 			tool.dir = dir;
-			tool.previousDir = previous;
 			tool.state = State::Starting;
 		}
 
@@ -611,7 +587,7 @@ namespace Diagnostics::Sections::Radeon
 				auto& tool = Get();
 				bool requested = false;
 				std::optional<std::string> reply;
-				std::filesystem::path dir, previousDir;
+				std::filesystem::path dir;
 				{
 					std::unique_lock lock(tool.mutex);
 					requested = tool.captureId == a_writer.Id() && tool.requested;
@@ -621,15 +597,12 @@ namespace Diagnostics::Sections::Radeon
 					}
 					a_writer.Note("amd", fmt::format("{} mode; the tool is {}", Key(g_session), StateText(tool)));
 					dir = tool.dir;
-					previousDir = tool.previousDir;
 				}
 				if (dir.empty())
 					return;
-				if (g_session == Mode::Crash) {
-					const auto added = AddCrashFiles(a_writer, dir, "this-session") + AddCrashFiles(a_writer, previousDir, "previous-session");
-					if (!added)
-						a_writer.Note("amd/crash", "ok: no crash dumps in this session or the one before");
-				} else if (!requested)
+				if (g_session == Mode::Crash)
+					a_writer.Note("amd/crash", "skipped: a dump is offered at the start after the crash (\"Package its logs\")");
+				else if (!requested)
 					a_writer.Note("amd/profile.rgp", "skipped: the tool was not running when the window started");
 				else if (reply && !reply->empty())
 					a_writer.Note("amd/profile.rgp", "failed: " + *reply);

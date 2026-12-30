@@ -1,5 +1,6 @@
 #include "Recovery.h"
 
+#include "RadeonPanel.h"
 #include "SectionsInternal.h"
 
 #include "Diagnostics/Capture/Capture.h"
@@ -40,6 +41,7 @@ namespace Diagnostics::Sections::Recovery
 			std::uint64_t started = 0, ended = 0;  // FILETIME. The next start's, when the end itself is not known
 			std::vector<Evidence> files;
 			std::vector<fs::path> logs, cutOff;
+			fs::path amd;  // where AMD's tool puts its dump. It outlives the game to finish it
 		};
 
 		// Written by AtLoad, then the render thread's.
@@ -104,7 +106,7 @@ namespace Diagnostics::Sections::Recovery
 		/** @brief The fault a file in the log folder tells of, by its lower-case name. */
 		std::optional<End> FaultOf(const std::string& a_name)
 		{
-			if (a_name.starts_with("gpu-crash-"))
+			if (a_name.starts_with("gpu-crash-") || a_name.ends_with("_device_fault.bin"))
 				return End::DeviceLost;
 			// The ledger reports a lost device, a stall and a wrong use alike.
 			if (a_name.starts_with("gpuledger-") && a_name.ends_with(".json"))
@@ -166,6 +168,19 @@ namespace Diagnostics::Sections::Recovery
 			return manifest.is_object() && manifest.contains("zip");
 		}
 
+		/** @brief The dump of AMD's tool and its summaries, as far as they are written. */
+		std::vector<fs::path> AmdDump(const fs::path& a_folder)
+		{
+			std::vector<fs::path> files;
+			std::error_code error;
+			for (const auto& entry : fs::directory_iterator(a_folder, error)) {
+				const auto name = Util::ToLower(ToUtf8(entry.path().filename()));
+				if (!name.starts_with("cli.") && (name.ends_with(".rgd") || name.ends_with(".txt") || name.ends_with(".json")))
+					files.push_back(entry.path());
+			}
+			return files;
+		}
+
 		void Look(Found& a_found)
 		{
 			const auto during = [&](const fs::path& a_path) {
@@ -189,13 +204,18 @@ namespace Diagnostics::Sections::Recovery
 			for (auto& log : KeptLogs())
 				if (fs::exists(log, error))
 					a_found.logs.push_back(std::move(log));
+			for (const auto& entry : fs::directory_iterator(root / Radeon::kFolder, error))
+				if (during(entry.path() / "cli.json"))
+					a_found.amd = entry.path();
 			// Beside the game, where the crash dump helper writes it.
 			std::array<wchar_t, 1024> game{};
 			GetModuleFileNameW(nullptr, game.data(), static_cast<DWORD>(game.size()));
 			if (const auto dump = fs::path(game.data()).parent_path() / L"CommunityShaders.dmp"; during(dump))
 				a_found.files.push_back({ dump, End::Crash });
 			std::ranges::sort(a_found.files, {}, &Evidence::kind);
-			if (!a_found.files.empty())
+			if (!AmdDump(a_found.amd).empty())
+				a_found.end = End::DeviceLost;
+			else if (!a_found.files.empty())
 				a_found.end = a_found.files.front().kind;
 		}
 
@@ -278,6 +298,10 @@ namespace Diagnostics::Sections::Recovery
 				// These are never deleted, so a missing one does not count.
 				(void)CopyIn(a_writer, path, "faults/" + ToUtf8(path.filename()));
 				files.push_back({ { "file", ToUtf8(path.filename()) }, { "of", NameOf(kind) } });
+			}
+			for (const auto& path : AmdDump(a_found.amd)) {
+				(void)CopyIn(a_writer, path, "faults/" + ToUtf8(path.filename()));
+				files.push_back({ { "file", ToUtf8(path.filename()) }, { "of", NameOf(End::DeviceLost) } });
 			}
 			for (const auto& folder : a_found.cutOff) {
 				if (a_writer.Cancelled())

@@ -6,12 +6,16 @@
 // - Profile: an RGP profile, taken in the middle of a diagnostic capture's window.
 // - Crash dump: an RGD dump and its summaries when the GPU crashes or hangs. The tool outlives the game here to finish the dump; the next
 //   launch stops it.
-// The tool's files go to <SKSE log folder>/AmdGpuCapture/<date>-<time>/, and the capture adds them to its zip under amd/.
+// The tool's files go to <SKSE log folder>/AmdGpuCapture/<date>-<time>/. A capture adds the profile to its zip under amd/, and Recovery.h a
+// dump to that of the session that crashed.
 
 #include <cstdint>
 
 namespace Diagnostics::Sections::Radeon
 {
+	/** @brief In the log folder: a folder for each session, with the tool's cli.json since its start. */
+	inline constexpr const char* kFolder = "AmdGpuCapture";
+
 	enum class Mode : std::uint8_t
 	{
 		Off,

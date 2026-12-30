@@ -98,8 +98,9 @@ Text files have the profile path replaced with `%USERPROFILE%`, and a Documents 
 Both are settings under the capture button and apply at the next launch. Leave them off otherwise.
 
 **"AMD GPU capture"** runs AMD's Radeon Developer Panel tool beside the game (`src/Diagnostics/Sections/RadeonPanel.h`). `CS_AMD_GPU_CAPTURE`
-overrides the setting. The tool's files are in `AmdGpuCapture\<date>-<time>\` beside the log, its output in `cli.log`, and the capture copies them to
-`amd/`. A file over 512 MB stays there, and the manifest names it.
+overrides the setting. The tool's files are in `AmdGpuCapture\<date>-<time>\` beside the log, its output in `cli.log`. The
+capture copies the profile and the output to `amd/`. A profile over 512 MB stays there, and the manifest names it. A dump belongs to the session that
+crashed: "Package its logs" at the next start puts it into `faults/`.
 
 | Mode                             | What it adds                                                                                                                                                                                                                    |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
