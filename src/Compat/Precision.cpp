@@ -1,6 +1,7 @@
 #include "Compat/Precision.h"
 
 #include "Compat/Compat.h"
+#include "EnginePorts/CodeCheck.h"
 #include "SceneRenderer/Api/MaterialWrites.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/Physics.h"
@@ -40,17 +41,10 @@ namespace Compat::Precision
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief The site holds a call whose target is outside the game's image. */
-		bool PluginCall(std::uintptr_t a_site)
+		bool IsPluginCall(std::uintptr_t a_site)
 		{
-			const auto* bytes = reinterpret_cast<const std::uint8_t*>(a_site);
-			if (bytes[0] != 0xE8)
-				return false;
-			const auto target = a_site + 5 + static_cast<std::intptr_t>(*reinterpret_cast<const std::int32_t*>(bytes + 1));
-			const auto base = REL::Module::get().base();
-			const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-			const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
-			return target < base || target >= base + nt->OptionalHeader.SizeOfImage;
+			namespace CodeCheck = RenderGraph::Engine::CodeCheck;
+			return CodeCheck::BranchProblem(a_site, 0xE8).empty() && !CodeCheck::InGameCode(CodeCheck::BranchTarget(a_site));
 		}
 	}
 
@@ -60,7 +54,7 @@ namespace Compat::Precision
 			return true;
 		const auto update = REL::RelocationID(35565, 36564).address() + Util::VersionedRelocation::Select(0x748, 0xC26, 0xC38);
 		const auto hitJobs = REL::RelocationID(38112, 39068).address() + REL::Relocate(0x104, 0xFC);
-		if (!PluginCall(update) || !PluginCall(hitJobs)) {
+		if (!IsPluginCall(update) || !IsPluginCall(hitJobs)) {
 			logger::warn("[Compat] Precision: its calls in Main::Update and the Ragdoll post physics job are not where 2.0.6 puts them");
 			return false;
 		}
