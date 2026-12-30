@@ -36,6 +36,9 @@ namespace RenderGraph::Engine::Native::FrameLimiter
 	/** @brief Render thread, right after Reflex's sleep, so that this limiter goes on from there when Reflex is turned off. */
 	void NoteStart();
 
+	/** @brief Whether the limit set the start of this frame: false without a limit, and when the frame came later than it allows. Render thread. */
+	bool HoldsRate();
+
 	/** @brief Whether at most one frame may wait for the GPU. Render thread. */
 	bool FollowsGpu();
 

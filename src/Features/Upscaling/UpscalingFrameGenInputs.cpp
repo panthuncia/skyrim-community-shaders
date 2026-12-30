@@ -5,6 +5,7 @@
 
 #include "Features/Upscaling/FrameGenController.h"
 #include "Features/Upscaling/Streamline.h"
+#include "RenderGraph/Native/FrameLimiter.h"
 
 void Upscaling::PrepareFrameGeneration(bool a_hudless)
 {
@@ -17,6 +18,7 @@ void Upscaling::PrepareFrameGeneration(bool a_hudless)
 		if (gameplay)
 			streamline->TagDLSSGResources(a_hudless);
 	} else if (gameplay) {
+		streamline->UpdateFSRFrameGenPacing(RenderGraph::Engine::Native::FrameLimiter::HoldsRate());
 		streamline->EvaluateFSRFrameGen(a_hudless);
 		streamline->CaptureFSRFrameGenState();
 	} else {

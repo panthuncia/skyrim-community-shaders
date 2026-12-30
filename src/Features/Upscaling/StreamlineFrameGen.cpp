@@ -305,27 +305,63 @@ bool Streamline::SetDLSSGMode(DLSSGMode a_mode)
 	return true;
 }
 
+namespace
+{
+	/**
+	 * @brief How far before the middle of two rendered frames FFX shows the generated one: average interval / 2 - variance * varianceFactor
+	 * - safetyMarginMs. Its swap chain blocks the next frame until then, so while that wait sets the frame rate, each frame can be at most
+	 * twice this distance shorter than the average of the last ten.
+	 */
+	struct FSRPacing
+	{
+		float safetyMarginMs;
+		float varianceFactor;
+	};
+
+	// While a limit holds the rate, the generated frame belongs in the middle: any offset drifts against the display's refresh and drops a
+	// frame when it reaches one.
+	constexpr FSRPacing kPacingAtLimit{ 0.01f, 0.0f };
+	// Otherwise a slow stretch (a load, a heavy view, the game out of focus) would hold the frame rate down for minutes with a margin that
+	// small. This is AMD's tuning set A (ffx_api_types.h), which gets back to full speed within a second or two.
+	constexpr FSRPacing kPacingFree{ 0.75f, 0.1f };
+
+	std::atomic<bool> g_fsrColorHDR{ false };
+	std::atomic<bool> g_fsrPacedAtLimit{ false };
+
+	sl::Result ApplyFSROptions(bool a_enable, bool a_hdr, const FSRPacing& a_pacing)
+	{
+		sl::FSRFrameGenOptions options{};
+		options.enabled = a_enable ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+		options.colorBuffersHDR = a_hdr ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+		options.pacingSafetyMarginMs = a_pacing.safetyMarginMs;
+		options.pacingVarianceFactor = a_pacing.varianceFactor;
+		// CS replaces the swap chain itself (NativePresenter).
+		options.hostRecreatesSwapchain = sl::Boolean::eTrue;
+		return g_sl.slFSRFrameGenerationSetOptions(g_sl.viewport, options);
+	}
+}
+
+void Streamline::UpdateFSRFrameGenPacing(bool a_limiterHoldsRate)
+{
+	if (a_limiterHoldsRate == g_fsrPacedAtLimit.load(std::memory_order_relaxed) || !g_fsrfgOwnsPresent.load(std::memory_order_acquire) ||
+		!g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire))
+		return;
+	if (ApplyFSROptions(true, g_fsrColorHDR.load(std::memory_order_acquire), a_limiterHoldsRate ? kPacingAtLimit : kPacingFree) == sl::Result::eOk)
+		g_fsrPacedAtLimit.store(a_limiterHoldsRate, std::memory_order_relaxed);
+}
+
 bool Streamline::SetFSRFrameGen(bool a_enable, bool a_hdr)
 {
 	// The caller retries until the runtime-loaded plugin accepts the option.
 	if (!initialized || !featureFSRFG || !g_sl.slFSRFrameGenerationSetOptions || !g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire))
 		return false;
 
-	sl::FSRFrameGenOptions options{};
-	options.enabled = a_enable ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-	options.colorBuffersHDR = a_hdr ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-	// FFX places its interpolated frame at (average frametime - variance * varianceFactor -
-	// safetyMarginInMs), not at the midpoint. Cutting that subtraction gives fewer visible hitches
-	// when a frame cap is in force, and costs next to nothing uncapped.
-	options.pacingSafetyMarginMs = 0.01f;
-	options.pacingVarianceFactor = 0.0f;
-	// CS replaces the swap chain itself (NativePresenter).
-	options.hostRecreatesSwapchain = sl::Boolean::eTrue;
-	const sl::Result res = g_sl.slFSRFrameGenerationSetOptions(g_sl.viewport, options);
+	const sl::Result res = ApplyFSROptions(a_enable, a_hdr, g_fsrPacedAtLimit.load(std::memory_order_relaxed) ? kPacingAtLimit : kPacingFree);
 	if (res != sl::Result::eOk) {
 		logger::error("[Streamline] slFSRFrameGenerationSetOptions failed (result {})", static_cast<int>(res));
 		return false;
 	}
+	g_fsrColorHDR.store(a_hdr, std::memory_order_release);
 	g_fsrfgOwnsPresent.store(a_enable, std::memory_order_release);
 	if (!a_enable)
 		g_sl.frameGenerationMultiplier.store(1, std::memory_order_release);
