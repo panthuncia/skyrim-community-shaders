@@ -13,7 +13,6 @@
 
 #include "Features/RemoteControl/DevBenchBridge.h"
 #include "Features/RemoteControl/GpuCounters.h"
-#include "Features/RemoteControl/GpuCountersHost.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
@@ -332,7 +331,7 @@ void RemoteControl::DrawNvPerfPanel()
 	GpuCounters::Probe();
 	const auto device = GpuCounters::GetDeviceInfo();
 	if (!device.built) {
-		ImGui::TextColored(theme.Warning, T(TKEY("not_built"), "This build was compiled without Nsight Perf: %s."), GpuCounters::Host::BuildHint());
+		ImGui::TextColored(theme.Warning, "%s", T(TKEY("not_in_release"), "GPU counters are not in Release builds."));
 		return;
 	}
 	if (!device.gpuSupported) {

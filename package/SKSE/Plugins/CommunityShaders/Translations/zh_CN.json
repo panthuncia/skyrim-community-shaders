@@ -3471,7 +3471,6 @@
     "feature.remote_control.nvperf.library_path": "库：%s",
     "feature.remote_control.nvperf.metrics": "指标",
     "feature.remote_control.nvperf.no_metrics": "请至少选择一个指标。",
-    "feature.remote_control.nvperf.not_built": "此版本编译时未包含 Nsight Perf：%s。",
     "feature.remote_control.nvperf.open_csv": "打开 CSV",
     "feature.remote_control.nvperf.ranges": "范围",
     "feature.remote_control.nvperf.ranges_hint": "所有最外层范围",

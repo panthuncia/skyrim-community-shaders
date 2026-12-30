@@ -3473,7 +3473,6 @@
     "feature.remote_control.nvperf.library_path": "Bibliotheek: %s",
     "feature.remote_control.nvperf.metrics": "Metrieken",
     "feature.remote_control.nvperf.no_metrics": "Selecteer ten minste één metriek.",
-    "feature.remote_control.nvperf.not_built": "Deze build is gecompileerd zonder Nsight Perf: %s.",
     "feature.remote_control.nvperf.open_csv": "CSV openen",
     "feature.remote_control.nvperf.ranges": "Bereiken",
     "feature.remote_control.nvperf.ranges_hint": "elk bereik op het hoogste niveau",

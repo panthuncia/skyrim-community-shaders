@@ -3471,7 +3471,6 @@
     "feature.remote_control.nvperf.library_path": "ライブラリ: %s",
     "feature.remote_control.nvperf.metrics": "メトリクス",
     "feature.remote_control.nvperf.no_metrics": "少なくとも 1 つのメトリクスを選択してください。",
-    "feature.remote_control.nvperf.not_built": "このビルドは Nsight Perf なしでコンパイルされています: %s。",
     "feature.remote_control.nvperf.open_csv": "CSV を開く",
     "feature.remote_control.nvperf.ranges": "範囲",
     "feature.remote_control.nvperf.ranges_hint": "最も外側の各範囲",

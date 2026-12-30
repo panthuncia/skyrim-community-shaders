@@ -3473,7 +3473,6 @@
     "feature.remote_control.nvperf.library_path": "Библиотека: %s",
     "feature.remote_control.nvperf.metrics": "Метрики",
     "feature.remote_control.nvperf.no_metrics": "Выберите хотя бы одну метрику.",
-    "feature.remote_control.nvperf.not_built": "Эта сборка скомпилирована без Nsight Perf: %s.",
     "feature.remote_control.nvperf.open_csv": "Открыть CSV",
     "feature.remote_control.nvperf.ranges": "Диапазоны",
     "feature.remote_control.nvperf.ranges_hint": "каждый диапазон верхнего уровня",

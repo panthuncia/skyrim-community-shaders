@@ -3473,7 +3473,6 @@
     "feature.remote_control.nvperf.library_path": "Bibliotek: %s",
     "feature.remote_control.nvperf.metrics": "Mätvärden",
     "feature.remote_control.nvperf.no_metrics": "Välj minst ett mätvärde.",
-    "feature.remote_control.nvperf.not_built": "Den här byggversionen kompilerades utan Nsight Perf: %s.",
     "feature.remote_control.nvperf.open_csv": "Öppna CSV",
     "feature.remote_control.nvperf.ranges": "Intervall",
     "feature.remote_control.nvperf.ranges_hint": "varje yttersta intervall",

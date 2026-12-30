@@ -3950,7 +3950,7 @@
     "feature.remote_control.nvperf.library_path": "Library: %s",
     "feature.remote_control.nvperf.metrics": "Metrics",
     "feature.remote_control.nvperf.no_metrics": "Select at least one metric.",
-    "feature.remote_control.nvperf.not_built": "This build was compiled without Nsight Perf: %s.",
+    "feature.remote_control.nvperf.not_in_release": "GPU counters are not in Release builds.",
     "feature.remote_control.nvperf.open_csv": "Open CSV",
     "feature.remote_control.nvperf.ranges": "Ranges",
     "feature.remote_control.nvperf.ranges_empty": "Empty measures every outermost range.",

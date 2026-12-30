@@ -95,7 +95,7 @@ From the least effort to the most:
 5. **RenderDoc** captures the next frame from its panel in the menu, if your version supports the device's descriptor extensions.
 6. **The driver's shader code,** when the HLSL is right and the result isn't: `BASICRHI_VK_DUMP_ISA=<folder>`.
 
-In a running game, the DevBench tools (`communityshaders.*`) change settings, reload pipelines and read the schedule. They suit
+In a running game, the DevBench tools (`communityshaders.*`) change settings, reload pipelines and read pass times. They suit
 exploring. For anything you want to compare, change one setting and start again: a script that steers the game from outside races
 the frames.
 

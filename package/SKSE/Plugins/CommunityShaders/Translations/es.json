@@ -3473,7 +3473,6 @@
     "feature.remote_control.nvperf.library_path": "Biblioteca: %s",
     "feature.remote_control.nvperf.metrics": "Métricas",
     "feature.remote_control.nvperf.no_metrics": "Seleccione al menos una métrica.",
-    "feature.remote_control.nvperf.not_built": "Esta compilación se creó sin Nsight Perf: %s.",
     "feature.remote_control.nvperf.open_csv": "Abrir CSV",
     "feature.remote_control.nvperf.ranges": "Rangos",
     "feature.remote_control.nvperf.ranges_hint": "cada rango más externo",
