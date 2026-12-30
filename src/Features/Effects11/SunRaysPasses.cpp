@@ -28,12 +28,8 @@
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
-#include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
-#include <Resources/ExternalTextureResource.h>
 #include <rhi_helpers.h>
 
-#include <algorithm>
 #include <cstddef>
 #include <mutex>
 #include <optional>
@@ -45,9 +41,7 @@ namespace
 {
 	constexpr const char* kClientId = "cs.e11-rays";
 	constexpr const char* kShaderDir = "Effects11/";
-	// Volumetric rays first, then sun rays, which add to them.
-	constexpr std::int32_t kVolumetricOrder = 100;
-	constexpr std::int32_t kSunRaysOrder = 200;
+	constexpr std::int32_t kOrder = 100;
 
 	// The commit opens the entries of the effects the frame draws.
 	constexpr std::uint32_t kVolumetricDraws = 0;  // the raymarch and the apply pass
@@ -117,11 +111,6 @@ namespace
 	};
 	static_assert(sizeof(SunRaysBlock) == 36);
 
-	org::DeclaredViewToken Read(org::PassBuilder& a_builder, const std::string& a_id)
-	{
-		return a_builder.ShaderResource(org::ResourceIdentifier(a_id)).View();
-	}
-
 	struct RaysPrograms
 	{
 		std::shared_ptr<const RasterProgram> raymarch, apply, sunMask, sunBlur, sunComposite;
@@ -162,213 +151,6 @@ namespace
 	{
 		Shape shape;
 		std::shared_ptr<const Fixed> fixed;
-	};
-
-	/** @brief A pass declares the texture's slot, so a new version needs no build. */
-	FrameAnchors::Texture Slot(const RF::DeclaredTexture2D& a_texture)
-	{
-		return AP::TextureOf(*a_texture);
-	}
-
-	/** @brief Its revision never changes, so its recording is kept. */
-	struct RaysFrame
-	{
-		std::shared_ptr<const RaysState> state;
-		RasterProgram::Viewport area{};
-		std::uint32_t index = 0;
-	};
-
-	/** @brief The whole target, in the version a pass is prepared for. */
-	RasterProgram::Viewport AreaOf(const FrameAnchors::Texture& a_target, const org::PassPrepareContext& a_context)
-	{
-		const auto size = a_target.PreparedSize(a_context);
-		return { .width = size.width, .height = size.height };
-	}
-
-	/** @brief Does no work on runs whose commit did not open the entry. */
-	void GatedDraw(const RaysState& a_state, std::uint32_t a_entry, const RasterProgram& a_program, RasterProgram::DrawDesc a_desc,
-		org::PassRecordContext& a_recording)
-	{
-		a_desc.indirect = &a_state.fixed->gate->Latch();
-		a_desc.indirectOffset = a_state.fixed->gate->Offset(a_entry);
-		a_program.Draw(a_recording, a_desc);
-	}
-
-	struct RaymarchBindings
-	{
-		SharedConstants::Bindings shared;
-		org::DeclaredViewToken scattering, depthOut, depth, shadowHeights, cloudShadows;
-	};
-
-	/** @brief Its own pass, since it has two targets and reads other clients' textures by name. */
-	class RaymarchPass final : public org::TypedRenderGraphPass<RaymarchPass, RaysFrame, RaymarchBindings>
-	{
-	public:
-		explicit RaymarchPass(std::shared_ptr<const RaysState> a_state) :
-			state(std::move(a_state)) {}
-
-		RaymarchBindings Declare(org::PassBuilder& a_builder)
-		{
-			const auto& s = *state;
-			RaymarchBindings b{};
-			b.shared = SharedConstants::Declare(a_builder);
-			b.scattering = a_builder.RenderTarget(Slot(s.fixed->vlScattering)).View();
-			b.depthOut = a_builder.RenderTarget(Slot(s.fixed->vlDepth)).View();
-			b.depth = Read(a_builder, s.shape.depth);
-			if (!s.shape.shadowHeights.empty())
-				b.shadowHeights = Read(a_builder, s.shape.shadowHeights);
-			if (!s.shape.cloudShadows.empty())
-				b.cloudShadows = Read(a_builder, s.shape.cloudShadows);
-			return b;
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, state.get()); }
-
-		RaysFrame Prepare(const RaymarchBindings&, const org::PassPrepareContext& a_context) const { return { state, AreaOf(Slot(state->fixed->vlScattering), a_context) }; }
-
-		static void Record(const RaymarchBindings& a_bindings, const RaysFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			const auto& s = *a_frame.state;
-			RaymarchBlock block{};
-			block.shared = SharedConstants::Index(a_recording, a_bindings.shared);
-			block.sampler = s.fixed->linearSampler.Index();
-			block.depth = a_recording.Index(a_bindings.depth);
-			block.shadowHeights = s.shape.shadowHeights.empty() ? 0 : a_recording.Index(a_bindings.shadowHeights);
-			block.cloudShadows = s.shape.cloudShadows.empty() ? 0 : a_recording.Index(a_bindings.cloudShadows);
-			// The raymarch writes every texel of the area, so nothing to keep.
-			const std::array<RasterProgram::Colour, 2> colours{ { { .view = &a_bindings.scattering, .load = rhi::LoadOp::DontCare },
-				{ .view = &a_bindings.depthOut, .load = rhi::LoadOp::DontCare } } };
-			GatedDraw(s, kVolumetricDraws, *s.shape.programs->raymarch,
-				{ .colours = colours,
-					.viewport = a_frame.area,
-					.constants = ShaderBindings::Data(block),
-					.debugName = "Effects11::VolumetricRays Raymarch" },
-				a_recording);
-		}
-
-	private:
-		std::shared_ptr<const RaysState> state;
-	};
-
-	struct ApplyBindings
-	{
-		SharedConstants::Bindings shared;
-		org::DeclaredViewToken main, scattering, raymarchDepth, depth;
-	};
-
-	class ApplyPass final : public org::TypedRenderGraphPass<ApplyPass, RaysFrame, ApplyBindings>
-	{
-	public:
-		explicit ApplyPass(std::shared_ptr<const RaysState> a_state) :
-			state(std::move(a_state)) {}
-
-		ApplyBindings Declare(org::PassBuilder& a_builder)
-		{
-			const auto& s = *state;
-			ApplyBindings b{};
-			b.shared = SharedConstants::Declare(a_builder);
-			b.main = a_builder.RenderTarget(s.shape.main).View();
-			b.scattering = a_builder.ShaderResource(Slot(s.fixed->vlScattering)).View();
-			b.raymarchDepth = a_builder.ShaderResource(Slot(s.fixed->vlDepth)).View();
-			b.depth = Read(a_builder, s.shape.depth);
-			return b;
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, state.get()); }
-
-		RaysFrame Prepare(const ApplyBindings&, const org::PassPrepareContext& a_context) const { return { state, AreaOf(state->shape.main, a_context) }; }
-
-		static void Record(const ApplyBindings& a_bindings, const RaysFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			const auto& s = *a_frame.state;
-			ApplyBlock block{};
-			block.shared = SharedConstants::Index(a_recording, a_bindings.shared);
-			block.scattering = a_recording.Index(a_bindings.scattering);
-			block.raymarchDepth = a_recording.Index(a_bindings.raymarchDepth);
-			block.vl = ShaderBindings::LatchOf(*s.fixed->latch, a_recording.Run(), kVLOffset);
-			block.depth = a_recording.Index(a_bindings.depth);
-			const RasterProgram::Colour colour{ .view = &a_bindings.main, .load = rhi::LoadOp::Load };
-			GatedDraw(s, kVolumetricDraws, *s.shape.programs->apply,
-				{ .colours = { &colour, 1 },
-					.viewport = a_frame.area,
-					.constants = ShaderBindings::Data(block),
-					.debugName = "Effects11::VolumetricRays Apply" },
-				a_recording);
-		}
-
-	private:
-		std::shared_ptr<const RaysState> state;
-	};
-
-	struct SunRaysBindings
-	{
-		SharedConstants::Bindings shared;
-		org::DeclaredViewToken target, rays, depth, cloudShadows;
-	};
-
-	/** @brief The mask into A, the blurs A to B to A to B, or the composite adding B to kMAIN. */
-	class SunRaysPass final : public org::TypedRenderGraphPass<SunRaysPass, RaysFrame, SunRaysBindings>
-	{
-	public:
-		SunRaysPass(std::shared_ptr<const RaysState> a_state, std::uint32_t a_pass) :
-			state(std::move(a_state)), pass(a_pass) {}
-
-		SunRaysBindings Declare(org::PassBuilder& a_builder)
-		{
-			const auto& s = *state;
-			const bool composite = pass == SunRaysPasses::kSunRaysPasses - 1;
-			// The mask and the second blur write A, the other blurs write B.
-			const auto& written = pass % 2 == 0 ? s.fixed->sunA : s.fixed->sunB;
-			const auto& read = pass % 2 == 0 ? s.fixed->sunB : s.fixed->sunA;
-			SunRaysBindings b{};
-			b.shared = SharedConstants::Declare(a_builder);
-			b.target = composite ? a_builder.RenderTarget(s.shape.main).View() : a_builder.RenderTarget(Slot(written)).View();
-			if (pass != 0)
-				b.rays = a_builder.ShaderResource(Slot(read)).View();
-			b.depth = Read(a_builder, s.shape.depth);
-			if (pass == 0 && !s.shape.cloudShadows.empty())
-				b.cloudShadows = Read(a_builder, s.shape.cloudShadows);
-			return b;
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const
-		{
-			FrameAnchors::RevisionOf(a_out, state.get());
-			a_out.push_back(pass);
-		}
-
-		RaysFrame Prepare(const SunRaysBindings&, const org::PassPrepareContext& a_context) const
-		{
-			const bool composite = pass == SunRaysPasses::kSunRaysPasses - 1;
-			const auto target = composite ? state->shape.main : Slot(pass % 2 == 0 ? state->fixed->sunA : state->fixed->sunB);
-			return { state, AreaOf(target, a_context), pass };
-		}
-
-		static void Record(const SunRaysBindings& a_bindings, const RaysFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			const auto& s = *a_frame.state;
-			const auto& programs = *s.shape.programs;
-			const std::uint32_t pass = a_frame.index;
-			const bool composite = pass == SunRaysPasses::kSunRaysPasses - 1;
-			SunRaysBlock block{};
-			block.shared = SharedConstants::Index(a_recording, a_bindings.shared);
-			block.sampler = s.fixed->linearSampler.Index();
-			block.rays = pass != 0 ? a_recording.Index(a_bindings.rays) : 0;
-			block.data = ShaderBindings::LatchOf(*s.fixed->latch, a_recording.Run(), SunOffset(pass));
-			block.depth = a_recording.Index(a_bindings.depth);
-			block.cloudShadows = pass == 0 && !s.shape.cloudShadows.empty() ? a_recording.Index(a_bindings.cloudShadows) : 0;
-			// The half-res passes write every texel. The composite adds to kMAIN.
-			const RasterProgram::Colour colour{ .view = &a_bindings.target, .load = composite ? rhi::LoadOp::Load : rhi::LoadOp::DontCare };
-			const auto& program = pass == 0 ? programs.sunMask : (composite ? programs.sunComposite : programs.sunBlur);
-			static constexpr std::array<const char*, SunRaysPasses::kSunRaysPasses> kNames{ "Effects11::SunRays Mask", "Effects11::SunRays Blur 1",
-				"Effects11::SunRays Blur 2", "Effects11::SunRays Blur 3", "Effects11::SunRays Composite" };
-			GatedDraw(s, kSunDraws, *program, { .colours = { &colour, 1 }, .viewport = a_frame.area, .constants = ShaderBindings::Data(block), .debugName = kNames[pass] },
-				a_recording);
-		}
-
-	private:
-		std::shared_ptr<const RaysState> state;
-		std::uint32_t pass = 0;
 	};
 
 	using DefineList = std::vector<std::pair<std::wstring, std::wstring>>;
@@ -558,7 +340,6 @@ struct SunRaysPasses::Impl
 			gate.OpenDraw(kSunDraws);
 	}
 
-	/** @brief Null (logged) when a builder refuses a pass. */
 	std::shared_ptr<const RaysState> MakeClient(const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
 	{
 		auto state = std::make_shared<RaysState>();
@@ -566,36 +347,66 @@ struct SunRaysPasses::Impl
 		state->fixed = fixed;
 		const std::shared_ptr<const RaysState> shared = state;
 		const auto& f = *fixed;
-		const auto& shapePrograms = *a_shape.programs;
-		AP::Builder volumetric(FrameAnchors::Anchor::PostComposite, std::string(kClientId) + ".volumetric", kVolumetricOrder, f.latch, f.gate);
+		const auto& p = *a_shape.programs;
+		const auto sampler = Bind::Handle(f.linearSampler.Index());
+		const auto depth = Bind::Published(a_shape.depth);
+		const auto published = [](const std::string& a_id) { return a_id.empty() ? Bind::Unused() : Bind::Published(a_id); };
+		const auto clouds = published(a_shape.cloudShadows);
+		const auto vl = Bind::Latch(kVLOffset);
+
+		AP::Builder builder(FrameAnchors::Anchor::PostComposite, kClientId, kOrder, f.latch, f.gate);
+		// The half-size draws write every texel, so they load nothing. The last draw of each effect adds to kMAIN.
 		if (a_shape.volumetric) {
-			volumetric.Add("raymarch", FrameAnchors::PassKind::Render, [shared] { return std::make_shared<RaymarchPass>(shared); });
-			volumetric.Add(AP::Dispatch{ .name = "blur-h",
-				.program = shapePrograms.blurH,
-				.bindings = { Bind::Srv(Slot(f.vlScattering)), Bind::Srv(Slot(f.vlDepth)), Bind::Uav(Slot(f.vlBlur)), Bind::Latch(kVLOffset) },
+			builder.Add(AP::Draw{ .name = "volumetric.raymarch",
+				.program = p.raymarch,
+				.bindings = { Bind::Shared(), sampler, depth, published(a_shape.shadowHeights), clouds },
+				.target = AP::TextureOf(*f.vlScattering),
+				.extraTargets = { AP::TextureOf(*f.vlDepth) },
+				.load = rhi::LoadOp::DontCare,
+				.gate = kVolumetricDraws });
+			builder.Add(AP::Dispatch{ .name = "volumetric.blur-h",
+				.program = p.blurH,
+				.bindings = { Bind::Srv(*f.vlScattering), Bind::Srv(*f.vlDepth), Bind::Uav(*f.vlBlur), vl },
 				.gate = kBlurH });
-			volumetric.Add(AP::Dispatch{ .name = "blur-v",
-				.program = shapePrograms.blurV,
-				.bindings = { Bind::Srv(Slot(f.vlBlur)), Bind::Srv(Slot(f.vlDepth)), Bind::Uav(Slot(f.vlScattering)), Bind::Latch(kVLOffset) },
+			builder.Add(AP::Dispatch{ .name = "volumetric.blur-v",
+				.program = p.blurV,
+				.bindings = { Bind::Srv(*f.vlBlur), Bind::Srv(*f.vlDepth), Bind::Uav(*f.vlScattering), vl },
 				.gate = kBlurV });
-			volumetric.Add("apply", FrameAnchors::PassKind::Render, [shared] { return std::make_shared<ApplyPass>(shared); });
+			builder.Add(AP::Draw{ .name = "volumetric.apply",
+				.program = p.apply,
+				.bindings = { Bind::Shared(), Bind::Srv(*f.vlScattering), Bind::Srv(*f.vlDepth), vl, depth },
+				.target = a_shape.main,
+				.gate = kVolumetricDraws });
 		}
-		AP::Builder sun(FrameAnchors::Anchor::PostComposite, std::string(kClientId) + ".sun", kSunRaysOrder, f.latch, f.gate);
 		if (a_shape.sun) {
-			static constexpr std::array<const char*, kSunRaysPasses> kSunSteps{ "mask", "blur-1", "blur-2", "blur-3", "composite" };
-			for (std::uint32_t pass = 0; pass < kSunRaysPasses; ++pass)
-				sun.Add(kSunSteps[pass], FrameAnchors::PassKind::Render, [shared, pass] { return std::make_shared<SunRaysPass>(shared, pass); });
-		}
-		for (const auto* builder : { &volumetric, &sun }) {
-			if (builder->Failed()) {
-				logger::error("[ORG] Effects11 rays: {}", builder->Failure());
-				return nullptr;
+			struct Step
+			{
+				const char* name;
+				std::shared_ptr<const RasterProgram> program;
+				Bind rays;
+				FrameAnchors::Texture target;
+			};
+			const auto a = AP::TextureOf(*f.sunA), b = AP::TextureOf(*f.sunB);
+			const std::array<Step, kSunRaysPasses> steps{ {
+				{ "sun.mask", p.sunMask, Bind::Unused(), a },
+				{ "sun.blur-1", p.sunBlur, Bind::Srv(a), b },
+				{ "sun.blur-2", p.sunBlur, Bind::Srv(b), a },
+				{ "sun.blur-3", p.sunBlur, Bind::Srv(a), b },
+				{ "sun.composite", p.sunComposite, Bind::Srv(b), a_shape.main },
+			} };
+			for (std::uint32_t i = 0; i < kSunRaysPasses; ++i) {
+				const bool mask = i == 0, composite = i == kSunRaysPasses - 1;
+				builder.Add(AP::Draw{ .name = steps[i].name,
+					.program = steps[i].program,
+					.bindings = { Bind::Shared(), sampler, steps[i].rays, Bind::Latch(SunOffset(i)), mask ? depth : Bind::Unused(), mask ? clouds : Bind::Unused() },
+					.target = steps[i].target,
+					.load = composite ? rhi::LoadOp::Load : rhi::LoadOp::DontCare,
+					.gate = kSunDraws });
 			}
 		}
 		a_client.id = kClientId;
-		a_client.passes = volumetric.Take();
-		for (auto& pass : sun.Take())
-			a_client.passes.push_back(std::move(pass));
+		a_client.sharedConstants = builder.ReadsSharedConstants();
+		a_client.passes = builder.TakeOrFatal(kName);
 		a_client.registerResources = [shared](org::RenderGraph& a_graph) {
 			const auto& fixedState = *shared->fixed;
 			if (shared->shape.volumetric)
@@ -610,9 +421,8 @@ struct SunRaysPasses::Impl
 			if (frameState)
 				Commit(frameState);
 		};
-		a_client.sharedConstants = true;
 		logger::info("[ORG] Effects11 rays: client for the next revision (volumetric {}, sun {}, kMAIN format {}, terrain shadows {}, cloud shadows {})",
-			a_shape.volumetric ? "on" : "off", a_shape.sun ? "on" : "off", static_cast<std::uint32_t>(shapePrograms.mainFormat),
+			a_shape.volumetric ? "on" : "off", a_shape.sun ? "on" : "off", static_cast<std::uint32_t>(p.mainFormat),
 			a_shape.shadowHeights.empty() ? "off" : "on", a_shape.cloudShadows.empty() ? "off" : "on");
 		return shared;
 	}
