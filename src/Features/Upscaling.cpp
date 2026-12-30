@@ -662,8 +662,7 @@ void Upscaling::SetupResources()
 
 	NativeVulkanDeviceInfo vulkan{};
 	const bool onVulkan = RenderGraph::Engine::Native::DescribeVulkanDevice(vulkan);
-	Streamline::GetSingleton()->SetNativeDevice(onVulkan ? static_cast<void*>(vulkan.instance) : nullptr,
-		onVulkan ? reinterpret_cast<void*>(vulkan.getInstanceProcAddr) : nullptr, onVulkan ? static_cast<void*>(vulkan.physicalDevice) : nullptr,
+	Streamline::GetSingleton()->SetNativeDevice(onVulkan ? static_cast<void*>(vulkan.physicalDevice) : nullptr, vulkan.mutableDescriptors,
 		RenderGraph::Engine::Native::AdapterLuid());
 	hardwareKnown = true;
 	ApplyHardwareDefaults();

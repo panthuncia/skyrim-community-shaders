@@ -119,24 +119,6 @@ static bool HasDeviceExtension(PFN_vkEnumerateDeviceExtensionProperties a_enumer
 	return std::ranges::contains(extensions, a_name, [](const VkExtensionProperties& a_extension) { return std::string_view(a_extension.extensionName); });
 }
 
-// XeSS's Vulkan library builds its descriptor set layouts with VK_DESCRIPTOR_TYPE_MUTABLE_EXT, and Streamline reports it supported
-// on devices without mutable descriptors (Pascal), where those layouts are invalid. False when the device lacks them.
-static bool VulkanMutableDescriptorsSupported(PFN_vkGetInstanceProcAddr a_gipa, VkInstance a_instance, VkPhysicalDevice a_physicalDevice)
-{
-	if (!a_gipa || !a_instance || !a_physicalDevice)
-		return false;
-	const auto enumExts = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(a_gipa(a_instance, "vkEnumerateDeviceExtensionProperties"));
-	const auto getFeatures2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(a_gipa(a_instance, "vkGetPhysicalDeviceFeatures2"));
-	// A structure of an extension the device lacks must not be chained into the query.
-	if (!enumExts || !getFeatures2 || !HasDeviceExtension(enumExts, a_physicalDevice, VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME))
-		return false;
-	VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT mutableFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT };
-	VkPhysicalDeviceFeatures2 features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
-	features.pNext = &mutableFeatures;
-	getFeatures2(a_physicalDevice, &features);
-	return mutableFeatures.mutableDescriptorType == VK_TRUE;
-}
-
 // What the frame generation plugins need of the GPU.
 struct FrameGenHardware
 {
@@ -410,7 +392,7 @@ void* Streamline::InterposerModule() const
 	return initialized ? g_sl.interposer : nullptr;
 }
 
-void Streamline::SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAddr, void* a_vkPhysicalDevice, uint64_t a_luid)
+void Streamline::SetNativeDevice(void* a_vkPhysicalDevice, bool a_mutableDescriptors, uint64_t a_luid)
 {
 	if (!initialized || deviceSet)
 		return;
@@ -437,9 +419,9 @@ void Streamline::SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAd
 		cs_FindFunction(sl::kFeatureReflex, "slReflexGetState", g_sl.slReflexGetState);
 	cs_FindFunction(sl::kFeaturePCL, "slPCLSetMarker", g_sl.slPCLSetMarker);
 	featureXeSS = supported(sl::kFeatureXeSS);
-	if (featureXeSS && a_vkPhysicalDevice &&
-		!VulkanMutableDescriptorsSupported(reinterpret_cast<PFN_vkGetInstanceProcAddr>(a_vkGetInstanceProcAddr), static_cast<VkInstance>(a_vkInstance),
-			static_cast<VkPhysicalDevice>(a_vkPhysicalDevice))) {
+	// XeSS's Vulkan library builds its descriptor set layouts with VK_DESCRIPTOR_TYPE_MUTABLE_EXT, and Streamline reports it supported
+	// on devices without mutable descriptors (Pascal), where those layouts are invalid.
+	if (featureXeSS && a_vkPhysicalDevice && !a_mutableDescriptors) {
 		logger::info("[Streamline] XeSS off: the native Vulkan device has no mutable descriptors, which XeSS's Vulkan library needs");
 		featureXeSS = false;
 	}

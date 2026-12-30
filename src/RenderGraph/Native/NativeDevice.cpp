@@ -722,6 +722,7 @@ namespace RenderGraph::Engine::Native
 		a_info.device = rhi::vulkan::get_device(device);
 		a_info.graphicsQueue = rhi::vulkan::get_queue(g_device->graphics);
 		a_info.graphicsQueueFamily = rhi::vulkan::get_queue_family_index(g_device->graphics);
+		a_info.mutableDescriptors = rhi::vulkan::SupportsMutableDescriptors(device);
 		return a_info.getInstanceProcAddr && a_info.instance && a_info.physicalDevice && a_info.device && a_info.graphicsQueue;
 	}
 

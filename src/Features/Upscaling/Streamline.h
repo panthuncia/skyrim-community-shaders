@@ -33,10 +33,10 @@ public:
 	[[nodiscard]] const std::wstring& PluginDirectory() const { return pluginDirectory; }
 
 	/**
-	 * @brief Once the native device exists: resolves feature support on its adapter (a_vkPhysicalDevice on Vulkan, with
-	 * its VkInstance and vkGetInstanceProcAddr, else the adapter a_luid names).
+	 * @brief Once the native device exists: resolves feature support on its adapter (a_vkPhysicalDevice on Vulkan, else the one a_luid
+	 * names). a_mutableDescriptors: the Vulkan device has VK_EXT_mutable_descriptor_type.
 	 */
-	void SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAddr, void* a_vkPhysicalDevice, uint64_t a_luid);
+	void SetNativeDevice(void* a_vkPhysicalDevice, bool a_mutableDescriptors, uint64_t a_luid);
 
 	/** @brief Whether feature support is final for this session. */
 	[[nodiscard]] bool IsFeatureSupportResolved() const { return deviceSet || unavailable; }
