@@ -214,14 +214,20 @@ namespace SceneRenderer::WriterPublish
 				return bones * kRowsPerBone;
 			}
 
-			void Palette(const RE::BSGeometry& a_geometry, ActorRecord& a_record, ActorGeometry& a_out, const ActorGeometry* a_before)
+			/** @brief a_read: the rows this publish read already, or none. */
+			void Palette(const RE::BSGeometry& a_geometry, std::span<const std::array<float, 4>> a_read, ActorRecord& a_record, ActorGeometry& a_out, const ActorGeometry* a_before)
 			{
 				const auto at = static_cast<std::uint32_t>(a_record.palette.size());
-				a_out.paletteRows = AppendPalette(a_geometry, a_record.palette, a_out.bonesStale);
+				const auto& skin = *a_geometry.GetGeometryRuntimeData().skinInstance;
+				// A skin replaced since that read has its own bones.
+				if (skin.skinData && !a_read.empty() && a_read.size() == std::size_t(skin.skinData->GetBoneCount()) * kRowsPerBone) {
+					a_record.palette.insert(a_record.palette.end(), a_read.begin(), a_read.end());
+					a_out.paletteRows = static_cast<std::uint32_t>(a_read.size());
+				} else
+					a_out.paletteRows = AppendPalette(a_geometry, a_record.palette, a_out.bonesStale);
 				if (!a_out.paletteRows)
 					return;
 				a_out.paletteAt = at;
-				const auto& skin = *a_geometry.GetGeometryRuntimeData().skinInstance;
 				a_out.skinPartition = skin.skinPartition.get();
 				a_out.pivots = PivotsOf(*skin.skinData, a_before ? a_before->pivots : nullptr);
 			}
@@ -329,17 +335,19 @@ namespace SceneRenderer::WriterPublish
 				record->laneStep = !reread ? Simulation::Publication::SealedStep() + 1 : previous ? previous->laneStep :
 				                                                                                    0;
 				const auto surface = g_surface.load(std::memory_order_acquire);
-				// The scene family's watched nodes under the actor (its root, fade and ordered nodes).
-				ScenePublish::PublishBounds(a_actor);
+				// Before the values are read, so that of two publishes the later one has seen both writes. Also before the look-up in the index, so that a
+				// geometry that leaves the index after it gets an order that isn't older than the record. One that comes back marks the actor dirty.
+				record->seq = g_seq.fetch_add(1, std::memory_order_acq_rel) + 1;
+				// The scene family's nodes and placements under the actor. The record takes the placements, which are its geometries' too.
+				static thread_local ScenePublish::PlacesRead t_read;
+				t_read.Clear();
+				ScenePublish::PublishBounds(a_actor, &t_read);
 				{
 					// Held while sampling: the movers keep their geometries alive until they leave the index.
 					const std::shared_lock guard(indexLock);
 					const auto it = index.find(a_actor);
 					if (it == index.end() || it->second.empty())
 						return;
-					// Before the values are read, so that of two publishes the later one has seen both writes. Under the lock, so that a geometry that leaves
-					// the index after this look-up gets an order that isn't older than the record.
-					record->seq = g_seq.fetch_add(1, std::memory_order_acq_rel) + 1;
 					// A geometry several sources keyed is sampled once, with rows if any source needs them. A source without a plan of the skin (a skin
 					// material slot) gives way to one with a plan, and a second differing plan is kept beside the first.
 					struct Sampled
@@ -383,14 +391,27 @@ namespace SceneRenderer::WriterPublish
 						geometry.rows = rows;
 						const auto* before = previous ? previous->Find(target) : nullptr;
 						if (rows) {
-							BindlessPlacement row;
-							geometry.turn = g_transform(*target, row, geometry.moving, geometry.drawnIsWorld);
-							std::memcpy(geometry.transform, &row, sizeof(geometry.transform));
+							std::span<const std::array<float, 4>> palette;
+							// The lane's tree may not have the geometry yet.
+							if (const auto read = t_read.places.find(target); read != t_read.places.end()) {
+								const auto& place = read->second;
+								std::ranges::copy(place.transform, geometry.transform);
+								geometry.turn = place.turn;
+								geometry.moving = place.moving;
+								geometry.drawnIsWorld = place.drawnIsWorld;
+								palette = std::span(t_read.palettes).subspan(place.paletteAt, place.paletteRows);
+							} else {
+								BindlessPlacement row;
+								geometry.turn = g_transform(*target, row, geometry.moving, geometry.drawnIsWorld);
+								std::memcpy(geometry.transform, &row, sizeof(geometry.transform));
+							}
+							const bool skinned = target->GetGeometryRuntimeData().skinInstance != nullptr;
 							// A geometry kept from the actor's earlier 3D names bones in that 3D's freed skeleton.
-							geometry.bonesStale = target->GetGeometryRuntimeData().skinInstance && !Engine::Lifetime::SkinBonesReadable(*target, *a_actor);
+							geometry.bonesStale = skinned && !Engine::Lifetime::SkinBonesReadable(*target, *a_actor);
 							if (!geometry.bonesStale) {
 								// An unbound bone marks it stale too: its skin is read again by the next publish.
-								Palette(*target, *record, geometry, before);
+								if (skinned)
+									Palette(*target, palette, *record, geometry, before);
 								if (!geometry.bonesStale)
 									SkinReplaced(*target, geometry, before, plannedPartition, plannedRows, otherPartition, otherRows);
 							}

@@ -247,8 +247,8 @@ namespace SceneRenderer::ScenePublish
 
 		// ---- Write hooks, any thread, after the engine's write. What they are given is alive ----
 
-		/** @brief What answers to a_key (SceneTree::Version::Answering), or with a_under everything below the object. */
-		void PublishKey(const void* a_key, bool a_under);
+		/** @brief What answers to a_key (SceneTree::Version::Answering), or with a_under everything below the object. a_read takes the placements. */
+		void PublishKey(const void* a_key, bool a_under, PlacesRead* a_read = nullptr);
 		void PublishNode(const RE::NiAVObject& a_node);
 		/** @brief Only a_object's own values. It may have gone by now. */
 		void PublishObject(const void* a_object);

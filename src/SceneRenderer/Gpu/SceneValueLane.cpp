@@ -158,6 +158,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			const PlacementSampler sample = g_sampler.load(std::memory_order_acquire);
 			std::uint32_t logged = 0;
 			const void* under = nullptr;  // HangsUnder's a_last
+			PlacesRead* places = nullptr;
 
 			explicit HookReads(std::uint64_t a_number, bool a_always = false) :
 				number(a_number), always(a_always) {}
@@ -176,7 +177,26 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			{
 				if (!sample)
 					return;
-				logged += Log(&a_geometry, number, always, [&](Bytes& a_bytes) { return ReadPlacement(a_geometry, sample, true, a_bytes); });
+				logged += Log(&a_geometry, number, always, [&](Bytes& a_bytes) {
+					const auto write = ReadPlacement(a_geometry, sample, true, a_bytes);
+					if (places)
+						Collect(&a_geometry, write, a_bytes);
+					return write;
+				});
+			}
+			void Collect(const void* a_key, const PlacementWrite& a_write, Bytes a_bytes)
+			{
+				const auto* rows = reinterpret_cast<const Palette::value_type*>(a_bytes.data());
+				const auto count = static_cast<std::uint32_t>(a_bytes.size() / sizeof(*rows));
+				// Of two reads the later one counts.
+				auto& place = places->places[a_key];
+				std::ranges::copy(a_write.transform, place.transform);
+				place.turn = a_write.turnRows ? std::make_shared<const PlacementRows::TurnRows>(rows, rows + a_write.turnRows) : nullptr;
+				place.moving = a_write.moving;
+				place.drawnIsWorld = a_write.drawnIsWorld;
+				place.paletteAt = static_cast<std::uint32_t>(places->palettes.size());
+				place.paletteRows = count - a_write.turnRows;
+				places->palettes.insert(places->palettes.end(), rows + a_write.turnRows, rows + count);
 			}
 			/** @brief For what answers to a_under by the tree. */
 			void Object(const void* a_key, bool a_geometry, bool a_watched, const void* a_under)
@@ -447,10 +467,11 @@ namespace SceneRenderer::ScenePublish::ValueLane
 
 	void SetSampler(PlacementSampler a_sample) { g_sampler.store(a_sample, std::memory_order_release); }
 
-	void PublishKey(const void* a_key, bool a_under)
+	void PublishKey(const void* a_key, bool a_under, PlacesRead* a_read)
 	{
 		static thread_local std::vector<std::shared_ptr<const SceneCapture::Records>> held;
 		HookReads reads(SceneCapture::NextSequence());
+		reads.places = a_read;
 		KeyHook hook{ a_key, reads, held };
 		(void)PublishWritten(hook, a_key, a_under, reads.number, ThreadNumber(), g_attaching);
 		held.clear();

@@ -1384,11 +1384,11 @@ namespace SceneRenderer::ScenePublish
 		ValueLane::PublishMaterialAlpha(a_property);
 	}
 
-	void PublishBounds(const void* a_key)
+	void PublishBounds(const void* a_key, PlacesRead* a_read)
 	{
 		if (!a_key)
 			return;
-		ValueLane::PublishKey(a_key, false);
+		ValueLane::PublishKey(a_key, false, a_read);
 		LightLane::Refresh(a_key);
 	}
 

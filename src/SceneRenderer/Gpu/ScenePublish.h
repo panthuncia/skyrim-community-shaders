@@ -236,8 +236,28 @@ namespace SceneRenderer::ScenePublish
 	/** @brief The property's material alpha may have changed. */
 	void NoteMaterialAlpha(const RE::BSShaderProperty& a_property);
 
-	/** @brief A writer moved a_key: publishes the watched bounds and placements that answer to it. */
-	void PublishBounds(const void* a_key);
+	/** @brief The placements that one publish read, for a caller that keeps values of its own. */
+	struct PlacesRead
+	{
+		struct Place
+		{
+			float transform[28]{};
+			PlacementRows::Turn turn;
+			bool moving = false, drawnIsWorld = false;
+			std::uint32_t paletteAt = 0, paletteRows = 0;  // in palettes. No rows: no skin, or its bones can't be read
+		};
+		ankerl::unordered_dense::map<const void*, Place> places;
+		std::vector<std::array<float, 4>> palettes;
+
+		void Clear()
+		{
+			places.clear();
+			palettes.clear();
+		}
+	};
+
+	/** @brief A writer moved a_key: publishes the watched bounds and placements that answer to it. a_read: takes the placements too. */
+	void PublishBounds(const void* a_key, PlacesRead* a_read = nullptr);
 
 	/** @brief After NiAVObject::Update: everything under a_node, whatever its keys. */
 	void PublishPlacementsUnder(const void* a_node);
