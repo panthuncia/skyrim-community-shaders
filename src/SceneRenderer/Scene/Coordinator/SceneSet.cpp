@@ -327,6 +327,7 @@ namespace SceneRenderer::Scene
 			setSnapshotDirty = true;
 			setWaitingMark.assign(objects, 0);
 			setWaiting.clear();
+			setPendingDirty = true;
 			for (std::uint32_t slot = 0; slot < objects; ++slot)
 				QueueSet(slot);
 		} else {
