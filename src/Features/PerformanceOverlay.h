@@ -9,51 +9,6 @@
 #include <unordered_map>
 #include <variant>
 
-// Forward declarations
-struct DrawCallRow;
-
-// Special shader type enum for summary rows
-enum class SpecialShaderType
-{
-	Total = -1,
-	CSPasses = -2
-};
-
-// Constants for special draw call values
-static constexpr int kDrawCallsNotApplicable = -1;  // Special value to indicate draw calls are not applicable
-
-struct DrawCallRow
-{
-	std::string label;
-	int shaderType = 0;  // a SpecialShaderType, or the row's index among the views
-	int drawCalls = kDrawCallsNotApplicable;
-	float frameTime = 0.0f;
-	float percent = 0.0f;
-	std::string tooltip;
-};
-
-// Legend and configuration structures
-struct ColumnLegend
-{
-	std::string header;
-	Util::ColoredTextLines tooltip;
-};
-
-struct DrawCallLegends
-{
-	ColumnLegend shaderType;
-	ColumnLegend drawCalls;
-	ColumnLegend frameTime;
-};
-
-struct ColumnConfig
-{
-	std::string header;
-	std::function<void(const DrawCallRow&, int colIdx)> cellRender;
-	std::function<bool(const DrawCallRow&, const DrawCallRow&, bool)> sortFunc;
-	std::function<void()> headerTooltip;
-};
-
 template <typename T>
 class CircularBuffer
 {
@@ -157,11 +112,9 @@ struct PerformanceOverlay : OverlayFeature
 
 	/**
 	 * @brief Draws the Classic layout's sections into the open overlay window: the FPS readout, frametime
-	 * graphs, draw calls table, render pass graph and VRAM, each under a heading, at a fixed content width.
-	 * @param mainRows The draw call rows, one per view of the scene.
-	 * @param summaryRows CS passes, Present, Other and Total rows.
+	 * graphs, draw calls, render pass graph and VRAM, each under a heading, at a fixed content width.
 	 */
-	void DrawClassicStyle(const std::vector<DrawCallRow>& mainRows, const std::vector<DrawCallRow>& summaryRows);
+	void DrawClassicStyle();
 	void DrawOSDStyle();
 	void DrawCompactBarStyle();
 	void DrawAnalysisStyle();
@@ -174,15 +127,6 @@ struct PerformanceOverlay : OverlayFeature
 	void DrawUpdateGraph(float a_width);
 	/** @brief The input thread's mouse events a second at each rendered frame (native only). */
 	void DrawInputGraph(float a_width);
-
-	// ============================================================================
-	// TABLE BUILDING AND RENDERING FUNCTIONS
-	// ============================================================================
-	void DrawDrawCallsTable(const std::vector<DrawCallRow>& mainRows, const std::vector<DrawCallRow>& summaryRows);
-	DrawCallLegends BuildDrawCallLegends(const Menu::ThemeSettings& theme) const;
-	std::vector<ColumnConfig> BuildDrawCallTableColumns(const Menu::ThemeSettings& theme, const DrawCallLegends& legends);
-	/** @brief A row per view of the scene, then the summary rows. a_timePasses times every pass on the GPU. */
-	std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> BuildDrawCallRows(bool a_timePasses, float a_frameTimeMs) const;
 
 	// ============================================================================
 	// PERFORMANCE OVERLAY STATE MANAGEMENT
@@ -302,8 +246,6 @@ struct PerformanceOverlay : OverlayFeature
 	{
 		// Performance threshold constants
 		static constexpr float kSmoothingFactor = 0.15f;                  // Smoothing factor: 0.1f = slow, 0.3f = fast.
-		static constexpr float kFrameTimeGoodThreshold = 2.0f;            // ms - Good performance threshold
-		static constexpr float kFrameTimeWarningThreshold = 5.0f;         // ms - Warning performance threshold
 		static constexpr float kGraphMinSpread = 2.0f;                    // ms - Minimum graph spread
 		static constexpr float kGraphMaxRangeMs = 100.0f;                 // ms - The frame time graph's highest top
 		static constexpr float kUpdateGraphMaxRangeMs = 250.0f;           // ms - The update graph's highest top: a long update shows whole

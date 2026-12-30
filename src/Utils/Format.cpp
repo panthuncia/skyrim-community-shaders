@@ -62,13 +62,6 @@ namespace Util
 		return oss.str();
 	}
 
-	std::string FormatPercent(float percent)
-	{
-		std::ostringstream oss;
-		oss << std::fixed << std::setprecision(1) << percent << "%";
-		return oss.str();
-	}
-
 	std::string FormatFileSize(uint64_t bytes)
 	{
 		if (bytes >= 1024 * 1024) {
@@ -158,11 +151,6 @@ namespace Util
 			buffer[0] = '\0';
 		}
 		return (delta > 0.0f ? "+" : "") + FormatMilliseconds(delta) + buffer;
-	}
-
-	float CalculatePercentage(float part, float total, float defaultValue)
-	{
-		return (total > 0.0f) ? (part / total * 100.0f) : defaultValue;
 	}
 
 	bool IEquals(std::string_view a, std::string_view b)

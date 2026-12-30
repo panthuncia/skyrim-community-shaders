@@ -329,6 +329,34 @@ namespace
 		}
 	}
 
+	/** @brief The scene's draws by view. A view without any has no row, one that the GPU counts shows a dash. */
+	void DrawDrawCalls(const DrawcallLimitFix::DrawCounts& counts, float width)
+	{
+		if (!ImGui::BeginTable("DrawCalls", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_PadOuterX, ImVec2(width, 0.0f)))
+			return;
+		const auto row = [](const char* label, const char* tooltip, std::optional<std::uint32_t> draws) {
+			if (draws && *draws == 0)
+				return;
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(label);
+			Util::HoverTip(draws ? tooltip : T(TKEY("draws_gpu_tooltip"), "The GPU picks these draws, and their number is not read back."));
+			ImGui::TableNextColumn();
+			if (draws)
+				ImGui::Text("%u", *draws);
+			else
+				ImGui::TextDisabled("-");
+		};
+		row(T(TKEY("draws_main"), "Main view:"), T(TKEY("draws_main_tooltip"), "Solid objects, terrain and grass, in depth and colour.\nWith the GPU-driven pipeline this is a sample taken every second or two."), counts.main);
+		row(T(TKEY("draws_decals"), "Decals:"), T(TKEY("draws_decals_tooltip"), "Decals on the main view's surfaces."), counts.decals);
+		row(T(TKEY("draws_forward"), "Transparent:"), T(TKEY("draws_forward_tooltip"), "Blended objects, effects and particles."), counts.forward);
+		row(T(TKEY("draws_refraction"), "Refraction:"), T(TKEY("draws_refraction_tooltip"), "Objects that bend what is behind them."), counts.refraction);
+		row(T(TKEY("draws_water"), "Water:"), T(TKEY("draws_water_tooltip"), "Water surfaces."), counts.water);
+		row(T(TKEY("draws_sun"), "Sun shadows:"), T(TKEY("draws_sun_tooltip"), "Shadow casters, over all cascades."), counts.sunShadows);
+		row(T(TKEY("draws_local_shadows"), "Light shadows:"), T(TKEY("draws_local_shadows_tooltip"), "Shadow casters of spot and point lights."), counts.localShadows);
+		row(T(TKEY("draws_other_views"), "Other views:"), T(TKEY("draws_other_views_tooltip"), "Sky and rain occlusion, reflections and the features' own cameras."), counts.otherViews);
+		ImGui::EndTable();
+	}
+
 	/** @brief A frame history to graph, with the smoothed frametime and range that go with it. */
 	struct GraphSource
 	{
@@ -371,10 +399,6 @@ void PerformanceOverlay::DrawStyledOverlay()
 	const PerfOverlayStyle style = GetStyle();
 	const StylePalette palette = GetPalette(style);
 	const float scale = Util::GetUIScale();
-
-	// Built every frame like the Classic layout, as A/B testing aggregates from them
-	// Only Analysis shows passes; timing them costs GPU time.
-	auto [mainRows, summaryRows] = BuildDrawCallRows(style == PerfOverlayStyle::Analysis && settings.ShowPassBreakdown, state.smoothFrameTimeMs);
 
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
 	if (!menu->IsOpen())
@@ -459,7 +483,7 @@ void PerformanceOverlay::DrawStyledOverlay()
 	ImGui::PopStyleColor();
 }
 
-void PerformanceOverlay::DrawClassicStyle(const std::vector<DrawCallRow>& mainRows, const std::vector<DrawCallRow>& summaryRows)
+void PerformanceOverlay::DrawClassicStyle()
 {
 	const float scale = Util::GetUIScale();
 	const bool fg = state.isFrameGenerationActive;
@@ -469,8 +493,7 @@ void PerformanceOverlay::DrawClassicStyle(const std::vector<DrawCallRow>& mainRo
 
 	// Fixed content width that every section fills, so changing numbers never resize the window
 	float baseWidth = Settings::kClassicBaseWidth;
-	const bool showPasses = settings.ShowPassBreakdown && settings.ShowCSPasses;
-	if (settings.ShowDrawCalls || showPasses)
+	if (settings.ShowDrawCalls || (settings.ShowPassBreakdown && settings.ShowCSPasses))
 		baseWidth = Settings::kDrawCallsTableWidth;
 	const float width = baseWidth * scale * settings.TextSize;
 	const float x0 = ImGui::GetCursorPosX();
@@ -559,17 +582,20 @@ void PerformanceOverlay::DrawClassicStyle(const std::vector<DrawCallRow>& mainRo
 	}
 
 	if (settings.ShowDrawCalls) {
-		heading(T(TKEY("classic_draw_calls"), "Draw Calls"), "");
+		const auto counts = DrawcallLimitFix::GetDrawCounts();
+		heading(T(TKEY("classic_draw_calls"), "Draw Calls"), std::to_string(counts.Total()));
+		Util::HoverTip(T(TKEY("scene_draws_tooltip"), "Scene draws in the last finished frame."));
 		ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(Settings::kClassicCellPadding.x * scale, Settings::kClassicCellPadding.y * scale));
-		DrawDrawCallsTable(mainRows, summaryRows);
+		DrawDrawCalls(counts, width);
 		ImGui::PopStyleVar();  // CellPadding
 	}
 
-	if (showPasses) {
+	if (settings.ShowPassBreakdown) {
 		globals::profiler->KeepActive();
 		const float passesMs = globals::profiler->GetTotalTimeMs();
 		heading(T(TKEY("classic_render_passes"), "Render Passes"), passesMs > 0.0f ? std::format("{:.2f} {}", passesMs, kUnitMs) : std::string());
-		ProfilingRenderer::RenderOverlayGraph();
+		if (settings.ShowCSPasses)
+			ProfilingRenderer::RenderOverlayGraph();
 	}
 
 	if (settings.ShowVRAM && globals::menu->GetDXGIAdapter3()) {
@@ -881,6 +907,7 @@ void PerformanceOverlay::DrawAnalysisStyle()
 	}
 
 	if (settings.ShowPassBreakdown && settings.ShowCSPasses) {
+		globals::profiler->KeepActive();
 		ImGui::Dummy(ImVec2(0.0f, ImGui::GetFontSize() * 0.25f));
 		ProfilingRenderer::RenderOverlayGraph();
 	}

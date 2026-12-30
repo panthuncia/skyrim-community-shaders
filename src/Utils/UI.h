@@ -1223,9 +1223,6 @@ namespace Util
 	 * @param customSorts Vector of custom comparator functions, one per column.
 	 *        Each function should compare two rows and return true if the first should come before the second.
 	 * @param cellRender Function to render a cell: (rowIdx, colIdx, const T& row).
-	 * @param footerRows Optional static footer rows (not sorted, rendered after main rows).
-	 * @param outerSize Optional outer size for the table (0,0 = auto-size).
-	 * @param flags Table flags. Keep ImGuiTableFlags_Sortable for the sort to apply.
 	 */
 	template <typename T>
 	void ShowSortedStringTableCustom(
@@ -1235,16 +1232,10 @@ namespace Util
 		size_t sortColumn,
 		bool ascending,
 		const std::vector<std::function<bool(const T&, const T&, bool)>>& customSorts,
-		std::function<void(int, int, const T&)> cellRender,
-		const std::vector<T>& footerRows = {},
-		const ImVec2& outerSize = ImVec2(0, 0),
-		ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Sortable | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp)
+		std::function<void(int, int, const T&)> cellRender)
 	{
-		ImVec2 tableSize = outerSize;
-		if (outerSize.y == 0.0f) {
-			size_t totalRows = rows.size() + footerRows.size();
-			tableSize.y = ImGui::GetTextLineHeightWithSpacing() * (static_cast<float>((totalRows < 15) ? totalRows : 15) + 1.2f);
-		}
+		constexpr ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Sortable | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
+		const ImVec2 tableSize(0.0f, ImGui::GetTextLineHeightWithSpacing() * (static_cast<float>((std::min)(rows.size(), std::size_t{ 15 })) + 1.2f));
 		if (ImGui::BeginTable(table_id, static_cast<int>(headers.size()), flags, tableSize)) {
 			// Set up columns with content-based sizing
 			for (size_t i = 0; i < headers.size(); ++i) {
@@ -1254,7 +1245,6 @@ namespace Util
 
 			SortTableRows(rows, ReadTableSortSpec(static_cast<int>(sortColumn), ascending), customSorts);
 
-			// Render main (sorted) rows
 			for (size_t rowIdx = 0; rowIdx < rows.size(); ++rowIdx) {
 				const auto& row = rows[rowIdx];
 				ImGui::TableNextRow();
@@ -1266,20 +1256,6 @@ namespace Util
 				}
 			}
 
-			// Render static footer rows (not sorted), tinted like the header so they read as one summary block
-			const ImVec4 headerBg = ImGui::GetStyleColorVec4(ImGuiCol_TableHeaderBg);
-			const ImU32 footerBg = ImGui::GetColorU32(ImVec4(headerBg.x, headerBg.y, headerBg.z, headerBg.w * 0.6f));
-			for (size_t rowIdx = 0; rowIdx < footerRows.size(); ++rowIdx) {
-				const auto& row = footerRows[rowIdx];
-				ImGui::TableNextRow();
-				ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, footerBg);
-				for (size_t col = 0; col < headers.size(); ++col) {
-					ImGui::TableSetColumnIndex(static_cast<int>(col));
-					if (cellRender) {
-						cellRender(static_cast<int>(rows.size() + rowIdx), static_cast<int>(col), row);
-					}
-				}
-			}
 			ImGui::EndTable();
 		}
 	}

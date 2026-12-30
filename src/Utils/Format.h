@@ -30,10 +30,6 @@ namespace Util
 	 */
 	std::string FormatMilliseconds(float ms);
 	/**
-	 * Formats a float value as a percentage string with 1 decimal place.
-	 */
-	std::string FormatPercent(float percent);
-	/**
 	 * Formats a file size in bytes to a human-readable string (KB/MB).
 	 * @param bytes The file size in bytes
 	 * @return Formatted string like "1.2 MB" or "512 KB"
@@ -72,17 +68,6 @@ namespace Util
 	 * @return Formatted string showing delta and percentage difference
 	 */
 	std::string FormatDeltaWithPercent(float a, float b, float threshold = 0.01f);
-
-	/**
-	 * Calculates the percentage of a part relative to a total value.
-	 * Returns defaultValue if total is zero or negative.
-	 *
-	 * @param part The part value to calculate percentage for
-	 * @param total The total value to calculate percentage relative to
-	 * @param defaultValue Value to return if total is invalid (default 0.0f)
-	 * @return Percentage as a float (0.0f to 100.0f)
-	 */
-	float CalculatePercentage(float part, float total, float defaultValue = 0.0f);
 
 	/** Case-insensitive equality for two strings. */
 	bool IEquals(std::string_view a, std::string_view b);

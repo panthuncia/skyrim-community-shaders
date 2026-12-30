@@ -21,7 +21,6 @@
 #include "CSEditor/Browser/BrowserWidgets.h"
 #include "CSEditor/SceneManager/SceneSettingsManager.h"
 #include "Feature.h"
-#include "Features/DrawcallLimitFix.h"
 #include "Features/PerformanceOverlay/ABTesting/ABTesting.h"
 #include "Features/Upscaling.h"
 #include "Features/Upscaling/Streamline.h"
@@ -33,8 +32,6 @@
 #include "Menu/ProfilingRenderer.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
-#include "Utils/FileSystem.h"
-#include "Utils/Format.h"
 #include "Utils/FrameTiming.h"
 #include "Utils/Game.h"
 #include "Utils/Switches.h"
@@ -46,14 +43,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
 #include <format>
-#include <fstream>
 #include <imgui.h>
 #include <imgui_internal.h>
-#include <imgui_stdlib.h>
-#include <magic_enum/magic_enum.hpp>
-#include <map>
 #include <numeric>
 #include <span>
 #include <utility>
@@ -83,62 +75,6 @@ static float GraphTop(std::span<const float> a_history, float a_current, float a
 	const float avg = n ? static_cast<float>(sum / static_cast<double>(n)) : a_empty;
 	const float top = std::clamp((std::max)(avg * 2.0f, longest * 1.1f), a_floor, a_ceiling);
 	return top > a_current ? top : a_current + PerformanceOverlay::Settings::kSmoothingFactor * (top - a_current);
-}
-
-static bool IsTotal(const DrawCallRow& a_row)
-{
-	return a_row.shaderType == magic_enum::enum_integer(SpecialShaderType::Total);
-}
-
-struct SummaryText
-{
-	const char* label;
-	const char* tooltip;
-};
-
-/** @brief For the draw call table and an A/B test's results. */
-static SummaryText SummaryTextOf(SpecialShaderType a_type)
-{
-	switch (a_type) {
-	case SpecialShaderType::CSPasses:
-		return { T(TKEY("summary_passes"), "CS Passes:"), T(TKEY("summary_passes_tooltip"), "GPU time of Community Shaders' passes.") };
-	case SpecialShaderType::Total:
-		return { T(TKEY("summary_total"), "Total:"), T(TKEY("summary_total_tooltip"), "Total frame time.") };
-	}
-	return { "", "" };
-}
-
-// Helper function to create metric columns with consistent formatting
-auto MakeMetricColumn(const auto& theme, auto valueGetter, auto colorGetter, auto formatter, const Util::ColoredTextLines& legend, const Util::ColoredTextLines* cellLegend = nullptr)
-{
-	return [theme, valueGetter, colorGetter, formatter, legend, cellLegend](const DrawCallRow& row, int) {
-		using ValueType = decltype(valueGetter(row));
-		if constexpr (std::is_same_v<ValueType, std::optional<float>>) {
-			if (!valueGetter(row).has_value()) {
-				ImGui::TextDisabled("-");
-				return;
-			}
-			float value = *valueGetter(row);
-			ImVec4 color = colorGetter(theme, value, row);
-			std::string valueStr = formatter(value, row);
-			ImGui::PushStyleColor(ImGuiCol_Text, color);
-			ImGui::Text("%s", valueStr.c_str());
-			ImGui::PopStyleColor();
-		} else {
-			float value = valueGetter(row);
-			ImVec4 color = colorGetter(theme, value, row);
-			std::string valueStr = formatter(value, row);
-			ImGui::PushStyleColor(ImGuiCol_Text, color);
-			ImGui::Text("%s", valueStr.c_str());
-			ImGui::PopStyleColor();
-		}
-		if (ImGui::IsItemHovered()) {
-			if (auto _tt = Util::HoverTooltipWrapper()) {
-				const Util::ColoredTextLines& useLegend = cellLegend ? *cellLegend : legend;
-				Util::DrawColoredMultiLineTooltip(useLegend);
-			}
-		}
-	};
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
@@ -456,10 +392,6 @@ void PerformanceOverlay::DrawOverlay()
 		return;
 	}
 
-	// Build draw call rows ONCE per frame and reuse
-	// Only the pass breakdown times passes, as each timed pass costs GPU time.
-	auto [mainRows, summaryRows] = this->BuildDrawCallRows(this->settings.ShowPassBreakdown, state.smoothFrameTimeMs);
-
 	// Set window flags - no decoration and only movable when ShowBorder is true
 	ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoDecoration;
 
@@ -518,7 +450,7 @@ void PerformanceOverlay::DrawOverlay()
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f * scale, 3.0f * scale));
 	ImGui::SetWindowFontScale(this->settings.TextSize);
 
-	DrawClassicStyle(mainRows, summaryRows);
+	DrawClassicStyle();
 
 	ImGui::PopStyleVar();             // ItemSpacing
 	ImGui::SetWindowFontScale(1.0f);  // Reset font scale
@@ -606,151 +538,6 @@ void PerformanceOverlay::DrawInputGraph(float a_width)
 	if (r.padPerS > 0.0f)
 		text += i18n->Format(TKEY("input_graph_pad"), { { "rate", std::format("{:.0f}", r.padPerS) } }, "   pad {rate}/s");
 	PlotHistory("##inputrate", ImVec4(0.8f, 0.4f, 1.0f, 1.0f), state.inputRateHistory, text, state.inputGraphMax, a_width, settings.TextSize);
-}
-
-// ============================================================================
-// TABLE BUILDING AND RENDERING FUNCTIONS
-// ============================================================================
-
-// Private helper for table rendering
-void PerformanceOverlay::DrawDrawCallsTable(const std::vector<DrawCallRow>& mainRows, const std::vector<DrawCallRow>& summaryRows)
-{
-	auto* menu = Menu::GetSingleton();
-	const auto& theme = menu->GetTheme();
-
-	// Build legends and column configurations
-	auto legends = BuildDrawCallLegends(theme);
-	auto columns = BuildDrawCallTableColumns(theme, legends);
-
-	// Build sorters
-	std::vector<std::function<bool(const DrawCallRow&, const DrawCallRow&, bool)>> sorters;
-	for (const auto& col : columns) sorters.push_back(col.sortFunc);
-
-	// Create non-const copies for the table function
-	std::vector<DrawCallRow> mainRowsCopy = mainRows;
-	std::vector<DrawCallRow> summaryRowsCopy = summaryRows;
-
-	// Render the table
-	Util::ShowSortedStringTableCustom<DrawCallRow>(
-		"DrawCallOverlayTable",
-		[&columns]() { std::vector<std::string> h; for (const auto& c : columns) h.push_back(c.header); return h; }(),
-		mainRowsCopy,
-		0,     // Default sort column (the label)
-		true,  // Default ascending
-		sorters,
-		[&columns](int, int colIdx, const DrawCallRow& row) { columns[colIdx].cellRender(row, colIdx); },
-		summaryRowsCopy,
-		ImVec2(0.0f, 0.0f),
-		ImGuiTableFlags_Sortable | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_PadOuterX);
-}
-
-DrawCallLegends PerformanceOverlay::BuildDrawCallLegends(const Menu::ThemeSettings& theme) const
-{
-	DrawCallLegends legends;
-
-	legends.shaderType = {
-		T(TKEY("view"), "View"),
-		{ { T(TKEY("view_tooltip"), "The view of the scene the draws belong to. Draws outside the scene (sky, interface, full-screen passes) aren't counted.\nThe pass breakdown shows what each pass costs."), theme.Palette.Text } }
-	};
-
-	legends.drawCalls = {
-		T(TKEY("draw_calls"), "Draw Calls"),
-		{ { T(TKEY("scene_draws_tooltip"), "Scene draws in the last finished frame."), theme.Palette.Text } }
-	};
-
-	legends.frameTime = {
-		"Frame Time (%)",
-		{ { "Performance Color Legend (ms):", theme.Palette.Text },
-			{ "  <= 2 ms", theme.StatusPalette.SuccessColor },
-			{ "  > 2 ms and <= 5 ms", theme.StatusPalette.Warning },
-			{ "  > 5 ms", theme.StatusPalette.Error } }
-	};
-
-	return legends;
-}
-
-std::vector<ColumnConfig> PerformanceOverlay::BuildDrawCallTableColumns(const Menu::ThemeSettings& theme, const DrawCallLegends& legends)
-{
-	// Build column configurations
-	std::vector<ColumnConfig> columns = {
-		{ legends.shaderType.header,
-			[](const DrawCallRow& row, int) {
-				ImGui::TextUnformatted(row.label.c_str());
-				if (!row.tooltip.empty() && ImGui::IsItemHovered())
-					Util::HoverTip(row.tooltip.c_str());
-			},
-			[](const DrawCallRow& a, const DrawCallRow& b, bool asc) { return asc ? (a.label < b.label) : (a.label > b.label); },
-			[legends]() {
-				if (ImGui::IsItemHovered()) {
-					if (auto _tt = Util::HoverTooltipWrapper()) {
-						Util::DrawColoredMultiLineTooltip(legends.shaderType.tooltip);
-					}
-				}
-			} },
-		{ legends.drawCalls.header,
-			[](const DrawCallRow& row, int) {
-				if (row.drawCalls == kDrawCallsNotApplicable) {
-					ImGui::TextDisabled("-");
-				} else {
-					ImGui::Text("%d", row.drawCalls);
-				}
-			},
-			[](const DrawCallRow& a, const DrawCallRow& b, bool asc) { return asc ? (a.drawCalls < b.drawCalls) : (a.drawCalls > b.drawCalls); },
-			[legends]() {
-				if (ImGui::IsItemHovered()) {
-					if (auto _tt = Util::HoverTooltipWrapper()) {
-						Util::DrawColoredMultiLineTooltip(legends.drawCalls.tooltip);
-					}
-				}
-			} }
-	};
-
-	columns.push_back(ColumnConfig{
-		legends.frameTime.header,
-		MakeMetricColumn(theme, [](const DrawCallRow& row) { return row.shaderType < 0 ? std::optional(row.frameTime) : std::nullopt; }, [](const auto& theme, float value, const DrawCallRow& row) {
-			if (magic_enum::enum_cast<SpecialShaderType>(row.shaderType).has_value()) {
-				return theme.Palette.Text;
-			}
-			return Util::GetThresholdColor(value, PerformanceOverlay::Settings::kFrameTimeGoodThreshold, PerformanceOverlay::Settings::kFrameTimeWarningThreshold, theme.StatusPalette.SuccessColor, theme.StatusPalette.Warning, theme.StatusPalette.Error); }, [](float /*value*/, const DrawCallRow& row) { return Util::FormatMilliseconds(row.frameTime) + " (" + Util::FormatPercent(row.percent) + ")"; }, legends.frameTime.tooltip), [](const DrawCallRow& a, const DrawCallRow& b, bool asc) { return asc ? (a.percent < b.percent) : (a.percent > b.percent); }, [legends]() {
-			 if (ImGui::IsItemHovered()) {
-				 if (auto _tt = Util::HoverTooltipWrapper()) {
-					 Util::DrawColoredMultiLineTooltip(legends.frameTime.tooltip);
-				 }
-			 } } });
-
-	return columns;
-}
-
-std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> PerformanceOverlay::BuildDrawCallRows(bool a_timePasses, float a_frameTimeMs) const
-{
-	const auto counts = DrawcallLimitFix::GetDrawCounts();
-	std::vector<DrawCallRow> viewRows;
-	const auto view = [&](const char* a_label, const char* a_tooltip, std::optional<std::uint32_t> a_draws) {
-		if (!a_draws || *a_draws)
-			viewRows.push_back({ .label = a_label, .shaderType = static_cast<int>(viewRows.size()), .drawCalls = a_draws ? static_cast<int>(*a_draws) : kDrawCallsNotApplicable, .tooltip = a_tooltip });
-	};
-	view(T(TKEY("draws_main"), "Main view:"), T(TKEY("draws_main_tooltip"), "Solid objects, terrain and grass, in depth and colour.\nWith the GPU-driven pipeline this is a sample taken every second or two."), counts.main);
-	view(T(TKEY("draws_decals"), "Decals:"), T(TKEY("draws_decals_tooltip"), "Decals on the main view's surfaces."), counts.decals);
-	view(T(TKEY("draws_forward"), "Transparent:"), T(TKEY("draws_forward_tooltip"), "Blended objects, effects and particles."), counts.forward);
-	view(T(TKEY("draws_refraction"), "Refraction:"), T(TKEY("draws_refraction_tooltip"), "Objects that bend what is behind them."), counts.refraction);
-	view(T(TKEY("draws_water"), "Water:"), T(TKEY("draws_water_tooltip"), "Water surfaces."), counts.water);
-	const auto* gpuTooltip = T(TKEY("draws_gpu_tooltip"), "The GPU picks these draws, and their number is not read back.");
-	view(T(TKEY("draws_sun"), "Sun shadows:"), counts.sunShadows ? T(TKEY("draws_sun_tooltip"), "Shadow casters, over all cascades.") : gpuTooltip, counts.sunShadows);
-	view(T(TKEY("draws_local_shadows"), "Light shadows:"), counts.localShadows ? T(TKEY("draws_local_shadows_tooltip"), "Shadow casters of spot and point lights.") : gpuTooltip, counts.localShadows);
-	view(T(TKEY("draws_other_views"), "Other views:"), counts.otherViews ? T(TKEY("draws_other_views_tooltip"), "Sky and rain occlusion, reflections and the features' own cameras.") : gpuTooltip, counts.otherViews);
-
-	const auto summary = [&](SpecialShaderType a_type, float a_time) {
-		const auto text = SummaryTextOf(a_type);
-		return DrawCallRow{ .label = text.label, .shaderType = magic_enum::enum_integer(a_type), .frameTime = a_time, .percent = Util::CalculatePercentage(a_time, a_frameTimeMs), .tooltip = text.tooltip };
-	};
-	std::vector<DrawCallRow> summaryRows;
-	if (a_timePasses) {
-		globals::profiler->KeepActive();
-		summaryRows.push_back(summary(SpecialShaderType::CSPasses, globals::profiler->GetTotalTimeMs()));
-	}
-	summaryRows.push_back(summary(SpecialShaderType::Total, a_frameTimeMs));
-	summaryRows.back().drawCalls = static_cast<int>(counts.Total());
-	return { viewRows, summaryRows };
 }
 
 // ============================================================================
