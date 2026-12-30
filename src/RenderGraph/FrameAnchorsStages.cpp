@@ -83,9 +83,9 @@ namespace FrameAnchors
 		{
 			if (!a_state.host)
 				return { .declared = a_declaredByKind };
-			const auto key = a_state.declaredKeys[a_declared].load(std::memory_order_acquire);
-			return DescribeDeclaredFrom(a_state, a_declared, a_declaredByKind, a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire),
-				a_state.declaredPasses[a_declared].load(std::memory_order_acquire), a_state.host->BuildGeneration(EpochOfDeclared(a_declared)), key.get(), a_keyed, a_parity);
+			const auto built = a_state.attachedBuilds[a_declared].load(std::memory_order_acquire);
+			return DescribeDeclaredFrom(a_state, a_declared, a_declaredByKind, built.get(), a_state.host->BuildGeneration(EpochOfDeclared(a_declared)), a_keyed,
+				a_parity);
 		}
 
 		/** @brief Whether a recording that may still run has to be made again: a relocation moved a backing it bound, or the timestamp mode
@@ -109,10 +109,10 @@ namespace FrameAnchors
 		std::string ClientsTurned(const State& a_state, std::uint32_t a_declared, const SegmentFields& a_before, const SegmentFields& a_after)
 		{
 			const std::uint64_t changed = a_before.clientsOn ^ a_after.clientsOn;
-			const auto built = a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
+			const auto built = a_state.attachedBuilds[a_declared].load(std::memory_order_acquire);
 			if (!changed || !built)
 				return {};
-			const auto& clients = SegmentClients(*built, a_declared);
+			const auto& clients = SegmentClients(*built->snapshot, a_declared);
 			std::string on, off;
 			for (std::size_t i = 0; i < clients.size() && i < RenderGraph::Frame::kSegmentClients; ++i) {
 				if (!(changed >> i & 1u))
@@ -148,11 +148,10 @@ namespace FrameAnchors
 			// The full description, and the one cut to the attached build's key. Taps treat the difference as lagged work.
 			a_state.frameWanted[a_declared] = DescribeDeclared(a_state, a_declared, a_world, a_frame.parity, false);
 			SegmentFields wanted = a_state.frameWanted[a_declared];
-			if (a_world && wanted.graph)
-				if (const auto built = a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire)) {
-					const auto key = a_state.declaredKeys[a_declared].load(std::memory_order_acquire);
-					CutToKey(wanted, key.get(), SegmentClients(*built, a_declared));
-				}
+			// It changes only at a frame boundary, before this.
+			const auto attached = a_state.attachedBuilds[a_declared].load(std::memory_order_acquire);
+			if (a_world && wanted.graph && attached)
+				CutToKey(wanted, attached->key.get(), SegmentClients(*attached->snapshot, a_declared));
 			// A stage outside its frame kinds gets a first schedule recorded ahead for every slot, so it is never blank after a kind switch.
 			if (!a_world && host.StagedGeneration(epoch) == 0) {
 				const SegmentFields ahead = DescribeDeclared(a_state, a_declared, true, a_frame.parity);
@@ -167,7 +166,7 @@ namespace FrameAnchors
 					const auto entry = RequestDeclared(a_state, a_declared, ahead, s, a_frame.frame, " (ahead, for the next frame of its kinds)");
 					auto ready = recordings.cache.RecordingOf(*entry);
 					if (ready && host.EpochRecordingCurrent(*ready) && host.EpochRecordingVersionsCurrent(*ready, s) && !OutOfDate(host, *ready, s))
-						kept = { ahead, std::move(ready), a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire) };
+						kept = { ahead, std::move(ready), attached->snapshot };
 				}
 			}
 			if (!wanted.declared || !wanted.graph)
@@ -206,7 +205,7 @@ namespace FrameAnchors
 					                  retimed && active.fields == wanted ? std::string("recorded again for another timestamp mode") :
 					                  active.recording                   ? RenderGraph::Frame::DiffFields(active.fields, wanted) + ClientsTurned(a_state, a_declared, active.fields, wanted) :
 					                                                       fmt::format("the slot's first schedule on build {}", wanted.graph);
-					active = { wanted, std::move(ready), a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire) };
+					active = { wanted, std::move(ready), attached->snapshot };
 					Driver::NoteSwitch(segment, a_frame.frame, slot, a_frame.frame - a_state.waitFrame[a_declared], what);
 					// The UI stage switches its other slots at this boundary too.
 					for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight && declaredInfo[a_declared].switchesEverySlot; ++s) {
@@ -267,8 +266,10 @@ namespace FrameAnchors
 				if (use.last != std::chrono::steady_clock::time_point{})
 					use.clock += (std::min)(0.1, std::chrono::duration<double>(now - use.last).count());
 				use.last = now;
+				// Every client registered now, as a build with every pass would hold them.
+				const StageBuilt unbuilt{ .snapshot = snapshot };
 				a_state.describingKey = true;
-				const SegmentFields wanted = DescribeDeclaredFrom(a_state, a_declared, true, snapshot, nullptr, 1, nullptr, false, a_frame.parity);
+				const SegmentFields wanted = DescribeDeclaredFrom(a_state, a_declared, true, &unbuilt, 1, false, a_frame.parity);
 				a_state.describingKey = false;
 				if (wanted.graph) {
 					for (std::size_t i = 0; i < clients.size(); ++i) {
@@ -326,15 +327,15 @@ namespace FrameAnchors
 				keep->clients.front().rows = keep->clients.front().desc->passRows;
 			}
 			const auto epoch = EpochOfDeclared(a_declared);
-			const bool hasStaged = a_state.host->StagedGeneration(epoch) != 0 && a_state.stagedSnapshots[a_declared].load(std::memory_order_acquire);
-			const auto built = hasStaged ? a_state.stagedKeys[a_declared].load(std::memory_order_acquire) : a_state.declaredKeys[a_declared].load(std::memory_order_acquire);
+			auto newest = a_state.host->StagedGeneration(epoch) ? a_state.stagedBuilds[a_declared].load(std::memory_order_acquire) : nullptr;
+			if (!newest)
+				newest = a_state.attachedBuilds[a_declared].load(std::memory_order_acquire);
+			const auto built = newest ? newest->key : nullptr;
 			const auto next = a_state.nextKeys[a_declared].load(std::memory_order_acquire);
-			const auto builtFrom = hasStaged ? a_state.stagedSnapshots[a_declared].load(std::memory_order_acquire) :
-			                                   a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
 			// A build that fails is fatal, so a requested one that has not arrived is in flight.
 			const bool inFlight = use.requestedSerial && (!built || built->serial < use.requestedSerial);
 			const auto ask = AskForKey(
-				built.get(), next.get(), *keep, clients, [&](const auto& a_client) { return builtFrom && builtFrom->HoldsDesc(a_client); }, inFlight, load);
+				built.get(), next.get(), *keep, clients, [&](const auto& a_client) { return newest && newest->snapshot->HoldsDesc(a_client); }, inFlight, load);
 			if (ask != KeyAsk::None) {
 				const char* const why = ask == KeyAsk::Wanted   ? "a frame wants passes the build left out" :
 				                        ask == KeyAsk::FirstKey ? "the stage's first key" :
@@ -648,9 +649,8 @@ namespace FrameAnchors
 
 	namespace detail
 	{
-		SegmentFields DescribeDeclaredFrom(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, const std::shared_ptr<const Snapshot>& a_built,
-			const std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>& a_passes, std::uint64_t a_graph, const BuildKey* a_key, bool a_keyed,
-			std::uint32_t a_parity)
+		SegmentFields DescribeDeclaredFrom(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, const StageBuilt* a_built, std::uint64_t a_graph,
+			bool a_keyed, std::uint32_t a_parity)
 		{
 			SegmentFields fields;
 			fields.declared = a_declaredByKind;
@@ -658,7 +658,7 @@ namespace FrameAnchors
 			if (!a_declaredByKind || !a_state.host || !a_built)
 				return fields;
 			fields.graph = a_graph;
-			const auto& clients = SegmentClients(*a_built, a_declared);
+			const auto& clients = SegmentClients(*a_built->snapshot, a_declared);
 			// A stage with no client has nothing to record.
 			if (clients.empty()) {
 				fields.graph = 0;
@@ -669,7 +669,7 @@ namespace FrameAnchors
 			for (const auto& client : clients)
 				if (client->rows) {
 					std::array<std::uint64_t, 4> rows{};
-					a_state.describingAgainst = a_key;
+					a_state.describingAgainst = a_built->key.get();
 					a_state.describingClient = client.get();
 					client->rows(rows);
 					a_state.describingAgainst = nullptr;
@@ -686,27 +686,25 @@ namespace FrameAnchors
 						{ clients[i]->instances ? clients[i]->instances() : 1u, clients[i]->maxInstances, 255u }));
 			}
 			if (a_keyed)
-				CutToKey(fields, a_key, clients);
+				CutToKey(fields, a_built->key.get(), clients);
 			// A kept recording binds the revisions its passes depend on beyond their bindings.
-			if (a_passes) {
-				Util::Fnv1a hash;
-				std::uint32_t untold = 0;
-				for (const auto& weak : *a_passes) {
-					const auto pass = weak.lock();
-					std::uint64_t revision = 0;
-					if (!pass || !pass->RevisionHash(revision)) {
-						++untold;
-						continue;
-					}
-					hash.Mix(revision);
+			Util::Fnv1a hash;
+			std::uint32_t untold = 0;
+			for (const auto& weak : a_built->passes) {
+				const auto pass = weak.lock();
+				std::uint64_t revision = 0;
+				if (!pass || !pass->RevisionHash(revision)) {
+					++untold;
+					continue;
 				}
-				fields.passes = hash.Value();
-				static std::array<std::uint64_t, kDeclared> logged{};
-				if (untold && logged[a_declared] != fields.graph) {
-					logged[a_declared] = fields.graph;
-					logger::warn("[ORG] frame segments: {} of the {}'s passes recorded ahead give no revision; a change they depend on is not seen", untold,
-						info.names.label);
-				}
+				hash.Mix(revision);
+			}
+			fields.passes = hash.Value();
+			static std::array<std::uint64_t, kDeclared> logged{};
+			if (untold && logged[a_declared] != fields.graph) {
+				logged[a_declared] = fields.graph;
+				logger::warn("[ORG] frame segments: {} of the {}'s passes recorded ahead give no revision; a change they depend on is not seen", untold,
+					info.names.label);
 			}
 			return fields;
 		}
