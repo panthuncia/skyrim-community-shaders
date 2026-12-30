@@ -58,6 +58,13 @@ not mean that nothing was compiled. A player or mod that changes a shader file c
 the lists in `package/ShaderCacheORG/pack`. The next cold run builds them, so `make-shipped-shaders.py` then finds their shaders in its cache. Compiled
 shaders that no list asks for need a cold run with the settings that use them. Never ship a player's own compiled files.
 
+A first start builds every shipped pipeline that fits the player's formats and features, so a list with one player's rare pipelines makes everyone's
+first start longer. Add those that several captures share, and the world map's: `--shared 3`.
+
+Each pipeline list starts with its key layout, and the game ignores a list of another one, with a line in the log that names its own. After a change to
+the keys, make the lists again from captures or runs of the new build. If the keys still mean the same, `--same-keys OLD NEW` converts the package's
+lists and reads the older captures.
+
 ## Reading the log
 
 A line per batch says what happened, with these counts:

@@ -6,12 +6,12 @@
 
 namespace SceneRenderer
 {
-	bool IndirectDraws::ResolveViewFaces(Api::ViewSetId a_view, bool a_on, const PipelineCatalog* a_catalog)
+	void IndirectDraws::ResolveViewFaces(Api::ViewSetId a_view, bool a_on, const PipelineCatalog* a_catalog)
 	{
 		if (!TraitsOf(a_view).trees)
-			return false;
+			return;
 		auto& state = impl->View(a_view);
-		bool waited = false;
+		std::vector<ForwardPipelineKey> used;
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
 			const auto family = static_cast<Api::DrawFamily>(d);
 			auto& faces = state.faces[d];
@@ -19,22 +19,22 @@ namespace SceneRenderer
 			bool building = false, failed = false;
 			// Grass has no faces and so no forward pipeline.
 			if (a_on && Extensions::DrawFamilyHasFaces(family)) {
-				auto& drawPipelines = DrawPipelines::Get();
 				const ForwardPipelineKey key{ 0, 0, DrawFamilyLaneSlotOf(family).forwardFlags };
-				drawPipelines.RequestForward(key);
+				used.push_back(key);
 				faces.pipeline = ForwardPipelineOf(a_catalog, key, state.targets);
 				const auto* entry = a_catalog ? a_catalog->FindForward(key) : nullptr;
 				failed = entry && entry->failed;
 				const bool toCome = !faces.pipeline.valid() && !failed;
-				const std::uint8_t decided = impl->FamilyState(d);
-				building = toCome && (decided & Impl::kFamilyExpected);
-				waited = (toCome && (decided & Impl::kFamilyOwned)) || waited;
+				building = toCome && (impl->FamilyState(d) & Impl::kFamilyExpected);
 			}
 			faces.building.store(building, std::memory_order_release);
 			faces.failed.store(failed, std::memory_order_release);
 			faces.ready = faces.pipeline.valid();
 		}
-		return waited;
+		if (used != state.faceKeys) {
+			state.faceKeys = used;
+			DrawPipelines::Get().PostUsedForwardKeys(a_view, true, std::move(used));
+		}
 	}
 
 	void IndirectDraws::DecideViewFaces(Api::ViewSetId a_view)

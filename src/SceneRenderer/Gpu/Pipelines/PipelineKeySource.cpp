@@ -77,27 +77,20 @@ namespace SceneRenderer
 					skipped += !line.empty();
 					continue;
 				}
-				PipelineWords identity, inputs;
-				bool ok = true, separated = false;
+				PipelineWords words;
+				bool ok = true;
 				std::istringstream stream(line.substr(tab + 1));
 				std::string token;
 				while (ok && stream >> token) {
-					if (token == "|") {
-						ok = !separated;
-						separated = true;
-						continue;
-					}
-					std::uint32_t value = 0;
-					const auto result = std::from_chars(token.data(), token.data() + token.size(), value);
+					const auto result = std::from_chars(token.data(), token.data() + token.size(), words.emplace_back());
 					ok = result.ec == std::errc{} && result.ptr == token.data() + token.size();
-					(separated ? inputs : identity).push_back(value);
 				}
 				auto& tagLines = a_lines[line.substr(0, tab)];
-				if (!ok || !separated || identity.empty() || tagLines.size() >= kMaxPipelineKeysPerTag) {
+				if (!ok || words.empty() || tagLines.size() >= kMaxPipelineKeysPerTag) {
 					++skipped;
 					continue;
 				}
-				tagLines.insert_or_assign(std::move(identity), std::move(inputs));
+				tagLines.insert(std::move(words));
 				++read;
 			}
 			return { .read = read, .skipped = skipped };
@@ -107,48 +100,14 @@ namespace SceneRenderer
 		{
 			std::string text;
 			for (const auto& [tag, tagLines] : a_lines)
-				for (const auto& [identity, inputs] : tagLines) {
+				for (const auto& words : tagLines) {
 					text += tag;
-					text += '\t';
-					for (const auto word : identity)
-						text += std::format("{} ", word);
-					text += '|';
-					for (const auto word : inputs)
-						text += std::format(" {}", word);
+					for (std::size_t i = 0; i < words.size(); ++i)
+						text += std::format("{}{}", i ? ' ' : '\t', words[i]);
 					text += '\n';
 				}
 			return text;
 		}
-	}
-
-	bool PipelineKeySet::Add(const std::string& a_tag, const PipelineWords& a_identity, const PipelineWords& a_inputs)
-	{
-		auto& tagLines = lines[a_tag];
-		if (tagLines.size() >= kMaxPipelineKeysPerTag || !tagLines.try_emplace(a_identity, a_inputs).second)
-			return false;
-		++size;
-		return true;
-	}
-
-	bool PipelineKeySet::AddExpanded(const std::string& a_tag, const PipelineWords& a_identity, const PipelineWords& a_inputs)
-	{
-		if (!Add(a_tag, a_identity, a_inputs))
-			return false;
-		expanded.emplace(a_tag, a_identity);
-		return true;
-	}
-
-	bool PipelineKeySet::Contains(const std::string& a_tag, const PipelineWords& a_identity) const
-	{
-		const auto tagLines = lines.find(a_tag);
-		return tagLines != lines.end() && tagLines->second.contains(a_identity);
-	}
-
-	void CollectPipelineKeys(PipelineKeySource& a_source, PipelineKeySet& a_set)
-	{
-		const std::size_t before = a_set.Size();
-		a_source.Collect(a_set);
-		a_set.NoteSource(a_source.Name(), a_set.Size() - before);
 	}
 
 	PipelineManifest& PipelineManifest::Get()
@@ -179,22 +138,14 @@ namespace SceneRenderer
 		logger::info("[DCLF] {}: {} keys listed{}", label, read, skipped ? std::format(" ({} malformed lines skipped)", skipped) : std::string());
 	}
 
-	void PipelineManifest::Record(const std::string& a_tag, const PipelineWords& a_identity, const PipelineWords& a_inputs)
+	void PipelineManifest::Record(const std::string& a_tag, const PipelineWords& a_identity)
 	{
 		{
 			std::scoped_lock lock(mutex);
 			LoadOnce();
 			auto& tagLines = lines[a_tag];
-			const auto found = tagLines.find(a_identity);
-			if (found != tagLines.end()) {
-				if (found->second == a_inputs)
-					return;
-				found->second = a_inputs;
-			} else {
-				if (tagLines.size() >= kMaxPipelineKeysPerTag)
-					return;
-				tagLines.emplace(a_identity, a_inputs);
-			}
+			if (tagLines.size() >= kMaxPipelineKeysPerTag || !tagLines.insert(a_identity).second)
+				return;
 		}
 		SaveSoon();
 	}
@@ -266,32 +217,31 @@ namespace SceneRenderer
 			logger::warn("[DCLF] {}: {} could not be replaced: {}", label, path.string(), ec.message());
 	}
 
-	void LocalPipelineManifestSource::Collect(PipelineKeySet& a_set)
+	PipelineManifestLines StartupPipelineLines(std::string& a_sources)
 	{
-		for (const auto& [tag, tagLines] : PipelineManifest::Get().Lines())
-			for (const auto& [identity, inputs] : tagLines)
-				a_set.Add(tag, identity, inputs);
-	}
-
-	void ShippedPipelineManifestSource::Collect(PipelineKeySet& a_set)
-	{
+		auto lines = PipelineManifest::Get().Lines();
+		std::size_t local = 0, added = 0;
+		for (const auto& [tag, tagLines] : lines)
+			local += tagLines.size();
 		const auto path = PipelineManifestDetail::ShippedPath();
 		std::error_code ec;
-		if (!std::filesystem::exists(path, ec))
-			return;
-		PipelineManifestLines shipped;
-		const auto [read, skipped, otherVersion] = PipelineManifestDetail::Parse(path, PipelineManifestDetail::ManifestVersion(), shipped);
-		if (otherVersion) {
-			logger::info("[DCLF] shipped pipeline manifest: written for other keys, so it is not read");
-			return;
+		if (std::filesystem::exists(path, ec)) {
+			PipelineManifestLines shipped;
+			const auto [read, skipped, otherVersion] = PipelineManifestDetail::Parse(path, PipelineManifestDetail::ManifestVersion(), shipped);
+			if (otherVersion)
+				logger::warn("[DCLF] shipped pipeline manifest: written for other keys, so it is not read; this build's first line is \"{}\"", PipelineManifestDetail::ManifestVersion());
+			else
+				logger::info("[DCLF] shipped pipeline manifest: {} keys listed{}", read, skipped ? std::format(" ({} malformed lines skipped)", skipped) : std::string());
+			const PipelineManifestLines unbuildable = PipelineManifest::Unbuildable().Lines();
+			for (const auto& [tag, tagLines] : shipped) {
+				const auto left = unbuildable.find(tag);
+				auto& into = lines[tag];
+				for (const auto& identity : tagLines)
+					if (into.size() < kMaxPipelineKeysPerTag && (left == unbuildable.end() || !left->second.contains(identity)))
+						added += into.insert(identity).second ? 1u : 0u;
+			}
 		}
-		logger::info("[DCLF] shipped pipeline manifest: {} keys listed{}", read, skipped ? std::format(" ({} malformed lines skipped)", skipped) : std::string());
-		const PipelineManifestLines unbuildable = PipelineManifest::Unbuildable().Lines();
-		for (const auto& [tag, tagLines] : shipped) {
-			const auto left = unbuildable.find(tag);
-			for (const auto& [identity, inputs] : tagLines)
-				if (left == unbuildable.end() || !left->second.contains(identity))
-					a_set.Add(tag, identity, inputs);
-		}
+		a_sources = std::format("{} local, {} shipped", local, added);
+		return lines;
 	}
 }

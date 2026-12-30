@@ -33,7 +33,6 @@
 #include "ShaderCache.h"
 
 #include <ORGModuleServices/Async/LatestSlot.h>
-#include <ORGModuleServices/Async/PublishedValue.h>
 #include <ORGModuleServices/PipelineRegistry.h>
 #include <rhi_helpers.h>
 
@@ -256,25 +255,18 @@ namespace SceneRenderer
 	{
 		struct Entry
 		{
-			std::uint32_t index = kNotReady;  // handed out once a published set version holds the pipeline
-			std::uint32_t slot = kNotReady;
+			std::uint32_t index = kNotReady;  // in the set
 			bool failed = false;
 		};
 		static constexpr std::uint32_t kNoZGroup = ~0u;
-		struct ShadowRequest
-		{
-			ShadowPipelineKey viewKey{};
-			ShadowPipelineKey casterKey{};
-			std::uint32_t occlusion = ~0u;
-		};
-
 		/** @brief One version of the main set. Recordings keep the version they used, and with it its pipelines. */
 		struct SetVersion
 		{
 			// Null at a free index.
 			std::vector<org::services::PipelinePayload> pipelines;
 			std::vector<std::uint32_t> zGroupOf, zGroupFirst;
-			std::uint32_t applied = 0;  // the lane's set serial it holds
+			// The forward, draw family and refraction pipelines, which have no index. A recording that draws with them holds this version too.
+			std::vector<org::services::PipelinePayload> others;
 		};
 		struct ShadowSetVersion
 		{
@@ -282,54 +274,31 @@ namespace SceneRenderer
 			std::vector<rhi::PipelineHandle> handles;
 			std::vector<std::uint64_t> layouts;
 			std::vector<std::uint8_t> discards;
-			std::uint32_t applied = 0;
 		};
-		// A new version is made when recordings hold all others, so a new pipeline never waits for a recording.
+		/** @brief The lane's. A version never changes. The next catalog has a new one when the set moved. */
 		template <class Version>
 		struct Versions
 		{
-			std::vector<std::shared_ptr<Version>> owned;
-			org::async::PublishedValue<Version> published;
-			std::vector<std::shared_ptr<Version>> retired;
-			std::uint32_t handedOut = 0;  // the count or set serial at the last hand-out
+			std::shared_ptr<const Version> current;
+			// Catalogs and recordings may still hold these. The lane lets go last, so it is the thread that frees their pipelines.
+			std::vector<std::shared_ptr<const Version>> replaced;
+			std::uint32_t serial = 0;  // moves with the set
+			std::uint32_t published = 0;
 
-			void Retire()
+			template <class Make>
+			const std::shared_ptr<const Version>& Current(Make&& a_make)
 			{
-				for (auto& version : owned)
-					if (version)
-						retired.push_back(std::move(version));
-				owned.clear();
-				published.Publish(nullptr);
-				handedOut = 0;
+				if (published != serial) {
+					published = serial;
+					if (current)
+						replaced.push_back(std::move(current));
+					current = a_make();
+				}
+				return current;
 			}
-
-			/** @brief Brings a free or new version up to a_admitted and publishes it. False if the published one is there already. */
-			template <class Apply>
-			bool Publish(std::uint32_t a_admitted, Apply&& a_apply)
+			void FreeUnheld()
 			{
-				published.Collect();
-				std::erase_if(retired, [](const std::shared_ptr<Version>& a_version) { return a_version.use_count() == 1; });
-				const auto current = published.Load();
-				if (current && current->applied == a_admitted)
-					return false;
-				auto free = std::ranges::find_if(owned, [&](const std::shared_ptr<Version>& a_version) {
-					return !a_version || (a_version != current && a_version.use_count() == 1);
-				});
-				if (free == owned.end())
-					free = owned.insert(owned.end(), nullptr);
-				auto& version = *free;
-				// Orders this after whatever the last holder's recording did with it.
-				std::atomic_thread_fence(std::memory_order_acquire);
-				if (!version)
-					version = std::make_shared<Version>();
-				a_apply(*version);
-				version->applied = a_admitted;
-				published.Publish(version);
-				// A version nobody holds drops its pipelines, or a released one would live until the version's next use.
-				for (auto& other : owned)
-					if (other && other != version && Util::SoleOwner(other))
-						other->pipelines = {};
-				return true;
+				std::erase_if(replaced, [](const std::shared_ptr<const Version>& a_version) { return Util::SoleOwner(a_version); });
 			}
 		};
 
@@ -358,9 +327,7 @@ namespace SceneRenderer
 			std::array<rhi::PipelinePtr, 2> colours;  // the second is null with one colour program
 			bool frontCCW = false;
 		};
-		std::array<std::atomic<bool>, kDrawFamilyLanes> familyAsked{};  // the game half asks
-		bool refractionAsked = false;
-		ankerl::unordered_dense::set<ForwardPipelineKey, ForwardPipelineKeyHash> forwardAsked;
+		std::array<std::atomic<bool>, kDrawFamilyLanes> familyUsed{};
 		rhi::PipelineLayoutHandle ShadowLayout() const { return shadowLayout->GetHandle(); }
 		rhi::CommandSignaturePtr shadowDrawSignature;
 		rhi::CommandSignaturePtr shadowViewDrawSignature;
@@ -453,14 +420,8 @@ namespace SceneRenderer
 			std::array<RenderGraph::Frame::EventQueue<FamilyDone, 16>, kDrawFamilyLanes> family;
 			RenderGraph::Frame::EventQueue<ForwardDone, 256> forward;
 			RenderGraph::Frame::EventQueue<RefractionDone, 16> refraction;
-			// Requests to the lane, and its engine state requests to the render thread.
+			// Requests to the lane.
 			RenderGraph::Frame::EventQueue<PipelineKey, 256> warmRequests;
-			RenderGraph::Frame::EventQueue<ShadowRequest, 1024> shadowRequests;
-			RenderGraph::Frame::EventQueue<ForwardPipelineKey, 256> forwardRequests;
-			std::array<std::atomic<bool>, kDrawFamilyLanes> familyRequest{};
-			std::atomic<bool> refractionRequest{ false };
-			RenderGraph::Frame::EventQueue<std::uint32_t, 64> stateRequests;
-			RenderGraph::Frame::EventQueue<std::uint64_t, 64> deferredStateRequests;
 		};
 		// Never freed, because a build may complete while the process tears down.
 		Completions* completions = new Completions;
@@ -493,20 +454,6 @@ namespace SceneRenderer
 		};
 		std::vector<ShadowRasterState> shadowRasterStates;
 
-		/** @brief Render thread. The engine's FrontCounterClockwise. Every state and CS cascade copy has the same. */
-		std::optional<bool> EngineFrontCCW()
-		{
-			if (!engineFrontCCW) {
-				if (auto* state = EngineRasterStates()[0][1][0][0]) {
-					D3D11_RASTERIZER_DESC desc{};
-					state->GetDesc(&desc);
-					engineFrontCCW = desc.FrontCounterClockwise != FALSE;
-					logger::info("[DCLF] engine rasterizer winding: front face {}", *engineFrontCCW ? "counter-clockwise" : "clockwise");
-				}
-			}
-			return engineFrontCCW;
-		}
-		std::optional<bool> engineFrontCCW;
 		std::uint32_t loggedShadowRasterFailures = 0;
 		struct ZPipelines
 		{
@@ -543,7 +490,7 @@ namespace SceneRenderer
 			float depthBiasClamp = 0.0f;
 			float slopeScaledDepthBias = 0.0f;
 			rhi::BlendState blend{};
-			bool valid = false;  // false if a state object was missing or the RHI cannot express it
+			bool valid = false;  // false when it has an error
 			// An opaque key takes only the blend write masks.
 			bool blendOnly = false;
 		};
@@ -564,17 +511,14 @@ namespace SceneRenderer
 			a_blendOnly = true;
 			return writeMode << kRasterWriteModeShift;
 		}
-		ankerl::unordered_dense::map<std::uint32_t, EngineState> engineStates;
-		std::uint32_t loggedStateFailures = 0;
-
-		EngineState ReadEngineState(std::uint32_t a_stateBits, std::string& a_error);
+		static EngineState EngineStateOf(const EngineStateTable& a_states, std::uint32_t a_stateBits, std::string& a_error);
 
 		/** @brief A deferred range's state, from the engine's state objects. */
 		struct DeferredEngineState
 		{
 			rhi::BlendState blend{};
 			rhi::DepthStencilState depthStencil{};
-			bool valid = false;  // false when an object is missing, the RHI cannot express it, or its stencil write mask is wrong
+			bool valid = false;  // false when it has an error
 		};
 		struct DeferredTargets
 		{
@@ -583,20 +527,16 @@ namespace SceneRenderer
 			bool read = false;  // every target had a format
 			bool operator==(const DeferredTargets&) const = default;
 		};
-		static std::uint64_t PackDeferredState(const Api::DeferredRangeState& a_state);
-		static Api::DeferredRangeState UnpackDeferredState(std::uint64_t a_packed);
-		static DeferredEngineState ReadDeferredState(const Api::DeferredRangeState& a_state, std::string& a_error);
-		ankerl::unordered_dense::map<std::uint64_t, DeferredEngineState> deferredEngineStates;
-		std::vector<std::uint64_t> pendingDeferredStates;  // read at the next capture
-		/** @brief Reads the deferred states asked for and the ranges' target formats. True on a change. Render thread, or the main thread at startup. */
-		bool CaptureDeferredInputs();
+		static DeferredEngineState DeferredStateOf(const EngineStateTable& a_states, const Api::DeferredRangeState& a_state, std::string& a_error);
+		/** @brief Reads what the builds need of the engine and is not in renderInput yet. True on a change. Render thread, or the main thread at startup. */
+		bool ReadInputs();
+		bool ReadDeferredTargets();
 
 		/** @brief The builds' inputs from the render thread. */
 		struct FrameInput
 		{
 			TargetFormats targets;
-			// Every state asked for, valid or not.
-			std::shared_ptr<const ankerl::unordered_dense::map<std::uint32_t, EngineState>> states;
+			std::shared_ptr<const EngineStateTable> states;
 			std::optional<bool> frontCCW;
 			RE::BSShader* lighting = nullptr;
 			std::array<const void*, Extensions::kProgramFamilies> familySource{};
@@ -604,7 +544,6 @@ namespace SceneRenderer
 			DXGI_FORMAT shadowFormat = DXGI_FORMAT_UNKNOWN, occlusionFormat = DXGI_FORMAT_UNKNOWN;
 			std::shared_ptr<const std::vector<ShadowRasterState>> shadowStates;
 			std::array<ForwardTargets, Extensions::kViewSets> viewTargets{};
-			std::shared_ptr<const ankerl::unordered_dense::map<std::uint64_t, DeferredEngineState>> deferredStates;
 			std::array<DeferredTargets, Api::kDeferredRanges> deferredTargets{};
 			RE::BSShader* refractionUtility = nullptr;
 			DXGI_FORMAT refractionFormat = DXGI_FORMAT_UNKNOWN;
@@ -614,9 +553,10 @@ namespace SceneRenderer
 		FrameInput renderInput;
 		// Any thread sets one (SetFamilyInputs), and the lane takes each change.
 		std::array<std::atomic<RE::BSShader*>, kDrawFamilyLanes> drawFamilySource{};
-		std::vector<std::uint32_t> pendingStateBits;  // readable only in the deferred pass
 		org::async::LatestSlot<PipelineCatalog> catalogSlot;
-		org::async::LatestSlot<UsedPipelineKeys> usedSlot;
+		org::async::LatestSlot<std::vector<PipelineKey>> usedSlot;
+		org::async::LatestSlot<std::vector<ShadowPipelineKey>> usedShadowSlot;
+		std::array<org::async::LatestSlot<std::vector<ForwardPipelineKey>>, 2 * Extensions::kViewSets> usedForwardSlots;  // by view, slots then faces
 
 		/** @brief Render thread. */
 		void PostInput(const DrawPipelines& a_owner)
@@ -626,9 +566,12 @@ namespace SceneRenderer
 			WakePipelineLane();
 		}
 
-		struct FamilyCounters
+		struct Counters
 		{
-			std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 }, setPublishes{ 0 }, zPipelines{ 0 }, zDepthOnly{ 0 };
+			std::atomic<std::uint32_t> ready{ 0 }, failed{ 0 };
+			void NoteReady() { ready.fetch_add(1, std::memory_order_relaxed); }
+			void NoteFailed() { failed.fetch_add(1, std::memory_order_relaxed); }
+			Stats::Kind Read() const { return { ready.load(std::memory_order_relaxed), failed.load(std::memory_order_relaxed) }; }
 		};
 		struct ForwardEntry
 		{
@@ -637,19 +580,22 @@ namespace SceneRenderer
 			bool requested = false;
 			bool failed = false;
 		};
-		template <class Key, class Hash, class E, class Asked>
+		template <class Key, class Hash, class E>
 		struct PipelineFamily
 		{
 			ankerl::unordered_dense::map<Key, E, Hash> entries;
 			std::uint32_t failedEntries = 0;
-			Asked asked;
+			// What the scene uses. Any other build warms the caches and is dropped.
+			ankerl::unordered_dense::set<Key, Hash> used;
+			// Built once this session, so a later build is no precompile miss.
+			ankerl::unordered_dense::set<Key, Hash> warmed;
 			// Retried when their program finishes, and when an input changes.
 			ankerl::unordered_dense::map<ProgramId, std::vector<Key>, ProgramIdHash> programWaiters;
 			std::vector<Key> blocked;
 			std::uint32_t loggedFailures = 0;
 			// Per program family, so Lighting's failures cannot use up the log for another's.
 			std::array<std::uint32_t, Extensions::kProgramFamilies> familyLoggedFailures{};
-			FamilyCounters counters;
+			Counters counters;
 			bool refusedFull = false;  // Full turned a key away, which waits in blocked
 
 			bool HasRoom() const { return entries.size() - failedEntries < kMaxPipelines; }
@@ -697,20 +643,16 @@ namespace SceneRenderer
 		};
 
 		/** @brief The lane's state. Only its passes touch it, one at a time, except the counters. */
-		struct Lane : PipelineFamily<PipelineKey, PipelineKeyHash, Entry, ankerl::unordered_dense::map<PipelineKey, std::uint32_t, PipelineKeyHash>>
+		struct Lane : PipelineFamily<PipelineKey, PipelineKeyHash, Entry>
 		{
 			std::shared_ptr<const FrameInput> input;
 			std::array<RE::BSShader*, kDrawFamilyLanes> drawFamilySource{};
-			ankerl::unordered_dense::set<std::uint32_t> statesAsked;
-			ankerl::unordered_dense::set<std::uint64_t> deferredStatesAsked;
 			std::vector<ProgramId> finishedPrograms;
 			Versions<SetVersion> versions;
-			// By set index, null for a free one. Not necessarily published yet.
+			// By set index, null for a free one.
 			std::vector<org::services::PipelinePayload> setPipelines;
 			std::vector<std::shared_ptr<org::services::LivePipelineSlot>> setSlots;
 			std::vector<std::uint32_t> freeIndices;
-			// Moves with every admission and release.
-			std::uint32_t setSerial = 0;
 			std::uint64_t registryGeneration = 0;
 			// Z groups by set index, and each group's first member, member count and key. An empty group is free.
 			std::vector<std::uint32_t> zGroupOf, zGroupFirst, zGroupMembers;
@@ -718,112 +660,65 @@ namespace SceneRenderer
 			std::vector<std::uint32_t> freeZGroups;
 			ankerl::unordered_dense::map<ZPipelineKey, std::uint32_t, ZPipelineKeyHash> zGroups;
 			std::vector<std::shared_ptr<const PipelineReflection>> reflections;  // by set index
-			// The keys the scene uses, with the slot that named each first. Any other build warms the caches and is dropped.
-			ankerl::unordered_dense::map<PipelineKey, std::uint32_t, PipelineKeyHash> used;
-			// Built once this session, so a later build is no precompile miss.
-			ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> warmed;
 			// Asked for by WarmLighting and not built yet.
 			ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> warming;
-			struct Residency
-			{
-				std::atomic<std::uint32_t> resident{ 0 }, released{ 0 }, dropped{ 0 }, recreated{ 0 };
-				// The scene's waits from a key's first use to the catalog naming it, and how many took over one, two and four 60 Hz frames.
-				std::atomic<std::uint32_t> waits{ 0 }, waitsOver1{ 0 }, waitsOver2{ 0 }, waitsOver4{ 0 };
-				std::atomic<std::uint64_t> waitMicros{ 0 }, longestWaitMicros{ 0 };
-			};
-			// To show keys that leave and come back again and again.
-			struct Releases
-			{
-				std::uint32_t count = 0;
-				std::chrono::steady_clock::time_point last;
-			};
-			ankerl::unordered_dense::map<PipelineKey, Releases, PipelineKeyHash> releases;
-			std::atomic<std::uint32_t> keysReleasedThrice{ 0 }, mostReleases{ 0 };
 			// The first use of each key the catalog does not name yet.
 			ankerl::unordered_dense::map<PipelineKey, std::chrono::steady_clock::time_point, PipelineKeyHash> usedSince;
-			Residency residency;
+			std::atomic<std::uint32_t> resident{ 0 };
+			// The scene's waits, from a key's first use to the catalog naming it.
+			std::atomic<std::uint32_t> waits{ 0 };
+			std::atomic<std::uint64_t> longestWaitMicros{ 0 };
 			std::uint64_t revision = 0;
 			bool dirty = false;  // publish the catalog at the end of the pass, and wake a scene pass for it
-			// Publish it without a wake: what moved is only keys the startup step asked for, which no draw waits for.
-			bool dirtyUnasked = false;
-			bool unannounced = false;  // a catalog was published without a wake since the last one
-			bool announce = false;     // play asked for a key that such a catalog may hold
-			std::atomic<std::uint32_t> catalogs{ 0 }, catalogsUnannounced{ 0 };
-			struct ProgramFamilyCounters
-			{
-				std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 };
-			};
-			std::array<ProgramFamilyCounters, Extensions::kProgramFamilies> programFamilyCounters;
+			std::array<Counters, Extensions::kProgramFamilies> programFamilyCounters;
 			/** @brief The shadow views' set, for the shadow map format. */
-			struct Shadow : PipelineFamily<ShadowPipelineKey, ShadowPipelineKeyHash, Entry, ankerl::unordered_dense::map<ShadowPipelineKey, ShadowRequest, ShadowPipelineKeyHash>>
+			struct Shadow : PipelineFamily<ShadowPipelineKey, ShadowPipelineKeyHash, Entry>
 			{
 				Versions<ShadowSetVersion> versions;
 				std::vector<org::services::PipelinePayload> setPipelines;
 				std::vector<std::shared_ptr<org::services::LivePipelineSlot>> setSlots;
 				std::vector<std::uint64_t> layouts;
 				std::vector<std::uint8_t> discards;
+				std::vector<std::uint32_t> freeIndices;
+				std::uint32_t releases = 0;
 			};
 			Shadow shadow;
 			struct FamilyLane
 			{
-				bool asked = false;
+				bool used = false;
 				bool requested = false;
 				bool failed = false;
 				org::services::PipelinePayload built;
 				std::shared_ptr<org::services::LivePipelineSlot> slot;
-				// Kept for the process, because a recording may still draw with them.
-				std::vector<org::services::PipelinePayload> retired;
-				ProgramFamilyCounters counters;
+				Counters counters;
 			};
 			std::array<FamilyLane, kDrawFamilyLanes> families;
 			struct Refraction
 			{
-				bool asked = false;
+				bool used = false;
 				bool requested = false;
 				bool failed = false;
 				std::uint32_t generation = 0;  // a build for an earlier one is dropped
 				DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+				DXGI_FORMAT warmedFormat = DXGI_FORMAT_UNKNOWN;  // as PipelineFamily::warmed
 				org::services::PipelinePayload built;
 				std::shared_ptr<org::services::LivePipelineSlot> slot;
-				std::vector<org::services::PipelinePayload> retired;
-				ProgramFamilyCounters counters;
 				void Reset();
 			};
 			Refraction refraction;
 			Refraction refractionLines;  // for line lists
-			/** @brief The forward pipelines. Recordings bind them by handle, so every build is kept for the process. */
-			struct Forward : PipelineFamily<ForwardPipelineKey, ForwardPipelineKeyHash, ForwardEntry, ankerl::unordered_dense::set<ForwardPipelineKey, ForwardPipelineKeyHash>>
-			{
-				std::vector<org::services::PipelinePayload> retired;
-			};
-			Forward forward;
+			PipelineFamily<ForwardPipelineKey, ForwardPipelineKeyHash, ForwardEntry> forward;
+			// The sets last taken from usedForwardSlots.
+			std::array<std::vector<ForwardPipelineKey>, 2 * Extensions::kViewSets> usedForward;
 		};
 		Lane lane;
 
-		/** @brief An expanded key's manifest line, kept until play asks for the key. */
-		struct ManifestLine
-		{
-			std::string tag;
-			PipelineWords identity, inputs;
-		};
-		/** @brief One family's keys of the startup step, and the lines of those the expander made (PipelineExpander.h). */
-		template <class Key, class Hash>
-		struct StartupJob
-		{
-			std::vector<Key> keys;
-			ankerl::unordered_dense::map<Key, ManifestLine, Hash> expanded;
-		};
+		/** @brief One family's keys of the startup step. */
 		template <class Key, class Hash>
 		struct StartupKeys
 		{
 			// Requested and not finished.
 			ankerl::unordered_dense::set<Key, Hash> keys;
-			// Play has not asked for these. Not read for main keys, where Lane::used and Lane::warming tell.
-			ankerl::unordered_dense::set<Key, Hash> startupOnly;
-			// Expanded keys play has not asked for. A build of one is not recorded in the manifest, and a failed one is listed as unbuildable.
-			ankerl::unordered_dense::map<Key, ManifestLine, Hash> expanded;
-			// Expanded keys play asked for while they were building.
-			ankerl::unordered_dense::map<Key, ManifestLine, Hash> listWhenBuilt;
 			// The step's background builds and the keys play asked for. Play's builds are promoted, or queue with play's when requested.
 			ankerl::unordered_dense::map<Key, std::shared_ptr<BackgroundBuild>, Hash> background;
 			ankerl::unordered_dense::set<Key, Hash> playAsked;
@@ -838,13 +733,10 @@ namespace SceneRenderer
 		/** @brief The startup step's keys, decoded on the main thread and posted once to the lane. */
 		struct PrecompileJob
 		{
-			StartupJob<PipelineKey, PipelineKeyHash> main;
-			// Their range states and targets are read before the job is posted.
+			std::vector<PipelineKey> main;
 			std::vector<PipelineKey> deferred;
-			// The engine states recorded in the manifest, by state bits.
-			ankerl::unordered_dense::map<std::uint32_t, EngineState> states;
-			StartupJob<ShadowPipelineKey, ShadowPipelineKeyHash> shadow;
-			StartupJob<ForwardPipelineKey, ForwardPipelineKeyHash> forward;
+			std::vector<ShadowPipelineKey> shadow;
+			std::vector<ForwardPipelineKey> forward;
 			std::array<bool, kDrawFamilyLanes> families{};
 			bool refraction = false;
 			std::string sources;             // for the summary
@@ -861,8 +753,7 @@ namespace SceneRenderer
 			// Any thread.
 			std::atomic<bool> pending{ false };
 			std::atomic<std::uint32_t> total{ 0 }, built{ 0 }, failed{ 0 }, deferred{ 0 };
-			// The unfinished keys a load waits for: without the expander's guesses play has not asked for.
-			std::atomic<std::uint32_t> listedLeft{ 0 };
+			std::atomic<std::uint32_t> left{ 0 };  // unfinished
 			// Main thread.
 			bool started = false;
 			// The lane's.
@@ -872,22 +763,9 @@ namespace SceneRenderer
 			StartupKeys<ForwardPipelineKey, ForwardPipelineKeyHash> forward;
 			std::array<bool, kDrawFamilyLanes> families{};
 			bool refraction = false;
-			std::array<bool, kDrawFamilyLanes> familyStartupOnly{};
-			bool refractionStartupOnly = false;
-			std::uint32_t expandedFailed = 0;
 			std::uint32_t promoted = 0;
-			// A draw family's state bits when built from a recorded state not yet checked, else ~0.
-			std::array<std::uint32_t, kDrawFamilyLanes> familyRecordedBits = MakeFamilyRecordedBits();
-			// Built from a recorded state that turned out wrong, so built again.
-			std::array<bool, kDrawFamilyLanes> familyRebuild{};
 			// Asked for by the step, so their builds are not logged as on demand.
 			std::array<bool, kDrawFamilyLanes> listedFamilies{};
-			// Manifest states, used until the render thread has read the live ones.
-			ankerl::unordered_dense::map<std::uint32_t, EngineState> recordedStates;
-			// Keys built from a recorded state not checked yet, with its bits.
-			ankerl::unordered_dense::map<PipelineKey, std::uint32_t, PipelineKeyHash> recordedUse;
-			// Built from a recorded state that turned out wrong.
-			std::vector<PipelineKey> rebuild;
 			// The stages finished before the step's first request (ShaderPrograms::CountStages).
 			static constexpr std::uint32_t kNoStageBase = ~0u;
 			std::atomic<std::uint32_t> stageBase{ kNoStageBase };
@@ -896,13 +774,6 @@ namespace SceneRenderer
 			std::string sources;
 			std::chrono::steady_clock::time_point startedAt;
 			std::uint64_t pumpBusyAtStart = 0;  // for the average builds at once
-
-			static std::array<std::uint32_t, kDrawFamilyLanes> MakeFamilyRecordedBits()
-			{
-				std::array<std::uint32_t, kDrawFamilyLanes> bits;
-				bits.fill(~0u);
-				return bits;
-			}
 		};
 		Precompile precompile;
 		// DrawPipelines::targets is set. For PrepareStages, on another thread.
@@ -910,35 +781,28 @@ namespace SceneRenderer
 		// The same for the session, so no key holds it.
 		DXGI_FORMAT taaMaskFormat = DXGI_FORMAT_UNKNOWN;
 
-		/** @brief The state bits a main line's build reads, for the expander. None for another kind of line. */
-		static std::optional<std::uint32_t> ManifestStateBits(const PipelineWords& a_identity);
 		static std::string MainManifestTag(const PipelineKey& a_key);
 		// Manifest identities hold what a pipeline is built for: the key's words, the target formats and the winding. The decoders return false when malformed.
 		static PipelineWords MainManifestIdentity(const PipelineKey& a_key, const TargetFormats& a_targets, bool a_frontCCW);
 		static std::string DeferredManifestTag(const PipelineKey& a_key);
 		static PipelineWords DeferredManifestIdentity(const PipelineKey& a_key, bool a_frontCCW);
 		static bool DeferredFromManifest(std::string_view a_tag, const PipelineWords& a_identity, PipelineKey& a_key, bool& a_frontCCW);
-		/** @brief A line's inputs: the state bits and the engine state read for them. */
-		static PipelineWords EngineStateWords(std::uint32_t a_bits, const EngineState& a_state);
-		static bool MainFromManifest(const PipelineWords& a_identity, const PipelineWords& a_inputs, PipelineKey& a_key, TargetFormats& a_targets, bool& a_frontCCW,
-			std::uint32_t& a_bits, EngineState& a_state);
+		static bool MainFromManifest(const PipelineWords& a_identity, PipelineKey& a_key, TargetFormats& a_targets, bool& a_frontCCW);
 		/** @brief Leaves out the view state id, which is the session's. */
 		static PipelineWords ShadowManifestIdentity(const ShadowPipelineKey& a_key, const ShadowRasterState& a_state);
 		/** @brief Leaves the key's view state 0. */
 		static bool ShadowFromManifest(const PipelineWords& a_identity, ShadowPipelineKey& a_key, ShadowRasterState& a_state);
-		/** @brief Also false when not for a_bits. */
-		static bool EngineStateFromWords(const PipelineWords& a_inputs, std::uint32_t a_bits, EngineState& a_state);
 		static PipelineWords ForwardManifestIdentity(const ForwardPipelineKey& a_key, const ForwardTargets& a_targets, bool a_frontCCW);
 		static bool ForwardFromManifest(const PipelineWords& a_identity, ForwardPipelineKey& a_key, ForwardTargets& a_targets, bool& a_frontCCW);
 		static std::string DrawFamilyManifestTag(Api::DrawFamily a_family);
 		static PipelineWords DrawFamilyManifestIdentity(const TargetFormats& a_targets, bool a_frontCCW);
 		static bool DrawFamilyFromManifest(const PipelineWords& a_identity, TargetFormats& a_targets, bool& a_frontCCW);
 		static PipelineWords RefractionManifestIdentity(DXGI_FORMAT a_format, DXGI_FORMAT a_depthFormat, std::uint8_t a_writeMask, bool a_frontCCW);
-		/** @brief Lane. Whether only the startup step asked for the key. */
+		/** @brief Lane. Whether the scene does not use the key, so only the startup step asked for it. */
 		bool StartupOnly(const PipelineKey& a_key) const;
 		bool StartupOnly(const ShadowPipelineKey& a_key) const;
 		bool StartupOnly(const ForwardPipelineKey& a_key) const;
-		/** @brief Lane. A key only the startup step asked for cannot be built. Drops it from the manifest, or lists it as unbuildable if the expander made it. */
+		/** @brief Lane. A key only the startup step asked for cannot be built. Moves its line from the manifest to the unbuildable list. */
 		void ForgetStartupKey(const PipelineKey& a_key, std::string_view a_why);
 		void ForgetStartupKey(const ShadowPipelineKey& a_key, std::string_view a_why);
 		void ForgetStartupKey(const ForwardPipelineKey& a_key, std::string_view a_why);
@@ -947,29 +811,17 @@ namespace SceneRenderer
 		static std::string_view ProgramFailureReason(const ProgramFailure& a_failure);
 		/** @brief Ends the session, since nothing else draws what needs the program. */
 		[[noreturn]] static void FailProgram(const ProgramFailure& a_failure);
-		/** @brief Lane. Records an expanded key's line once its build succeeded, if play asked for it meanwhile. */
-		template <class Key, class Hash>
-		static void ListBuilt(ankerl::unordered_dense::map<Key, ManifestLine, Hash>& a_lines, const Key& a_key)
+		/** @brief Lists a built pipeline in the manifest, and takes a failed one's line out. */
+		static void NoteBuild(const Artifact& a_artifact, const std::string& a_tag, const PipelineWords& a_identity)
 		{
-			const auto found = a_lines.find(a_key);
-			if (found == a_lines.end())
-				return;
-			PipelineManifest::Get().Record(found->second.tag, found->second.identity, found->second.inputs);
-			a_lines.erase(found);
-		}
-		/** @brief Lists a built pipeline in the manifest if a_list says so, and takes a failed one's line out. */
-		static void NoteBuild(const Artifact& a_artifact, const std::string& a_tag, const PipelineWords& a_identity, const PipelineWords& a_inputs = {}, bool a_list = true)
-		{
-			if (!a_artifact)
+			if (a_artifact)
+				PipelineManifest::Get().Record(a_tag, a_identity);
+			else
 				PipelineManifest::Get().Forget(a_tag, a_identity);
-			else if (a_list)
-				PipelineManifest::Get().Record(a_tag, a_identity, a_inputs);
 		}
-		static bool HasPipeline(const Entry& a_entry) { return a_entry.slot != kNotReady; }
-		static bool HasPipeline(const ForwardEntry& a_entry) { return a_entry.built != nullptr; }
-		/** @brief Lane. Play asked for a key: moves its startup build ahead, and records an expanded key's line, now or once it is built. */
-		template <class Family, class Key, class Hash>
-		void Promote(const Family& a_family, StartupKeys<Key, Hash>& a_startup, const Key& a_key)
+		/** @brief Lane. Play asked for a key: moves its startup build ahead. */
+		template <class Key, class Hash>
+		void Promote(StartupKeys<Key, Hash>& a_startup, const Key& a_key)
 		{
 			// A key without a handle has no build yet, which then queues with play's.
 			if (a_startup.keys.contains(a_key) && a_startup.playAsked.insert(a_key).second) {
@@ -979,57 +831,24 @@ namespace SceneRenderer
 					a_startup.background.erase(found);
 				}
 			}
-			const auto found = a_startup.expanded.find(a_key);
-			if (found == a_startup.expanded.end())
-				return;
-			auto line = std::move(found->second);
-			a_startup.expanded.erase(found);
-			const auto entry = a_family.entries.find(a_key);
-			if (entry == a_family.entries.end() || entry->second.failed)
-				return;
-			if (HasPipeline(entry->second))
-				PipelineManifest::Get().Record(line.tag, line.identity, line.inputs);
-			else
-				a_startup.listWhenBuilt.insert_or_assign(a_key, std::move(line));
 		}
 		/** @brief Render thread, or the main thread before any world frame. a_added is set for a new state, and the caller posts the inputs. */
 		std::uint32_t ShadowRasterStateIdOf(const ShadowRasterState& a_state, bool& a_added);
 		/** @brief Lane. Requests the posted job's keys once its inputs are in. */
 		void TakePrecompileJob();
-		/** @brief Requests one family's startup keys, listed or expanded. a_ask returns false for a key the lane already has. */
-		template <class Key, class Hash, class Ask, class Request>
-		void AskStartup(StartupKeys<Key, Hash>& a_into, const StartupJob<Key, Hash>& a_job, bool a_expanded, Ask&& a_ask, Request&& a_request);
+		/** @brief Requests one family's startup keys, except those the lane already has. */
+		template <class Family, class Key, class Hash, class Request>
+		void AskStartup(const Family& a_family, StartupKeys<Key, Hash>& a_into, const std::vector<Key>& a_keys, Request&& a_request);
 		/** @brief Lane, at the end of a pass. */
 		void UpdatePrecompile();
-		/** @brief Lane. Checks recorded states against the live ones. */
-		void ValidateRecordedStates();
-		void RebuildContradicted();
-
-		/** @brief Publishes a family's admitted pipelines and hands out their indices. */
-		template <class Family, class Version, class Publish, class OnReady>
-		void PublishAdmitted(Family& a_family, Versions<Version>& a_versions, std::uint32_t a_admitted, Publish&& a_publish, OnReady&& a_onReady)
-		{
-			if (a_versions.Publish(a_admitted, a_publish))
-				a_family.counters.setPublishes.fetch_add(1, std::memory_order_relaxed);
-			if (a_versions.handedOut != a_admitted) {
-				a_versions.handedOut = a_admitted;
-				for (auto& [key, entry] : a_family.entries)
-					if (entry.index == kNotReady && entry.slot != kNotReady) {
-						entry.index = entry.slot;
-						a_family.counters.ready.fetch_add(1, std::memory_order_relaxed);
-						a_onReady(key);
-					}
-				lane.dirtyUnasked = true;  // the admissions marked what a draw waits for
-			}
-		}
 
 		static void DrainLaneThunk();
 		void DrainLane();
 		/** @brief Requests a key's program, then its pipeline, or parks it until what it lacks arrives. */
 		void TryRequest(const PipelineKey& a_key);
 		/** @brief The same for a DeferredRanges family's key, with one build for all its ranges. The key fails if it cannot draw in one of them. */
-		void TryRequestDeferred(const PipelineKey& a_key, std::uint32_t a_slot);
-		void LogOnDemandBuild(const PipelineKey& a_key, Api::ProgramFamily a_family, std::uint32_t a_slot) const;
+		void TryRequestDeferred(const PipelineKey& a_key);
+		void LogOnDemandBuild(const PipelineKey& a_key, Api::ProgramFamily a_family) const;
 		/** @brief Requests every parked or failed key again. */
 		void RetryAfterSourcesMoved();
 		/** @brief Takes the payloads a reload swapped in, of every kind, and publishes the changed sets and the catalog. */
@@ -1038,26 +857,41 @@ namespace SceneRenderer
 		void ReindexMainSet();
 		void AdmitLane();
 		/** @brief Requests the keys the scene newly uses and releases those it no longer uses. */
+		template <class Key, class Hash, class E, class Release, class Request>
+		void TakeUsed(PipelineFamily<Key, Hash, E>& a_family, StartupKeys<Key, Hash>& a_startup, const std::vector<Key>& a_used, Release&& a_release, Request&& a_request);
 		void TakeUsedKeys();
+		void TakeUsedShadowKeys();
+		void TakeUsedForwardKeys();
+		void TakeUsedFamilies();
+		/** @brief Takes a finished key as warmed. True when the scene does not use it: the pipeline, which no GPU work ever saw, goes. */
+		template <class Key, class Hash, class E>
+		bool DropUnused(PipelineFamily<Key, Hash, E>& a_family, StartupKeys<Key, Hash>& a_startup, const Key& a_key)
+		{
+			a_family.warmed.insert(a_key);
+			if (a_family.used.contains(a_key))
+				return false;
+			if (a_startup.keys.erase(a_key))
+				precompile.built.fetch_add(1, std::memory_order_relaxed);
+			a_family.entries.erase(a_key);
+			return true;
+		}
 		void TakeWarmRequests();
 		/** @brief True when a draw family's shader changed. */
 		bool TakeDrawFamilySources();
-		/** @brief The key's last scene user left. Older set versions keep its pipeline until their holders retire. */
+		/** @brief A key's last scene user left. Older set versions keep its pipeline until their holders retire. */
 		void ReleaseMain(const PipelineKey& a_key);
+		void ReleaseShadow(const ShadowPipelineKey& a_key);
+		void ReleaseForward(const ForwardPipelineKey& a_key);
 		void ReleaseIndex(std::uint32_t a_index);
-		std::uint32_t ResidentMain() const;
 		void TryRequestShadow(const ShadowPipelineKey& a_key);
 		void AdmitShadow();
 		void TryRequestFamily(Api::DrawFamily a_family);
 		void TryRequestFamilies();
-		void TakeFamilyRequests();
 		void TryRequestForward(const ForwardPipelineKey& a_key);
 		void TryRequestRefraction();
 		void TryRequestRefraction(Lane::Refraction& a_entry, bool a_lines);
 		void AdmitFamiliesAndForward();
 		void PublishCatalog();
-		/** @brief At the end of a pass: publishes the catalog when it moved, and wakes a scene pass when a draw may use what moved. */
-		void PublishMoved();
 		static std::string DescribeKey(const PipelineKey& a_key)
 		{
 			const auto family = KeyFamily(a_key.rasterFlags);

@@ -548,7 +548,7 @@ namespace SceneRenderer::LoadHold
 			// A startup key counts by the step's list, since a pipeline no object uses is let go without a ready count.
 			const auto stages = ShaderPrograms::CountStages();
 			const std::uint64_t builds =
-				std::uint64_t(pipelines.ready) + pipelines.failed + pipelines.shadowReady + pipelines.shadowFailed + pipelines.playBuildsFinished + stages.finished + programsDone;
+				std::uint64_t(pipelines.main.ready) + pipelines.main.failed + pipelines.shadow.ready + pipelines.shadow.failed + pipelines.playBuildsFinished + stages.finished + programsDone;
 			const auto startupKeys = DrawPipelines::Get().PrecompileKeysHoldingLoads();
 			const bool compiling = pipelines.buildsInFlight > 0 || startupKeys > 0 || stages.requested > stages.finished ||
 			                       std::uint64_t(programs.requested) + a_familyRequested > programsDone;

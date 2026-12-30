@@ -272,7 +272,7 @@ namespace SceneRenderer
 		bool operator==(const TargetFormats&) const = default;
 	};
 
-	/** @brief The pipeline lane's results, immutable. A set index appears only once a published set version holds its pipeline. */
+	/** @brief The pipeline lane's results, immutable. */
 	struct PipelineCatalog
 	{
 		static constexpr std::uint32_t kNone = ~0u;
@@ -284,7 +284,7 @@ namespace SceneRenderer
 		};
 		ankerl::unordered_dense::map<PipelineKey, Entry, PipelineKeyHash> entries;
 		std::uint64_t revision = 0;
-		std::shared_ptr<const void> setVersion;  // holds every setIndex above
+		std::shared_ptr<const void> setVersion;  // holds every pipeline of this catalog but the shadow views'
 
 		struct ShadowEntry
 		{
@@ -294,6 +294,7 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<ShadowPipelineKey, ShadowEntry, ShadowPipelineKeyHash> shadowEntries;
 		DXGI_FORMAT shadowFormat = DXGI_FORMAT_UNKNOWN, occlusionFormat = DXGI_FORMAT_UNKNOWN;
 		std::shared_ptr<const void> shadowSetVersion;
+		std::uint32_t shadowReleases = 0;  // moves when shadow pipelines left the set, whose indices others then take
 
 		struct FamilyEntry
 		{
@@ -335,12 +336,6 @@ namespace SceneRenderer
 		}
 	};
 
-	/** @brief The main pipeline keys the scene uses, each with its pipeline slot. */
-	struct UsedPipelineKeys
-	{
-		std::vector<std::pair<PipelineKey, std::uint32_t>> keys;
-	};
-
 	/**
 	 * @brief The graphics pipelines for DCLF's indirect draws, owned by the pipeline lane.
 	 *
@@ -355,38 +350,21 @@ namespace SceneRenderer
 
 		struct Stats
 		{
-			std::uint32_t requested = 0;
-			std::uint32_t ready = 0;
-			std::uint32_t failed = 0;
-			std::uint32_t zPipelines = 0, zDepthOnly = 0;
-			std::uint32_t shadowRequested = 0;
-			std::uint32_t shadowReady = 0;
-			std::uint32_t shadowFailed = 0;
+			struct Kind
+			{
+				std::uint32_t ready = 0, failed = 0;  // since the start
+			};
+			Kind main, shadow, forward;
+			std::array<Kind, kDrawFamilyLanes> drawFamilies{};
+			std::array<Kind, Extensions::kProgramFamilies> families{};  // also in main
+			std::uint32_t resident = 0;                                 // main pipelines the scene holds
 			// Unfinished builds of every kind.
 			std::uint32_t buildsInFlight = 0;
 			// Finished builds, without the startup step's.
 			std::uint32_t playBuildsFinished = 0;
-			std::uint32_t setPublishes = 0, shadowSetPublishes = 0;
-			std::uint32_t catalogs = 0, catalogsUnannounced = 0;  // published, and of them without a wake of the scene lane
-			struct DrawFamilyCounters
-			{
-				const char* label = nullptr;
-				std::uint32_t requested = 0, ready = 0, failed = 0, waits = 0;
-			};
-			std::array<DrawFamilyCounters, kDrawFamilyLanes> drawFamilies{};
-			// Released: the last scene user left. Dropped: built with no scene user, to warm the caches. Recreated: built again after either.
-			std::uint32_t resident = 0, released = 0, dropped = 0, recreated = 0;
-			std::uint32_t keysReleasedThrice = 0, mostReleases = 0;
-			// The scene's waits for keys during play, and how many took over one, two and four 60 Hz frames.
-			std::uint32_t waits = 0, waitsOver1 = 0, waitsOver2 = 0, waitsOver4 = 0;
-			double waitMeanMs = 0.0, waitLongestMs = 0.0;
-			std::uint32_t forwardRequested = 0, forwardReady = 0, forwardFailed = 0;
-			std::uint32_t forwardWaits = 0;
-			struct Family
-			{
-				std::uint32_t requested = 0, ready = 0, failed = 0;
-			};
-			std::array<Family, Extensions::kProgramFamilies> families{};
+			// Keys the scene waited for during play.
+			std::uint32_t waits = 0;
+			double waitLongestMs = 0.0;
 		};
 
 		static DrawPipelines& Get();
@@ -400,8 +378,15 @@ namespace SceneRenderer
 		bool HasTargetFormats() const { return targets.colorCount != 0; }
 		const TargetFormats& Targets() const { return targets; }
 
-		/** @brief Scene lane, latest wins. A key's pipelines are built when a posted set first names it and kept only while one does. */
-		void PostUsedKeys(std::unique_ptr<UsedPipelineKeys> a_keys);
+		// The keys the scene uses, latest wins. A key's pipelines are built when a posted set first names it and kept only while one does.
+		/** @brief Scene lane. A refraction key also uses the refraction's own pipelines. */
+		void PostUsedKeys(std::vector<PipelineKey> a_keys);
+		/** @brief Scene lane. */
+		void PostUsedShadowKeys(std::vector<ShadowPipelineKey> a_keys);
+		/** @brief Render thread. A view posts the keys of its slots and those of the draw families' faces apart. */
+		void PostUsedForwardKeys(Api::ViewSetId a_view, bool a_faces, std::vector<ForwardPipelineKey> a_keys);
+		/** @brief Any thread. Whether the scene uses a draw family's Z-prepass and colour pipelines. */
+		void UseFamily(Api::DrawFamily a_family, bool a_used);
 		/** @brief Any thread. Builds a key ahead of its use, to warm the driver's caches. Dropped unless the scene uses the key by then. */
 		void WarmLighting(const PipelineKey& a_key);
 		/** @brief Scene lane. Null if there is none newer than the last call's. */
@@ -411,8 +396,6 @@ namespace SceneRenderer
 		/** @brief Null before the first. */
 		const std::shared_ptr<const PipelineCatalog>& HeldCatalog(bool a_gameHalf) const { return a_gameHalf ? gameCatalog : heldCatalog; }
 
-		/** @brief Any thread. */
-		void RequestShadow(const ShadowPipelineKey& a_viewKey, const ShadowPipelineKey& a_casterKey, std::uint32_t a_occlusion);
 		/** @brief Render thread, once at setup. Other formats in a second call are fatal. */
 		void InitShadowInputs(DXGI_FORMAT a_format, DXGI_FORMAT a_occlusionFormat, RE::BSShader& a_utility);
 
@@ -429,25 +412,15 @@ namespace SceneRenderer
 		/** @brief The registered ids are 1 to this. */
 		std::uint32_t ShadowRasterStateCount() const;
 
-		/** @brief Render thread. Asks for a draw family's Z-prepass and colour pipelines. */
-		void RequestFamily(Api::DrawFamily a_family);
 		/** @brief Render thread. The engine shader a draw family's programs come from. */
 		void SetFamilyInputs(Api::DrawFamily a_family, RE::BSShader& a_shader);
-		/** @brief Render thread. The pipeline follows once SetRefractionInputs has posted. */
-		void RequestRefraction();
 		/** @brief Render thread. */
 		void SetRefractionInputs(RE::BSShader& a_utility, DXGI_FORMAT a_format, std::uint8_t a_writeMask);
-		/** @brief Render thread. Repeats are dropped. */
-		void RequestForward(const ForwardPipelineKey& a_key);
 		/** @brief Render thread. A change rebuilds every forward pipeline. */
 		void SetViewForwardTargets(Api::ViewSetId a_view, const ForwardTargets& a_targets);
-		/** @brief Render thread. */
-		void NoteFamilyWait(Api::DrawFamily a_family, bool a_waited) { stats.drawFamilies[static_cast<std::size_t>(a_family)].waits += a_waited ? 1u : 0u; }
-		/** @brief Render thread. */
-		void NoteForwardWait(bool a_waited) { stats.forwardWaits += a_waited ? 1u : 0u; }
 
-		/** @brief Render thread, inside the deferred pass: CS swaps in its deferred blend states only between StartDeferred and ResetBlendStates. */
-		void CaptureEngineStates();
+		/** @brief Render thread, once a frame. Posts the engine's shaders and the deferred ranges' targets when they are first known. */
+		void CaptureInputs();
 
 		DXGI_FORMAT ShadowFormat() const;
 
@@ -475,7 +448,7 @@ namespace SceneRenderer
 		void StartPrecompile();
 		/** @brief Any thread. */
 		PrecompileProgress GetPrecompileProgress() const;
-		/** @brief Any thread. The unfinished startup keys a load waits for: the listed ones, not the expander's guesses. 0 after the skip key. */
+		/** @brief Any thread. The unfinished startup keys, which a load waits for. 0 after the skip key. */
 		std::uint32_t PrecompileKeysHoldingLoads() const;
 
 	private:
@@ -487,7 +460,6 @@ namespace SceneRenderer
 		TargetFormats targets;
 		std::shared_ptr<const PipelineCatalog> heldCatalog;
 		std::shared_ptr<const PipelineCatalog> gameCatalog;
-		Stats stats;
 
 		friend struct IndirectState GetIndirectState(const PipelineCatalog&);
 		friend std::vector<std::uint32_t> ZGroupsOf(const PipelineCatalog&);

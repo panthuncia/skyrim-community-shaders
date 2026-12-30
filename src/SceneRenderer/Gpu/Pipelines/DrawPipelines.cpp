@@ -1,12 +1,11 @@
 #include "Utils/Zones.h"
 
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 
-#include "EnginePorts/Pipeline/Descriptions.h"
-#include "EnginePorts/Pipeline/StateConversion.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Utils/Switches.h"
@@ -28,40 +27,27 @@ namespace SceneRenderer
 		}
 	}
 
-	DrawPipelines::Impl::EngineState DrawPipelines::Impl::ReadEngineState(std::uint32_t a_stateBits, std::string& a_error)
+	DrawPipelines::Impl::EngineState DrawPipelines::Impl::EngineStateOf(const EngineStateTable& a_states, std::uint32_t a_stateBits, std::string& a_error)
 	{
 		EngineState state{};
-		const std::uint32_t bias = RasterDepthBiasMode(a_stateBits);
-		const std::uint32_t blendMode = RasterBlendMode(a_stateBits);
-		const std::uint32_t writeMode = RasterWriteMode(a_stateBits);
-		const std::uint32_t alphaToCoverage = (a_stateBits & kRasterAlphaToCoverage) ? 1u : 0u;
-		const std::uint32_t extra = (a_stateBits & kRasterBlendExtra) ? 1u : 0u;
-		if (bias >= std::extent_v<RasterStateArray, 2>) {
-			a_error = fmt::format("depth bias mode {} is out of range", bias);
-			return state;
-		}
-		// The cull mode comes from the key, and bias is the same across the table's cull modes.
-		auto* raster = EngineRasterStates()[0][1][bias][0];
+		const std::uint32_t bias = RasterDepthBiasMode(a_stateBits), blendMode = RasterBlendMode(a_stateBits), writeMode = RasterWriteMode(a_stateBits);
+		const std::uint32_t alphaToCoverage = (a_stateBits & kRasterAlphaToCoverage) ? 1u : 0u, extra = (a_stateBits & kRasterBlendExtra) ? 1u : 0u;
 		// DCLF's main-pass draws are G-buffer draws.
-		auto* blend = DeferredBlendState(blendMode, alphaToCoverage, writeMode, extra);
-		if (!raster || !blend) {
-			a_error = fmt::format("no engine state object at bias {} / blend [{}][{}][{}][{}] (the deferred blend states are made on the first deferred pass)",
-				bias, blendMode, alphaToCoverage, writeMode, extra);
+		const auto* blend = EngineStateTable::BlendAt(a_states.deferred, blendMode, alphaToCoverage, writeMode, extra);
+		if (!blend || bias >= a_states.depthBias.size() || !a_states.depthBias[bias].known) {
+			a_error = fmt::format("there is no engine state at bias {} / blend [{}][{}][{}][{}]", bias, blendMode, alphaToCoverage, writeMode, extra);
 			return state;
 		}
-		D3D11_RASTERIZER_DESC rasterDesc{};
-		raster->GetDesc(&rasterDesc);
-		state.depthBias = static_cast<float>(rasterDesc.DepthBias);
-		state.depthBiasClamp = rasterDesc.DepthBiasClamp;
-		state.slopeScaledDepthBias = rasterDesc.SlopeScaledDepthBias;
-		D3D11_BLEND_DESC blendDesc{};
-		blend->GetDesc(&blendDesc);
-		namespace Pipeline = ::RenderGraph::Engine::Pipeline;
-		std::string refused;
-		if (!Pipeline::BlendFromD3D11(blendDesc, state.blend, refused) || Pipeline::ReadsBlendFactor(blendDesc) || Pipeline::UsesDualSource(blendDesc)) {
-			a_error = fmt::format("blend [{}][{}][{}][{}]: {}", blendMode, alphaToCoverage, writeMode, extra, refused.empty() ? "it reads a blend factor or a second source" : refused);
+		if (!blend->error.empty() || blend->readsBlendFactor) {
+			a_error = fmt::format("blend [{}][{}][{}][{}]: {}", blendMode, alphaToCoverage, writeMode, extra, blend->error.empty() ? "it reads a blend factor" : blend->error);
 			return state;
 		}
+		// The cull mode comes from the key.
+		const auto& raster = a_states.depthBias[bias];
+		state.depthBias = raster.bias;
+		state.depthBiasClamp = raster.clamp;
+		state.slopeScaledDepthBias = raster.slope;
+		state.blend = blend->state;
 		// The builds change single attachments.
 		state.blend.independentBlend = true;
 		state.valid = true;
@@ -257,54 +243,20 @@ namespace SceneRenderer
 
 	DrawPipelines::Stats DrawPipelines::GetStats() const
 	{
-		Stats result = stats;
-		const auto& counters = impl->lane.counters;
-		result.requested = counters.requested.load(std::memory_order_relaxed);
-		result.ready = counters.ready.load(std::memory_order_relaxed);
-		result.failed = counters.failed.load(std::memory_order_relaxed);
-		result.zPipelines = counters.zPipelines.load(std::memory_order_relaxed);
-		result.zDepthOnly = counters.zDepthOnly.load(std::memory_order_relaxed);
-		result.setPublishes = counters.setPublishes.load(std::memory_order_relaxed);
-		result.catalogs = impl->lane.catalogs.load(std::memory_order_relaxed);
-		result.catalogsUnannounced = impl->lane.catalogsUnannounced.load(std::memory_order_relaxed);
-		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
-			const auto& programCounters = impl->lane.programFamilyCounters[f];
-			result.families[f] = { programCounters.requested.load(std::memory_order_relaxed), programCounters.ready.load(std::memory_order_relaxed),
-				programCounters.failed.load(std::memory_order_relaxed) };
-		}
-		const auto& shadowCounters = impl->lane.shadow.counters;
-		result.shadowRequested = shadowCounters.requested.load(std::memory_order_relaxed);
-		result.shadowReady = shadowCounters.ready.load(std::memory_order_relaxed);
-		result.shadowFailed = shadowCounters.failed.load(std::memory_order_relaxed);
+		const auto& l = impl->lane;
+		Stats result;
+		result.main = l.counters.Read();
+		result.shadow = l.shadow.counters.Read();
+		result.forward = l.forward.counters.Read();
+		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
+			result.drawFamilies[f] = l.families[f].counters.Read();
+		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f)
+			result.families[f] = l.programFamilyCounters[f].Read();
+		result.resident = l.resident.load(std::memory_order_relaxed);
 		result.buildsInFlight = Impl::buildsInFlight.load(std::memory_order_relaxed);
 		result.playBuildsFinished = Impl::playBuildsFinished.load(std::memory_order_relaxed);
-		result.shadowSetPublishes = shadowCounters.setPublishes.load(std::memory_order_relaxed);
-		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
-			const auto& family = Extensions::DrawFamilies()[f];
-			const auto& familyCounters = impl->lane.families[f].counters;
-			auto& out = result.drawFamilies[f];
-			out.label = family.program.label.data();
-			out.requested = familyCounters.requested.load(std::memory_order_relaxed);
-			out.ready = familyCounters.ready.load(std::memory_order_relaxed);
-			out.failed = familyCounters.failed.load(std::memory_order_relaxed);
-		}
-		const auto& forwardCounters = impl->lane.forward.counters;
-		result.forwardRequested = forwardCounters.requested.load(std::memory_order_relaxed);
-		result.forwardReady = forwardCounters.ready.load(std::memory_order_relaxed);
-		result.forwardFailed = forwardCounters.failed.load(std::memory_order_relaxed);
-		const auto& residency = impl->lane.residency;
-		result.resident = residency.resident.load(std::memory_order_relaxed);
-		result.released = residency.released.load(std::memory_order_relaxed);
-		result.dropped = residency.dropped.load(std::memory_order_relaxed);
-		result.recreated = residency.recreated.load(std::memory_order_relaxed);
-		result.keysReleasedThrice = impl->lane.keysReleasedThrice.load(std::memory_order_relaxed);
-		result.mostReleases = impl->lane.mostReleases.load(std::memory_order_relaxed);
-		result.waits = residency.waits.load(std::memory_order_relaxed);
-		result.waitsOver1 = residency.waitsOver1.load(std::memory_order_relaxed);
-		result.waitsOver2 = residency.waitsOver2.load(std::memory_order_relaxed);
-		result.waitsOver4 = residency.waitsOver4.load(std::memory_order_relaxed);
-		result.waitMeanMs = result.waits ? static_cast<double>(residency.waitMicros.load(std::memory_order_relaxed)) / 1000.0 / result.waits : 0.0;
-		result.waitLongestMs = static_cast<double>(residency.longestWaitMicros.load(std::memory_order_relaxed)) / 1000.0;
+		result.waits = l.waits.load(std::memory_order_relaxed);
+		result.waitLongestMs = static_cast<double>(l.longestWaitMicros.load(std::memory_order_relaxed)) / 1000.0;
 		return result;
 	}
 
@@ -364,7 +316,7 @@ namespace SceneRenderer
 		bool inputsChanged = false;
 		if (auto input = inputSlot.Take()) {
 			if (l.input && (l.input->refractionFormat != input->refractionFormat || l.input->refractionWriteMask != input->refractionWriteMask))
-				l.refraction.Reset(), l.refractionLines.Reset();
+				l.refraction.Reset(), l.refractionLines.Reset(), ++l.versions.serial;
 			l.input = std::shared_ptr<const FrameInput>(std::move(input));
 			inputsChanged = true;
 			l.dirty = true;  // the catalog names the shadow format and the forward targets
@@ -372,43 +324,21 @@ namespace SceneRenderer
 		inputsChanged = TakeDrawFamilySources() || inputsChanged;
 		TakeUsedKeys();
 		TakeWarmRequests();
-		completions->shadowRequests.Drain([&](ShadowRequest&& a_request) {
-			precompile.shadow.startupOnly.erase(a_request.viewKey);
-			if (s.asked.try_emplace(a_request.viewKey, a_request).second) {
-				TryRequestShadow(a_request.viewKey);
-			} else {
-				Promote(s, precompile.shadow, a_request.viewKey);
-				l.announce |= l.unannounced && s.entries.contains(a_request.viewKey);
-			}
-		});
-		completions->forwardRequests.Drain([&](ForwardPipelineKey&& a_key) {
-			precompile.forward.startupOnly.erase(a_key);
-			if (f.asked.insert(a_key).second) {
-				TryRequestForward(a_key);
-			} else {
-				Promote(f, precompile.forward, a_key);
-				l.announce |= l.unannounced && f.entries.contains(a_key);
-			}
-		});
-		TakeFamilyRequests();
-		if (completions->refractionRequest.exchange(false, std::memory_order_acq_rel)) {
-			l.refraction.asked = true;
-			precompile.refractionStartupOnly = false;
-		}
+		TakeUsedShadowKeys();
+		TakeUsedForwardKeys();
+		TakeUsedFamilies();
 		// A shader reload began: keys parked on a program and failed keys are requested again.
 		if (ShaderPrograms::Get().FollowSources()) {
 			RetryAfterSourcesMoved();
 			inputsChanged = true;
 		}
 		if (inputsChanged) {
-			ValidateRecordedStates();
 			l.RetryBlocked([&](const auto& a_key) { TryRequest(a_key); });
 			s.RetryBlocked([&](const auto& a_key) { TryRequestShadow(a_key); });
 			f.RetryBlocked([&](const auto& a_key) { TryRequestForward(a_key); });
 		}
 		// Before the program loop, so a cached program builds in this pass.
 		TakePrecompileJob();
-		RebuildContradicted();
 		// Tried every pass. Cheap once requested, built or failed.
 		TryRequestFamilies();
 		TryRequestRefraction();
@@ -436,24 +366,12 @@ namespace SceneRenderer
 		l.RetryRefused([&](const auto& a_key) { TryRequest(a_key); });
 		s.RetryRefused([&](const auto& a_key) { TryRequestShadow(a_key); });
 		UpdatePrecompile();
-		PublishMoved();
-	}
-
-	void DrawPipelines::Impl::PublishMoved()
-	{
-		auto& l = lane;
-		if (l.dirty || l.dirtyUnasked) {
+		if (std::exchange(l.dirty, false)) {
 			PublishCatalog();
-			l.catalogs.fetch_add(1, std::memory_order_relaxed);
-		}
-		if (l.dirty || l.announce) {
 			WakeScenePass(SceneWake::Catalog);
-			l.unannounced = false;
-		} else if (l.dirtyUnasked) {
-			l.unannounced = true;
-			l.catalogsUnannounced.fetch_add(1, std::memory_order_relaxed);
 		}
-		l.dirty = l.dirtyUnasked = l.announce = false;
+		l.versions.FreeUnheld();
+		s.versions.FreeUnheld();
 	}
 
 	void DrawPipelines::Impl::RetryAfterSourcesMoved()
@@ -509,11 +427,8 @@ namespace SceneRenderer
 			l.reflections[i] = built->reflection;
 			++main;
 		}
-		if (main) {
+		if (main)
 			ReindexMainSet();
-			// A version a recording still holds keeps its pipelines until it lets go.
-			l.versions.Retire();
-		}
 		auto& s = l.shadow;
 		for (std::size_t i = 0; i < s.setSlots.size(); ++i) {
 			if (!swapped(s.setSlots[i], s.setPipelines[i]))
@@ -523,22 +438,21 @@ namespace SceneRenderer
 			++shadow;
 		}
 		if (shadow)
-			s.versions.Retire();
-		// Pipelines in no set. Replaced ones are kept for the process.
-		const auto adopt = [&](std::shared_ptr<org::services::LivePipelineSlot>& a_slot, org::services::PipelinePayload& a_built,
-							   std::vector<org::services::PipelinePayload>& a_retired) {
+			++s.versions.serial;
+		const auto adopt = [&](const std::shared_ptr<org::services::LivePipelineSlot>& a_slot, org::services::PipelinePayload& a_built) {
 			if (!swapped(a_slot, a_built))
 				return;
-			a_retired.push_back(std::move(a_built));
 			a_built = a_slot->Load();
 			++others;
 		};
 		for (auto& [key, entry] : l.forward.entries)
-			adopt(entry.slot, entry.built, l.forward.retired);
+			adopt(entry.slot, entry.built);
 		for (auto& t : l.families)
-			adopt(t.slot, t.built, t.retired);
+			adopt(t.slot, t.built);
 		for (auto* r : { &l.refraction, &l.refractionLines })
-			adopt(r->slot, r->built, r->retired);
+			adopt(r->slot, r->built);
+		if (others)
+			++l.versions.serial;
 		if (!main && !shadow && !others)
 			return;
 		l.dirty = true;
@@ -563,10 +477,24 @@ namespace SceneRenderer
 			catalog->entries.emplace(key, out);
 		}
 		catalog->revision = ++l.revision;
-		// An index is handed out only once a published version holds its pipeline, and a released key leaves the entries, so this covers every index
-		// they name.
-		catalog->setVersion = l.versions.published.Load();
-		const auto& s = l.shadow;
+		catalog->setVersion = l.versions.Current([&] {
+			auto version = std::make_shared<SetVersion>();
+			version->pipelines = l.setPipelines;
+			version->zGroupOf = l.zGroupOf;
+			version->zGroupFirst = l.zGroupFirst;
+			const auto hold = [&](const org::services::PipelinePayload& a_built) {
+				if (a_built)
+					version->others.push_back(a_built);
+			};
+			for (const auto& [key, entry] : l.forward.entries)
+				hold(entry.built);
+			for (const auto& t : l.families)
+				hold(t.built);
+			hold(l.refraction.built);
+			hold(l.refractionLines.built);
+			return version;
+		});
+		auto& s = l.shadow;
 		catalog->shadowEntries.reserve(s.entries.size());
 		for (const auto& [key, entry] : s.entries) {
 			PipelineCatalog::ShadowEntry out;
@@ -576,7 +504,17 @@ namespace SceneRenderer
 		}
 		catalog->shadowFormat = l.input ? l.input->shadowFormat : DXGI_FORMAT_UNKNOWN;
 		catalog->occlusionFormat = l.input ? l.input->occlusionFormat : DXGI_FORMAT_UNKNOWN;
-		catalog->shadowSetVersion = s.versions.published.Load();
+		catalog->shadowSetVersion = s.versions.Current([&] {
+			auto version = std::make_shared<ShadowSetVersion>();
+			version->pipelines = s.setPipelines;
+			version->layouts = s.layouts;
+			version->discards = s.discards;
+			version->handles.reserve(s.setPipelines.size());
+			for (const auto& payload : s.setPipelines)
+				version->handles.push_back(payload ? static_cast<const Built*>(payload.get())->pipelines[kColorVariant]->GetHandle() : rhi::PipelineHandle{});
+			return version;
+		});
+		catalog->shadowReleases = s.releases;
 		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d)
 			catalog->families[d] = { l.families[d].built, l.families[d].failed };
 		const auto refractionEntry = [](const Lane::Refraction& a_from) {
@@ -598,115 +536,67 @@ namespace SceneRenderer
 		catalogSlot.Post(std::move(catalog));
 	}
 
-	void DrawPipelines::CaptureEngineStates()
+	void DrawPipelines::CaptureInputs()
 	{
-		if (!Enabled())
-			return;
-		// Read now if inside the deferred pass, otherwise kept for a later one.
-		impl->completions->stateRequests.Drain([&](std::uint32_t&& a_bits) { impl->pendingStateBits.push_back(a_bits); });
-		bool changed = false;
-		auto& input = impl->renderInput;
-		if (!input.frontCCW)
-			if (const auto frontCCW = impl->EngineFrontCCW()) {
-				input.frontCCW = frontCCW;
-				changed = true;
-			}
-		if (auto* lighting = EngineShaders::Lighting(); lighting != input.lighting) {
-			input.lighting = lighting;
-			changed = true;
-		}
-		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
-			if (const void* source = Extensions::ProgramFamilies()[f].programSource(); source != input.familySource[f]) {
-				input.familySource[f] = source;
-				changed = true;
-			}
-		}
-		// The deferred blend states exist only from the first deferred pass. Read before, a state would count as unreadable for good.
-		if (DeferredBlendState(0, 0, 10, 0)) {
-			auto read = [&](std::uint32_t a_bits) {
-				if (impl->engineStates.contains(a_bits))
-					return;
-				std::string error;
-				auto state = impl->ReadEngineState(a_bits, error);
-				if (!state.valid) {
-					if (impl->loggedStateFailures++ < kMaxLoggedFailures)
-						logger::warn("[DCLF] pipeline state {:05X} cannot be built: {}; its objects {}", a_bits, error, LeftOutPhrase(true));
-					NoteDropped("pipelines", "a pipeline state cannot be built", fmt::format("pipeline state {:05X}", a_bits));
-				} else {
-					logger::info("[DCLF] pipeline state {:05X}: depth bias {} (clamp {}, slope {}), blend rt0 {} mask {:X}, rt1 {} mask {:X}",
-						a_bits, state.depthBias, state.depthBiasClamp, state.slopeScaledDepthBias, state.blend.attachments[0].enable ? "on" : "off",
-						static_cast<unsigned>(state.blend.attachments[0].writeMask), state.blend.attachments[1].enable ? "on" : "off",
-						static_cast<unsigned>(state.blend.attachments[1].writeMask));
-				}
-				impl->engineStates.emplace(a_bits, state);
-				changed = true;
-			};
-			// The opaque write modes unasked, then what the lane asked for.
-			for (const std::uint32_t writeMode : { Impl::kOpaqueWriteMode, Impl::kAlphaTestedWriteMode })
-				read(writeMode << kRasterWriteModeShift);
-			for (const std::uint32_t bits : std::exchange(impl->pendingStateBits, {}))
-				read(bits);
-		}
-		if (changed)
-			input.states = std::make_shared<const decltype(impl->engineStates)>(impl->engineStates);
-		changed = impl->CaptureDeferredInputs() || changed;
-		if (changed)
+		if (Enabled() && impl->ReadInputs())
 			impl->PostInput(*this);
 	}
 
-	DrawPipelines::Impl::DeferredEngineState DrawPipelines::Impl::ReadDeferredState(const Api::DeferredRangeState& a_state, std::string& a_error)
+	bool DrawPipelines::Impl::ReadInputs()
 	{
-		namespace Pipeline = ::RenderGraph::Engine::Pipeline;
+		bool changed = false;
+		auto& input = renderInput;
+		if (!input.states) {
+			input.states = ReadEngineStateTable();
+			input.frontCCW = input.states->frontCCW;
+			changed = true;
+		}
+		auto* lighting = EngineShaders::Lighting();
+		if (!lighting && !input.lighting) {
+			static const REL::Relocation<RE::BSShader**> lightingShader{ REL::Offset(SceneRenderer::Engine::Address::kLightingShader) };
+			if (auto* shader = *lightingShader.get(); shader && shader->shaderType.get() == RE::BSShader::Type::Lighting)
+				lighting = shader;
+		}
+		if (lighting && lighting != input.lighting) {
+			input.lighting = lighting;
+			changed = true;
+		}
+		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f)
+			if (const void* source = Extensions::ProgramFamilies()[f].programSource(); source && source != input.familySource[f]) {
+				input.familySource[f] = source;
+				changed = true;
+			}
+		return ReadDeferredTargets() || changed;
+	}
+
+	DrawPipelines::Impl::DeferredEngineState DrawPipelines::Impl::DeferredStateOf(const EngineStateTable& a_states, const Api::DeferredRangeState& a_state, std::string& a_error)
+	{
 		DeferredEngineState out;
-		auto* blendObject = ForwardBlendState(a_state.blendMode, a_state.alphaToCoverage, a_state.writeMode, a_state.blendExtra);
-		auto* depthObject = Pipeline::EngineDepthStencilState(a_state.depthMode, a_state.stencilMode);
-		const auto blend = blendObject ? Pipeline::FindBlend(blendObject) : nullptr;
-		const auto depth = depthObject ? Pipeline::FindDepthStencil(depthObject) : nullptr;
-		if (!blend || !depth) {
+		const auto* blend = EngineStateTable::BlendAt(a_states.forward, a_state.blendMode, a_state.alphaToCoverage, a_state.writeMode, a_state.blendExtra);
+		const auto* depth = a_states.DepthStencilAt(a_state.depthMode, a_state.stencilMode);
+		if (!blend || !depth || !depth->known) {
 			a_error = fmt::format("no engine {} state object", !blend ? "blend" : "depth-stencil");
 			return out;
 		}
-		if (!blend->error.empty() || blend->dualSource) {
-			a_error = blend->error.empty() ? std::string("its blend reads a second source") : blend->error;
+		if (!blend->error.empty()) {
+			a_error = blend->error;
 			return out;
 		}
 		// The mode index is the registration's arithmetic, so the engine's own mask confirms it.
-		if (a_state.stencilWriteMask && (!depth->d3d.StencilEnable || depth->d3d.StencilWriteMask != a_state.stencilWriteMask)) {
-			a_error = fmt::format("its stencil write mask is {:#x}, not {:#x}", depth->d3d.StencilEnable ? depth->d3d.StencilWriteMask : 0, a_state.stencilWriteMask);
+		const auto& state = depth->state;
+		if (a_state.stencilWriteMask && (!state.stencilEnable || state.stencilWriteMask != a_state.stencilWriteMask)) {
+			a_error = fmt::format("its stencil write mask is {:#x}, not {:#x}", state.stencilEnable ? state.stencilWriteMask : 0, a_state.stencilWriteMask);
 			return out;
 		}
-		out.blend = blend->rhi;
-		out.depthStencil = depth->rhi;
+		out.blend = blend->state;
+		out.depthStencil = state;
 		out.valid = true;
 		return out;
 	}
 
-	bool DrawPipelines::Impl::CaptureDeferredInputs()
+	bool DrawPipelines::Impl::ReadDeferredTargets()
 	{
 		bool changed = false;
-		completions->deferredStateRequests.Drain([&](std::uint64_t&& a_packed) { pendingDeferredStates.push_back(a_packed); });
-		// The requests wait until the engine has made its blend states.
-		if (!pendingDeferredStates.empty() && ForwardBlendState(0, 0, 1, 0)) {
-			for (const std::uint64_t packed : std::exchange(pendingDeferredStates, {})) {
-				if (deferredEngineStates.contains(packed))
-					continue;
-				const auto wanted = UnpackDeferredState(packed);
-				std::string error;
-				const auto state = ReadDeferredState(wanted, error);
-				if (!state.valid && loggedStateFailures++ < kMaxLoggedFailures)
-					logger::warn("[DCLF] deferred range state (blend [{}][{}][{}][{}], depth {}, stencil {}) cannot be built: {}; its keys' objects {}", wanted.blendMode,
-						wanted.alphaToCoverage, wanted.writeMode, wanted.blendExtra, wanted.depthMode, wanted.stencilMode, error, LeftOutPhrase(true));
-				if (!state.valid)
-					NoteDropped("pipelines", "a deferred range state cannot be built", fmt::format("deferred range state {:X}", packed));
-				else
-					logger::info("[DCLF] deferred range state (blend [{}][{}][{}][{}], depth {}, stencil {}): rt0 mask {:X}, rt1 mask {:X}, depth test {} write {} func {}, stencil {}",
-						wanted.blendMode, wanted.alphaToCoverage, wanted.writeMode, wanted.blendExtra, wanted.depthMode, wanted.stencilMode,
-						static_cast<unsigned>(state.blend.attachments[0].writeMask), static_cast<unsigned>(state.blend.attachments[1].writeMask), state.depthStencil.depthEnable,
-						state.depthStencil.depthWrite, magic_enum::enum_name(state.depthStencil.depthFunc), state.depthStencil.stencilEnable ? "on" : "off");
-				deferredEngineStates.emplace(packed, state);
-				changed = true;
-			}
-		}
 		// Read until every target has one. They are the engine's targets, made once. Set 0's stand for all.
 		for (std::size_t r = 0; r < Extensions::kDeferredRanges; ++r) {
 			const auto& entry = Extensions::DeferredRanges()[r];
@@ -744,8 +634,6 @@ namespace SceneRenderer
 			rangeTargets = read;
 			changed = true;
 		}
-		if (changed)
-			renderInput.deferredStates = std::make_shared<const decltype(deferredEngineStates)>(deferredEngineStates);
 		return changed;
 	}
 }

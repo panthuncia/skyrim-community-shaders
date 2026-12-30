@@ -274,13 +274,12 @@ namespace SceneRenderer
 		struct ViewPipelineCounts
 		{
 			std::uint32_t slots = 0, ready = 0, programs = 0;
-			bool waited = false;
 		};
-		/** @brief Requests and counts the view's forward pipelines for the wanted slots, all when a_wanted is empty. */
+		/** @brief Posts and counts the view's forward pipelines for the wanted slots, all when a_wanted is empty. */
 		ViewPipelineCounts ResolveViewPipelines(Api::ViewSetId a_view, const SceneTables& a_tables, const PipelineCatalog* a_catalog, std::span<const std::uint8_t> a_wanted,
 			bool a_programs = false);
-		/** @brief Resolves the per-face pipelines of a trees view's draw families. True while one is pending. Once a frame, after DecideDrawFamilies. */
-		bool ResolveViewFaces(Api::ViewSetId a_view, bool a_on, const PipelineCatalog* a_catalog);
+		/** @brief Resolves the per-face pipelines of a trees view's draw families. Once a frame, after DecideDrawFamilies. */
+		void ResolveViewFaces(Api::ViewSetId a_view, bool a_on, const PipelineCatalog* a_catalog);
 		void DecideViewFaces(Api::ViewSetId a_view);
 		/** @brief The roots (Api::ViewRootBit) whose families' faces draw this frame. All by default. */
 		void SetViewRootsShown(Api::ViewSetId a_view, std::uint32_t a_roots);
@@ -376,6 +375,8 @@ namespace SceneRenderer
 		bool ViewCovered(Api::ViewSetId a_view) const;
 		/** @brief Whether a feature took the view and its targets are published. */
 		bool ViewDrawable(Api::ViewSetId a_view) const;
+		/** @brief Scene lane. Whether a view's forward pipeline for a pipeline slot was in a_last and is not in a_catalog. */
+		bool ForwardPipelineLost(const SceneTables& a_tables, const PipelineCatalog& a_last, const PipelineCatalog* a_catalog, std::size_t a_pipeline) const;
 		/** @brief Scene lane. Whether a_slot's pipelines for the view are in a_catalog. */
 		bool ViewSlotReady(Api::ViewSetId a_view, const SceneTables& a_tables, const Lookups& a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot) const;
 

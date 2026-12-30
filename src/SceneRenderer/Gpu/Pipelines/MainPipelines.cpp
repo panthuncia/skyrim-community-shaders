@@ -150,9 +150,9 @@ namespace SceneRenderer
 		}
 	}
 
-	void DrawPipelines::PostUsedKeys(std::unique_ptr<UsedPipelineKeys> a_keys)
+	void DrawPipelines::PostUsedKeys(std::vector<PipelineKey> a_keys)
 	{
-		impl->usedSlot.Post(std::move(a_keys));
+		impl->usedSlot.Post(std::make_unique<std::vector<PipelineKey>>(std::move(a_keys)));
 		WakePipelineLane();
 	}
 
@@ -168,12 +168,8 @@ namespace SceneRenderer
 		if (l.entries.contains(a_key))
 			return;  // requested, or failed for good
 		// A key parked before its last scene user left. The next scene use asks again.
-		if (!l.used.contains(a_key) && !precompile.main.keys.contains(a_key) && !l.warming.contains(a_key)) {
-			l.asked.erase(a_key);
+		if (!l.used.contains(a_key) && !precompile.main.keys.contains(a_key) && !l.warming.contains(a_key))
 			return;
-		}
-		if (RasterRefractionLines(a_key.rasterFlags))
-			l.refractionLines.asked = true;  // TryRequestRefraction runs later in this pass, and once the triangles' is built
 		const auto* input = l.input.get();
 		const auto family = KeyFamily(a_key.rasterFlags);
 		const bool member = family != Api::ProgramFamily::Count;
@@ -183,11 +179,9 @@ namespace SceneRenderer
 			l.blocked.push_back(a_key);
 			return;
 		}
-		const auto asked = l.asked.find(a_key);
-		const std::uint32_t slot = asked != l.asked.end() ? asked->second : ~0u;
 		if (member && Extensions::FamilyRules(a_key.rasterFlags).deferredRanges)
-			return TryRequestDeferred(a_key, slot);
-		// A build here is one the precompile missed, so it is logged with its key and slot. Not the startup step's keys, which build before play, nor
+			return TryRequestDeferred(a_key);
+		// A build here is one the precompile missed, so it is logged with its key. Not the startup step's keys, which build before play, nor
 		// one built before and released, which comes back from warm caches.
 		const bool startup = precompile.main.keys.contains(a_key);
 		const bool warmed = l.warmed.contains(a_key);
@@ -201,7 +195,7 @@ namespace SceneRenderer
 			l.FailForGood(a_key);
 			l.dirty = true;
 			if (member)
-				l.programFamilyCounters[f].failed.fetch_add(1, std::memory_order_relaxed);
+				l.programFamilyCounters[f].NoteFailed();
 			PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
 		};
 		if (programFailed.failed) {
@@ -217,45 +211,22 @@ namespace SceneRenderer
 			l.blocked.push_back(a_key);
 			return;
 		}
-		// Ask for the engine state once and park the key until the reply.
-		const auto& states = *input->states;
-		auto stateOf = [&](std::uint32_t a_bits) -> const EngineState* {
-			if (const auto it = states.find(a_bits); it != states.end())
-				return &it->second;
-			// The pipeline manifest's, until the render thread reads the live one to check it against.
-			if (const auto it = precompile.recordedStates.find(a_bits); it != precompile.recordedStates.end()) {
-				precompile.recordedUse[a_key] = a_bits;
-				return &it->second;
-			}
-			if (l.statesAsked.insert(a_bits).second)
-				completions->stateRequests.Push(a_bits);
-			l.blocked.push_back(a_key);
-			return nullptr;
-		};
 		bool blendOnly = false;
 		const std::uint32_t stateBits = EngineStateBitsOf(a_key, blendOnly);
-		const auto* found = stateOf(stateBits);
-		if (!found)
-			return;
-		if (!found->valid) {
-			// Read once, so no later input changes this. The render thread logged why it cannot be built.
+		std::string stateError;
+		auto state = EngineStateOf(*input->states, stateBits, stateError);
+		if (!state.valid) {
+			const auto why = fmt::format("the engine's state {:05X} cannot be built: {}", stateBits, stateError);
 			if (StartupOnly(a_key))
-				return ForgetStartupKey(a_key, fmt::format("the engine's state {:05X} cannot be built", stateBits));
-			l.counters.failed.fetch_add(1, std::memory_order_relaxed);
+				return ForgetStartupKey(a_key, why);
+			l.counters.NoteFailed();
 			if (l.loggedFailures++ < kMaxLoggedFailures)
-				logger::warn("[DCLF] pipeline {}: its objects {}: the engine's state {:05X} cannot be built", DescribeKey(a_key), LeftOutPhrase(true), stateBits);
+				logger::warn("[DCLF] pipeline {}: its objects {}: {}", DescribeKey(a_key), LeftOutPhrase(true), why);
 			NoteDropped("pipelines", "a pipeline's engine state cannot be built", DescribeKey(a_key));
 			return fail();
 		}
-		EngineState state{};
-		if (blendOnly) {
-			state.blend = found->blend;
-			state.blendOnly = true;
-		} else {
-			state = *found;
-		}
-		// As read, for the manifest line.
-		auto manifestInputs = EngineStateWords(stateBits, *found);
+		if (blendOnly)
+			state = EngineState{ .blend = state.blend, .blendOnly = true };
 		const auto& inputTargets = input->targets;
 		const std::string id = fmt::format("dclf.{}.{:08X}.{:08X}.{:08X}.{:X}.{:016X}", member ? std::string_view(Extensions::ProgramFamilyOf(family).keyName) : std::string_view("lighting"),
 			a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.passDescriptor, a_key.rasterFlags, a_key.vertexLayout);
@@ -267,29 +238,25 @@ namespace SceneRenderer
 		const ProgramList programs{ program };
 		auto live = MakeLive(id, *shader, { programId }, programs, build);
 		l.entries.try_emplace(a_key);
-		// A built key is listed in the pipeline manifest for the next startup, and a failed one dropped. An expanded key is listed once play asked for
-		// it (Promote). The startup step's build queues behind play's until play asks for its key.
+		// A built key is listed in the pipeline manifest for the next startup, and a failed one dropped. The startup step's build queues behind play's
+		// until play asks for its key.
 		std::shared_ptr<BackgroundBuild> background;
 		if (startup && !precompile.main.playAsked.contains(a_key))
 			background = precompile.main.Background(a_key);
-		auto done = [completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity),
-						manifestInputs = std::move(manifestInputs), expanded = precompile.main.expanded.contains(a_key)](Artifact a_artifact) {
-			NoteBuild(a_artifact, manifestTag, manifestIdentity, manifestInputs, !expanded);
+		auto done = [completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
+			NoteBuild(a_artifact, manifestTag, manifestIdentity);
 			completions->main.Push({ key, a_artifact, live });
 			WakePipelineLane();
 		};
 		RequestBuild([build, programs] { return build(programs); }, std::move(done), std::move(background));
-		l.counters.requested.fetch_add(1, std::memory_order_relaxed);
-		if (member)
-			l.programFamilyCounters[f].requested.fetch_add(1, std::memory_order_relaxed);
 		if (!startup && !warmed)
-			LogOnDemandBuild(a_key, family, slot);
+			LogOnDemandBuild(a_key, family);
 	}
 
-	void DrawPipelines::Impl::LogOnDemandBuild(const PipelineKey& a_key, Api::ProgramFamily a_family, std::uint32_t a_slot) const
+	void DrawPipelines::Impl::LogOnDemandBuild(const PipelineKey& a_key, Api::ProgramFamily a_family) const
 	{
-		logger::warn("[DCLF] on-demand pipeline build: {} pipeline slot {}: {}",
-			a_family != Api::ProgramFamily::Count ? std::string_view(Extensions::ProgramFamilyOf(a_family).name) : std::string_view("Lighting"), a_slot, DescribeKey(a_key));
+		logger::warn("[DCLF] on-demand pipeline build: {}: {}",
+			a_family != Api::ProgramFamily::Count ? std::string_view(Extensions::ProgramFamilyOf(a_family).name) : std::string_view("Lighting"), DescribeKey(a_key));
 	}
 
 	void DrawPipelines::Impl::AdmitLane()
@@ -303,21 +270,20 @@ namespace SceneRenderer
 				return;
 			auto& entry = found->second;
 			// A key released while building and asked for again builds twice. The first build in is the one admitted.
-			if (entry.slot != kNotReady)
+			if (entry.index != kNotReady)
 				return;
 			if (!artifact) {
-				precompile.main.listWhenBuilt.erase(key);
 				if (StartupOnly(key))
 					return ForgetStartupKey(key, artifact.error);
 				l.dirty = true;
 				entry.failed = true;
 				++l.failedEntries;
 				l.usedSince.erase(key);
-				l.counters.failed.fetch_add(1, std::memory_order_relaxed);
+				l.counters.NoteFailed();
 				const auto family = KeyFamily(key.rasterFlags);
 				const bool member = family != Api::ProgramFamily::Count;
 				if (member)
-					l.programFamilyCounters[static_cast<std::size_t>(family)].failed.fetch_add(1, std::memory_order_relaxed);
+					l.programFamilyCounters[static_cast<std::size_t>(family)].NoteFailed();
 				auto& logged = member ? l.familyLoggedFailures[static_cast<std::size_t>(family)] : l.loggedFailures;
 				if (logged++ < kMaxLoggedFailures)
 					logger::warn("[DCLF] Indirect pipeline {} VS {:08X} PS {:08X} layout {:016X} failed: {}",
@@ -326,19 +292,9 @@ namespace SceneRenderer
 				NoteDropped("pipelines", "a pipeline failed to build", DescribeKey(key));
 				return;
 			}
-			ListBuilt(precompile.main.listWhenBuilt, key);
-			l.warmed.insert(key);
 			l.warming.erase(key);
-			// No object in the scene uses it: the build warmed the driver's caches, and the pipeline, which no GPU work ever saw, goes. The
-			// catalog does not move.
-			if (!l.used.contains(key)) {
-				if (precompile.main.keys.erase(key))
-					precompile.built.fetch_add(1, std::memory_order_relaxed);
-				l.entries.erase(found);
-				l.asked.erase(key);
-				l.residency.dropped.fetch_add(1, std::memory_order_relaxed);
+			if (DropUnused(l, precompile.main, key))
 				return;
-			}
 			l.dirty = true;
 			const auto* built = static_cast<const Built*>(artifact.payload.get());
 			std::uint32_t index;
@@ -354,81 +310,104 @@ namespace SceneRenderer
 				l.setSlots.push_back(RegisterLive(a_done.live, artifact.payload));
 				l.reflections.push_back(built->reflection);
 			}
-			entry.slot = index;
+			entry.index = index;
 			IndexMainBuilt(index, *built);
-			++l.setSerial;
-		});
-		l.residency.resident.store(ResidentMain(), std::memory_order_relaxed);
-		if (l.setSerial == 0)
-			return;
-		PublishAdmitted(l, l.versions, l.setSerial, [&](SetVersion& a_version) {
-			a_version.pipelines = l.setPipelines;
-			a_version.zGroupOf = l.zGroupOf;
-			a_version.zGroupOf.resize(l.setPipelines.size(), kNoZGroup);
-			a_version.zGroupFirst = l.zGroupFirst; }, [&](const PipelineKey& a_key) {
-			if (const auto family = KeyFamily(a_key.rasterFlags); family != Api::ProgramFamily::Count)
-				l.programFamilyCounters[static_cast<std::size_t>(family)].ready.fetch_add(1, std::memory_order_relaxed);
-			if (const auto since = l.usedSince.find(a_key); since != l.usedSince.end()) {
+			++l.versions.serial;
+			l.counters.NoteReady();
+			if (const auto family = KeyFamily(key.rasterFlags); family != Api::ProgramFamily::Count)
+				l.programFamilyCounters[static_cast<std::size_t>(family)].NoteReady();
+			if (const auto since = l.usedSince.find(key); since != l.usedSince.end()) {
 				const auto micros = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - since->second).count());
 				l.usedSince.erase(since);
-				auto& r = l.residency;
-				r.waits.fetch_add(1, std::memory_order_relaxed);
-				r.waitMicros.fetch_add(micros, std::memory_order_relaxed);
-				r.waitsOver1.fetch_add(micros > 16667 ? 1u : 0u, std::memory_order_relaxed);
-				r.waitsOver2.fetch_add(micros > 33333 ? 1u : 0u, std::memory_order_relaxed);
-				r.waitsOver4.fetch_add(micros > 66667 ? 1u : 0u, std::memory_order_relaxed);
-				if (micros > r.longestWaitMicros.load(std::memory_order_relaxed))
-					r.longestWaitMicros.store(micros, std::memory_order_relaxed);
-			} });
+				l.waits.fetch_add(1, std::memory_order_relaxed);
+				if (micros > l.longestWaitMicros.load(std::memory_order_relaxed))
+					l.longestWaitMicros.store(micros, std::memory_order_relaxed);
+			}
+		});
+		l.resident.store(static_cast<std::uint32_t>(l.setPipelines.size() - l.freeIndices.size()), std::memory_order_relaxed);
 	}
 
-	std::uint32_t DrawPipelines::Impl::ResidentMain() const
+	template <class Key, class Hash, class E, class Release, class Request>
+	void DrawPipelines::Impl::TakeUsed(PipelineFamily<Key, Hash, E>& a_family, StartupKeys<Key, Hash>& a_startup, const std::vector<Key>& a_used, Release&& a_release, Request&& a_request)
 	{
-		return static_cast<std::uint32_t>(lane.setPipelines.size() - lane.freeIndices.size());
+		ankerl::unordered_dense::set<Key, Hash> before(a_used.begin(), a_used.end());
+		std::swap(before, a_family.used);
+		for (const auto& key : before)
+			if (!a_family.used.contains(key))
+				a_release(key);
+		for (const auto& key : a_family.used) {
+			if (before.contains(key))
+				continue;
+			// The startup step may be building it, and the catalog may not say so yet.
+			Promote(a_startup, key);
+			if (a_family.entries.contains(key))
+				lane.dirty = true;
+			else
+				a_request(key);
+		}
 	}
 
 	void DrawPipelines::Impl::TakeUsedKeys()
 	{
-		auto used = usedSlot.Take();
+		const auto used = usedSlot.Take();
 		if (!used)
 			return;
 		auto& l = lane;
-		ankerl::unordered_dense::map<PipelineKey, std::uint32_t, PipelineKeyHash> next;
-		next.reserve(used->keys.size());
-		for (const auto& [key, slot] : used->keys)
-			next.try_emplace(key, slot);
-		std::vector<PipelineKey> left;
-		for (const auto& [key, slot] : l.used)
-			if (!next.contains(key))
-				left.push_back(key);
-		l.used = std::move(next);
-		for (const auto& key : left) {
-			l.usedSince.erase(key);
-			ReleaseMain(key);
+		TakeUsed(
+			l, precompile.main, *used,
+			[&](const PipelineKey& a_key) {
+				l.usedSince.erase(a_key);
+				ReleaseMain(a_key);
+			},
+			[&](const PipelineKey& a_key) { TryRequest(a_key); });
+		if (!precompile.pending.load(std::memory_order_relaxed)) {
+			const auto now = std::chrono::steady_clock::now();
+			for (const auto& key : l.used)
+				if (const auto entry = l.entries.find(key); entry == l.entries.end() || (entry->second.index == kNotReady && !entry->second.failed))
+					l.usedSince.try_emplace(key, now);
 		}
-		const auto now = std::chrono::steady_clock::now();
-		// Each key once while the scene uses it. A startup step's key is in already, and play asking for an expanded one lists it in the manifest.
-		for (const auto& [key, slot] : l.used) {
-			const auto entry = l.entries.find(key);
-			if (precompile.pending.load(std::memory_order_relaxed) == false && (entry == l.entries.end() || (entry->second.index == kNotReady && !entry->second.failed)))
-				l.usedSince.try_emplace(key, now);
-			const bool first = l.asked.try_emplace(key, slot).second;
-			Promote(l, precompile.main, key);
-			if (first) {
-				if (l.warmed.contains(key))
-					l.residency.recreated.fetch_add(1, std::memory_order_relaxed);
-				TryRequest(key);
+		// Line lists draw with a pipeline of their own, which is built after the triangles'.
+		const auto use = [&](Lane::Refraction& a_entry, bool a_used) {
+			if (std::exchange(a_entry.used, a_used) && !a_used && a_entry.built) {
+				a_entry.Reset();
+				++l.versions.serial;
+				l.dirty = true;
 			}
-		}
+		};
+		use(l.refraction, std::ranges::any_of(l.used, [](const PipelineKey& a_key) { return RasterRefraction(a_key.rasterFlags); }));
+		use(l.refractionLines, std::ranges::any_of(l.used, [](const PipelineKey& a_key) { return RasterRefractionLines(a_key.rasterFlags); }));
+	}
+
+	void DrawPipelines::Impl::TakeUsedShadowKeys()
+	{
+		if (const auto used = usedShadowSlot.Take())
+			TakeUsed(
+				lane.shadow, precompile.shadow, *used, [&](const ShadowPipelineKey& a_key) { ReleaseShadow(a_key); }, [&](const ShadowPipelineKey& a_key) { TryRequestShadow(a_key); });
+	}
+
+	void DrawPipelines::Impl::TakeUsedForwardKeys()
+	{
+		bool moved = false;
+		for (std::size_t i = 0; i < usedForwardSlots.size(); ++i)
+			if (auto used = usedForwardSlots[i].Take()) {
+				lane.usedForward[i] = std::move(*used);
+				moved = true;
+			}
+		if (!moved)
+			return;
+		std::vector<ForwardPipelineKey> all;
+		for (const auto& keys : lane.usedForward)
+			all.insert(all.end(), keys.begin(), keys.end());
+		TakeUsed(
+			lane.forward, precompile.forward, all, [&](const ForwardPipelineKey& a_key) { ReleaseForward(a_key); }, [&](const ForwardPipelineKey& a_key) { TryRequestForward(a_key); });
 	}
 
 	void DrawPipelines::Impl::TakeWarmRequests()
 	{
 		auto& l = lane;
 		completions->warmRequests.Drain([&](PipelineKey&& a_key) {
-			if (l.warmed.contains(a_key) || l.asked.contains(a_key))
+			if (l.warmed.contains(a_key) || l.warming.contains(a_key) || l.used.contains(a_key) || precompile.main.keys.contains(a_key))
 				return;
-			l.asked.try_emplace(a_key, ~0u);
 			l.warming.insert(a_key);
 			TryRequest(a_key);
 		});
@@ -437,48 +416,54 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::ReleaseMain(const PipelineKey& a_key)
 	{
 		auto& l = lane;
-		const auto asked = l.asked.find(a_key);
-		const std::uint32_t slot = asked != l.asked.end() ? asked->second : ~0u;
-		if (asked != l.asked.end())
-			l.asked.erase(asked);
 		const auto found = l.entries.find(a_key);
 		// A failed key keeps its verdict. One still building is dropped when its build comes in, a parked one when retried.
 		if (found == l.entries.end() || found->second.failed)
 			return;
-		const std::uint32_t index = found->second.slot;
+		const std::uint32_t index = found->second.index;
 		l.entries.erase(found);
+		if (index != kNotReady)
+			ReleaseIndex(index);
+	}
+
+	void DrawPipelines::Impl::ReleaseShadow(const ShadowPipelineKey& a_key)
+	{
+		auto& s = lane.shadow;
+		const auto found = s.entries.find(a_key);
+		if (found == s.entries.end() || found->second.failed)
+			return;
+		const std::uint32_t index = found->second.index;
+		s.entries.erase(found);
 		if (index == kNotReady)
 			return;
-		ReleaseIndex(index);
-		l.residency.released.fetch_add(1, std::memory_order_relaxed);
-		auto& releases = l.releases[a_key];
-		const auto now = std::chrono::steady_clock::now();
-		const std::uint32_t times = ++releases.count;
-		if (times == 3) {
-			l.keysReleasedThrice.fetch_add(1, std::memory_order_relaxed);
-			static std::uint32_t logged = 0;
-			if (logged++ < 24)
-				logger::info("[DCLF] pipeline residency: {} released a third time, {:.0f} ms after the last; its slot {}", DescribeKey(a_key),
-					std::chrono::duration<double, std::milli>(now - releases.last).count(), slot);
-		}
-		releases.last = now;
-		if (times > l.mostReleases.load(std::memory_order_relaxed))
-			l.mostReleases.store(times, std::memory_order_relaxed);
+		s.setPipelines[index] = {};
+		s.setSlots[index] = {};
+		s.freeIndices.push_back(index);
+		++s.releases;
+		++s.versions.serial;
+		lane.dirty = true;
+	}
+
+	void DrawPipelines::Impl::ReleaseForward(const ForwardPipelineKey& a_key)
+	{
+		auto& f = lane.forward;
+		const auto found = f.entries.find(a_key);
+		if (found == f.entries.end() || found->second.failed)
+			return;
+		f.entries.erase(found);
+		++lane.versions.serial;
+		lane.dirty = true;
 	}
 
 	void DrawPipelines::Impl::ReleaseIndex(std::uint32_t a_index)
 	{
 		auto& l = lane;
-		const auto* built = static_cast<const Built*>(l.setPipelines[a_index].get());
 		if (a_index < l.zGroupOf.size() && l.zGroupOf[a_index] != kNoZGroup) {
 			const std::uint32_t group = std::exchange(l.zGroupOf[a_index], kNoZGroup);
 			if (--l.zGroupMembers[group] == 0) {
 				l.zGroups.erase(l.zGroupKeys[group]);
 				l.zGroupFirst[group] = kNoZGroup;
 				l.freeZGroups.push_back(group);
-				l.counters.zPipelines.fetch_sub(1, std::memory_order_relaxed);
-				if (built && built->zKey.pixel == 0)
-					l.counters.zDepthOnly.fetch_sub(1, std::memory_order_relaxed);
 			} else if (l.zGroupFirst[group] == a_index) {
 				// Every member holds the group's pipelines.
 				const auto other = std::ranges::find(l.zGroupOf, group);
@@ -489,7 +474,7 @@ namespace SceneRenderer
 		l.setSlots[a_index] = {};
 		l.reflections[a_index] = {};
 		l.freeIndices.push_back(a_index);
-		++l.setSerial;
+		++l.versions.serial;
 		l.dirty = true;
 	}
 
@@ -509,9 +494,6 @@ namespace SceneRenderer
 			}
 			l.zGroupFirst[group->second] = a_index;
 			l.zGroupKeys[group->second] = a_built.zKey;
-			l.counters.zPipelines.fetch_add(1, std::memory_order_relaxed);
-			if (a_built.zKey.pixel == 0)
-				l.counters.zDepthOnly.fetch_add(1, std::memory_order_relaxed);
 		}
 		++l.zGroupMembers[group->second];
 		if (l.zGroupOf.size() <= a_index)
@@ -528,12 +510,10 @@ namespace SceneRenderer
 		l.zGroupKeys.clear();
 		l.freeZGroups.clear();
 		l.zGroups.clear();
-		l.counters.zPipelines.store(0, std::memory_order_relaxed);
-		l.counters.zDepthOnly.store(0, std::memory_order_relaxed);
 		for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(l.setPipelines.size()); ++i)
 			if (l.setPipelines[i])
 				IndexMainBuilt(i, *static_cast<const Built*>(l.setPipelines[i].get()));
-		++l.setSerial;
+		++l.versions.serial;
 	}
 
 	void DrawPipelines::Impl::BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const StageBinary& a_vertex,
@@ -848,20 +828,7 @@ namespace SceneRenderer
 		return built;
 	}
 
-	std::uint64_t DrawPipelines::Impl::PackDeferredState(const Api::DeferredRangeState& a_state)
-	{
-		const std::array<std::uint8_t, 8> bytes{ a_state.blendMode, a_state.alphaToCoverage, a_state.writeMode, a_state.blendExtra, a_state.depthMode,
-			a_state.stencilMode, a_state.stencilWriteMask, static_cast<std::uint8_t>(a_state.twoSided ? 1 : 0) };
-		return std::bit_cast<std::uint64_t>(bytes);
-	}
-
-	Api::DeferredRangeState DrawPipelines::Impl::UnpackDeferredState(std::uint64_t a_packed)
-	{
-		const auto bytes = std::bit_cast<std::array<std::uint8_t, 8>>(a_packed);
-		return { .blendMode = bytes[0], .alphaToCoverage = bytes[1], .writeMode = bytes[2], .blendExtra = bytes[3], .depthMode = bytes[4], .stencilMode = bytes[5], .stencilWriteMask = bytes[6], .twoSided = bytes[7] != 0 };
-	}
-
-	void DrawPipelines::Impl::TryRequestDeferred(const PipelineKey& a_key, std::uint32_t a_slot)
+	void DrawPipelines::Impl::TryRequestDeferred(const PipelineKey& a_key)
 	{
 		auto& l = lane;
 		const auto* input = l.input.get();  // TryRequest checked it
@@ -882,7 +849,7 @@ namespace SceneRenderer
 			PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
 			l.FailForGood(a_key);
 			l.dirty = true;
-			l.programFamilyCounters[f].failed.fetch_add(1, std::memory_order_relaxed);
+			l.programFamilyCounters[f].NoteFailed();
 			if (l.loggedFailures++ < kMaxLoggedFailures)
 				logger::warn("[DCLF] {} pipeline {}: its objects {}: {}", familyEntry.name, DescribeKey(a_key), LeftOutPhrase(true), a_why);
 			NoteDropped("pipelines", "a program family's pipeline cannot be built", fmt::format("{} pipeline {}", familyEntry.name, DescribeKey(a_key)));
@@ -938,24 +905,11 @@ namespace SceneRenderer
 			if (!entry.state(a_key, wanted))
 				return fail(fmt::format("range {} has no state for it", entry.name));
 			range.twoSided = wanted.twoSided;
-			// The startup step read its listed keys' states. For another key the render thread reads the engine's state objects once, at its next
-			// capture, and the key waits.
-			const auto packed = PackDeferredState(wanted);
-			const auto* states = input->deferredStates.get();
-			const DeferredEngineState* state = nullptr;
-			if (states)
-				if (const auto found = states->find(packed); found != states->end())
-					state = &found->second;
-			if (!state) {
-				if (l.deferredStatesAsked.insert(packed).second)
-					completions->deferredStateRequests.Push(packed);
-				l.blocked.push_back(a_key);
-				return;
-			}
-			if (!state->valid)
-				return fail(fmt::format("the engine's state for range {} (blend [{}][{}][{}][{}], depth {}, stencil {}) cannot be built", entry.name, wanted.blendMode,
-					wanted.alphaToCoverage, wanted.writeMode, wanted.blendExtra, wanted.depthMode, wanted.stencilMode));
-			range.state = *state;
+			std::string stateError;
+			range.state = DeferredStateOf(*input->states, wanted, stateError);
+			if (!range.state.valid)
+				return fail(fmt::format("the engine's state for range {} (blend [{}][{}][{}][{}], depth {}, stencil {}) cannot be built: {}", entry.name, wanted.blendMode,
+					wanted.alphaToCoverage, wanted.writeMode, wanted.blendExtra, wanted.depthMode, wanted.stencilMode, stateError));
 			range.targets = input->deferredTargets[r];
 			if (!range.targets.read) {
 				l.blocked.push_back(a_key);
@@ -991,10 +945,8 @@ namespace SceneRenderer
 				WakePipelineLane();
 			},
 			std::move(background));
-		l.counters.requested.fetch_add(1, std::memory_order_relaxed);
-		l.programFamilyCounters[f].requested.fetch_add(1, std::memory_order_relaxed);
 		if (!startup && !l.warmed.contains(a_key))
-			LogOnDemandBuild(a_key, family, a_slot);
+			LogOnDemandBuild(a_key, family);
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
@@ -1062,8 +1014,10 @@ namespace SceneRenderer
 		const auto& pipelines = DrawPipelines::Get();
 		const auto& impl = *pipelines.impl;
 		IndirectState state;
-		if (!IndirectStateValid(a_catalog))
+		if (!IndirectStateValid(a_catalog)) {
+			state.version = a_catalog.setVersion;  // for the pipelines with no index
 			return state;
+		}
 		auto version = std::static_pointer_cast<const DrawPipelines::Impl::SetVersion>(a_catalog.setVersion);
 		state.zGroups = version->zGroupOf;
 		using Built = DrawPipelines::Impl::Built;
@@ -1133,7 +1087,8 @@ namespace SceneRenderer
 
 	bool IndirectStateValid(const PipelineCatalog& a_catalog)
 	{
-		return a_catalog.setVersion && DrawPipelines::Get().impl->layout;
+		const auto* version = static_cast<const DrawPipelines::Impl::SetVersion*>(a_catalog.setVersion.get());
+		return version && !version->pipelines.empty() && DrawPipelines::Get().impl->layout;
 	}
 
 	std::vector<std::uint32_t> ZGroupsOf(const PipelineCatalog& a_catalog)

@@ -403,10 +403,12 @@ namespace SceneRenderer::Scene
 			const auto* entry = a_catalog ? a_catalog->Find(a_key) : nullptr;
 			return entry && entry->setIndex != PipelineCatalog::kNone && (!RasterRefraction(a_key.rasterFlags) || a_catalog->RefractionOf(a_key.rasterFlags).pipeline);
 		};
+		const auto& indirectDraws = IndirectDraws::Get();
 		const std::size_t lists = std::min(pipelineMembers.lists.size(), tables.pipelines.size());
 		for (std::size_t p = 0; p < lists; ++p) {
 			const auto& members = pipelineMembers.lists[p];
-			if (!members.empty() && draws(&a_last, tables.pipelines[p]) && !draws(lookupsCatalog.get(), tables.pipelines[p]))
+			if (!members.empty() && ((draws(&a_last, tables.pipelines[p]) && !draws(lookupsCatalog.get(), tables.pipelines[p])) ||
+										indirectDraws.ForwardPipelineLost(tables, a_last, lookupsCatalog.get(), p)))
 				for (const std::uint32_t slot : members)
 					QueueSet(slot);
 		}

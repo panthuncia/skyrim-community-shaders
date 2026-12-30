@@ -7,15 +7,6 @@
 
 namespace SceneRenderer
 {
-	namespace
-	{
-		std::string DescribeShadowCasters(const ShadowPipelineKey& a_casterKey, std::uint32_t a_occlusion)
-		{
-			return fmt::format("for the casters of key technique {:08X}, raster {:X}, vertex layout {:016X} ({})", a_casterKey.technique, a_casterKey.rasterFlags,
-				a_casterKey.vertexLayout, a_occlusion == ~0u ? std::string("the shadow views") : fmt::format("occlusion view {}", a_occlusion));
-		}
-	}
-
 	inline namespace DrawPipelinesDetail
 	{
 		// The draw's words name its material row; the view's push words and frame record give the rest.
@@ -52,9 +43,9 @@ namespace SceneRenderer
 		}
 	}
 
-	void DrawPipelines::RequestShadow(const ShadowPipelineKey& a_viewKey, const ShadowPipelineKey& a_casterKey, std::uint32_t a_occlusion)
+	void DrawPipelines::PostUsedShadowKeys(std::vector<ShadowPipelineKey> a_keys)
 	{
-		impl->completions->shadowRequests.Push({ a_viewKey, a_casterKey, a_occlusion });
+		impl->usedShadowSlot.Post(std::make_unique<std::vector<ShadowPipelineKey>>(std::move(a_keys)));
 		WakePipelineLane();
 	}
 
@@ -82,6 +73,8 @@ namespace SceneRenderer
 		auto& s = lane.shadow;
 		if (s.entries.contains(a_key))
 			return;  // requested, or failed for good
+		if (!s.used.contains(a_key) && !precompile.shadow.keys.contains(a_key))
+			return;  // parked before its last user left
 		// An inexpressible rasterizer state.
 		if (a_key.viewState == 0) {
 			s.FailForGood(a_key);
@@ -95,8 +88,6 @@ namespace SceneRenderer
 			s.blocked.push_back(a_key);
 			return;
 		}
-		const auto asked = s.asked.find(a_key);
-		const std::string casters = asked != s.asked.end() ? DescribeShadowCasters(asked->second.casterKey, asked->second.occlusion) : std::string("for no recorded caster");
 		// Built before play, so not logged as on demand.
 		const bool startup = precompile.shadow.keys.contains(a_key);
 		ProgramFailure programFailed;
@@ -126,22 +117,20 @@ namespace SceneRenderer
 		const ProgramList programs{ program };
 		auto live = MakeLive(id, *input->utility, { programId }, programs, build);
 		s.entries.try_emplace(a_key);
-		// The manifest lists a built key for the next startup and drops a failed one. An expanded key is listed only once play asked for it too
-		// (Promote). The startup step's build queues behind play's until play asks for its key.
+		// The manifest lists a built key for the next startup and drops a failed one. The startup step's build queues behind play's until play asks
+		// for its key.
 		std::shared_ptr<BackgroundBuild> background;
 		if (startup && !precompile.shadow.playAsked.contains(a_key))
 			background = precompile.shadow.Background(a_key);
 		RequestBuild([build, programs] { return build(programs); },
-			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
-				expanded = precompile.shadow.expanded.contains(a_key)](Artifact a_artifact) {
-				NoteBuild(a_artifact, std::string(kShadowPipelineTag), manifestIdentity, {}, !expanded);
+			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
+				NoteBuild(a_artifact, std::string(kShadowPipelineTag), manifestIdentity);
 				completions->shadow.Push({ key, a_artifact, live });
 				WakePipelineLane();
 			},
 			std::move(background));
-		s.counters.requested.fetch_add(1, std::memory_order_relaxed);
-		if (!startup)
-			logger::warn("[DCLF] on-demand pipeline build: {}, format {}, {}", DescribeKey(a_key), static_cast<int>(rasterState.depthFormat), casters);
+		if (!startup && !s.warmed.contains(a_key))
+			logger::warn("[DCLF] on-demand pipeline build: {}, format {}", DescribeKey(a_key), static_cast<int>(rasterState.depthFormat));
 	}
 
 	void DrawPipelines::Impl::AdmitShadow()
@@ -154,37 +143,40 @@ namespace SceneRenderer
 			if (found == s.entries.end())
 				return;
 			auto& entry = found->second;
-			(StartupOnly(key) ? lane.dirtyUnasked : lane.dirty) = true;
+			if (entry.index != kNotReady)
+				return;  // released while building and used again, which builds twice
 			if (!artifact) {
-				precompile.shadow.listWhenBuilt.erase(key);
 				if (StartupOnly(key))
 					return ForgetStartupKey(key, artifact.error);
+				lane.dirty = true;
 				entry.failed = true;
 				++s.failedEntries;
-				s.counters.failed.fetch_add(1, std::memory_order_relaxed);
+				s.counters.NoteFailed();
 				if (s.loggedFailures++ < kMaxLoggedFailures)
 					logger::warn("[DCLF] shadow pipeline technique {:08X} layout {:016X} failed: {}", key.technique, key.vertexLayout, artifact.error);
 				NoteDropped("pipelines", "a shadow pipeline failed to build", fmt::format("technique {:08X} layout {:016X}", key.technique, key.vertexLayout));
 				return;
 			}
-			ListBuilt(precompile.shadow.listWhenBuilt, key);
+			if (DropUnused(s, precompile.shadow, key))
+				return;
 			const auto* built = static_cast<const Built*>(artifact.payload.get());
-			entry.slot = static_cast<std::uint32_t>(s.setPipelines.size());
-			s.setPipelines.push_back(artifact.payload);
-			s.setSlots.push_back(RegisterLive(a_done.live, artifact.payload));
-			s.layouts.push_back(key.vertexLayout);
-			s.discards.push_back(built->discards ? 1 : 0);
+			if (s.freeIndices.empty()) {
+				s.freeIndices.push_back(static_cast<std::uint32_t>(s.setPipelines.size()));
+				s.setPipelines.emplace_back();
+				s.setSlots.emplace_back();
+				s.layouts.emplace_back();
+				s.discards.emplace_back();
+			}
+			entry.index = s.freeIndices.back();
+			s.freeIndices.pop_back();
+			s.setPipelines[entry.index] = artifact.payload;
+			s.setSlots[entry.index] = RegisterLive(a_done.live, artifact.payload);
+			s.layouts[entry.index] = key.vertexLayout;
+			s.discards[entry.index] = built->discards ? 1 : 0;
+			lane.dirty = true;
+			++s.versions.serial;
+			s.counters.NoteReady();
 		});
-		const auto admitted = static_cast<std::uint32_t>(s.setPipelines.size());
-		if (!admitted)
-			return;
-		PublishAdmitted(s, s.versions, admitted, [&](ShadowSetVersion& a_version) {
-			a_version.pipelines.assign(s.setPipelines.begin(), s.setPipelines.begin() + admitted);
-			a_version.handles.clear();
-			for (const auto& payload : a_version.pipelines)
-				a_version.handles.push_back(static_cast<const Built*>(payload.get())->pipelines[kColorVariant]->GetHandle());
-			a_version.layouts.assign(s.layouts.begin(), s.layouts.begin() + admitted);
-			a_version.discards.assign(s.discards.begin(), s.discards.begin() + admitted); }, [](const ShadowPipelineKey&) {});
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,

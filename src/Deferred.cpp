@@ -227,12 +227,11 @@ void Deferred::EndDeferred()
 	ResetBlendStates();
 }
 
-void Deferred::OverrideBlendStates()
+void Deferred::MakeBlendStates()
 {
-	auto blendStates = BlendStates::GetSingleton();
-
 	static std::once_flag setup;
 	std::call_once(setup, [&]() {
+		auto blendStates = BlendStates::GetSingleton();
 		auto device = globals::d3d::device;
 
 		for (int a = 0; a < 7; a++) {
@@ -280,6 +279,12 @@ void Deferred::OverrideBlendStates()
 			}
 		}
 	});
+}
+
+void Deferred::OverrideBlendStates()
+{
+	MakeBlendStates();
+	auto blendStates = BlendStates::GetSingleton();
 
 	// Set modified blend states
 	for (int a = 0; a < 7; a++) {
