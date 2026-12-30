@@ -34,9 +34,8 @@ namespace Simulation::Lane
 		extern bool g_mainOnly;
 		extern bool g_overlapPass;
 		extern thread_local bool t_inline3D;
-		extern bool g_flipOwed;
 		/**
-		 * @brief Main thread, at a lane step's end. With the overlapped tail the texture transforms' index flips here, so none flips beside a running step,
+		 * @brief Main thread, at a lane step's end. The texture transforms' index flips here, not in Main::Update, so none flips beside a running step,
 		 * whose controllers pick their buffer from it.
 		 */
 		void TexturesWritten();
@@ -58,7 +57,6 @@ namespace Simulation::Lane
 
 		namespace Tail
 		{
-			extern bool g_available;
 			extern std::atomic<bool> g_step;
 			extern std::atomic<bool> g_outstanding;
 			extern std::atomic<std::uint64_t> g_joins;  // stepped after g_outstanding clears
@@ -234,7 +232,8 @@ namespace Simulation::Lane
 				}
 			}
 
-			bool Install(std::uintptr_t a_mainUpdate);
+			/** @brief At plugin load. Fatal when a hook can't go in. */
+			void Install();
 		}
 
 		namespace FootIk

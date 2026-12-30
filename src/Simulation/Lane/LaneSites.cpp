@@ -401,7 +401,7 @@ namespace Simulation::Lane
 			RenderGraph::Fatal("simulation lane", "the frame-job wait could not be hooked");
 		g_installed = true;
 		::Testing::RegisterExitReport([] { logger::info("{}", StatsLine()); });
-		Tail::g_available = Tail::Install(REL::RelocationID(35565, 36564).address());
+		Tail::Install();
 		logger::info("[Lane] installed at {} Hz: Main::Update split into the main iteration and the lane step, on a fixed grid", GetRate());
 	}
 

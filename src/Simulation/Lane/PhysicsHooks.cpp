@@ -12,6 +12,7 @@
 #include "Simulation/Lane/Lane.h"
 
 #include <atomic>
+#include <bit>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -133,6 +134,19 @@ namespace Simulation::Physics
 		};
 	}
 
+	namespace
+	{
+		constexpr int kMinCpus = 8;
+
+		int ProcessCpus()
+		{
+			DWORD_PTR processMask = 0, systemMask = 0;
+			// 0 for a process with threads in several processor groups, which has more than 64 CPUs.
+			(void)::GetProcessAffinityMask(::GetCurrentProcess(), &processMask, &systemMask);
+			return processMask ? std::popcount(static_cast<std::uint64_t>(processMask)) : static_cast<int>(::GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
+		}
+	}
+
 	void AtJoin()
 	{
 		if (const auto listener = g_drainPending.exchange(0, std::memory_order_acq_rel))
@@ -178,9 +192,13 @@ namespace Simulation::Physics
 			RE::GetINISetting("bUseWorldLock:HAVOK") ? (RE::GetINISetting("bUseWorldLock:HAVOK")->GetBool() ? "1" : "0") : "?");
 		Compat::ImprovedCamera::HoldHavokStep();
 		// Precision runs beside the step only through its compat hooks (Compat/Precision.h).
-		const bool allowed = !Compat::IsLoaded(Compat::Mod::Precision) || Compat::Precision::Install();
-		g_tailStep.store(allowed, std::memory_order_release);
-		if (!allowed)
+		const bool precision = !Compat::IsLoaded(Compat::Mod::Precision) || Compat::Precision::Install();
+		if (!precision)
 			logger::warn("[Physics] Precision's compat hooks are not in: every lane step runs inside its pass, which costs frame time");
+		// With few CPUs the tail takes them from the main, render and copy group threads, and the main rate falls (by about a quarter at 4 CPUs).
+		const int cpus = ProcessCpus();
+		if (cpus < kMinCpus)
+			logger::info("[Physics] {} CPUs (fewer than {}): every lane step runs inside its pass", cpus, kMinCpus);
+		g_tailStep.store(precision && cpus >= kMinCpus, std::memory_order_release);
 	}
 }

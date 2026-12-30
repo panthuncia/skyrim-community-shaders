@@ -13,7 +13,7 @@
  */
 namespace Simulation::Physics
 {
-	/** @brief Decided at kDataLoaded: Precision is not loaded, or its compat hooks are in. Any thread. */
+	/** @brief Decided at kDataLoaded: there are enough CPUs, and Precision is not loaded or its compat hooks are in. Any thread. */
 	bool TailStepAllowed() noexcept;
 
 	/** @brief Main thread, around a pass's player phase. Waits for the tail's running step, and none starts until FrontEnd. */

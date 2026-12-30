@@ -36,9 +36,6 @@ namespace Simulation::Lane
 		bool g_overlapPass = false;
 		// The inline player 3D update runs, which must not wait for stage 7.
 		thread_local bool t_inline3D = false;
-		// Only without the overlapped tail. Main::Update flips the texture transforms' buffer (BSShaderManager::State +0x120) every unpaused pass, but only
-		// a lane step's controllers write it, so a pass that follows no step flips it back. Main thread.
-		bool g_flipOwed = true;
 		std::atomic<std::uint64_t> g_totalPasses{ 0 }, g_totalLane{ 0 }, g_totalMainOnly{ 0 };
 
 		float* g_frameAnimTime = nullptr;    // Main::QFrameAnimTime (SE 516940 / AE 403447)
@@ -178,24 +175,12 @@ namespace Simulation::Lane
 			}
 			g_mainOnly = !g_pass.lane;
 			Scheduling::EngineTrace::PassBegins(g_pass.lane);
-			g_overlapPass = g_pass.lane && Tail::g_available && Physics::TailStepAllowed();
+			g_overlapPass = g_pass.lane && Physics::TailStepAllowed();
 			g_chainDecoupled.store(true, std::memory_order_release);
-			if (Tail::g_available)
-				return;
-			if (g_flipOwed) {
-				g_flipOwed = false;
-				Simulation::detail::NoteTextureFlip();
-			} else {
-				RE::BSShaderManager::State::GetSingleton().textureTransformCurrentBuffer ^= 1u;
-			}
 		}
 
 		void TexturesWritten()
 		{
-			if (!Tail::g_available) {
-				g_flipOwed = true;
-				return;
-			}
 			RE::BSShaderManager::State::GetSingleton().textureTransformCurrentBuffer ^= 1u;
 			Simulation::detail::NoteTextureFlip();
 		}
@@ -260,7 +245,7 @@ namespace Simulation::Lane
 		j["pass"] = { { "unpaused", g_pass.active }, { "lane", g_pass.lane }, { "mainSeconds", g_pass.mainGame }, { "laneSeconds", g_pass.laneGame } };
 		j["passes"] = { { "all", g_totalPasses.load() }, { "lane", g_totalLane.load() }, { "mainOnly", g_totalMainOnly.load() } };
 		auto& tail = j["tail"];
-		tail["installed"] = Tail::g_available;
+		tail["allowed"] = Physics::TailStepAllowed();
 		tail["running"] = TailOutstanding();
 		tail["steps"] = Tail::g_stats.steps.load();
 		tail["joins"] = Tail::g_stats.joins.load();

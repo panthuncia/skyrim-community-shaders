@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <bit>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -27,7 +26,6 @@ namespace Simulation::Lane::detail::Tail
 	// lists 5-7 then run on the host threads beside the main passes that follow, and the next lane pass joins them.
 	// Only NPC work may run beside the main thread. Jobs with engine-wide effects run on the main thread instead: the head jobs (Garbage, Ref movement,
 	// Havok reset) at list 4's end, the others at the join, as do EntryBatchEnd's flush and WaterCollisions.
-	bool g_available = false;                  // the hooks are in, and Main::Update's TexcoordOffset flip is CS's (TexturesWritten)
 	std::atomic<bool> g_step{ false };         // the running lane step is overlapped
 	std::atomic<bool> g_outstanding{ false };  // the tail runs beside the main thread
 	std::atomic<std::uint64_t> g_joins{ 0 };
@@ -596,22 +594,10 @@ namespace Simulation::Lane::detail::Tail
 		}
 	}
 
-	constexpr int kMinCpus = 8;
-
-	/** @brief At plugin load. False joins every lane step inside its pass. */
-	bool Install(std::uintptr_t a_mainUpdate)
+	void Install()
 	{
 		// The caves compare thread ids. Install runs on the main thread.
 		g_cave.mainThread = ::GetCurrentThreadId();
-		// With few CPUs the tail takes them from the main, render and copy group threads, and the main rate falls (by about a quarter at 4 CPUs).
-		DWORD_PTR processMask = 0, systemMask = 0;
-		// 0 for a process with threads in several processor groups, which has more than 64 CPUs.
-		(void)::GetProcessAffinityMask(::GetCurrentProcess(), &processMask, &systemMask);
-		const int cpus = processMask ? std::popcount(static_cast<std::uint64_t>(processMask)) : static_cast<int>(::GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
-		if (cpus < kMinCpus) {
-			logger::info("[Lane] tail: {} CPUs (fewer than {}); the lane step is joined inside the lane pass", cpus, kMinCpus);
-			return false;
-		}
 		namespace Check = RenderGraph::Engine::CodeCheck;
 		// The global SetFrameDelta stores first. Its code starts movaps xmm3,xmm0; xorps xmm2,xmm2; movss [rip+d],xmm3.
 		const auto setFrameDelta = REL::RelocationID(76017, 77850).address();
@@ -634,7 +620,7 @@ namespace Simulation::Lane::detail::Tail
 		const auto lastCall = InMainUpdate(0x754, 0xC37, 0xC49);
 		Check::RequireChainedCall("simulation lane", "Main::Update's last call", lastCall, REL::RelocationID(100571, 107306).address());
 		// Main::Update's TexcoordOffset flip (`xor dword [rip+d], 1`) becomes CS's, since the tail's controllers pick the buffer to write by the index.
-		const auto flip = a_mainUpdate + REL::Relocate(0x210, 0x227);
+		const auto flip = REL::RelocationID(35565, 36564).address() + REL::Relocate(0x210, 0x227);
 		{
 			const auto* b = reinterpret_cast<const std::uint8_t*>(flip);
 			const auto target = flip + 7 + *reinterpret_cast<const std::int32_t*>(flip + 2);
@@ -689,6 +675,5 @@ namespace Simulation::Lane::detail::Tail
 		REL::safe_write(flip, kNops, sizeof(kNops));
 		RenderGraph::Engine::MainTick::SetWaitHook(&WaitHook, &Busy, &IdleJoin);
 		logger::info("[Lane] tail: the Havok step, Ragdoll post physics and lists 5-7 of a lane step run beside the main passes that follow; {} frame-delta reads patched", g_cavesPatched);
-		return true;
 	}
 }
