@@ -49,7 +49,6 @@ namespace DCLF::Features::Lod::Gates
 		std::uint32_t pending = 0;     // incoming geometries neither whole members nor ineligible
 		std::uint32_t unmirrored = 0;  // incoming roots or nodes under them without a mirror record
 		std::uint64_t stampNs = 0;
-		std::uint64_t flipNs = 0;
 	};
 	struct GateTag
 	{
@@ -108,6 +107,15 @@ namespace DCLF::Features::Lod::Gates
 	 * publications carry, so the swap shows in the first frame whose claims cover it.
 	 */
 	void Adopt(const Api::AdoptionContext& a_context);
+
+	struct GateWait
+	{
+		bool open = false;  // otherwise it has flipped or is gone
+		double openMs = 0.0;
+		std::string waitsFor;  // the incoming geometries that are not ready, counted by reason
+	};
+	/** @brief Scene lane, from any component's hook. For the capture of the water shapes. */
+	GateWait WaitOf(const Api::CoordinatorComponentContext& a_context, std::uint64_t a_token);
 
 	/** @brief Empty while nothing happened. */
 	void GateLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text);

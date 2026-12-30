@@ -2,7 +2,6 @@
 
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsState.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
-#include "Features/DrawcallLimitFix/Features/Lod/LodGateTrace.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
 #include "RenderGraph/HostCopy.h"
 #include "SceneRenderer/Api/CoordinatorComponents.h"
@@ -195,25 +194,14 @@ namespace DCLF::Features::Water::Shapes
 			return out;
 		}
 
-		// Between End and Files. Render thread.
-		struct Ended
-		{
-			std::string gates;
-			Gpu gpu;
-		};
-		std::optional<Ended> ended;
+		std::optional<Gpu> ended;  // between End and Files, on the render thread
 
-		std::string GateText(std::uint64_t a_token)
+		std::string GateText(const Sample& a_sample)
 		{
-			const auto view = Lod::Gates::Trace::View(a_token);
-			if (!view.known)
-				return fmt::format("LOD gate {} (not seen in the window)", a_token);
-			if (view.open)
-				return fmt::format("LOD gate {}, open for {:.0f} ms with {} incoming geometries not ready{}", a_token, view.ageMs, view.pending,
-					view.unmirrored ? fmt::format(" and {} roots the mirror has no record of", view.unmirrored) : std::string());
-			if (view.flipped && !view.retired)
-				return fmt::format("LOD gate {}, flipped after {:.0f} ms, waiting for its release", a_token, view.ageMs);
-			return fmt::format("LOD gate {}, {} after {:.0f} ms", a_token, view.forced ? "forced" : "retired", view.ageMs);
+			const auto& wait = a_sample.gateWait;
+			if (!wait.open)
+				return fmt::format("LOD gate {}, flipped and waiting for its release", a_sample.gate);
+			return fmt::format("LOD gate {}, open for {:.0f} ms, waiting for: {}", a_sample.gate, wait.openMs, wait.waitsFor.empty() ? "nothing" : wait.waitsFor);
 		}
 
 		/** @brief The first reason, in the order the frame meets them, that the shape is not drawn. */
@@ -230,12 +218,12 @@ namespace DCLF::Features::Water::Shapes
 			if (!record.hidden.empty()) {
 				const std::string where = s.hiddenDepth == 0 ? "the shape itself" : fmt::format("'{}', {} levels up,", record.hidden, s.hiddenDepth);
 				if (s.gate && s.gateIncoming)
-					return set("hidden by a LOD gate", fmt::format("{} is app-culled: {} holds the block it came with", where, GateText(s.gate)));
+					return set("hidden by a LOD gate", fmt::format("{} is app-culled: {} holds the block it came with", where, GateText(s)));
 				return set("hidden", fmt::format("{} is app-culled, so the engine shows none of it{}", where,
-										 s.gate ? fmt::format(" ({}, outgoing side)", GateText(s.gate)) : std::string()));
+										 s.gate ? fmt::format(" ({}, outgoing side)", GateText(s)) : std::string()));
 			}
 			if (s.veto == Api::kVetoHold)
-				return set("held out", s.gate ? fmt::format("held out of DCLF's set by {}", GateText(s.gate)) : std::string("held out of DCLF's set"));
+				return set("held out", s.gate ? fmt::format("held out of DCLF's set by {}", GateText(s)) : std::string("held out of DCLF's set"));
 			if (std::strcmp(s.refusal, "plain") != 0)
 				return set("engine (refused)", fmt::format("the water port refused it ({}), so the engine's water batches draw it", s.refusal));
 			if (s.reason != 0)
@@ -288,7 +276,6 @@ namespace DCLF::Features::Water::Shapes
 			state.walks = 0;
 			state.dropped = 0;
 		}
-		Lod::Gates::Trace::Begin();
 		Detail::recording.store(true, std::memory_order_release);
 	}
 
@@ -327,8 +314,7 @@ namespace DCLF::Features::Water::Shapes
 
 	void Cancel()
 	{
-		if (Detail::recording.exchange(false, std::memory_order_acq_rel))
-			(void)Lod::Gates::Trace::End();
+		Detail::recording.store(false, std::memory_order_release);
 		ended.reset();
 	}
 
@@ -339,7 +325,6 @@ namespace DCLF::Features::Water::Shapes
 		if (!Detail::recording.exchange(false, std::memory_order_acq_rel))
 			return;
 		ended.emplace();
-		ended->gates = Lod::Gates::Trace::End();
 		std::uint32_t maxSlot = 0;
 		bool anySlot = false;
 		{
@@ -353,20 +338,19 @@ namespace DCLF::Features::Water::Shapes
 					}
 		}
 		if (anySlot)
-			ended->gpu = StartGpu(maxSlot);
+			*ended = StartGpu(maxSlot);
 		else
-			ended->gpu.note = "skipped: no tracked water shape has a slot";
+			ended->note = "skipped: no tracked water shape has a slot";
 	}
 
-	bool Read() { return !ended || !ended->gpu.copy || ended->gpu.copy->Done(); }
+	bool Read() { return !ended || !ended->copy || ended->copy->Done(); }
 
 	std::vector<std::pair<std::string, std::string>> Files()
 	{
 		auto& state = Get();
 		if (!ended)
 			return {};
-		const auto gates = std::move(ended->gates);
-		auto gpu = std::move(ended->gpu);
+		auto gpu = std::move(*ended);
 		ended.reset();
 		if (gpu.copy && gpu.copy->Done()) {
 			const auto bytes = gpu.copy->Bytes(0);
@@ -415,7 +399,7 @@ namespace DCLF::Features::Water::Shapes
 
 		std::string csv =
 			"geometry,name,placement,lod_level,distance,radius,centre_x,centre_y,centre_z,in_view_cpu,gpu,outcome,detail,refusal,verdict,slot,layer_slot,veto,"
-			"waiting,resident,classified,hidden,hidden_depth,lod_gate,lod_gate_side,walks,hidden_walks,held_walks,parent,reference,chain\n";
+			"waiting,resident,classified,hidden,hidden_depth,lod_gate,lod_gate_side,lod_gate_open_ms,lod_gate_waits_for,walks,hidden_walks,held_walks,parent,reference,chain\n";
 		std::map<std::string, std::array<std::uint32_t, static_cast<std::size_t>(Placement::Count)>> counts;
 		std::string listedDistant, listedOther;
 		std::size_t distantListed = 0, otherListed = 0, distantShapes = 0;
@@ -431,12 +415,13 @@ namespace DCLF::Features::Water::Shapes
 				number(row.bound[2], row.haveBound), row.haveBound && gpu.haveLatch ? (row.inView ? "1" : "0") : "", row.gpu, row.outcome, Util::CsvField(row.detail), s.refusal,
 				s.reason < kIneligibleNames.size() ? kIneligibleNames[s.reason] : "?");
 			const auto slotText = [](std::uint32_t a_slot) { return a_slot == kNoSlot ? std::string() : std::to_string(a_slot); };
-			csv += fmt::format("{},{},{},{},{:d},{:d},{},{},{},{},{},{},{},{},{},{}\n", slotText(s.slot), slotText(s.layerSlot),
+			csv += fmt::format("{},{},{},{},{:d},{:d},{},{},{},{},{},{},{},{},{},{},{},{}\n", slotText(s.slot), slotText(s.layerSlot),
 				s.veto == Api::kVetoHold ? "hold" : s.veto == Api::kVetoObserve ? "observe" :
 																				  "",
 				s.waiting ? kSetWaits[static_cast<std::size_t>(s.waitWhy)].name : "", s.resident, s.classified, Util::CsvField(r.hidden),
 				r.hidden.empty() ? std::string() : std::to_string(s.hiddenDepth), s.gate ? std::to_string(s.gate) : std::string(),
-				s.gate ? (s.gateIncoming ? "incoming" : "outgoing") : "", r.walks, r.hiddenWalks, r.heldWalks, Util::CsvField(r.parent), Util::CsvField(r.reference), Util::CsvField(r.chain));
+				s.gate ? (s.gateIncoming ? "incoming" : "outgoing") : "", s.gateWait.open ? fmt::format("{:.0f}", s.gateWait.openMs) : std::string(),
+				Util::CsvField(s.gateWait.waitsFor), r.walks, r.hiddenWalks, r.heldWalks, Util::CsvField(r.parent), Util::CsvField(r.reference), Util::CsvField(r.chain));
 			if (row.drawn || !row.present)
 				continue;
 			const auto line = fmt::format("- {} '{}'{}{}: {}: {}.\n", kPlacementNames[placement], r.name, row.level ? fmt::format(" (level {})", row.level) : std::string(),
@@ -454,8 +439,8 @@ namespace DCLF::Features::Water::Shapes
 		std::string text =
 			"Every water shape DCLF tracked over the capture's window, and the first reason, in the order the frame meets them, that one was not drawn:\n"
 			"app-culled (a LOD gate holding its block, or the engine), held out of DCLF's set, drawn by the engine (refused or ineligible), without a\n"
-			"slot, waiting, then DCLF's water cull on the GPU (frustum, HZB, not drawable). shapes.csv has a row per shape, lod-gates.csv a row per\n"
-			"LOD gate. 'drawn' means DCLF's water ranges took it: water drawn and still missing on the screen was lost later, in the mask or the\n"
+			"slot, waiting, then DCLF's water cull on the GPU (frustum, HZB, not drawable). shapes.csv has a row per shape.\n"
+			"'drawn' means DCLF's water ranges took it: water drawn and still missing on the screen was lost later, in the mask or the\n"
 			"surface. Water the engine draws is not followed past the hand-over.\n\nFindings:\n";
 		std::string general;
 		if (!walks)
@@ -466,7 +451,7 @@ namespace DCLF::Features::Water::Shapes
 			general += fmt::format("- No GPU verdicts: {}.\n", gpu.note);
 		const auto hidden = counts.find("hidden by a LOD gate");
 		if (hidden != counts.end() && (hidden->second[0] || hidden->second[1]))
-			general += fmt::format("- {} distant water shapes are hidden while a LOD gate holds their block. lod-gates.csv says how long each gate stayed open.\n",
+			general += fmt::format("- {} distant water shapes are hidden while a LOD gate holds their block. shapes.csv says how long each gate has been open and what it waits for.\n",
 				hidden->second[0] + hidden->second[1]);
 		text += general.empty() && listedDistant.empty() && listedOther.empty() ? "- None: every tracked water shape was drawn.\n" : general;
 		if (!listedDistant.empty())
@@ -492,7 +477,6 @@ namespace DCLF::Features::Water::Shapes
 		std::vector<std::pair<std::string, std::string>> out;
 		out.emplace_back("shapes.txt", std::move(text));
 		out.emplace_back("shapes.csv", std::move(csv));
-		out.emplace_back("lod-gates.csv", gates.empty() ? std::string("token,state\n") : gates);
 		return out;
 	}
 }

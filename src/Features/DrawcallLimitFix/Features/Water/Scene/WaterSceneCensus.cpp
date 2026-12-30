@@ -133,6 +133,7 @@ namespace DCLF::Features::Water::WaterScene
 				if (const auto mark = a_context.MarkOf(at); !out.gate && mark && mark.component.index == Lod::Gates::component.index) {
 					out.gate = mark.token;
 					out.gateIncoming = mark.side == Lod::Gates::kGateIncoming;
+					out.gateWait = Lod::Gates::WaitOf(a_context, mark.token);
 				}
 				at = node->parent;  // lifetime-ok: the mirror's record, a key
 			}

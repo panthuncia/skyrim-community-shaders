@@ -1,12 +1,13 @@
 #pragma once
 
 // The diagnostic capture's water shapes: every water shape DCLF tracks, and why one was not drawn.
-// - The census samples each shape at every walk's end: where it hangs, what hides it, and Core's verdict.
+// - The census samples each shape at every walk's end: where it hangs, what hides it, what the LOD gate
+//   holding its block waits for, and Core's verdict.
 // - At the window's end the main view's visibility words are copied to the host. The colour segment writes a water object's word with the
 //   test that dropped it (BuildDrawsCS), and the CPU repeats the frustum test.
-// - Features/Lod/LodGateTrace.h says whether the gate holding a shape's block was still open.
 // The words don't say what the mask or the surface left on the screen. While off, each call costs one relaxed load.
 
+#include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <atomic>
 #include <cstdint>
@@ -29,7 +30,7 @@ namespace DCLF::Features::Water::Shapes
 	/** @brief Any thread; a relaxed load. */
 	inline bool Active() { return Detail::recording.load(std::memory_order_relaxed); }
 
-	/** @brief Drops an earlier recording and the LOD gates' record. Any thread. */
+	/** @brief Drops an earlier recording. Any thread. */
 	void Begin();
 
 	enum class Placement : std::uint8_t
@@ -60,6 +61,7 @@ namespace DCLF::Features::Water::Shapes
 		std::uint32_t hiddenDepth = 0;  // 0 is the shape itself
 		std::uint64_t gate = 0;         // the LOD gate whose mark is on the shape or an ancestor, 0 for none
 		bool gateIncoming = false;      // the mark is the gate's incoming side
+		Lod::Gates::GateWait gateWait;
 	};
 
 	/** @brief Scene lane, at the end of a walk: every tracked water shape. */
@@ -69,7 +71,7 @@ namespace DCLF::Features::Water::Shapes
 	void End();
 	/** @brief Render thread. Whether the words have come, or none will. */
 	bool Read();
-	/** @brief Render thread, after End: the folder's files, (name, text): shapes.txt, shapes.csv and lod-gates.csv. Empty when none ran. */
+	/** @brief Render thread, after End: the folder's files, (name, text): shapes.txt and shapes.csv. Empty when none ran. */
 	std::vector<std::pair<std::string, std::string>> Files();
 
 	/** @brief Render thread. Stops a recording without writing it. */

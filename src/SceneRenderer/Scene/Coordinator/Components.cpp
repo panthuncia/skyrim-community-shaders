@@ -228,6 +228,11 @@ namespace SceneRenderer::Api
 		return tables.IsLayer(a_slot);
 	}
 
+	const std::shared_ptr<void>& CoordinatorComponentContext::StateOf(CoordinatorComponentId a_component) const
+	{
+		return coordinator.ComponentState(a_component.index);
+	}
+
 	void CoordinatorComponentContext::SetCommitLive(bool a_live) const
 	{
 		GrownTo(coordinator.componentCommitLive, component) = a_live ? 1 : 0;

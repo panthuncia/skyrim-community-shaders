@@ -2,7 +2,6 @@
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 
-#include "Features/DrawcallLimitFix/Features/Lod/LodGateTrace.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
@@ -141,7 +140,6 @@ namespace DCLF::Features::Lod::Gates
 					a_state.gateTags.erase(geometry);
 			if (a_forced)
 				++a_state.gateStats.forced;
-			Trace::NoteRetired(a_token, a_forced);
 			lodGates.erase(it);
 			a_context.SetCommitLive(!lodGates.empty());
 		}
@@ -224,7 +222,6 @@ namespace DCLF::Features::Lod::Gates
 					++gate.pending;
 			if (!a_live || gate.pending || gate.unmirrored || gate.incoming.empty())
 				continue;
-			gate.flipNs = Util::SteadyNowNs();
 			// Each slot takes the phases recorded at its last evaluation.
 			for (auto* geometry : gate.incomingGeometries)
 				a_context.SetEntryVeto(geometry, 0);
@@ -239,9 +236,6 @@ namespace DCLF::Features::Lod::Gates
 			++state.gateStats.flipped;
 			a_context.PublishDelta(std::make_shared<const GateFlip>(GateFlip{ token }));
 		}
-		if (Trace::Active())
-			for (const auto& [token, gate] : state.lodGates)
-				Trace::NoteGate(token, gate);
 	}
 
 	void Take(const Api::CoordinatorComponentContext& a_context)

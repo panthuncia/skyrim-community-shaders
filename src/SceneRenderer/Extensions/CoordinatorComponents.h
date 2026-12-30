@@ -41,6 +41,8 @@ namespace SceneRenderer::Api
 		{
 			return *static_cast<T*>(state.get());
 		}
+		// Another component's state.
+		const std::shared_ptr<void>& StateOf(CoordinatorComponentId a_component) const;
 
 		// The fade node of a_slot's property as the mirror holds it, and its capture kind. Reads no engine memory.
 		const void* MirroredFadeNode(std::uint32_t a_slot, std::uint32_t& a_kind) const;
