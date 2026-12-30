@@ -1,0 +1,54 @@
+# Interior Sun's detection of a room's openings (Detect Physical Openings) in Dragonsreach. The test plugin and the window rule are those of
+# interior-sun-windows. The detection runs for each axis of the sun, again with the rims traced and at another hour, and goes off and on.
+# Compose it: native-vulkan+interior-sun-openings, native-d3d12+interior-sun-openings.
+steps = """
+world-ready      console tgm
++1               console tai
++1               console tcai
++1               console set timescale to 0
++1               console set gamehour to 13
++1               weather SkyrimClear
++30              menu Tutorial Menu=hide
++30              console coc WhiterunDragonsreach
+world-ready+300  weather now:SkyrimClear
++100             shot iso-hall
++30              shot iso-hall-mask@shadowmask
+# Towards the wall the sun lights through the windows.
++1               console player.setangle z 325
++1               console player.setangle x -20
++200             shot iso-wall
++30              shot iso-wall-mask@shadowmask
++1               setting InteriorSun.TraceOpeningRims=true
++120             shot iso-rims-mask@shadowmask
++1               setting InteriorSun.TraceOpeningRims=false
+# The afternoon sun comes from the other side, so an axis is searched the other way.
++1               console set gamehour to 16
++200             shot iso-afternoon-mask@shadowmask
+# Off gives the openings' memory back. The mapped windows stay.
++1               setting InteriorSun.DetectOpenings=false
++120             shot iso-off-mask@shadowmask
++1               setting InteriorSun.DetectOpenings=true
++120             shot iso-on-mask@shadowmask
++1               console coc Whiterun
+world-ready+120  shot iso-outside
++10              exit
+"""
+
+[game]
+data_files = ["isw-dragonsreach"]
+
+[saved_settings."Interior Sun"]
+WindowShadows = true
+DetectOpenings = true
+
+[run]
+timeout_s = 360
+
+[expect]
+reach = "world-ready"
+shots = ["iso-hall", "iso-hall-mask", "iso-wall", "iso-wall-mask", "iso-rims-mask", "iso-afternoon-mask", "iso-off-mask", "iso-on-mask", "iso-outside"]
+log = ["[DCLF] interior sun: finding openings along"]
+
+# A detection runs once for each axis, then again only after a change.
+[expect.graph_frames]
+min = { "cs.interior-sun.window-entries" = 200, "cs.interior-sun.openings" = 4 }
