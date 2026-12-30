@@ -41,9 +41,12 @@ namespace SceneRenderer
 							logger::warn("[DCLF] Constant places: {} {} member {} is no engine variable (VS {:08X} PS {:08X}), so it reads zero", a_pixel ? "PS" : "VS",
 								member.block, member.name, a_key.vertexDescriptor, a_key.pixelDescriptor);
 					} else if (member.offset != places[variable] * 4u) {
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} {} declares {} at byte {}, and the scene's rows hold it at {} (VS {:08X} PS {:08X})",
-																	   a_pixel ? "PS" : "VS", member.block, member.name, member.offset, places[variable] * 4u,
-																	   a_key.vertexDescriptor, a_key.pixelDescriptor));
+						const auto shader = kind ? Extensions::MaterialPorts()[kind].name : std::string_view("Lighting");
+						::RenderGraph::Fatal("Drawcall Limit Fix",
+							fmt::format("The {} shader's {} stage holds the constant {} ({}) at byte {}, but its value is written at byte {}. An edited shader must keep "
+										"the place of every material constant: undo the edit or install the shaders of this version again (VS {:08X} PS {:08X})",
+								shader, a_pixel ? "pixel" : "vertex", member.name, member.block, member.offset, places[variable] * 4u, a_key.vertexDescriptor,
+								a_key.pixelDescriptor));
 					}
 				}
 			}
