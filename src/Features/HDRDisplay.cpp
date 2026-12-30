@@ -1,5 +1,4 @@
 #include "HDRDisplay.h"
-#include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 
@@ -14,8 +13,6 @@
 #include "Menu.h"
 #include "PostProcessing.h"
 #include "RenderGraph/Frame/Variables.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/PluginPresents.h"
 #include "ScreenshotFeature.h"
 #include "ShaderCache.h"
 #include "State.h"
@@ -765,87 +762,6 @@ void HDRDisplay::PrepareMovieDraw()
 bool HDRDisplay::UsesDeferredPresentComposite() const
 {
 	return loaded && IsHDREnabledForFrame() && HDRDisplayPasses::Get().IsActive();
-}
-
-namespace
-{
-	struct PresentSuppressionScope
-	{
-		PresentSuppressionScope() { globals::features::hdrDisplay.SetPresentSuppressed(true); }
-		~PresentSuppressionScope() { globals::features::hdrDisplay.SetPresentSuppressed(false); }
-	};
-
-	struct DeferredPresentCleanupScope
-	{
-		HDRDisplay& hdr;
-		~DeferredPresentCleanupScope() { hdr.ClearUIBuffer(); }
-	};
-
-	struct SwapChainPresentBottom
-	{
-		static HRESULT WINAPI thunk(IDXGISwapChain* This, UINT SyncInterval, UINT Flags)
-		{
-			if (globals::features::hdrDisplay.IsPresentSuppressed())
-				return S_OK;
-
-			return PresentNow(This, SyncInterval, Flags);
-		}
-
-		static HRESULT PresentNow(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags)
-		{
-			if (RenderGraph::Engine::Native::PluginPresents::PassesHooks()) {
-				// Other plugins' hooks run on the game thread, so this present goes past them.
-				RenderGraph::Engine::Native::PluginPresents::NotePresent();
-				return RenderGraph::Engine::Native::Present(syncInterval, flags);
-			}
-			// The plugin's hook may also draw from its PostDisplay hooks, on the main thread.
-			const auto serial = RenderGraph::Engine::Tripwire::ForeignDraws::SerializeForeignHook(reinterpret_cast<const void*>(func.address()));
-			return func(swapChain, syncInterval, flags);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-}
-
-void HDRDisplay::InstallSwapChainPresentHooks(IDXGISwapChain* swapChain, std::uintptr_t originalPresent)
-{
-	stl::detour_vfunc<8, SwapChainPresentBottom>(swapChain, originalPresent);
-}
-
-HRESULT WINAPI HDRDisplay::PresentBelowHooks(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags)
-{
-	return SwapChainPresentBottom::func(swapChain, syncInterval, flags);
-}
-
-HRESULT HDRDisplay::HandleSwapChainPresent(
-	IDXGISwapChain* swapChain,
-	UINT syncInterval,
-	UINT flags,
-	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& presentChain,
-	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT, const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>&)>& frameEnd)
-{
-	// Minimized or being resized. An unfocused window still composes: with HDR on, only the composite writes the back buffer.
-	const bool suspended = Upscaling::IsUpscalerSuspended();
-	if (suspended)
-		ClearUIBuffer();
-	{
-		ZoneScopedN("CS.Present.Overlay");
-		globals::menu->DrawOverlay();
-	}
-	if (suspended || !UsesDeferredPresentComposite())
-		return presentChain(swapChain, syncInterval, flags);
-
-	ZoneScopedN("CS.Present.HdrChain");
-	DeferredPresentCleanupScope cleanup{ *this };
-	{
-		PresentSuppressionScope suppress;
-		const HRESULT suppressedResult = presentChain(swapChain, syncInterval, flags);
-		if (suppressedResult != S_OK) {
-			logger::warn("Suppressed presentChain returned {:08X} (expected S_OK)", static_cast<unsigned>(suppressedResult));
-			return suppressedResult;
-		}
-	}
-	ApplyHDR();
-	return frameEnd(swapChain, syncInterval, flags, &SwapChainPresentBottom::PresentNow);
 }
 
 void HDRDisplay::ClearUIBuffer()

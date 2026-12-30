@@ -387,67 +387,27 @@ struct IDXGISwapChain_Present
 
 		FrameAnchors::Run(FrameAnchors::Anchor::Present);
 
-		// Once a frame, after the UI stage's commit: in the present below, or after the chain when it did not present.
-		auto& presenter = FrameGen::NativePresenter::Get();
-		bool frameEndQueued = false;
-		const auto queueFrameEnd = [&] {
-			if (std::exchange(frameEndQueued, true))
-				return;
-			RenderGraphRuntime::Get().ServiceFrameEnd();
-		};
-
-		using PresentFn = std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>;
-		// The frame's end, then a_present. HDR Display's deferred composite runs it at its own present, after HDR output.
-		const auto frameEnd = [&](IDXGISwapChain* sc, UINT si, UINT f, const PresentFn& a_present) -> HRESULT {
-			ZoneScopedN("CS.Present.NativeWait");
-			// Before the UI stage commits, so a screenshot is a pass of the stage, after the overlay.
-			globals::features::screenshotFeature.ProcessCaptureRequest();
-			(void)FrameAnchors::TapPoint(RenderGraph::Frame::SegmentId::Ui);
-			FrameAnchors::BeforeGpuWork("the present");
-			queueFrameEnd();
-			// The frame's epochs must reach the queue before the present. The render owner's present is itself queued on the submission
-			// thread, after them. A loading screen's thread that presents without owning rendering drains: it copies what they draw.
-			const bool holdsPresent = DrawcallLimitFix::PresentsHeld() && !globals::features::upscaling.IsFrameGenerationActive();
-			const bool queuedPresent = !holdsPresent && RenderGraphRuntime::Get().QueuesPresent();
-			if (!queuedPresent)
-				RenderGraphRuntime::Get().DrainSubmissions("the present", true);
-			// A load without a loading menu: the previous frame stays on screen until Drawcall Limit Fix draws the new objects.
-			// Not with frame generation, which presents itself.
-			if (holdsPresent) {
-				presenter.HoldPresent();
-				// Other plugins go on drawing into their own textures.
-				RenderGraph::Engine::Tripwire::ForeignDraws::RunHeldPresent();
-				// Driver memory waits for a present to be freed, and frames go on without one.
-				RenderGraph::Engine::Native::FreeSlice::AfterPresent(!RenderGraph::Engine::Native::RenderThread::InRoutedRender());
-				return S_OK;
-			}
-			// Other plugins' overlays, composed into a texture that CS's ImGui frame draws from the next frame on.
-			RenderGraph::Engine::Tripwire::ForeignDraws::ComposeNative();
-			const auto presented = a_present(sc, si, f);
-			// Queued driver frees. A present the render thread did not make (a menu's, a loading screen's) frees some here.
-			RenderGraph::Engine::Native::FreeSlice::AfterPresent(!RenderGraph::Engine::Native::RenderThread::InRoutedRender());
-			return presented;
-		};
-
 		HRESULT retval;
 		{
 			ZoneScopedN("CS.Present.Chain");
 			globals::features::upscaling.NotePresentInputs();
-			retval = globals::features::hdrDisplay.HandleSwapChainPresent(
-				This,
-				SyncInterval,
-				Flags,
-				[&](IDXGISwapChain* sc, UINT si, UINT f) {
-					// HDR Display's deferred composite ends the frame at its own present.
-					if (globals::features::hdrDisplay.IsPresentSuppressed())
-						return func(sc, si, f);
-					return frameEnd(sc, si, f, [](IDXGISwapChain* a_sc, UINT a_si, UINT a_f) { return func(a_sc, a_si, a_f); });
-				},
-				frameEnd);
+			auto& hdr = globals::features::hdrDisplay;
+			// Minimized or being resized. An unfocused window still composes: with HDR on, only the composite writes the back buffer.
+			const bool suspended = Upscaling::IsUpscalerSuspended();
+			if (suspended)
+				hdr.ClearUIBuffer();
+			{
+				ZoneScopedN("CS.Present.Overlay");
+				globals::menu->DrawOverlay();
+			}
+			const bool composes = !suspended && hdr.UsesDeferredPresentComposite();
+			if (composes)
+				hdr.ApplyHDR();
+			retval = EndFrameAndPresent(This, SyncInterval, Flags);
+			if (composes)
+				hdr.ClearUIBuffer();
 		}
 
-		// A chain that returned without presenting (occluded, a failed frame generation present).
-		queueFrameEnd();
 		if (!Streamline::PresentMarkersOnSubmit())
 			streamline->SetPCLMarker(Streamline::PclMarker::PresentEnd);
 
@@ -486,6 +446,57 @@ struct IDXGISwapChain_Present
 		GpuCounters::OnPresentEnd();
 
 		return retval;
+	}
+
+	/** @brief Commits the UI stage, the frame's last, and presents, or holds the present. */
+	static HRESULT EndFrameAndPresent(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags)
+	{
+		ZoneScopedN("CS.Present.NativeWait");
+		// Before the UI stage commits, so a screenshot is a pass of the stage, after the overlay.
+		globals::features::screenshotFeature.ProcessCaptureRequest();
+		(void)FrameAnchors::TapPoint(RenderGraph::Frame::SegmentId::Ui);
+		FrameAnchors::BeforeGpuWork("the present");
+		RenderGraphRuntime::Get().ServiceFrameEnd();
+		// The frame's epochs must reach the queue before the present. The render owner's present is itself queued on the submission
+		// thread, after them. A loading screen's thread that presents without owning rendering drains: it copies what they draw.
+		const bool holdsPresent = DrawcallLimitFix::PresentsHeld() && !globals::features::upscaling.IsFrameGenerationActive();
+		const bool queuedPresent = !holdsPresent && RenderGraphRuntime::Get().QueuesPresent();
+		if (!queuedPresent)
+			RenderGraphRuntime::Get().DrainSubmissions("the present", true);
+		HRESULT presented = S_OK;
+		if (holdsPresent) {
+			// A load without a loading menu: the previous frame stays on screen until Drawcall Limit Fix draws the new objects.
+			// Not with frame generation, which presents itself.
+			FrameGen::NativePresenter::Get().HoldPresent();
+			// Other plugins go on drawing into their own textures.
+			RenderGraph::Engine::Tripwire::ForeignDraws::RunHeldPresent();
+		} else {
+			// Other plugins' overlays, composed into a texture that CS's ImGui frame draws from the next frame on.
+			RenderGraph::Engine::Tripwire::ForeignDraws::ComposeNative();
+			presented = PresentNow(a_swapChain, a_syncInterval, a_flags);
+		}
+		// Driver memory waits for a present to be freed, also for one that is held. A present the render thread did not make (a menu's, a
+		// loading screen's) frees some here.
+		RenderGraph::Engine::Native::FreeSlice::AfterPresent(!RenderGraph::Engine::Native::RenderThread::InRoutedRender());
+		return presented;
+	}
+
+	static HRESULT PresentNow(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags)
+	{
+		if (RenderGraph::Engine::Native::PluginPresents::PassesHooks()) {
+			// Other plugins' hooks run on the game thread, so this present goes past them.
+			RenderGraph::Engine::Native::PluginPresents::NotePresent();
+			return RenderGraph::Engine::Native::Present(a_syncInterval, a_flags);
+		}
+		// The plugin's hook may also draw from its PostDisplay hooks, on the main thread.
+		const auto serial = RenderGraph::Engine::Tripwire::ForeignDraws::SerializeForeignHook(reinterpret_cast<const void*>(func.address()));
+		return func(a_swapChain, a_syncInterval, a_flags);
+	}
+
+	/** @brief Calls the hooks other plugins set before CS's, then the swap chain's own Present. */
+	static HRESULT WINAPI PresentBelow(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags)
+	{
+		return func(a_swapChain, a_syncInterval, a_flags);
 	}
 	static inline REL::Relocation<decltype(thunk)> func;
 };
@@ -810,12 +821,9 @@ namespace Hooks
 			}
 
 			logger::info("Detouring virtual function tables");
-			// InstallSwapChainPresentHooks installs SwapChainPresentBottom (suppression) first.
-			// IDXGISwapChain_Present is installed last so it sits above SwapChainPresentBottom and fires first of the two.
 			RenderGraph::Engine::Native::PluginPresents::BeforeHook(originalPresent);
-			HDRDisplay::InstallSwapChainPresentHooks(globals::d3d::swapChain, originalPresent);
 			stl::detour_vfunc<8, IDXGISwapChain_Present>(globals::d3d::swapChain, originalPresent);
-			RenderGraph::Engine::Native::PluginPresents::Install(globals::d3d::swapChain, originalPresent, &IDXGISwapChain_Present::thunk, &HDRDisplay::PresentBelowHooks);
+			RenderGraph::Engine::Native::PluginPresents::Install(globals::d3d::swapChain, originalPresent, &IDXGISwapChain_Present::thunk, &IDXGISwapChain_Present::PresentBelow);
 
 			auto shaderCache = globals::shaderCache;
 			if (shaderCache->IsDump()) {
