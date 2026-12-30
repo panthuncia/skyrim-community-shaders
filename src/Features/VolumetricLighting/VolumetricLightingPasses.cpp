@@ -174,7 +174,7 @@ namespace
 		return { x, y, x - 1, y - 1 };
 	}
 
-	// TG_DIM and WINDOW of ISVolumetricLightingBlurHCS/VCS.
+	// TG_DIM and WINDOW of ISVolumetricLightingBlurCS.
 	constexpr std::uint32_t kBlurGroup = 256;
 	constexpr std::uint32_t kBlurWindow = static_cast<std::uint32_t>(VolumetricLighting::BlurWindow);
 
@@ -778,8 +778,9 @@ try {
 	fixed->noise = compute("ISPerlinNoiseCS.hlsl", 3);
 	fixed->generate = compute("ISVolumetricLightingAccumulateCS.hlsl", SharedConstants::kWords + 13 + (fixed->windows ? WindowEntries::kCascades : 0));
 	computeDefines.emplace_back(L"WINDOW", std::to_wstring(VolumetricLighting::BlurWindow));
-	fixed->blurH = compute("ISVolumetricLightingBlurHCS.hlsl", SharedConstants::kWords + 5);
-	fixed->blurV = compute("ISVolumetricLightingBlurVCS.hlsl", SharedConstants::kWords + 5);
+	fixed->blurV = compute("ISVolumetricLightingBlurCS.hlsl", SharedConstants::kWords + 5);
+	computeDefines.emplace_back(L"HORIZONTAL", L"");
+	fixed->blurH = compute("ISVolumetricLightingBlurCS.hlsl", SharedConstants::kWords + 5);
 	RasterProgram::Desc apply{};
 	apply.pixelSource = "ISApplyVolumetricLighting.hlsl";
 	// An FXC-era source.
