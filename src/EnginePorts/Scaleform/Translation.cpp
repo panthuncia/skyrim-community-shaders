@@ -893,98 +893,60 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		// The filter pixel shader table's slot to FilterPS.hlsl's FILTER.
 		constexpr std::array<std::uint8_t, 27> kFilterOfSlot{ 0, 1, 2, 4, 5, 3, 2, 6, 5, 7, 8, 11, 12, 10, 9, 14, 13, 15, 15, 17, 17, 19, 21, 20, 22, 23, 24 };
 
-		/** @brief Where a slot's constants go in its PSConstants, from the renderer's offset table at SE 512616. -1 for none. */
-		struct FilterLayout
+		/** @brief One pass's constants as DrawBlurRect writes them. The sizes are those of what the draws sample. */
+		BlurConstants MakeBlurConstants(const BlurParams& a_params, std::uint32_t a_slot, bool a_last, float a_width, float a_height, float a_originalWidth,
+			float a_originalHeight)
 		{
-			std::int32_t offset, scolor, scolor2, srctexscale, texscale;
-		};
-
-		FilterLayout LayoutOfSlot(std::uint32_t a_slot)
-		{
-			if (a_slot <= 16)
-				return { 12, 16, 20, 24, 26 };
-			if (a_slot <= 20)
-				return { 12, 16, -1, -1, 20 };  // srctexscale is -1, see BlurConstants
-			return { -1, -1, -1, -1, 12 };
-		}
-
-		/** @brief One pass's PSConstants as DrawBlurRect writes them. The sizes are those of what the draws sample. */
-		void BlurConstants(const BlurParams& a_params, std::uint32_t a_slot, bool a_last, float a_width, float a_height, float a_originalWidth,
-			float a_originalHeight, float (&a_out)[32])
-		{
-			std::memset(a_out, 0, sizeof(a_out));
-			const FilterLayout layout = LayoutOfSlot(a_slot);
 			const float* cx = a_params.cxform;
-			if (a_last) {
-				const float alpha = cx[6];
-				const float mul[4] = { cx[0] * alpha, cx[2] * alpha, cx[4] * alpha, alpha };
-				const float add[4] = { cx[1] * alpha, cx[3] * alpha, cx[5] * alpha, cx[7] };
-				for (int i = 0; i < 4; ++i) {
-					a_out[4 + i] = mul[i];
-					a_out[i] = add[i] * kByteToUnit;
-				}
-			} else {
-				for (int i = 0; i < 4; ++i)
-					a_out[4 + i] = 1.0f;
-			}
+			const float alpha = cx[6];
 			const float sx = static_cast<float>(static_cast<std::uint32_t>((std::max)(a_params.blurX - 1.0f, 0.0f))) * 0.5f;
 			const float sy = static_cast<float>(static_cast<std::uint32_t>((std::max)(a_params.blurY - 1.0f, 0.0f))) * 0.5f;
-			const float weight = 1.0f / ((2.0f * sy + 1.0f) * (2.0f * sx + 1.0f));
-			if (a_slot == 21 || a_slot == 23) {
-				a_out[8] = a_params.blurX > 1.0f ? sx : sy;
-				a_out[11] = weight;
-				a_out[layout.texscale] = a_params.blurX > 1.0f ? 1.0f / a_width : 0.0f;
-				a_out[layout.texscale + 1] = a_params.blurY > 1.0f ? 1.0f / a_height : 0.0f;
-			} else {
-				a_out[8] = sx;
-				a_out[9] = sy;
-				a_out[11] = weight;
-				a_out[layout.texscale] = 1.0f / a_width;
-				a_out[layout.texscale + 1] = 1.0f / a_height;
-			}
-			if (layout.offset >= 0) {
-				a_out[layout.offset] = -a_params.offsetX;
-				a_out[layout.offset + 1] = -a_params.offsetY;
-				// For slots 17-20 the renderer writes srctexscale at index -1: the width ratio before the buffer and the height ratio over
-				// cxadd.r, which the shadow-only shaders read.
-				const float ratioU = a_width / a_originalWidth, ratioV = a_height / a_originalHeight;
-				if (layout.srctexscale >= 0) {
-					a_out[layout.srctexscale] = ratioU;
-					a_out[layout.srctexscale + 1] = ratioV;
-				} else {
-					a_out[0] = ratioV;
-				}
-			}
-			const auto colour = [&](const std::uint8_t (&a_bgra)[4], std::int32_t a_at) {
-				if (a_at < 0)
-					return;
-				a_out[a_at] = static_cast<float>(a_bgra[2]) * kByteToUnit;
-				a_out[a_at + 1] = static_cast<float>(a_bgra[1]) * kByteToUnit;
-				a_out[a_at + 2] = static_cast<float>(a_bgra[0]) * kByteToUnit;
-				a_out[a_at + 3] = static_cast<float>(a_bgra[3]) * kByteToUnit;
+			BlurConstants out{
+				.cxmul = { 1.0f, 1.0f, 1.0f, 1.0f },
+				.halfSize = { sx, sy },
+				.weight = 1.0f / ((2.0f * sy + 1.0f) * (2.0f * sx + 1.0f)),
+				.offset = { -a_params.offsetX, -a_params.offsetY },
+				.texelSize = { 1.0f / a_width, 1.0f / a_height },
+				.sourceScale = { a_width / a_originalWidth, a_height / a_originalHeight },
 			};
-			colour(a_params.color, layout.scolor);
-			colour(a_params.color2, layout.scolor2);
+			if (a_last) {
+				for (int i = 0; i < 3; ++i) {
+					out.cxmul[i] = cx[i * 2] * alpha;
+					out.cxadd[i] = cx[i * 2 + 1] * alpha * kByteToUnit;
+				}
+				out.cxmul[3] = alpha;
+				out.cxadd[3] = cx[7] * kByteToUnit;
+			}
+			// The one-axis shaders walk halfSize.x along texelSize, which is zero across the axis.
+			if (a_slot == 21 || a_slot == 23) {
+				if (!(a_params.blurX > 1.0f)) {
+					out.halfSize[0] = sy;
+					out.texelSize[0] = 0.0f;
+				}
+				if (!(a_params.blurY > 1.0f))
+					out.texelSize[1] = 0.0f;
+			}
+			// The game's renderer writes the height ratio over the red add for the shadow-only shaders, which shows on screen.
+			if (a_slot >= 17 && a_slot <= 20)
+				out.cxadd[0] = out.sourceScale[1];
+			const auto colour = [](const std::uint8_t (&a_bgra)[4], float (&a_out)[4]) {
+				a_out[0] = static_cast<float>(a_bgra[2]) * kByteToUnit;
+				a_out[1] = static_cast<float>(a_bgra[1]) * kByteToUnit;
+				a_out[2] = static_cast<float>(a_bgra[0]) * kByteToUnit;
+				a_out[3] = static_cast<float>(a_bgra[3]) * kByteToUnit;
+			};
+			colour(a_params.color, out.color);
+			colour(a_params.color2, out.color2);
+			return out;
 		}
 
-		/** @brief FilterRecord with a blur's constants. */
-		struct BlurRecord
-		{
-			float vertices[6][6];
-			float mvp[4][4];
-			float constants[32];
-		};
-
-		static_assert(offsetof(BlurRecord, mvp) == kFilterMatrixOffset && offsetof(BlurRecord, constants) == kFilterConstantsOffset);
-
 		void EmitBlurPass(RendererState& a_state, const float* a_matrix, const float* a_dest, const float* a_rect, float a_width, float a_height, std::uint32_t a_slot,
-			const float (&a_constants)[32], std::int32_t a_srctex, std::int32_t a_tex, std::uint8_t a_blend)
+			const BlurConstants& a_constants, std::int32_t a_srctex, std::int32_t a_tex, std::uint8_t a_blend)
 		{
-			BlurRecord record{};
+			BlurRecord record{ .constants = a_constants };
 			const float u0 = a_rect[0] / a_width, v0 = a_rect[1] / a_height, u1 = a_rect[2] / a_width, v1 = a_rect[3] / a_height;
 			FilterQuad(record.vertices, a_dest, u0, v0, u1, v1);
 			DrawMatrix(a_state, a_matrix, record.mvp);
-			std::memcpy(record.constants, a_constants, sizeof(record.constants));
 
 			// Slots up to 16 read the source texture first, the others only the filtered one.
 			const bool readsSource = a_slot <= 16;
@@ -1052,8 +1014,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 					NoteLost("a filter pass that no scratch image could take (the filter blurs less)");
 					break;
 				}
-				float constants[32];
-				BlurConstants(set, slot, false, sourceWidth, sourceHeight, originalWidth, originalHeight, constants);
+				const auto constants = MakeBlurConstants(set, slot, false, sourceWidth, sourceHeight, originalWidth, originalHeight);
 				Flush();
 				const auto interrupted = CurrentTarget();
 				DrawIntoScratch(scratch, width, height, { 1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f });
@@ -1079,8 +1040,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			original = TextureIndex(a_state, a_source);
 			if (held < 0)
 				source = original;
-			float constants[32];
-			BlurConstants(sets[2], lastSlot, true, sourceWidth, sourceHeight, originalWidth, originalHeight, constants);
+			const auto constants = MakeBlurConstants(sets[2], lastSlot, true, sourceWidth, sourceHeight, originalWidth, originalHeight);
 			const std::uint8_t blend = capture.inMask ? 7 : static_cast<std::uint8_t>(8 + kBlendStates[capture.blendMode > 14 ? 0 : capture.blendMode]);
 			EmitBlurPass(a_state, a_state.matrix, a_destRect, a_sourceRect, sourceWidth, sourceHeight, lastSlot, constants, original,
 				source, blend);
