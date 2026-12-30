@@ -2188,11 +2188,7 @@ void PhysicalSky::Prepass()
 				RenderCloudCrossSection();
 			if (settings.cloudNoise.useVoxelNoise)
 				voxelCloudManager.Noise();
-			CloudMaps::Get().EndFrame();
 			RenderVolumetricClouds();
-		} else if (VolumetricCloudsEnabled()) {
-			// The cloud noise generates before the renderer is ready.
-			CloudMaps::Get().EndFrame();
 		}
 
 		// Atmosphere and Fog's composite reads the sky tail, and its medium replaces the aerial perspective.
@@ -2211,8 +2207,8 @@ void PhysicalSky::Prepass()
 			volHistoryFrameDim = float2{};
 			cloudAmbientValid = false;
 		}
-	} else if (IsActive() && VolumetricCloudsEnabled()) {
-		// The sky waits for the cloud noise (CloudInputsReady), so its steps must run while the sky is off.
-		CloudMaps::Get().EndFrame();
 	}
+	// Also while the sky is off or its clouds are not ready: they wait for the cloud noise (CloudInputsReady), whose steps this runs.
+	if (IsActive() && VolumetricCloudsEnabled())
+		CloudMaps::Get().EndFrame();
 }
