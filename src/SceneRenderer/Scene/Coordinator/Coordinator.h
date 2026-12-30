@@ -47,7 +47,6 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
-#include "SceneRenderer/Scene/Model/FrameTables.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Scene/Model/Eligibility.h"
@@ -274,12 +273,6 @@ namespace SceneRenderer
 		AccumulateInputStats TakeAccumulateInputStats();
 
 		using ScenePublication = SceneRenderer::ScenePublication;
-		struct ConstantsPostStats
-		{
-			std::uint64_t pipelinesApplied = 0, stale = 0;
-			std::uint64_t techniquesEvaluated = 0, techniquesWritten = 0, techniqueInputsMoved = 0;
-		};
-		ConstantsPostStats TakeConstantsPostStats() { return std::exchange(constantsPostStats, ConstantsPostStats{}); }
 		struct TablesPublication
 		{
 			std::uint64_t published = 0, reused = 0, made = 0;
@@ -395,7 +388,6 @@ namespace SceneRenderer
 		struct BatchIndex;
 		struct ShardScope;
 
-		ConstantsPostStats constantsPostStats;
 		TablesPublication tablesPublication;
 		ResidentStats residentStats;
 		SetStats setStats;
@@ -675,9 +667,9 @@ namespace SceneRenderer
 		void RefreshAncestorValues();
 		/** @brief For an actor that changes rooms: no join writes its resident slots again. */
 		void RefreshAncestorValue(Tracked& a_entry);
-		void MakeNewPipelineConstants();
+		/** @brief Makes the block of each used pipeline without one, and every block again when an input they read moved. */
+		void RefreshPipelineConstants();
 		void TakeFrameInputs();
-		void ApplyConstantsPosts();
 		void RefreshTechniqueRows();
 		void EvaluateTechniqueRow(std::uint32_t a_row);
 		std::uint32_t TechniqueRowFor(std::uint32_t a_passDescriptor);

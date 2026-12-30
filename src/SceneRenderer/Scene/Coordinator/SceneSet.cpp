@@ -1039,10 +1039,6 @@ namespace SceneRenderer::Scene
 			return;
 		}
 		{
-			DCLF_ZONE("CS.DCLF.Scene.ApplyConstantsPosts");
-			ApplyConstantsPosts();
-		}
-		{
 			DCLF_ZONE("CS.DCLF.Scene.RefreshTechniqueRows");
 			RefreshTechniqueRows();
 		}
@@ -1058,8 +1054,8 @@ namespace SceneRenderer::Scene
 				BindObjects();
 			}
 			{
-				DCLF_ZONE("CS.DCLF.Scene.MakeNewPipelineConstants");
-				MakeNewPipelineConstants();
+				DCLF_ZONE("CS.DCLF.Scene.RefreshPipelineConstants");
+				RefreshPipelineConstants();
 			}
 			UpdateMaterialBindings();
 			UpdateSharedBindings();

@@ -1,5 +1,4 @@
-// FrameView's Prepass constants: the pipelines' PerGeometry blocks from the frame's sample, the frame lighting and fog,
-// and the character light's view, on the render thread; and the projected textures, on the game half.
+// FrameView's Prepass constants, the frame lighting and fog, on the render thread; and the projected textures, on the game half.
 
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
@@ -19,68 +18,17 @@ namespace SceneRenderer::Scene
 
 	void FrameView::RefreshFrameConstants()
 	{
-		const Tables& view = View();
 		DCLF_ZONE_NAMED(frameConstantsZone, "CS.DCLF.FrameConstants", true);
 		if (!EngineShaders::Lighting())
 			return;
-		// The frame start's game half took it. A sample without a sun makes nothing and is not kept.
-		const GeometryPort::PipelineFrame& portFrame = *FrameGlobals::Current().pipeline;
-		++geometryStats.samples;
-		const bool pipelineInputsMoved = portFrame.sun && (!geometryPortFrame || !portFrame.SamePipelineInputs(*geometryPortFrame));
-		if (portFrame.sun)
-			geometryPortFrame = portFrame;
-		// Versioned only when it differs.
-		FrameLighting frameLighting = frameCapture.lighting;
-		if (portFrame.sun)
-			GeometryPort::WriteFrameLighting(portFrame, frameLighting);
+		// The frame start's game half took it. A sample without a sun changes no lighting.
+		if (const GeometryPort::PipelineFrame& portFrame = *FrameGlobals::Current().pipeline; portFrame.sun)
+			GeometryPort::WriteFrameLighting(portFrame, frameCapture.lighting);
 		// The technique rows keep the fog they were made with, so the time of day versions none of them. No engine read.
-		FrameFog frameFog = frameCapture.fog;
 		std::uint32_t fogWritten = 0;
-		{
-			TechniqueConstants fog;
-			EvaluateTechnique(0, fog);
-			MergeFrameFog(fog, frameFog, fogWritten);
-		}
-		frameTables.SyncPipelines(view.pipelines, view.pipelineBindingVersion, GetTablesGeneration(), view.pipelinesStamp);
-		TracyCZoneN(pipelinesZone, "CS.DCLF.FrameConstants.Pipelines", true);
-		[[maybe_unused]] std::int64_t pipelinesMade = 0;  // read by Tracy alone
-		// A block is made when its slot is new or the pipeline inputs moved, and posted when a value the draws read differs. The sun, the
-		// ambient light and the eye move every frame, but the draws take those from FrameCapture. Without a sun the held blocks are kept.
-		for (std::size_t word = 0; portFrame.sun && word < view.usedPipelineBits.size(); ++word) {
-			for (std::uint64_t remaining = view.usedPipelineBits[word]; remaining; remaining &= remaining - 1) {
-				const std::uint32_t i = static_cast<std::uint32_t>(word * 64 + std::countr_zero(remaining));
-				if (i >= view.pipelines.size() || (frameTables.geometryConstantsValid[i] && !pipelineInputsMoved))
-					continue;
-				++pipelinesMade;
-				GeometryConstants constants;
-				if (!GeometryPort::PipelineGeometryConstants(view.pipelines[i].passDescriptor, portFrame, constants, RasterForward(view.pipelines[i].rasterFlags)))
-					continue;
-				++geometryStats.full;
-				auto& held = frameTables.geometryConstants[i];
-				const bool changed = !frameTables.geometryConstantsValid[i] || !SameBindlessGeometry(constants, held);
-				held = constants;
-				frameTables.geometryConstantsValid[i] = 1;
-				if (changed) {
-					++geometryStats.changed;
-					PostPipelineConstants(i);
-				}
-			}
-		}
-		TracyCZoneEnd(pipelinesZone);
-		TracyPlot("CS.DCLF.FrameConstants.Pipelines", pipelinesMade);
-		// A slot not visited this frame holds an older block. It is made again at the first Prepass that visits it.
-		if (pipelineInputsMoved)
-			for (std::size_t p = 0; p < frameTables.geometryConstantsValid.size(); ++p)
-				if (p / 64 >= view.usedPipelineBits.size() || !((view.usedPipelineBits[p / 64] >> (p % 64)) & 1))
-					frameTables.geometryConstantsValid[p] = 0;
-		if (fogWritten)
-			frameCapture.fog = frameFog;
-		if (std::memcmp(frameLighting.data(), frameCapture.lighting.data(), sizeof(frameLighting)) != 0) {
-			frameCapture.lighting = frameLighting;
-			++geometryStats.lightingVersions;
-		}
-		++geometryStats.frames;
-
+		TechniqueConstants fog;
+		EvaluateTechnique(0, fog);
+		MergeFrameFog(fog, frameCapture.fog, fogWritten);
 		++shadingFrames;
 	}
 
@@ -117,17 +65,5 @@ namespace SceneRenderer::Scene
 		for (std::size_t i = 0; i < seen.views.size(); ++i)
 			capture->views[i].copy_from(seen.views[i]);
 		channels.projectedPosted.Publish(std::move(capture));
-	}
-
-	void FrameView::PostPipelineConstants(std::uint32_t a_slot)
-	{
-		auto post = std::make_unique<PipelineConstantsPost>();
-		post->slot = a_slot;
-		post->key = frameTables.pipelineKeys[a_slot];
-		post->binding = frameTables.pipelineBindings[a_slot];
-		post->generation = frameTables.tablesGeneration;
-		post->constants = frameTables.geometryConstants[a_slot];
-		channels.pipelineConstantsPosted.Push(std::move(post));
-		++pipelinesPosted;
 	}
 }

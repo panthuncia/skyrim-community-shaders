@@ -149,35 +149,31 @@ namespace SceneRenderer::Scene
 		}
 	}
 
-	void Coordinator::MakeNewPipelineConstants()
+	void Coordinator::RefreshPipelineConstants()
 	{
-		// It draws until the frame's own block supersedes it. Without a sample yet the slot waits.
-		if (!scenePipelineFrame) {
-			for (std::size_t word = 0; word < tables.usedPipelineBits.size(); ++word)
-				for (std::uint64_t remaining = tables.usedPipelineBits[word]; remaining; remaining &= remaining - 1)
-					if (const std::size_t p = word * 64 + static_cast<std::size_t>(std::countr_zero(remaining)); p < tables.pipelines.size() && !tables.PipelineConstantsCurrent(p))
-						channels.accumulateInputs.pipelineBlocksWaited.fetch_add(1, std::memory_order_relaxed);
-			return;
-		}
+		const bool moved = pipelineConstantsFrame && !scenePipelineFrame->SamePipelineInputs(*pipelineConstantsFrame);
+		pipelineConstantsFrame = scenePipelineFrame;
 		bool wrote = false;
-		for (std::size_t word = 0; word < tables.usedPipelineBits.size(); ++word)
-			for (std::uint64_t remaining = tables.usedPipelineBits[word]; remaining; remaining &= remaining - 1) {
-				const std::size_t p = word * 64 + static_cast<std::size_t>(std::countr_zero(remaining));
-				if (p >= tables.pipelines.size() || p >= tables.pipelineConstants.size() || p >= tables.pipelineBindingVersion.size() || tables.PipelineConstantsCurrent(p))
-					continue;
-				GeometryConstants constants{};
-				if (!GeometryPort::PipelineGeometryConstants(tables.pipelines[p].passDescriptor, *scenePipelineFrame, constants,
-						RasterForward(tables.pipelines[p].rasterFlags)))
-					continue;
-				auto& row = tables.pipelineConstants[p];
-				row.constants = constants;
-				row.key = tables.pipelines[p];
-				row.binding = tables.pipelineBindingVersion[p];
-				row.version = tables.NextVersion();
-				row.valid = true;
-				wrote = true;
-				channels.accumulateInputs.pipelineBlocksMade.fetch_add(1, std::memory_order_relaxed);
+		for (std::uint32_t p = 0; p < tables.pipelines.size(); ++p) {
+			const bool current = tables.PipelineConstantsCurrent(p);
+			if (current ? !moved : !tables.PipelineUsed(p))
+				continue;
+			// Without a sample yet the slot waits.
+			if (!scenePipelineFrame) {
+				channels.accumulateInputs.pipelineBlocksWaited.fetch_add(1, std::memory_order_relaxed);
+				continue;
 			}
+			const auto& key = tables.pipelines[p];
+			GeometryConstants constants{};
+			if (!GeometryPort::PipelineGeometryConstants(key.passDescriptor, *scenePipelineFrame, constants, RasterForward(key.rasterFlags)))
+				continue;
+			auto& row = tables.pipelineConstants[p];
+			if (current && SameBindlessGeometry(constants, row.constants))
+				continue;
+			row = { .constants = constants, .key = key, .binding = tables.pipelineBindingVersion[p], .version = tables.NextVersion(), .valid = true };
+			wrote = true;
+			channels.accumulateInputs.pipelineBlocksMade.fetch_add(1, std::memory_order_relaxed);
+		}
 		if (wrote)
 			tables.NoteConstantsWrite();
 	}

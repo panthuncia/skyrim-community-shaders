@@ -430,12 +430,6 @@ namespace DCLF::Diagnostics
 				properties.Text("properties"), sources.Text("source nodes"), fadeNodes.Text("fade nodes"), takenPins.Text("pins"), takenNodes.Text("category nodes"),
 				renderRoots.Text("portal roots"));
 		}
-		const auto posted = Scene::FrameView::Get().pipelinesPosted.exchange(0, std::memory_order_relaxed);
-		if (const auto posts = s.TakeConstantsPostStats(); posted || posts.techniquesEvaluated || posts.stale)
-			logger::info(
-				"[DCLF] frame evaluations published: {} pipeline blocks posted, {} applied, {} dropped; technique rows (the coordinator's): "
-				"{} evaluated, {} written, the inputs moved {} times; material records: the scene work's, none posted",
-				posted, posts.pipelinesApplied, posts.stale, posts.techniquesEvaluated, posts.techniquesWritten, posts.techniqueInputsMoved);
 		if (const auto publication = s.TakeTablesPublication(); publication.published) {
 			logger::info("[DCLF] tables published: {} snapshots ({} written again, {} made, pool {}, {} free ones let go of), {:.3f} ms each on the coordinator (max {:.3f}), one per pass that changed something; lookups with them: {} copied ({} chunks written again since, {:.3f} ms a copy, max {:.3f}), {} the last copy shared again (unchanged)",
 				publication.published, publication.reused, publication.made, publication.pool, publication.trimmed, publication.ms / publication.published, publication.maxMs,

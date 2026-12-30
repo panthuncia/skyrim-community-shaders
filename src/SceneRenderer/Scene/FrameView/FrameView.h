@@ -17,7 +17,6 @@
 
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Scene/Channels.h"
-#include "SceneRenderer/Scene/Model/FrameTables.h"
 
 namespace Snapshot
 {
@@ -171,12 +170,6 @@ namespace SceneRenderer::Scene
 		void RefreshFrameConstants();
 		/** @brief Empty before the first publication. */
 		const Tables& GetTables() const { return View(); }
-		/** @brief Render thread, frame start, before any build. */
-		void SyncFrameTables()
-		{
-			const Tables& view = View();
-			frameTables.SyncPipelines(view.pipelines, view.pipelineBindingVersion, GetTablesGeneration(), view.pipelinesStamp);
-		}
 		/** @brief Render thread, EarlyPrepass. The next scene pass takes them. */
 		void PostAccumulateInputs();
 		void InstallClaims();
@@ -327,7 +320,6 @@ namespace SceneRenderer::Scene
 		/** @brief Posts only a new generation. */
 		void PostAncestorMap();
 		void PostFrameInputs();
-		void PostPipelineConstants(std::uint32_t a_slot);
 		const Tables& View() const
 		{
 			const auto& tables = AcceptedTables();
@@ -342,7 +334,6 @@ namespace SceneRenderer::Scene
 		void PublishFrameClaims(std::shared_ptr<const SetSnapshot> a_claims);
 		void ReturnPublication(std::shared_ptr<const ScenePublication>&& a_publication);
 		FrameCapture frameCapture;
-		FrameTables frameTables;  // render thread
 		// The game half's alone.
 		std::shared_ptr<const CategoryCapture> categoryCapture;
 		std::deque<std::shared_ptr<const CategoryCapture>> categoryCapturesHeld;
@@ -393,7 +384,6 @@ namespace SceneRenderer::Scene
 		std::atomic<std::uint64_t> stopsAsked{ 0 };
 		std::uint64_t stopsApplied = 0;
 		void ApplyAskedStops();
-		std::optional<GeometryPort::PipelineFrame> geometryPortFrame;
 		std::uint32_t verdictsRequested = 0;  // game half
 		// Each half writes only its own step.
 		std::atomic<std::uint32_t> stepCounter{ 0 };
@@ -402,11 +392,6 @@ namespace SceneRenderer::Scene
 		std::atomic<std::uint64_t> renderSerial{ 0 };
 		std::atomic<std::uint32_t> postedStep{ 0 };
 		static inline thread_local bool t_gameHalf = false;
-		struct GeometryStats
-		{
-			std::uint64_t frames = 0, full = 0, samples = 0, changed = 0, lightingVersions = 0;
-		} geometryStats;
-		std::atomic<std::uint64_t> pipelinesPosted{ 0 };  // taken by the coordinator's report
 		std::uint64_t shadingFrames = 0;
 	};
 }
