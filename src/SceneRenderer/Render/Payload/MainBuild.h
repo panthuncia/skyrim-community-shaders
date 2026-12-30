@@ -1,8 +1,10 @@
 #pragma once
 
+#include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
+#include "SceneRenderer/Render/Payload/Geometry.h"
 #include "SceneRenderer/Render/Payload/MainPayload.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
@@ -190,19 +192,77 @@ namespace SceneRenderer::Draws
 	 * can draw, so a member's pipeline, material and textures are there. The commit patches the frame's own textures. Call Run, then Finish,
 	 * which alone reads the stream views, so they can be made while Run runs.
 	 */
-	class MainBuildStages
+	class MainBuild final
 	{
 	public:
-		MainBuildStages(const MainInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, MainPayload& a_out, MainRows& a_rows, ResidentRegion& a_region);
-		~MainBuildStages();
-		MainBuildStages(const MainBuildStages&) = delete;
-		MainBuildStages& operator=(const MainBuildStages&) = delete;
+		MainBuild(const MainInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, MainPayload& a_out, MainRows& a_rows, ResidentRegion& a_region) :
+			in(a_in), tables(a_tables), lookups(a_lookups), out(a_out), rows(a_rows), region(a_region)
+		{}
+		MainBuild(const MainBuild&) = delete;
+		MainBuild& operator=(const MainBuild&) = delete;
+
+		/** @brief Everything except the part that reads the stream views. */
 		void Run();
+		/** @brief The stream views' part. */
 		void Finish(std::shared_ptr<const StreamViews> a_streams);
 
 	private:
-		struct State;
-		std::unique_ptr<State> state;
+		const MainInputs& in;
+		const SceneTables& tables;
+		const std::span<const std::uint32_t> objectRoots = ObjectRootsOf(tables);
+		const Lookups& lookups;
+		MainPayload& out;
+		MainRows& rows;
+		ResidentRegion& region;
+		const std::uint8_t rootPhases = Extensions::Views().rootPhases;
+
+		decltype(MainPayload::decalCount)& decalCount = out.decalCount;
+
+		std::vector<std::uint32_t> setIndexOf;  // per pipeline slot, its place in the pipeline set, or Lookups::kNone while it cannot draw
+
+		void BeginRows();
+		void PackPipelines();
+		void WritePipelineRow(std::uint32_t p);
+		/** @brief Bit 15 is ProjectedUV on a Lighting key but Membrane on an effect key, so the family names it. */
+		static bool Projected(const Extensions::ProgramFamilyRules& a_family, std::uint32_t a_pass) { return (a_pass & a_family.projectedPassBit) != 0; }
+		/** @brief The rows of the materials whose record or textures moved. */
+		void UpdateMaterialRows();
+		struct MaterialWrite
+		{
+			bool changed = false;     // its kept state
+			std::uint64_t parts = 0;  // of its row, whose bytes moved
+		};
+		/** @brief Any thread. */
+		MaterialWrite WriteMaterialRow(std::uint32_t m);
+		void PackMaterialBlocks(std::uint32_t m, MaterialRow& a_row) const;
+		void PackMaterialTextures(std::uint32_t m, MaterialRowHeader& a_header) const;
+		void PackMaterialSamplers(std::uint32_t m, MaterialRowHeader& a_header) const;
+
+		void BuildResidentRegion();
+		// A CategoryRoot view's members are drawn through the view's phase alone.
+		bool InSet(std::uint32_t o) const
+		{
+			return o < tables.objects.size() && ((tables.objects[o].flags & kObjectMember) || (o < tables.setPhases.size() && (tables.setPhases[o] & rootPhases)));
+		}
+		static bool Bound(const ObjectRecord& a_object) { return !(a_object.flags & (kObjectNoBindings | kObjectShadowOnly)); }
+		bool RegionEligible(std::uint32_t o) const;
+		/** @brief Whether a bound object's vertices are there to read. */
+		bool Readable(std::uint32_t o) const;
+		std::uint16_t RegionEntry(std::uint32_t o, DrawInput& a_input) const;
+		/** @brief Fills the region after its Reset, on the pool. */
+		void ResyncRegion();
+		void RegionSetDraws(std::uint32_t i, std::uint16_t a_draws);
+		void RegionRemove(std::uint32_t o);
+		/** @brief A decal's zero-count input, which names no row past the scene's buffers. */
+		DrawInput DecalBlank(std::uint32_t o) const;
+		void RegionUpsert(std::uint32_t o);
+		/** @brief Writes the main part of entry i, which is object o's. */
+		void RegionWrite(std::uint32_t i, std::uint32_t o);
+		/** @brief The entries the change log named, or every slot on a resync. */
+		void UpdateRegionEntries();
+		/** @brief The entries whose pipeline entered, left or moved in the pipeline set. */
+		void FollowPipelineSet();
+		void PublishRegion();
 	};
 
 	// The spot lights' mode 0xD clips casters in front of the near plane. The sun's and the focus shadows' 0xE clamps them.

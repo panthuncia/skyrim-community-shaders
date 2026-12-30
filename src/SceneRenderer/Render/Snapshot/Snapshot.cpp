@@ -258,7 +258,7 @@ namespace SceneRenderer
 			NamedAddressesOf(*a_sealed, *from.shadow, a_frame, shadowAddresses);
 		// Stage 0 makes the stream views and the participants' shared halves. The main build reads the stream views only in Finish, so the
 		// two stages can overlap.
-		std::optional<Draws::MainBuildStages> mainBuild;
+		std::optional<Draws::MainBuild> mainBuild;
 		if (buildMain)
 			mainBuild.emplace(in, *a_tables, a_lookups, *out->main, mainRows, mainRegion);
 		const AheadBuild build{ *out, from.ahead, buildShadow ? &shadowAddresses : nullptr, *a_tables, a_lookups, a_generation, a_frame, mainRegion };
