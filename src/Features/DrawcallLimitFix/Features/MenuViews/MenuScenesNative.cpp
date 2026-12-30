@@ -128,19 +128,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::memcpy(a_rows, bytes.data(), a_count * 16);
 		}
 
-		/** @brief Pack, and marks the floats it wrote in a_written: the same group of a block that holds 1 where a_block is written. */
-		void PackWritten(const ConstantBlock& a_block, const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_group, std::uint32_t a_first,
-			float (*a_rows)[4], float (*a_written)[4], std::uint32_t a_count)
-		{
-			Pack(a_block, a_layout, a_table, a_group, a_first, a_rows, a_count);
-			ConstantBlock mask;
-			mask.Reset();
-			for (std::uint32_t f = 0; f < kConstantBlockFloats; ++f)
-				if (a_block.Written(f))
-					mask.floats[f] = 1.0f;
-			Pack(mask, a_layout, a_table, a_group, a_first, a_written, a_count);
-		}
-
 		/**
 		 * @brief SetupGeometry's World with Community Shaders' world-space patch: rotation times scale, the translation less a_eye. A
 		 * particle system's model centre a_centre is folded into the translation, as ParticleSnapshots' placement does.
@@ -156,9 +143,20 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				a_out[i * 4 + 0] = r[i][0] * s;
 				a_out[i * 4 + 1] = r[i][1] * s;
 				a_out[i * 4 + 2] = r[i][2] * s;
-				const float folded = c[0] == 0.0f && c[1] == 0.0f && c[2] == 0.0f ? t[i] : (r[i][0] * c[0] + r[i][1] * c[1] + r[i][2] * c[2]) * s + t[i];
-				a_out[i * 4 + 3] = folded - e[i];
+				a_out[i * 4 + 3] = (r[i][0] * c[0] + r[i][1] * c[1] + r[i][2] * c[2]) * s + t[i] - e[i];
 			}
+		}
+
+		/** @brief a_point in the model space of a_world: the inverse world (AE 76220) applied to it. */
+		std::array<float, 3> ModelPoint(const RE::NiTransform& a_world, const RE::NiPoint3& a_point)
+		{
+			const auto& r = a_world.rotate.entry;
+			const auto offset = a_point - a_world.translate;
+			const float inverseScale = 1.0f / a_world.scale;
+			std::array<float, 3> out;
+			for (int i = 0; i < 3; ++i)
+				out[i] = (r[0][i] * offset.x + r[1][i] * offset.y + r[2][i] * offset.z) * inverseScale;
+			return out;
 		}
 
 		/** @brief The alpha test reference the batch renderer sets for an alpha property: its threshold times the exe's 1/255 (0x3B808081). */
@@ -501,18 +499,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				for (std::uint32_t i = 0; i < 4; ++i)
 					c.psGeometry[r][i] = 0.0f;
 			const auto maskChannels = PointLightRows(a_facts.lights, a_in.eye, c);
-			if (a_in.shadowMaps && a_facts.lights.shadow) {
+			if (a_in.shadowMaps && a_facts.lights.shadow)
 				// The point light routine (AE 107313) zeroes ShadowLightMaskSelect, then gives each shadow light its mask channel.
-				ConstantBlock select;
-				select.Reset();
-				std::ranges::copy(maskChannels, &select.floats[psLayout.offset[kPSShadowLightMaskSelect]]);
-				float rows[kLightingPSGeometryRows][4]{}, written[kLightingPSGeometryRows][4]{};
-				PackWritten(select, psLayout, psTable, kPSGroups[kPerGeometry], kPSFirstVariable[kPerGeometry], rows, written, kLightingPSGeometryRows);
-				for (std::uint32_t r = 0; r < kLightingPSGeometryRows; ++r)
-					for (std::uint32_t i = 0; i < 4; ++i)
-						if (written[r][i] != 0.0f)
-							c.psGeometry[r][i] = rows[r][i];
-			}
+				std::ranges::copy(maskChannels, &c.psGeometry[0][0] + psTable[kPSShadowLightMaskSelect]);
 			// An actor's shape keeps its character light in a menu. Its t11 is the world's adapted luminance, which the lighting does not
 			// sample (only projected UV noise does), so the slot is null, as DCLF's main pass has it.
 			constexpr std::uint32_t kCharacterLightSlot = 11;
@@ -604,35 +593,18 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/** @brief BSEffectShader::SetupTechnique's rows (AE 107524): the scene graph's fog, as Lighting's, and FilteringParam. */
-		void EffectTechnique(const Inputs& a_in, const StageLayout& a_vsLayout, const StageLayout& a_psLayout, EffectSceneConstants& a_c)
+		void EffectTechnique(const Inputs& a_in, const StageLayout& a_psLayout, EffectSceneConstants& a_c)
 		{
-			ConstantBlock vs0, ps0;
-			vs0.Reset();
-			ps0.Reset();
 			if (a_in.technique.fog) {
-				float* param = Variable(vs0, a_vsLayout, Effects::kEffectVSFogParam);
-				if (a_in.technique.fogFar != 0.0f || a_in.technique.fogNear != 0.0f) {
-					const float inverseRange = 1.0f / (a_in.technique.fogFar - a_in.technique.fogNear);
-					param[0] = inverseRange * a_in.technique.fogNear;
-					param[1] = inverseRange;
-					param[2] = a_in.technique.fogPower;
-					param[3] = a_in.technique.fogClamp;
-				} else {
-					param[0] = 5.0e6f;
-					param[1] = 0.1f;
-					param[2] = 1.0f;
-					param[3] = 0.0f;
-				}
-				float* nearColour = Variable(vs0, a_vsLayout, Effects::kEffectVSFogNearColor);
-				for (std::uint32_t i = 0; i < 3; ++i)
-					nearColour[i] = a_in.technique.fogNearColor[i];
-				nearColour[3] = a_in.technique.invFrameBufferRange;
-				float* farColour = Variable(vs0, a_vsLayout, Effects::kEffectVSFogFarColor);
-				for (std::uint32_t i = 0; i < 3; ++i)
-					farColour[i] = a_in.technique.fogFarColor[i];
+				// FogParam, FogNearColor and FogFarColor, a row each (kEffectVSPlaces).
+				FrameFog fog{};
+				WriteFrameFog(a_in.technique, fog);
+				static_assert(sizeof(fog) == sizeof(a_c.vsTechnique));
+				std::memcpy(a_c.vsTechnique, fog.data(), sizeof(fog));
 			}
+			ConstantBlock ps0;
+			ps0.Reset();
 			std::ranges::copy(a_in.technique.effectFiltering, Variable(ps0, a_psLayout, Effects::kEffectPSFilteringParam));
-			Pack(vs0, a_vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[0], Effects::kEffectVSFirstVariable[0], a_c.vsTechnique, kEffectVSTechniqueRows);
 			Pack(ps0, a_psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[0], Effects::kEffectPSFirstVariable[0], a_c.psTechnique, kEffectPSTechniqueRows);
 		}
 
@@ -648,44 +620,24 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (!lights.count || !lights.lights[0] || !lights.lights[0]->light)
 				return;
 			auto& linear = globals::features::linearLighting;
-			// The inverse world (AE 76220), then D3DXVec3TransformCoord with it.
-			const auto& t = a_geometry.world;
-			const auto& m = t.rotate.entry;
-			const float inverse = 1.0f / t.scale;
-			const float rows[3][3]{ { inverse * m[0][0], m[0][1] * inverse, inverse * m[0][2] }, { inverse * m[1][0], m[1][1] * inverse, inverse * m[1][2] },
-				{ inverse * m[2][0], inverse * m[2][1], inverse * m[2][2] } };
-			const float translation[3]{ -((t.translate.y * m[1][0] + m[0][0] * t.translate.x + t.translate.z * m[2][0]) * inverse),
-				-((m[0][1] * t.translate.x + m[1][1] * t.translate.y + t.translate.z * m[2][1]) * inverse),
-				-((m[0][2] * t.translate.x + m[1][2] * t.translate.y + t.translate.z * m[2][2]) * inverse) };
 			const bool skinned = a_pass & Effects::EffectFlag::Skinned;
 			const std::uint32_t count = (std::min)(lights.count, 5u);
 			for (std::uint32_t i = 1; i < 5; ++i) {
-				float position[3]{}, radius = 0.0f, rgb[3]{};
+				std::array<float, 3> position{}, rgb{};
+				float radius = 0.0f;
 				const auto* bsLight = i < count ? lights.lights[i] : nullptr;
 				const auto* light = bsLight ? bsLight->light.get() : nullptr;
 				if (light) {
 					const auto& data = light->GetLightRuntimeData();
 					const float dimmer = bsLight->lodDimmer;
-					if (a_linear) {
-						const auto colour = linear.LightColorToWorking(light) * (data.fade * dimmer);
-						rgb[0] = colour.red;
-						rgb[1] = colour.green;
-						rgb[2] = colour.blue;
-					} else {
-						const float scale = dimmer * data.fade;
-						rgb[0] = scale * data.diffuse.red;
-						rgb[1] = scale * data.diffuse.green;
-						rgb[2] = scale * data.diffuse.blue;
-					}
+					const auto colour = (a_linear ? linear.LightColorToWorking(light) : data.diffuse) * (data.fade * dimmer);
+					rgb = { colour.red, colour.green, colour.blue };
 					const auto& p = light->world.translate;
 					if (!skinned) {
-						for (int c = 0; c < 3; ++c)
-							position[c] = p.x * rows[0][c] + p.y * rows[1][c] + p.z * rows[2][c] + translation[c];
-						radius = data.radius.x / t.scale;
+						position = ModelPoint(a_geometry.world, p);
+						radius = data.radius.x / a_geometry.world.scale;
 					} else {
-						position[0] = p.x - a_in.eye.x;
-						position[1] = p.y - a_in.eye.y;
-						position[2] = p.z - a_in.eye.z;
+						position = { p.x - a_in.eye.x, p.y - a_in.eye.y, p.z - a_in.eye.z };
 						radius = data.radius.x;
 					}
 					radius = 1.0f / (radius * radius);
@@ -809,7 +761,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		const auto& vsLayout = space.vs.layout;
 		const auto& psLayout = space.ps.layout;
 		auto& c = a_out.constants;
-		EffectTechnique(a_in, vsLayout, psLayout, c);
+		EffectTechnique(a_in, psLayout, c);
 
 		// PerMaterial (the Effect material port, which converts BaseColor into Linear Lighting's working space).
 		if (!MaterialPort::Evaluate(a_facts.material, a_out.pass, a_in.material, a_out.record)) {
@@ -999,7 +951,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto& vsLayout = space.vs.layout;
 			const auto& psLayout = space.ps.layout;
 			auto& c = a_out.constants;
-			EffectTechnique(a_in, vsLayout, psLayout, c);
+			EffectTechnique(a_in, psLayout, c);
 
 			// SetupMaterial (AE 107525) writes no constants for a membrane; it binds the Lighting material's textures. SetupTechnique set
 			// the base texture's filter.
@@ -1033,13 +985,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (!a_facts.object) {
 				// EyePosition: the accumulator's eye in the geometry's model space (the inverse world). The vertex stage makes it from an
 				// object's placement.
-				const auto& t = *a_facts.world;
-				const auto& r = t.rotate.entry;
-				const auto offset = a_in.eye - t.translate;
-				const float inverseScale = 1.0f / t.scale;
-				float* eye = Variable(vs2, vsLayout, Effects::kEffectVSEyePosition);
-				for (int i = 0; i < 3; ++i)
-					eye[i] = (r[0][i] * offset.x + r[1][i] * offset.y + r[2][i] * offset.z) * inverseScale;
+				std::ranges::copy(ModelPoint(*a_facts.world, a_in.eye), Variable(vs2, vsLayout, Effects::kEffectVSEyePosition));
 			}
 			{
 				float* texcoord = Variable(vs2, vsLayout, Effects::kEffectVSTexcoordOffsetMembrane);
@@ -1301,14 +1247,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 		// SetupGeometry: World (VS c1-c4) less the eye, unskinned only; a skinned draw's palettes place it.
 		if (!(t & 0x4u)) {
-			float rows[12];
-			WorldRows(a_geometry.world, a_view.eye, rows);
-			for (std::uint32_t r = 0; r < 3; ++r)
-				for (std::uint32_t i = 0; i < 4; ++i)
-					c.vsGeometry[1 + r][i] = rows[r * 4 + i];
-			const float lastRow[4]{ 0.0f, 0.0f, 0.0f, 1.0f };
-			for (std::uint32_t i = 0; i < 4; ++i)
-				c.vsGeometry[4][i] = lastRow[i];
+			WorldRows(a_geometry.world, a_view.eye, c.vsGeometry[1]);
+			c.vsGeometry[4][3] = 1.0f;
 		}
 		if (t & 0x200u) {
 			a_why = std::format("a Utility technique with an eye position row ({:#x})", t);
