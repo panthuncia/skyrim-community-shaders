@@ -8,11 +8,6 @@
 #include <array>
 #include <cstdint>
 
-namespace SceneRenderer::Api
-{
-	class ShadowSourceCamera;
-}
-
 namespace DCLF::Features::Shadows::Sun
 {
 	/** @brief What a fit of the sun's cascades takes besides the camera. The game side reads them once an update (Native::UpdateSunCamera). */
@@ -60,17 +55,8 @@ namespace DCLF::Features::Shadows::Sun
 		std::array<Box, kMaxCascades> boxes{};
 		SunInputs inputs;
 		bool valid = false;
-
-		const ShadowCameras::Camera* CascadeOf(std::uint32_t a_descriptor, std::uint32_t a_sceneFrame) const
-		{
-			if (!valid || sceneFrame != a_sceneFrame || a_descriptor >= count || !cascades[a_descriptor].valid)
-				return nullptr;
-			return &cascades[a_descriptor];
-		}
 	};
 
-	/** @brief Game half. The render side reads its light set's copy. */
+	/** @brief The game side's last fit. The render side reads its light set's. */
 	SunFrame& SunBoard();
-
-	void SunCamera(Api::ShadowSourceCamera& a_camera);
 }

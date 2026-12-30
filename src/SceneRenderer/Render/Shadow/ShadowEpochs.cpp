@@ -466,7 +466,7 @@ namespace SceneRenderer
 					std::string views;
 					for (const auto& p : a_commit.pending) {
 						const auto& view = target.views[p.slot - kFirstShadowViewSlot];
-						views += fmt::format("{}view {} mode {:#x} target {} slice {} at ({} {}) {}x{} {} inputs (capacity {})", views.empty() ? "" : "; ", p.viewId,
+						views += fmt::format("{}mode {:#x} target {} slice {} at ({} {}) {}x{} {} inputs (capacity {})", views.empty() ? "" : "; ",
 							p.renderMode, view.target, view.slice, view.x, view.y, view.width, view.height, payload.ModeInputs(view.modeIndex), view.capacity);
 					}
 					logger::info("[DCLF] shadow epoch: {} views ({} without a pipeline, {} without a texture), {} material rows ({} in the payload): {}",
@@ -641,7 +641,7 @@ namespace SceneRenderer
 		if (epochStats.setWaitingFirst.empty())
 			epochStats.setWaitingFirst = payload.setWaitingFirst;
 		for (const auto& view : pendingViews)
-			ShadowViews::Get().NoteDrawn(view.viewId);
+			drawnSlices[view.targetIndex] |= view.slice < 64 ? 1ull << view.slice : 0;
 		pendingViews.clear();
 	}
 
@@ -657,7 +657,7 @@ namespace SceneRenderer
 		DCLF_ZONE("CS.DCLF.PrepareShadowCommit");
 		ShadowCommitInputs in;
 		Api::SunEntryPlanesSink entryPlanes(in.sunEntryProcesses);
-		(void)Api::SampleSunEntryPlanes(entryPlanes, Scene::FrameView::Get().SceneStep());
+		Api::SampleSunEntryPlanes(entryPlanes);
 		if (auto* csState = globals::state) {
 			const auto* shared = reinterpret_cast<const std::byte*>(&csState->lastSharedData);
 			in.sharedData.assign(shared, shared + sizeof(State::SharedDataCB));

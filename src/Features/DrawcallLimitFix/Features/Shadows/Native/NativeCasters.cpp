@@ -7,7 +7,6 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/ShadowEngineAddresses.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Local/FocusViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/EngineCameras.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
@@ -18,7 +17,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/EngineReads.h"
@@ -99,7 +97,6 @@ namespace DCLF::Features::Shadows::Native
 			board.sceneFrame = Scene::FrameView::Get().SceneStep();
 			if (a_focusOn) {
 				UpdateFocusCameras(*sun, a_world);
-				Local::RecordFocusViews(sun);
 				FocusFound() = 1;
 			}
 			Keep(a_node, sun, LightCount(), sun->shadowMapCount);
@@ -146,7 +143,6 @@ namespace DCLF::Features::Shadows::Native
 	void FocusHost(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera)
 	{
 		UpdateFocusCameras(a_light, a_worldCamera);
-		Local::RecordFocusViews(&a_light);
 		PrepareFocusAccumulators(a_light);
 		a_light.GetRuntimeData().drawFocusShadows = true;
 		FocusFound() = 1;
@@ -190,11 +186,8 @@ namespace DCLF::Features::Shadows::Native
 		const bool focusOn = SceneRenderer::Engine::Global<std::uint8_t>(SceneRenderer::Engine::Address::kFocusShadows) != 0 && SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount) != 0;
 		FocusFound() = 0;
 		keptThisFrame = 0;
-		// Without a sun or a focus host nobody writes the boards, so nothing of the last selection may stay.
+		// Without a sun nobody writes the board, so nothing of the last selection may stay.
 		Sun::SunBoard().valid = false;
-		auto& focusBoard = Local::FocusBoard();
-		focusBoard.hosts.clear();
-		focusBoard.targetCount = 0;
 		SelectSun(*node, *world, focusOn);
 		AfterFullFrustum();
 		keptLocals.clear();
@@ -208,10 +201,11 @@ namespace DCLF::Features::Shadows::Native
 	{
 		const Snapshot::EngineReads::CaptureScope scope;
 		auto set = std::make_shared<LightSet>();
+		set->sceneFrame = Scene::FrameView::Get().SceneStep();
 		auto* node = SceneNode();
 		set->mask = ReadMaskSettings();
 		set->sun = ReadSun(node ? node->GetRuntimeData().sunShadowDirLight : nullptr);
-		if (const auto* selection = node ? LightSelection::Get().Current(Scene::FrameView::Get().SceneStep()) : nullptr) {
+		if (const auto* selection = node ? LightSelection::Get().Current(set->sceneFrame) : nullptr) {
 			// Each kept light once, from its first slot. The selection may keep more lights than shadowLightsAccum holds, so its own copy of the
 			// slots is walked.
 			const SceneRenderer::Engine::ScopedMemoryContext context(EngineCameras::kMemoryContext);
@@ -227,7 +221,12 @@ namespace DCLF::Features::Shadows::Native
 				if (lensFlares && light->lensFlareData)
 					captured.lensFlare = RenderGraph::Engine::ImageSpace::ReadLensFlare(*light->lensFlareData);
 				const auto kept = std::ranges::find(selection->locals, light, &LightSelection::Selected::light);
-				captured.order = kept != selection->locals.end() ? kept->order : 0;
+				if (kept != selection->locals.end()) {
+					captured.order = kept->order;
+					captured.portalContext = kept->portalContext;
+				}
+				captured.focusHost = std::ranges::find(selection->focusHosts, light) != selection->focusHosts.end();
+				Local::PlaceViews(*light, captured);
 				const auto& descriptors = light->GetRuntimeData().shadowmapDescriptors;
 				if (const auto* camera = light->GetIsFrustumLight() && !descriptors.empty() ? descriptors[0].camera.get() : nullptr) {
 					captured.hasCamera = true;
@@ -236,6 +235,18 @@ namespace DCLF::Features::Shadows::Native
 				}
 				if (index == before)
 					++index;
+			}
+			if (!selection->focusHosts.empty()) {
+				namespace Address = SceneRenderer::Engine::Address;
+				if (const auto* targets = SceneRenderer::Engine::Global<const std::byte*>(Address::kFocusTargets)) {
+					set->focusTargetCount = (std::min)(SceneRenderer::Engine::Global<std::uint32_t>(Address::kFocusTargetCount), static_cast<std::uint32_t>(set->focusTargets.size()));
+					for (std::uint32_t i = 0; i < set->focusTargetCount; ++i)
+						set->focusTargets[i] = SceneRenderer::Engine::At<const RE::NiAVObject*>(targets, std::size_t(i) * 16 + 8);
+				}
+				for (auto& light : set->lights)
+					for (auto& view : light.views)
+						if (view.focus)
+							view.focusTarget = set->focusTargets[view.descriptor];
 			}
 			// The engine's masks give each light's maps back after its draw. The render side draws from the set, so they go back here, before the
 			// next update's game logic can remove a light.
@@ -253,24 +264,20 @@ namespace DCLF::Features::Shadows::Native
 			SceneRenderer::Engine::At<std::uint8_t>(mainBytes, 0x5C) = 1;
 			SceneRenderer::Engine::At<RE::NiCamera*>(mainBytes, 0x10) = WorldCamera();
 		}
-		set->boards.views = std::make_shared<const ShadowViews>(ShadowViews::Get());
-		set->boards.selection = LightSelection::Get().CopyFrame();
-		set->boards.sun = std::make_shared<const Sun::SunFrame>(Sun::SunBoard());
-		set->boards.lights = std::make_shared<const Local::LightFrame>(Local::LightsBoard());
-		set->boards.focus = std::make_shared<const Local::FocusFrame>(Local::FocusBoard());
+		set->selection = LightSelection::Get().CopyFrame();
+		set->sunFit = std::make_shared<const Sun::SunFrame>(Sun::SunBoard());
 		MadeSet(std::move(set));
 	}
 
 	void AdoptShadowViews()
 	{
 		const auto* set = RenderSet();
-		if (!set || !set->boards.views)
+		if (!set)
 			return;
-		auto& views = ShadowViews::Get();
-		views.AdoptList(*set->boards.views);
-		views.SetViewCapacity(IndirectDraws::Get().ShadowViewCapacity());
-		IndirectDraws::Get().DecideShadowCoverage();
-		views.CoverAdopted();
+		std::uint32_t views = 0;
+		for (const auto& light : set->lights)
+			views += static_cast<std::uint32_t>(std::ranges::count_if(light.views, &Engine::DrawsCasters));
+		IndirectDraws::Get().DecideShadowCoverage(views);
 	}
 
 	void RenderShadowMaps()

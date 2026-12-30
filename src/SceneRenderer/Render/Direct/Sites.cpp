@@ -1063,11 +1063,10 @@ namespace SceneRenderer::Direct
 	namespace
 	{
 		/** @brief Render thread. The focus targets that are roots of the scene. Reads no engine state. */
-		std::uint32_t FocusMarkRoots(const FrameSlot& a_slot, std::array<std::uint32_t, Api::ShadowFocusTargets::kMax>& a_roots)
+		std::uint32_t FocusMarkRoots(std::array<std::uint32_t, Api::ShadowFocusTargets::kMax>& a_roots)
 		{
 			Api::ShadowFocusTargets targets;
-			targets.sceneFrame = a_slot.sceneFrame;
-			Extensions::FocusTargets(targets);
+			Api::SampleFocusTargets(targets);
 			if (!targets.count)
 				return 0;
 			const auto roots = Extensions::RootListOf(Scene::FrameView::Get().GetTables());
@@ -1131,7 +1130,7 @@ namespace SceneRenderer::Direct
 			return;
 		TakePoolFirsts(*slot, a_inputs.resources->pool.get());
 		std::array<std::uint32_t, Api::ShadowFocusTargets::kMax> markRoots{};
-		const std::uint32_t markTargets = FocusMarkRoots(*slot, markRoots);
+		const std::uint32_t markTargets = FocusMarkRoots(markRoots);
 		// A GPU-driven frame has no depth site. First person's forward part and the focus marks are culled with this commit, and the depth
 		// epoch's late pass draws the marks (core.z.focus-marks).
 		if (!slot->ownsEpochs) {

@@ -783,11 +783,6 @@ namespace SceneRenderer
 		counters.timing.eventsMs += MillisecondsSince(start);
 	}
 
-	void FrameDriver::ShadowCastersSelected()
-	{
-		ShadowViews::Get().Rebuild();
-	}
-
 	void FrameDriver::BeforeShadowMaps()
 	{
 		const TimedPoint timed(frameUs);

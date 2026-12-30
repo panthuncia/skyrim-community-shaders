@@ -1,14 +1,10 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Diagnostics/Capture/Rows.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Features/LightLimitFix/LocalShadowCandidates.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Handoff/ShadowViews.h"
-
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Utils/Logging.h"
 
@@ -63,15 +59,11 @@ namespace DCLF
 
 	const LightSelection::Frame* LightSelection::Current(std::uint32_t a_sceneFrame) const
 	{
-		if (const auto* boards = Features::Shadows::Native::AdoptedBoards())
-			return boards->selection.get();
 		return frame.valid && frame.sceneFrame == a_sceneFrame ? &frame : nullptr;
 	}
 
 	void LightSelection::Select()
 	{
-		// First, so an early return leaves no light views this frame.
-		ShadowViews::LightSlots().Invalidate();
 		const std::uint32_t sceneFrame = Scene::FrameView::Get().SceneStep();
 		frame = {};
 		frame.sceneFrame = sceneFrame;
@@ -218,7 +210,6 @@ namespace DCLF
 			++mask;
 			++kept;
 		}
-		frame.focusCount = std::min<std::uint32_t>(Global<std::uint32_t>(Engine::Address::kFocusTargetCount), 4u);
 		if (frame.sun && focusFlags[frame.sun])
 			frame.focusHosts.push_back(frame.sun);
 		for (const auto& selected : frame.locals)
@@ -231,9 +222,6 @@ namespace DCLF
 			frame.focusHosts.resize(1);
 		}
 		frame.valid = true;
-		// The board holds spans into frame, valid until the next Select.
-		ShadowViews::LightSlots().Publish(frame.sceneFrame, frame.slots, frame.focusHosts, frame.focusCount);
-		Features::Shadows::Local::RecordLightViews(frame);
 		if (history) {
 			std::ranges::stable_sort(noted, {}, &Candidate::order);
 			NoteHistory(noted);

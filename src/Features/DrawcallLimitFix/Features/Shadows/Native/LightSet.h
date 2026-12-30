@@ -17,17 +17,13 @@
 #include "RE/N/NiFrustum.h"
 #include "RE/N/NiPoint3.h"
 #include "RE/N/NiTransform.h"
+#include "SceneRenderer/Handoff/ShadowView.h"
 
 namespace RE
 {
-	class BSShaderAccumulator;
 	class BSShadowLight;
+	class NiAVObject;
 	class ShadowSceneNode;
-}
-
-namespace SceneRenderer
-{
-	class ShadowViews;
 }
 
 namespace DCLF
@@ -40,20 +36,9 @@ namespace DCLF::Features::Shadows::Sun
 	struct SunFrame;
 }
 
-namespace DCLF::Features::Shadows::Local
-{
-	struct LightFrame;
-	struct FocusFrame;
-}
-
 namespace DCLF::Features::Shadows::Native
 {
-	enum class LightKind : std::uint8_t
-	{
-		Directional,
-		Frustum,
-		Parabolic,
-	};
+	using LightKind = SceneRenderer::ShadowView::Kind;
 
 	LightKind LightKindOf(const RE::BSShadowLight& a_light);
 
@@ -64,18 +49,6 @@ namespace DCLF::Features::Shadows::Native
 		std::uint32_t slice = 0;
 		std::array<float, 16> lightTransform{};
 		bool culls = false;  // a culling process and the descriptor enabled: DCLF culls its casters into the view
-	};
-
-	/** @brief One RenderShadowmap call of the light's Render, in its order. */
-	struct MapDraw
-	{
-		std::uint32_t view = ~0u;         // DCLF's shadow view (ShadowViews)
-		std::uint32_t mode = 0;           // the accumulator's render mode
-		std::array<float, 2> parabola{};  // a paraboloid's radius and side
-		std::int32_t target = -1;         // the depth target and slice the draw clears when clear is set
-		std::uint32_t slice = 0;
-		bool clear = false;
-		bool reused = false;  // the render side: the slice keeps an earlier frame's draw (ReuseSun), so it is neither cleared nor drawn
 	};
 
 	struct ShadowLight
@@ -101,8 +74,10 @@ namespace DCLF::Features::Shadows::Native
 		// focusShadowmapDescriptors, one per focus target, while the light draws focus shadows.
 		std::vector<MapValues> focus;
 		const char* missing = nullptr;  // what the light lacks for its maps, or null
-		std::vector<MapDraw> draws;
+		std::vector<SceneRenderer::ShadowView> views;                             // one per RenderShadowmap call of the light's Render, in its order
 		std::optional<RenderGraph::Engine::ImageSpace::LensFlareData> lensFlare;  // set when the light has a lens flare and lens flares are on
+		std::uint32_t portalContext = 0;                                          // the place in the selection's strictContexts + 1, or 0 without a portal-strict walk
+		bool focusHost = false;                                                   // its views include the focus shadows
 		// For the render side's pick (PickLights): the index in activeShadowLights, and a frustum light's camera.
 		std::uint32_t order = 0;
 		bool hasCamera = false;
@@ -132,26 +107,21 @@ namespace DCLF::Features::Shadows::Native
 	};
 
 	/**
-	 * @brief Copies of the caster selection's working storage, which the next game half rewrites: the shadow view list (no coverage), the
-	 * selection and the camera boards.
+	 * @brief The frame's shadow lights, each once in slot order. The game half's set holds the selection's candidates, an adopted one those its
+	 * drawn camera sees.
 	 */
-	struct CasterBoards
-	{
-		std::shared_ptr<const ShadowViews> views;
-		std::shared_ptr<const LightSelectionFrame> selection;
-		std::shared_ptr<const Sun::SunFrame> sun;
-		std::shared_ptr<const Local::LightFrame> lights;
-		std::shared_ptr<const Local::FocusFrame> focus;
-	};
-
-	/** @brief The frame's shadow lights, each once in slot order. The game half's set holds the selection's candidates, an adopted one those its drawn camera sees. */
 	struct LightSet
 	{
+		std::uint32_t sceneFrame = ~0u;
 		std::vector<ShadowLight> lights;
 		SunSplits sun;
+		std::shared_ptr<const Sun::SunFrame> sunFit;  // an adopted set's is fitted to the drawn camera
 		MaskSettings mask;
-		CasterBoards boards;
-		std::uint32_t freeSlices = 0;  // kSHADOWMAPS's slices free for the local lights, a bit each
+		std::shared_ptr<const LightSelectionFrame> selection;  // as the game half made it, or null without one
+		std::uint32_t freeSlices = 0;                          // kSHADOWMAPS's slices free for the local lights, a bit each
+		std::uint32_t focusTargetCount = 0;
+		std::array<const RE::NiAVObject*, 4> focusTargets{};  // keys, by focus descriptor
+		std::vector<const RE::BSShadowLight*> dropped;        // an adopted set: the candidates it does not draw
 
 		const ShadowLight* Find(const RE::BSShadowLight* a_light) const;
 	};
@@ -170,8 +140,8 @@ namespace DCLF::Features::Shadows::Native
 	SunSplits ReadSun(const RE::BSShadowLight* a_sun);
 
 	/**
-	 * @brief Game side, once the caster selection kept its lights and DCLF listed their views: does each light's shadow map bookkeeping
-	 * (ShadowMapsNative), makes the set, then gives each light's maps back.
+	 * @brief Game side, once the caster selection kept its lights: does each light's shadow map bookkeeping (ShadowMapsNative), makes the
+	 * set, then gives each light's maps back.
 	 */
 	void CaptureSet();
 
@@ -192,7 +162,4 @@ namespace DCLF::Features::Shadows::Native
 
 	/** @brief The adopted set, or null before the first world frame. Render side. */
 	const LightSet* RenderSet();
-
-	/** @brief The adopted set's boards when the calling thread owns rendering and is not in the game half. When null, read the working storage. */
-	const CasterBoards* AdoptedBoards();
 }

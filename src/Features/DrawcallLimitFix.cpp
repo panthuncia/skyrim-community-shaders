@@ -69,7 +69,6 @@
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
-#include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
@@ -163,7 +162,7 @@ namespace
 					FrameDriver::Get().TicketSuperseded(*static_cast<const FrameTicket*>(a_old.get()), static_cast<const FrameTicket*>(a_fresh.get())); },
 			.expectTicket = [](std::shared_ptr<const void> a_ticket) { FrameDriver::Get().ExpectTicket(std::static_pointer_cast<const FrameTicket>(std::move(a_ticket))); },
 			.epochsRun = [] { return SceneRenderer::EpochsRun(); },
-			.drawsShadowViews = [] { return SceneRenderer::ShadowViews::Get().DclfDraws(); },
+			.drawsShadowViews = [] { return SceneRenderer::IndirectDraws::Get().DrawsShadowViews(); },
 		};
 		return true;
 	}();
@@ -387,7 +386,7 @@ std::int64_t DrawcallLimitFix::Hooks::Main_Draw_Early::thunk(void*)
 
 void DrawcallLimitFix::BeforeShadowMaps()
 {
-	// Before anything reads the shadow view list.
+	// Before anything asks whether the shadow views are drawn.
 	DCLF::Features::Shadows::Native::AdoptShadowViews();
 	SceneRenderer::FrameDriver::Get().BeforeShadowMaps();
 }

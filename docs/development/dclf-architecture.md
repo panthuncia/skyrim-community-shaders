@@ -72,7 +72,7 @@ A **ticket** (`SceneRenderer/Render/FrameTicket.h`) is what the game half of a f
 | -------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `Main::Update`'s entry                                               | game   | Writes back to the engine what it still reads ([below](#mainupdates-entry))                                                                                                    |
 | Game half (`SceneGameStart`, `GameFrameStart`), once per game update | game   | Captures the frame's globals, installs the newest publication's claims, starts the frame values' sampling, serves the scene lane's requests for engine reads, makes the ticket |
-| Caster selection (`ShadowCastersSelected`)                           | game   | Lists the frame's shadow views from CS's own light selection                                                                                                                   |
+| Caster selection (`CaptureSet`)                                       | game   | Makes the frame's light set: the selected lights and their views                                                                                                              |
 | Render half (`SceneRenderStart`, `BeginFrame`), every render         | render | Reads only the ticket. Starts the upload of the frame values, checks that this frame's epochs have recordings                                                                  |
 | `BeforeShadowMaps`, `AfterShadowMaps`                                | render | Captures the shadow views, then submits the shadow epoch                                                                                                                       |
 | `DepthCommitted`                                                     | render | Submits the depth epoch, with the reflection's faces and first person's depth inside it                                                                                        |
@@ -956,12 +956,14 @@ Views are described by contracts in [dclf-layout.md](./dclf-layout.md): "The vie
 - **Reuse** (`Features/Shadows/Native/SunReuse`). The second and third cascades' maps are kept for up to 8 and 16 frames. A kept cascade is drawn into a
   wider, texel-snapped box, and its readers get the matrices it was drawn with. A view that leaves the box, a sun that turned, a load or a teleport redraws
   it in the same frame. Interiors reuse nothing.
-- **Local lights** (`Features/LocalLights/LightSelection`, `Features/Shadows/Local/LightViews`): a port of the engine's selection of shadow lights, with DCLF's
+- **Local lights** (`Features/LocalLights/LightSelection`): a port of the engine's selection of shadow lights, with DCLF's
   own room test. A point light's views cull by its sphere and the plane between its two hemispheres.
-- **Focus shadows** (`Features/Shadows/Local/FocusViews`): extra maps for chosen actors. Their casters include hidden parts, such as the player's body in
+- **Focus shadows**: extra maps for chosen actors. Their casters include hidden parts, such as the player's body in
   first person (`kObjectFocusOnly`).
-- The game thread selects casters (`Features/Shadows/Native/NativeCasters.cpp`). The render thread captures each view's target, slice, camera and raster
-  state (`SceneRenderer/Render/Shadow/ShadowCapture.cpp`), and one epoch draws them all. A view that cannot be captured is an error that names the light.
+- The game thread selects casters (`Features/Shadows/Native/NativeCasters.cpp`) and makes the light set (`Native/LightSet.h`): one record per light, with
+  its views and their cameras. The render thread adopts it, drops the lights its camera does not see, and every reader of the frame uses that copy. It captures
+  each view's target, slice, camera and raster state (`SceneRenderer/Render/Shadow/ShadowCapture.cpp`), and one epoch draws them all. A view that cannot be
+  captured is an error that names the light.
 
 #### Local shadow masks
 

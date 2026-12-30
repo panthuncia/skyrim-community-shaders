@@ -6,7 +6,7 @@
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 #include "Snapshot/EngineReads.h"
 
-#include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -84,6 +84,14 @@ namespace DCLF::Features::Actors
 				suns = std::move(*drawn);
 			if (sun.valid && sun.sceneFrame == sceneFrame)
 				suns.push_back(PlanesOf(sun));
+			// Each local view of this step's light set, with its light's position and radius (radius 0: none).
+			std::vector<std::pair<const ShadowCameras::Camera*, std::array<float, 4>>> locals;
+			const auto lights = Shadows::Native::LastSet();
+			if (lights && lights->sceneFrame == sceneFrame)
+				for (const auto& light : lights->lights)
+					for (const auto& view : light.views)
+						if (light.kind != Shadows::Native::LightKind::Directional && !view.focus && view.camera.valid)
+							locals.push_back({ &view.camera, { light.position[0], light.position[1], light.position[2], light.hasNiLight ? light.radius : 0.0f } });
 			// The cascade culls only see what the full-frustum cull kept.
 			const auto inBoard = [](const DrawnSun& a_drawn, const RE::NiBound& a_bound) {
 				const auto inAny = [&](const std::vector<ShadowCameras::Planes>& a_list) {
@@ -105,18 +113,18 @@ namespace DCLF::Features::Actors
 				const bool inSun = std::ranges::any_of(suns, [&](const DrawnSun& a_sun) { return inBoard(a_sun, bound); });
 				bool inLocal = false;
 				if (!inSun)
-					Shadows::Local::LightsBoard().ForEachView(sceneFrame, [&](const ShadowCameras::Camera& a_view, const std::array<float, 4>& a_sphere) {
+					for (const auto& [view, sphere] : locals) {
 						// Point lights have no cull planes.
-						if (inLocal)
-							return;
-						if (a_view.cull.mask) {
-							inLocal = Inside(a_view.cull, bound);
-						} else if (a_sphere[3] > 0.0f) {
-							const float dx = bound.center.x - a_sphere[0], dy = bound.center.y - a_sphere[1], dz = bound.center.z - a_sphere[2];
-							const float reach = a_sphere[3] + bound.radius;
+						if (view->cull.mask) {
+							inLocal = Inside(view->cull, bound);
+						} else if (sphere[3] > 0.0f) {
+							const float dx = bound.center.x - sphere[0], dy = bound.center.y - sphere[1], dz = bound.center.z - sphere[2];
+							const float reach = sphere[3] + bound.radius;
 							inLocal = dx * dx + dy * dy + dz * dz <= reach * reach;
 						}
-					});
+						if (inLocal)
+							break;
+					}
 				if (inSun || inLocal)
 					std::atomic_ref<std::uint32_t>(Engine::At<std::uint32_t>(property, kPropertyStamp)).store(counter, std::memory_order_relaxed);
 			}

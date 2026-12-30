@@ -1,9 +1,5 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Local/FocusViews.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Shadows.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
-#include "SceneRenderer/Extensions/ShadowViews.h"
 
 #include "Deferred.h"
 
@@ -23,10 +19,6 @@ namespace DCLF::Features::Shadows
 		{
 			Engine::RegisterPasses(a_context);
 			Engine::InstallCasterHooks();
-			a_context.RegisterShadowSource({ .source = Api::ShadowSource::Sun, .camera = &Sun::SunCamera });
-			a_context.RegisterShadowSource({ .source = Api::ShadowSource::Spot, .camera = &Local::LightCamera });
-			a_context.RegisterShadowSource({ .source = Api::ShadowSource::Point, .camera = &Local::LightCamera });
-			a_context.RegisterShadowSource({ .source = Api::ShadowSource::Focus, .camera = &Local::FocusCamera, .focusTargets = &Local::FocusTargets });
 			a_context.RegisterFrameData({ .name = "directional shadow light", .textureRegister = kShadowLightRegister, .stride = sizeof(Deferred::DirectionalShadowLightData), .elements = 1, .contents = &ShadowLight });
 		}
 	}

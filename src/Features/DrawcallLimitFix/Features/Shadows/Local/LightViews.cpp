@@ -1,83 +1,50 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
 
-#include "SceneRenderer/Extensions/ShadowViews.h"
-
-#include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
+#include "Snapshot/ShadowCameras.h"
 
 namespace DCLF::Features::Shadows::Local
 {
-	LightFrame& LightsBoard()
+	void PlaceViews(RE::BSShadowLight& a_light, Native::ShadowLight& a_out)
 	{
-		static LightFrame frame;
-		return frame;
-	}
-
-	void LightCamera(Api::ShadowSourceCamera& a_camera)
-	{
-		if (const auto* boards = Native::AdoptedBoards())
-			a_camera.camera = boards->lights->CascadeOf(a_camera.light, a_camera.descriptor, boards->lights->sceneFrame);
-		else
-			a_camera.camera = LightsBoard().CascadeOf(a_camera.light, a_camera.descriptor, a_camera.sceneFrame);
-	}
-
-	/** @brief a_portalContext: the light's place in the selection's strict contexts + 1, or 0. Its casters pass the entry's strict gates. */
-	static LightFrame::Light ViewsOf(RE::BSShadowLight* a_light, std::uint32_t a_portalContext)
-	{
-		LightFrame::Light light;
-		light.light = a_light;
-		auto& data = a_light->GetRuntimeData();
-		if (const auto* niLight = a_light->light.get())
-			light.sphere = { niLight->world.translate.x, niLight->world.translate.y, niLight->world.translate.z,
-				const_cast<RE::NiLight*>(niLight)->GetLightRuntimeData().radius.x };
-		light.views.resize(data.shadowmapDescriptors.size());
-		for (std::uint32_t d = 0; d < data.shadowmapDescriptors.size(); ++d) {
-			const auto& descriptor = data.shadowmapDescriptors[d];
+		auto& data = a_light.GetRuntimeData();
+		for (auto& view : a_out.views) {
+			if (a_out.kind == Native::LightKind::Directional && !view.focus) {
+				if (const auto& sun = Sun::SunBoard(); sun.valid && view.descriptor < sun.count)
+					view.camera = sun.cascades[view.descriptor];
+				continue;
+			}
+			const auto& descriptor = view.focus ? data.focusShadowmapDescriptors[view.descriptor] : data.shadowmapDescriptors[view.descriptor];
 			const auto* camera = descriptor.camera.get();
 			if (!camera)
 				continue;
-			auto& view = light.views[d];
-			ShadowCameras::CameraMatrices(*camera, view);
-			ShadowCameras::FrustumPlanes(const_cast<RE::NiCamera*>(camera)->GetRuntimeData2().viewFrustum, camera->world, view.frustum);
+			auto& to = view.camera;
+			ShadowCameras::CameraMatrices(*camera, to);
+			ShadowCameras::FrustumPlanes(const_cast<RE::NiCamera*>(camera)->GetRuntimeData2().viewFrustum, camera->world, to.frustum);
+			to.valid = true;
+			// No caster volume: the engine's focus accumulation (AE 107603) culls nothing.
+			if (view.focus)
+				continue;
 			// The caster volume UpdateCamera left on the light's culling process, and what its cull tests.
 			const auto* process = static_cast<const RE::NiCullingProcess*>(descriptor.cullingProcess);
 			if (process && process->doCustomCullPlanes)
-				ShadowCameras::CullPlanes(process, *camera, view.caster);
+				ShadowCameras::CullPlanes(process, *camera, to.caster);
 			// A point light's process (BSParabolicCullingProcess) culls without planes, and with none nothing is outside.
-			if (!a_light->GetIsParabolicLight() || (process && process->doCustomCullPlanes))
-				ShadowCameras::CullPlanes(process, *camera, view.cull);
-			view.portalContext = a_portalContext;
-			view.valid = true;
-		}
-		// A point light's cull (AE 108602) tests descriptor 0's camera and the light's radius for every view.
-		if (a_light->GetIsParabolicLight() && !light.views.empty() && light.views[0].valid)
-			if (const auto* camera = data.shadowmapDescriptors[0].camera.get()) {
-				const auto& r = camera->world.rotate.entry;
-				const auto& t = camera->world.translate;
-				const std::array<float, 4> sphere{ t.x, t.y, t.z, light.sphere[3] };
-				const std::array<float, 4> plane{ r[0][0], r[1][0], r[2][0], (t.y * r[1][0] + r[0][0] * t.x) + t.z * r[2][0] };
-				const bool bothSides = a_light->shadowMapCount == 2;
-				for (std::uint32_t d = 0; d < light.views.size(); ++d) {
-					auto& view = light.views[d];
-					view.parabolic = true;
-					view.parabolicBack = d == 1;
-					view.parabolicBothSides = bothSides;
-					view.parabolicSphere = sphere;
-					view.parabolicPlane = plane;
-				}
+			const bool parabolic = a_out.kind == Native::LightKind::Parabolic;
+			if (!parabolic || (process && process->doCustomCullPlanes))
+				ShadowCameras::CullPlanes(process, *camera, to.cull);
+			to.portalContext = a_out.portalContext;
+			// A point light's cull (AE 108602) tests descriptor 0's camera and the light's radius for every view.
+			if (const auto* first = parabolic ? data.shadowmapDescriptors[0].camera.get() : nullptr) {
+				const auto& r = first->world.rotate.entry;
+				const auto& t = first->world.translate;
+				to.parabolic = true;
+				to.parabolicBack = view.descriptor == 1;
+				to.parabolicBothSides = a_light.shadowMapCount == 2;
+				to.parabolicSphere = { t.x, t.y, t.z, a_out.hasNiLight ? a_out.radius : 0.0f };
+				to.parabolicPlane = { r[0][0], r[1][0], r[2][0], (t.y * r[1][0] + r[0][0] * t.x) + t.z * r[2][0] };
 			}
-		return light;
-	}
-
-	void RecordLightViews(const LightSelectionFrame& a_selection)
-	{
-		auto& board = LightsBoard();
-		board.lights.clear();
-		board.sceneFrame = a_selection.sceneFrame;
-		for (const auto& selected : a_selection.locals) {
-			auto* light = const_cast<RE::BSShadowLight*>(selected.light);
-			if (light->GetIsFrustumLight() || light->GetIsParabolicLight())
-				board.lights.push_back(ViewsOf(light, selected.portalContext));
 		}
 	}
 }

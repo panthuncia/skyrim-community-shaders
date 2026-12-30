@@ -50,6 +50,7 @@ namespace SceneRenderer
 	struct LookupsResolveState;
 	struct FamilyPipelines;
 	struct FamilyRenderState;
+	struct ShadowView;
 	struct PipelineCatalog;
 	struct SceneTables;
 	struct ForwardTargets;
@@ -125,10 +126,15 @@ namespace SceneRenderer
 		/** @brief Render thread, frame start. */
 		void UpdateShadowCapability();
 		std::string ShadowCapabilityReport() const;
-		/** @brief How many shadow views DCLF draws. UINT32_MAX once placements are set up, 0 before that or after a failure. */
-		std::uint32_t ShadowViewCapacity();
-		/** @brief Decides whether this render's shadow views can be drawn, before any is covered. None can until a revision has recorded the shape. */
-		void DecideShadowCoverage();
+		/**
+		 * @brief Render thread, at the start of the shadow maps. Decides whether DCLF draws this render's a_views shadow views, all or none.
+		 * None can be drawn until their placements are set up and a revision has recorded the shape.
+		 */
+		void DecideShadowCoverage(std::uint32_t a_views);
+		/** @brief Render thread. What DecideShadowCoverage decided last. */
+		bool DrawsShadowViews() const;
+		/** @brief Render thread. Whether this render's submitted shadow epoch draws into slice a_slice of depth target a_target. */
+		bool DrewShadowSlice(std::int32_t a_target, std::uint32_t a_slice) const;
 		/**
 		 * @brief Scene lane. What the object waits for in a shadow phase: its pipelines, its alpha-tested diffuse's import or room in the
 		 * scene buffers. Empty when it is ready.
@@ -400,10 +406,9 @@ namespace SceneRenderer
 		void BeginShadowFrame();
 
 		/**
-		 * @brief Captures a shadow view with its shadow source's camera and its placement's rasterizer state. a_parabola is a paraboloid's
-		 * ParabolaParam (radius, side). Returns why it can't be drawn, empty when it was captured.
+		 * @brief Captures a shadow view with its placement's rasterizer state. Returns why it can't be drawn, empty when it was captured.
 		 */
-		std::string CaptureShadowView(std::uint32_t a_viewId, std::uint32_t a_renderMode, const std::array<float, 2>& a_parabola);
+		std::string CaptureShadowView(const ShadowView& a_view);
 
 		/**
 		 * @brief The sun cascade in slice a_slice of a_target keeps an earlier frame's map, so its view is not captured. Revisions then also

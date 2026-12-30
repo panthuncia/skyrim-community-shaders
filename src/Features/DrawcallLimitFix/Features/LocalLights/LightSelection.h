@@ -38,7 +38,6 @@ namespace DCLF
 		std::vector<Selected> locals;                 // The candidates after the sun.
 		std::vector<const RE::BSShadowLight*> slots;  // shadowLightsAccum. Null marks a slot a light took but did not fill.
 		std::vector<const RE::BSShadowLight*> focusHosts;
-		std::uint32_t focusCount = 0;                      // At most 4.
 		std::vector<Portals::ContextHold> strictContexts;  // The candidates' portal-strict walks.
 		// Failed their own tests or share no room with the camera. Light Limit Fix's rotation leaves them out.
 		std::vector<const RE::BSShadowLight*> refused;
@@ -69,7 +68,7 @@ namespace DCLF
 		/** @brief Selects the frame's candidates and releases the other lights. The engine's per-light bookkeeping is in Features/Shadows/Native. */
 		void Select();
 
-		/** @brief This frame's selection, or null before Select ran. The render side gets its light set's copy, whatever a_sceneFrame. */
+		/** @brief This frame's selection, or null before Select ran. The render side reads its light set's copy. */
 		const Frame* Current(std::uint32_t a_sceneFrame) const;
 		/** @brief A copy of the selection's frame for the render side, or null. */
 		std::shared_ptr<const Frame> CopyFrame() const { return frame.valid ? std::make_shared<const Frame>(frame) : nullptr; }

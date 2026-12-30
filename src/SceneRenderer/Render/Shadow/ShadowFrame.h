@@ -34,7 +34,7 @@ namespace SceneRenderer::Draws
 	/** @brief A view captured for this frame's shadow epoch. */
 	struct PendingView
 	{
-		std::uint32_t viewId = 0, renderMode = 0, modeIndex = 0, targetIndex = 0, slice = 0;
+		std::uint32_t renderMode = 0, modeIndex = 0, targetIndex = 0, slice = 0;
 		std::uint32_t x = 0, y = 0, width = 0, height = 0;
 		std::uint32_t slot = 0;  // the placement's slot
 		float minDepth = 0.0f, maxDepth = 1.0f;

@@ -1,6 +1,5 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 
-#include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
@@ -171,13 +170,10 @@ namespace DCLF::Features::Shadows::Native
 			a_map.transform = ShadowCameras::LightTransform(world, frustum, { 0, resolution, resolution, 0 }, false, inputs.resolution, inputs.resolution);
 		}
 
-		/** @brief Whether the last render frame's shadow epoch drew cascade a_cascade of a_light. */
-		bool DrewLast(const RE::BSShadowLight* a_light, std::uint32_t a_cascade)
+		/** @brief Whether the last render frame's shadow epoch drew cascade a_cascade. */
+		bool DrewLast(std::uint32_t a_cascade)
 		{
-			for (const auto& view : ShadowViews::Rendered().All())
-				if (view.kind == ShadowViews::Kind::Directional && !view.focus && view.light == a_light && view.descriptor == a_cascade)
-					return view.drawn;
-			return false;
+			return IndirectDraws::Get().DrewShadowSlice(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM, a_cascade);
 		}
 	}
 
@@ -199,7 +195,7 @@ namespace DCLF::Features::Shadows::Native
 		}
 		for (std::uint32_t i = 0; i < state.maps.size(); ++i)
 			if (std::exchange(state.maps[i].drawing, false))
-				state.maps[i].valid = DrewLast(a_light, i);
+				state.maps[i].valid = DrewLast(i);
 		using enum Snapshot::Event;
 		const bool jumped = state.snapshot != snapshot->id && (snapshot->events.Has(LoadStarted) || snapshot->events.Has(FirstAfterLoad) || snapshot->events.Has(Teleport));
 		state.snapshot = snapshot->id;

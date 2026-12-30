@@ -74,7 +74,6 @@
     "src/Features/DrawcallLimitFix/Features/Portals/PortalViews.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/ShadowMask/ShadowMaskNative.cpp": 2,
     "src/Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.cpp": 1,
-    "src/Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Sky/SkyNative.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/TreeLod/TreeLodHooks.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/TreeWind/TreeAnimation.cpp": 1,
