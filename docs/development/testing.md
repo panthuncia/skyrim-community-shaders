@@ -207,7 +207,7 @@ With `CS_TEST_LIST_SWITCHES=1` the game writes every switch it knows and exits; 
 ```json
 {
     "version": 2,
-    "prefixes": ["CS_GPU_COUNTERS_", "CS_NVPERF_", "DXVK_", "VK_"],
+    "prefixes": ["CS_GPU_COUNTERS_", "DXVK_", "VK_"],
     "features": ["CloudShadows", "..."],
     "switches": [
         {

@@ -29,13 +29,7 @@ namespace GpuCounters::detail
 	inline constexpr std::uint8_t kPlainSummed = 100, kPlainAveraged = 101;
 
 	std::vector<MetricRequest> NvPerfDefaultMetrics();
-	/// Whether a metric is a range's GPU time, the weight of averaged metrics.
-	bool IsTimeMetric(const MetricRequest& a_metric);
-
-	bool IsSummed(const MetricRequest& a_metric);
-	bool NameMatches(std::string_view a_filter, std::string_view a_name);
-	const std::string* MatchingFilter(const std::vector<std::string>& a_filters, std::string_view a_name);
-	/// No filters: every range.
+	/// A filter's trailing '*' matches a prefix. No filters: every range.
 	bool RangeSelected(const std::vector<std::string>& a_filters, std::string_view a_name);
 
 	/// Loads nvperf_grfx_host.dll by path before the first NVPW call: a missing delay-loaded import raises instead of failing. Sets

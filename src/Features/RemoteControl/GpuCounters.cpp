@@ -6,7 +6,6 @@
 #	include "Utils/Switches.h"
 
 #	include "Features/RemoteControl/GpuCountersBackend.h"
-#	include "Features/RemoteControl/GpuCountersTrace.h"
 
 #	include "DxvkLoader.h"
 #	include "Features/RemoteControl/GpuCountersHost.h"
@@ -64,6 +63,26 @@ namespace GpuCounters
 			{ "elapsed", kCounter, kRollupAvg, kSubmetricPctOfPeakElapsed },
 			{ "percycle", kCounter, kRollupAvg, kSubmetricPerCycleActive },
 		} };
+
+		bool IsSummed(const MetricRequest& a_metric)
+		{
+			return a_metric.metricType == kPlainSummed || (a_metric.metricType == kCounter && a_metric.rollupOp == kRollupSum);
+		}
+
+		// A range's GPU time, the weight of averaged metrics.
+		bool IsTimeMetric(const MetricRequest& a_metric)
+		{
+			return a_metric.name == "gpu__time_duration" || a_metric.name == "GpuTime";
+		}
+
+		// A trailing '*' matches a prefix.
+		const std::string* MatchingFilter(const std::vector<std::string>& a_filters, std::string_view a_name)
+		{
+			const auto found = std::ranges::find_if(a_filters, [&](const std::string& filter) {
+				return filter.ends_with('*') ? a_name.starts_with(std::string_view(filter).substr(0, filter.size() - 1)) : a_name == filter;
+			});
+			return found == a_filters.end() ? nullptr : &*found;
+		}
 	}
 
 	std::vector<MetricRequest> detail::NvPerfDefaultMetrics()
@@ -130,29 +149,6 @@ namespace GpuCounters
 
 	namespace detail
 	{
-		bool IsSummed(const MetricRequest& a_metric)
-		{
-			return a_metric.metricType == kPlainSummed || (a_metric.metricType == kCounter && a_metric.rollupOp == kRollupSum);
-		}
-
-		bool IsTimeMetric(const MetricRequest& a_metric)
-		{
-			return a_metric.name == "gpu__time_duration" || a_metric.name == "GpuTime";
-		}
-
-		bool NameMatches(std::string_view a_filter, std::string_view a_name)
-		{
-			if (!a_filter.empty() && a_filter.back() == '*')
-				return a_name.starts_with(a_filter.substr(0, a_filter.size() - 1));
-			return a_filter == a_name;
-		}
-
-		const std::string* MatchingFilter(const std::vector<std::string>& a_filters, std::string_view a_name)
-		{
-			const auto found = std::ranges::find_if(a_filters, [&](const std::string& filter) { return NameMatches(filter, a_name); });
-			return found == a_filters.end() ? nullptr : &*found;
-		}
-
 		bool RangeSelected(const std::vector<std::string>& a_filters, std::string_view a_name)
 		{
 			return a_filters.empty() || MatchingFilter(a_filters, a_name) != nullptr;
@@ -620,7 +616,7 @@ namespace GpuCounters
 
 	bool DriverCountersRequested()
 	{
-		static const bool headless = !Split(Switch("RANGES")).empty() || Trace::EnvironmentRequested();
+		static const bool headless = !Split(Switch("RANGES")).empty();
 		return headless || Switches::On("CS_INTEL_GPU_CAPTURE");
 	}
 
@@ -669,7 +665,6 @@ namespace GpuCounters
 		auto& profiler = Get();
 		++profiler.presents;
 		QueueEnvironmentCapture(profiler);
-		Trace::OnPresentEnd(profiler.presents);
 		std::optional<std::pair<std::uint64_t, CaptureConfiguration>> pending;
 		bool cancel = false;
 		{
@@ -715,7 +710,7 @@ namespace GpuCounters
 		PushedRange pushed;
 		auto* backend = g_backend.load(std::memory_order_relaxed);
 		pushed.profiler = backend && a_nativeCommandBuffer && backend->PushCommandBufferRange(a_nativeCommandBuffer, a_name);
-		// For a timestamp trace: the same range, nested in the pass's.
+		// The same range in the graph's own timestamps, nested in the pass's.
 		pushed.timestamps = org::runtime::BeginRecordingSubRange(a_name);
 		if (!pushed.profiler && !pushed.timestamps)
 			return false;

@@ -221,7 +221,7 @@ texture. An `ImTextureID` may be a D3D11 view; the adapter resolves it to a grap
 ## GPU timers from the graph
 
 The graph's own timestamp queries are the only GPU timers. `GpuTimingSource` collects them per present, and once all epochs of a present completed
-it hands them to the profiler, a diagnostic capture, a timestamp trace and the event timers' log. The profiler (the menu's profiling window and the
+it hands them to the profiler, a diagnostic capture and the event timers' log. The profiler (the menu's profiling window and the
 performance overlay) shows each pass as `<stage> / <pass>`. `CS_GPU_EVENT_TIMERS=<frames>` logs them every that many frames in development builds, as
 `[GpuEvents]` lines. Kept recordings are timed as a whole unless `CS_ORG_RECORDING_TIMESTAMPS=1`. Upload lists are not in any pass's time.
 

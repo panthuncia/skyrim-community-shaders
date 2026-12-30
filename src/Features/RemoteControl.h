@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Utils/FileLane.h"
-
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -63,8 +61,6 @@ public:
 	RemoteControl& operator=(RemoteControl&&) = delete;
 
 private:
-	void DrawNvPerfTraces(bool a_counters);
-
 	// The Nsight Perf section's inputs. UI state only: nothing here is saved.
 	struct NvPerfPanel
 	{
@@ -83,14 +79,6 @@ private:
 		};
 		std::vector<RecentCapture> recent;  // newest first
 		std::uint64_t viewedCaptureId = 0;  // 0: the newest
-		// Traces (GpuCountersTrace.h).
-		std::string traceTemplate = "dclf-passes";
-		std::string traceLabel;
-		std::string traceBaseline;              // a saved report's label, empty: none
-		std::vector<std::string> savedReports;  // newest first, as of the last time the baseline list opened
-		Util::FileRead<std::vector<std::string>> savedReportsRead;
-		std::string traceError;
-		int traceRows = 40;
 	} nvperfPanel;
 
 	static constexpr std::size_t kMaxRecentNvPerfCaptures = 8;

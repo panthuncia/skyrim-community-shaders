@@ -1,4 +1,4 @@
-// GPU timings per present, and what the profiler, a diagnostic capture, a timestamp trace and the event timers make of them.
+// GPU timings per present, and what the profiler, a diagnostic capture and the event timers make of them.
 
 #include "RenderGraph/GpuTimingSource.h"
 
@@ -8,8 +8,6 @@
 #include "RenderGraph/FrameAnchorsHost.h"
 #include "State.h"
 #include "Utils/Switches.h"
-
-#include <OpenRenderGraph/Host/GraphHostClass.h>
 
 #include <algorithm>
 #include <array>
@@ -95,14 +93,6 @@ namespace GpuTimingSource
 			static constexpr std::size_t kMaxEpochs = 1u << 16;  // between two takes; the rest are dropped
 		};
 
-		struct Trace
-		{
-			bool on = false;
-			std::uint64_t fromPresent = 0;
-			std::vector<Frame> frames;
-			std::uint32_t dropped = 0;
-		};
-
 		// How many epochs of a segment since have left out each profiler name. A segment can run several epochs a frame with different
 		// passes, so a pass counts as stopped only after kStoppedEpochs. Its row then reads 0 until it retires.
 		constexpr std::uint32_t kStoppedEpochs = 32;
@@ -115,7 +105,6 @@ namespace GpuTimingSource
 			std::array<std::unordered_map<std::string, std::uint32_t>, kSegments> profiled;
 			Events events;
 			Capture capture;
-			Trace trace;
 			std::uint32_t dumps = 0;  // epochs still to dump
 		};
 
@@ -338,7 +327,7 @@ namespace GpuTimingSource
 			return;  // a loading screen's thread presents too
 		auto& state = Get();
 		const bool profile = globals::profiler && globals::profiler->IsActive();
-		for (auto& frame : state.timings.OnPresent()) {
+		for (const auto& frame : state.timings.OnPresent()) {
 			for (const auto& epoch : frame.epochs) {
 				if (profile || state.capture.on) {
 					const auto passes = TimesOf({ &epoch, 1 }, Queue::Graphics, { RangeKind::Pass }, frame.msPerTick);
@@ -354,12 +343,6 @@ namespace GpuTimingSource
 			}
 			if (Collecting())
 				OnEventFrame(state.events, frame);
-			if (state.trace.on && frame.present >= state.trace.fromPresent) {
-				if (frame.complete)
-					state.trace.frames.push_back(std::move(frame));
-				else
-					++state.trace.dropped;
-			}
 		}
 	}
 
@@ -423,39 +406,5 @@ namespace GpuTimingSource
 	std::vector<CapturedEpoch> TakeCapturedEpochs()
 	{
 		return std::exchange(Get().capture.epochs, {});
-	}
-
-	bool StartTrace()
-	{
-		if (!RenderGraphRuntime::Get().Host())
-			return false;
-		Get().trace = { .on = true, .fromPresent = Get().timings.Presents() };
-		logger::info("[GpuCounters] timestamps: collecting");
-		return true;
-	}
-
-	void StopTrace()
-	{
-		if (!Tracing())
-			return;
-		Get().trace = {};
-		logger::info("[GpuCounters] timestamps: no longer collecting");
-	}
-
-	bool Tracing()
-	{
-		return Get().trace.on;
-	}
-
-	bool TraceReady()
-	{
-		const auto* host = RenderGraphRuntime::Get().Host();
-		return Tracing() && host && host->RecordingTimestamps() && !host->RebuildRequested();
-	}
-
-	std::vector<Frame> TakeTraceFrames(std::uint32_t& a_dropped)
-	{
-		a_dropped += std::exchange(Get().trace.dropped, 0u);
-		return std::exchange(Get().trace.frames, {});
 	}
 }

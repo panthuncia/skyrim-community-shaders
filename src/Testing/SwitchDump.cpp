@@ -74,8 +74,6 @@ namespace Testing
 			{ .name = "CS_MOTION_INTERP", .key = "cs.motion_interp", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_NATIVE_MOVE_END_WAIT", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_NATIVE_PRESENT_HOOKS", .type = Bool, .defaultValue = "1" },
-			{ .name = "CS_NVPERF_SAMPLES", .type = Int },
-			{ .name = "CS_NVPERF_START_FRAME", .type = Int },
 			{ .name = "CS_ORG_ALIAS_LOG", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_ORG_ASYNC_COMPUTE", .key = "org.async_compute", .type = Bool },
 			{ .name = "CS_ORG_D3D12_SIMULATE", .type = Enum, .defaultValue = "off", .choices = "off|win10|win10-old|win11-22h2|linux" },

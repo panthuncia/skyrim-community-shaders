@@ -120,16 +120,6 @@ namespace SwitchRegistry
 		{ .name = "CS_MOTION_INTERP", .kind = Kind::Feature, .description = "Overrides the Motion Interpolation setting (Advanced, Simulation Lane) when set: 0 draws every source at its newest sample, 1 blends the camera, bodies, lights, grass bodies and texture transforms to presentation time (Snapshot/PresentationClock.h). Unset: the setting decides (on by default). Native only" },
 		{ .name = "CS_NATIVE_MOVE_END_WAIT", .kind = Kind::Diagnostic, .description = "0: a frame-rate limiter another plugin runs inside Renderer::End (SSE Display Tweaks) holds native's recorded frames there, instead of the render thread sleeping that long before the next frame" },
 		{ .name = "CS_NATIVE_PRESENT_HOOKS", .kind = Kind::Diagnostic, .description = "0: other plugins' hooks on the swap chain's Present run on native's render thread at each of its presents, instead of on the game thread once at each routed update's end (RenderGraph/Native/PluginPresents.h)" },
-		{ .name = "CS_NVPERF_BASELINE", .kind = Kind::Diagnostic, .description = "with CS_NVPERF_TEMPLATE: a report (label or .json path) to compare the trace with" },
-		{ .name = "CS_NVPERF_HALF_WIDTH", .kind = Kind::Diagnostic, .description = "with CS_NVPERF_TEMPLATE: the template's relativeHalfWidth (e.g. 0.01)" },
-		{ .name = "CS_NVPERF_LABEL", .kind = Kind::Diagnostic, .description = "with CS_NVPERF_TEMPLATE: the report's name (default: the template's)" },
-		{ .name = "CS_NVPERF_MAX_REPEATS", .kind = Kind::Diagnostic, .description = "with CS_NVPERF_TEMPLATE: the template's most repeats" },
-		{ .name = "CS_NVPERF_MAX_SAMPLES", .kind = Kind::Diagnostic, .description = "with CS_NVPERF_TEMPLATE: the template's most samples" },
-		{ .name = "CS_NVPERF_MIN_SAMPLES", .kind = Kind::Diagnostic, .description = "with CS_NVPERF_TEMPLATE: the template's fewest samples" },
-		{ .name = "CS_NVPERF_REPEATS", .kind = Kind::Diagnostic, .description = "with CS_NVPERF_TEMPLATE: the template's repeats" },
-		{ .name = "CS_NVPERF_SAMPLES", .kind = Kind::Diagnostic, .description = "with CS_NVPERF_TEMPLATE: the template's samples per capture" },
-		{ .name = "CS_NVPERF_START_FRAME", .kind = Kind::Diagnostic, .description = "with CS_NVPERF_TEMPLATE: the template's start, in presents after a game loaded" },
-		{ .name = "CS_NVPERF_TEMPLATE", .kind = Kind::Diagnostic, .description = "a template to run as a headless Nsight Perf trace (docs/development/nsight-perf.md)" },
 		{ .name = "CS_ORG_ALIAS_LOG", .kind = Kind::Diagnostic, .description = "1: every alias plan's placements, ranks and exclusions, and each pair of one graph's transients that share memory" },
 		{ .name = "CS_ORG_ASYNC_COMPUTE", .kind = Kind::Feature, .description = "1|0: passes that ask for the compute queue run there, or on the graphics queue. Unset: the graphics queue on AMD, where the split submissions cost more than the overlap gains" },
 		{ .name = "CS_ORG_D3D12_SDK", .kind = Kind::Diagnostic, .description = "0|1|<version>, with native D3D12: force the system runtime (0), the shipped Agility SDK (1), or the Agility SDK of that D3D12SDKVersion from CS_ORG_D3D12_SDK_PATH (else Data/SKSE/Plugins/CommunityShaders/D3D12). Unset: the system runtime when it has ID3D12Device10, else the shipped SDK" },
@@ -248,5 +238,5 @@ namespace SwitchRegistry
 	};
 
 	// Families read by a computed name: any name with the prefix is known.
-	inline constexpr std::string_view kPrefixes[] = { "CS_GPU_COUNTERS_", "CS_NVPERF_", "DXVK_", "VK_" };
+	inline constexpr std::string_view kPrefixes[] = { "CS_GPU_COUNTERS_", "DXVK_", "VK_" };
 }

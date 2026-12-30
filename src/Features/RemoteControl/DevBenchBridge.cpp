@@ -11,7 +11,7 @@
 // rely on them.
 //
 // What a tool may change: the features' settings and on/off state, the global settings, the developer flags and the shader cache. It may
-// start captures and counter traces and reload pipelines. The files these write lie in CS's own folders: a tool gives a label, never a
+// start captures and reload pipelines. The files these write lie in CS's own folders: a tool gives a label, never a
 // path. Settings change on the render thread (RunOnRenderThread), and the shader cache's files are deleted on the main thread. Who may
 // call is the DevBench plugin's business: without it, nothing here is registered.
 
@@ -22,7 +22,6 @@
 #	include "Features/RemoteControl/DevFlags.h"
 #	include "Features/RemoteControl/FrameRecorder.h"
 #	include "Features/RemoteControl/GpuCounters.h"
-#	include "Features/RemoteControl/GpuCountersTrace.h"
 #	include "Features/RenderDoc.h"
 #	include "Features/ScreenshotFeature.h"
 #	include "Features/Upscaling.h"
@@ -784,75 +783,6 @@ namespace
 		RunHandler("communityshaders.frames", &BuildFramesResult, a_argsJson, a_sink, a_write);
 	}
 
-	const char* TraceStateName(GpuCounters::Trace::State a_state)
-	{
-		switch (a_state) {
-		case GpuCounters::Trace::State::Running:
-			return "running";
-		case GpuCounters::Trace::State::Done:
-			return "done";
-		case GpuCounters::Trace::State::Failed:
-			return "failed";
-		default:
-			return "idle";
-		}
-	}
-
-	/**
-	 * @brief The trace tool (GpuCountersTrace.h): runs a template to one report. Its descriptor in Install lists the actions.
-	 */
-	json BuildTraceResult(const json& a_args)
-	{
-		namespace T = GpuCounters::Trace;
-		const std::string action = a_args.value("action", std::string{});
-		if (action == "templates") {
-			json out = json::array();
-			for (const auto& t : T::Templates())
-				out.push_back({ { "name", t.name }, { "description", t.description }, { "source", t.source.string() } });
-			return json{ { "templates", out } };
-		}
-		if (action == "start") {
-			std::string error;
-			const std::string label = a_args.value("label", std::string{});
-			const std::string baseline = a_args.value("baseline", std::string{});
-			bool started = false;
-			if (a_args.contains("templateJson"))
-				started = T::StartInline(a_args["templateJson"].is_string() ? a_args["templateJson"].get<std::string>() : a_args["templateJson"].dump(), label, baseline,
-					error);
-			else
-				started = T::Start(a_args.value("template", std::string{}), label, baseline, error);
-			if (!started)
-				return json{ { "error", error } };
-			return json{ { "started", true }, { "label", label }, { "enqueued_at_frame", EnqueuedFrame() } };
-		}
-		if (action == "status") {
-			const auto status = T::GetStatus();
-			return json{ { "state", TraceStateName(status.state) }, { "template", status.templateName }, { "label", status.label }, { "capture", status.capture },
-				{ "captures", status.captures }, { "phase", status.phase }, { "error", status.error } };
-		}
-		if (action == "result") {
-			std::shared_ptr<const T::Report> report;
-			std::string error;
-			if (const auto label = a_args.value("label", std::string{}); !label.empty())
-				report = T::LoadReport(label, error);
-			else
-				report = T::Latest();
-			if (!report)
-				return json{ { "error", error.empty() ? "no report" : error } };
-			return json{ { "report", json::parse(T::ReportToJson(*report), nullptr, false) }, { "text", T::FormatReport(*report) } };
-		}
-		if (action == "cancel") {
-			T::Cancel();
-			return json{ { "cancelled", true } };
-		}
-		return json{ { "error", "unknown action (templates|start|status|result|cancel)" }, { "action", action } };
-	}
-
-	void TraceToolHandler(void*, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
-	{
-		RunHandler("communityshaders.trace", &BuildTraceResult, a_argsJson, a_sink, a_write);
-	}
-
 	/**
 	 * @brief The render graph's pipeline hot reload (docs/development/dclf-hot-reload.md). A reload publishes a new generation; the
 	 * adopted generation follows when a frame revision takes the rebuilt graphs.
@@ -1078,10 +1008,6 @@ namespace DevBenchBridge
 		static constexpr const char* devflagsDesc =
 			R"({"description":"Named runtime booleans guarding temporary candidate code paths (DEV_FLAG(\"tmp::name\") in C++), for screening a change on and off in one launch. Flags read false until set and reset at every launch. Action-dispatched. set: params flags (object of name -> boolean; all validated before any is applied). list (default): every flag a call site has read or set. reset: every flag false. All return {flags:{name:bool}}.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["set","list","reset"]},"flags":{"type":"object","additionalProperties":{"type":"boolean"}}}}})";
 		dvb->RegisterTool("communityshaders.devflags", devflagsDesc, &DevFlagsToolHandler, nullptr);
-
-		static constexpr const char* traceDesc =
-			R"({"description":"Community Shaders traces (GpuCountersTrace.h): a template run to one report, either NvPerf captures merged or ORG pass timestamps sampled every frame until each range's mean converges (statistical sampler). Action-dispatched. templates -> {templates:[{name,description,source}]}. start: template (name) or templateJson (object in a template file's form: name, extends, source (nvperf|timestamps), ranges, groups, confidence, relativeHalfWidth, absoluteHalfWidthUs, minSamples, maxSamples, settlingFrames, timeoutFrames, samples, repeats, maxRepeats, metricGroups), label (the report's name), baseline (an earlier report's label) -> {started}. status -> {state:idle|running|done|failed,template,label,capture,captures,phase,error}. result: optional label (a saved report; default the latest) -> {report (the .json's content: rows and groups with mean, CI half-width, n_eff, converged, baseline delta), text}. cancel. Timestamp traces see sub-ranges a pass records inside itself (DCLF's shadow views cs.dclf.shadow.view-N, colour parts cs.dclf.colour.*), nested in their pass and out of the total.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["templates","start","status","result","cancel"]},"template":{"type":"string"},"templateJson":{"type":"object"},"label":{"type":"string"},"baseline":{"type":"string"}},"required":["action"]}})";
-		dvb->RegisterTool("communityshaders.trace", traceDesc, &TraceToolHandler, nullptr);
 
 		static constexpr const char* pipelinesDesc =
 			R"({"description":"Render graph pipeline hot reload (one registry for every ORG/DCLF pipeline: compute programs, DCLF's draw pipelines, Light Limit Fix's). reload: rebuild every live pipeline from the shader files as they are now (file: only those built from it, e.g. Lighting.hlsl; force: publish even unchanged ones) as new versions; every graph is rebuilt off the render thread and a frame revision adopts them -> {queued,reloadSerialBefore,generationBefore}. status -> {generation (moves when a reload publishes new versions),adoptedGeneration (moves when the frames bind them),sourcesGeneration,entries,lastReload:{serial,entries,rebuilt,failed,unchanged,generation,seconds,errors}}. Wait for lastReload.serial > reloadSerialBefore, then adoptedGeneration >= lastReload.generation (when rebuilt > 0) before measuring.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["reload","status"]},"file":{"type":"string"},"force":{"type":"boolean"}},"required":["action"]}})";
