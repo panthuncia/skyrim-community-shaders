@@ -106,9 +106,6 @@ namespace RenderGraph::Engine::Native
 	/** @brief Resizes the swap chain on the submission thread, after the presents queued so far. Render owner. Fatal on failure. */
 	void ResizeSwapChain(std::uint32_t a_width, std::uint32_t a_height);
 
-	/** @brief Loads GenerateMips' compute programs. Engine mip builds do nothing before this. */
-	void OnShaderCompilerReady();
-
 	/** @brief The Vulkan or D3D12 resource behind a buffer, texture or view the native device made. */
 	bool DescribeResource(const IUnknown* a_object, NativeResourceInfo& a_info);
 

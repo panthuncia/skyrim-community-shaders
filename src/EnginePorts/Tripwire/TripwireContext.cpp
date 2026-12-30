@@ -268,10 +268,6 @@ namespace RenderGraph::Engine::Tripwire
 			a_view->GetResource(twMipsResource.put());
 		}
 		TW_FOREIGN_ORDERED(twMipsResource.get(), nullptr, context->GenerateMips(a_view));
-		if (DropsUnbacked("GenerateMips", false, { a_view }))
-			return;
-		if (twNative)
-			return twNative->generateMips(a_view);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
 
@@ -288,22 +284,31 @@ namespace RenderGraph::Engine::Tripwire
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
 
-#define TW_CLEAR(Name, View, Value, Service)                                                      \
-	void STDMETHODCALLTYPE DeviceContextHandle::Name(View* a_view, const Value a_values[4])       \
-	{                                                                                             \
-		TW_SITE(Name);                                                                            \
-		if (auto* const twForeign = ForeignDraws::For(twCaller, false))                           \
-			return ForeignClear(twForeign, twSite, &ID3D11DeviceContext::Name, a_view, a_values); \
-		if (DropsUnbacked(#Name, true, { a_view }))                                               \
-			return;                                                                               \
-		if (twNative)                                                                             \
-			return twNative->Service(a_view, a_values);                                           \
-		core.Trip(twSite.slot, twSite.method, twCaller);                                          \
+	void STDMETHODCALLTYPE DeviceContextHandle::ClearRenderTargetView(ID3D11RenderTargetView* a_view, const FLOAT a_color[4])
+	{
+		TW_SITE(ClearRenderTargetView);
+		if (auto* const twForeign = ForeignDraws::For(twCaller, false))
+			return ForeignClear(twForeign, twSite, &ID3D11DeviceContext::ClearRenderTargetView, a_view, a_color);
+		if (DropsUnbacked("ClearRenderTargetView", true, { a_view }))
+			return;
+		if (twNative)
+			return twNative->clearRenderTargetView(a_view, a_color);
+		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
 
-	TW_CLEAR(ClearRenderTargetView, ID3D11RenderTargetView, FLOAT, clearRenderTargetView)
-	TW_CLEAR(ClearUnorderedAccessViewUint, ID3D11UnorderedAccessView, UINT, clearUnorderedAccessViewUint)
-	TW_CLEAR(ClearUnorderedAccessViewFloat, ID3D11UnorderedAccessView, FLOAT, clearUnorderedAccessViewFloat)
+	// The engine clears no unordered access view.
+#define TW_CLEAR_UNORDERED(Name, Value)                                                                        \
+	void STDMETHODCALLTYPE DeviceContextHandle::Name(ID3D11UnorderedAccessView* a_view, const Value a_values[4]) \
+	{                                                                                                           \
+		TW_SITE(Name);                                                                                          \
+		if (auto* const twForeign = ForeignDraws::For(twCaller, false))                                         \
+			return ForeignClear(twForeign, twSite, &ID3D11DeviceContext::Name, a_view, a_values);               \
+		core.Trip(twSite.slot, twSite.method, twCaller);                                                        \
+	}
+
+	TW_CLEAR_UNORDERED(ClearUnorderedAccessViewUint, UINT)
+	TW_CLEAR_UNORDERED(ClearUnorderedAccessViewFloat, FLOAT)
+#undef TW_CLEAR_UNORDERED
 
 	void STDMETHODCALLTYPE DeviceContextHandle::ClearDepthStencilView(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
 	{

@@ -252,7 +252,7 @@ The engine still makes textures, buffers and states through its device handle. T
 - **Textures and buffers** are real GPU resources that the graph imports. `STAGING` and `DYNAMIC` ones have upload or readback memory. A texture the
   graph tracks gets its barriers from the graph.
 - **Views, states, shaders and layouts** only keep their description, which the ports read.
-- **The context** keeps binds and does copies, clears, `Map`, `UpdateSubresource` and mip generation. `Map` waits for the GPU only if the GPU still
+- **The context** keeps binds and does copies, clears, `Map` and `UpdateSubresource`. `Map` waits for the GPU only if the GPU still
   uses that memory. Draws and dispatches do nothing.
 - **Queries** measure nothing. Events answer when the GPU is done, and occlusion counts are zero.
 - **The swap chain** gives its one back buffer. Fullscreen calls change nothing.

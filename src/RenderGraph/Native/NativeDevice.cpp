@@ -644,10 +644,7 @@ namespace RenderGraph::Engine::Native
 		services.updateSubresource = &ContextUpdateSubresource;
 		services.copyResource = &ContextCopyResource;
 		services.copySubresourceRegion = &ContextCopySubresourceRegion;
-		services.generateMips = &ContextGenerateMips;
 		services.clearRenderTargetView = &ContextClearRenderTargetView;
-		services.clearUnorderedAccessViewUint = &ContextClearUnorderedAccessViewUint;
-		services.clearUnorderedAccessViewFloat = &ContextClearUnorderedAccessViewFloat;
 		services.clearDepthStencilView = &ContextClearDepthStencilView;
 		services.queryContext = &ContextQueryInterface;
 		services.end = &ContextEnd;

@@ -3,7 +3,6 @@
 
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 
-#include <OpenRenderGraph/DeviceMemory.h>
 #include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -742,11 +741,16 @@ namespace RenderGraph::Engine::Native
 			}
 		}
 
-		/** @brief One mip of a 2D texture or array. UavDesc{} zeroes only its union's first member, so every field is set. */
+		/** @brief One mip of a texture. UavDesc{} zeroes only its union's first member, so every field is set. */
 		rhi::UavDesc MipUav(const Shape& a_shape, uint32_t a_mip, uint32_t a_firstLayer, uint32_t a_layers)
 		{
 			rhi::UavDesc desc{};
-			if (a_shape.layers > 1) {
+			if (a_shape.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D) {
+				desc.dimension = rhi::UavDim::Texture3D;
+				desc.texture3D.mipSlice = a_mip;
+				desc.texture3D.firstWSlice = 0;
+				desc.texture3D.wSize = a_shape.Depth(a_mip);
+			} else if (a_shape.layers > 1) {
 				desc.dimension = rhi::UavDim::Texture2DArray;
 				desc.texture2DArray.mipSlice = a_mip;
 				desc.texture2DArray.firstArraySlice = a_firstLayer;
@@ -760,56 +764,22 @@ namespace RenderGraph::Engine::Native
 			return desc;
 		}
 
-		/** @brief Clears image subresources, one view per mip, or a buffer range through a UAV. */
-		void ClearUnorderedRhi(rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors, const NativeResource& a_record, const rhi::Resource& a_resource,
-			const rhi::TextureSubresourceRange& a_range, uint64_t a_offset, uint64_t a_size, const uint32_t a_uints[4], const float a_floats[4])
+		/** @brief Zeroes image subresources through UAVs, one per mip. */
+		void ZeroUnorderedRhi(rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors, const Shape& a_shape, const rhi::Resource& a_resource,
+			const rhi::TextureSubresourceRange& a_range)
 		{
 			static_assert(Immediate::kUavsPerSlot >= D3D11_REQ_MIP_LEVELS, "a slot holds a UAV per mip of any D3D11 texture");
-			const bool image = a_record.kind == NativeResource::Kind::Image;
 			const auto handle = a_resource.GetHandle();
 			// D3D12 reads a UAV clear's descriptor when the list executes, so each clear needs its own pair.
-			uint32_t next = 0;
-			const auto clear = [&](const rhi::UavDesc& a_desc) {
-				if (next >= Immediate::kUavsPerSlot)
-					return;
-				const rhi::DescriptorSlot shaderVisible{ a_descriptors.uavShaderVisible.heap, a_descriptors.uavShaderVisible.index + next };
-				const rhi::DescriptorSlot cpu{ a_descriptors.uavCpu.heap, a_descriptors.uavCpu.index + next };
-				++next;
-				if (g_device->Rhi().CreateUnorderedAccessView(shaderVisible, handle, a_desc) != rhi::Result::Ok ||
-					g_device->Rhi().CreateUnorderedAccessView(cpu, handle, a_desc) != rhi::Result::Ok)
-					return;
-				const rhi::UavClearInfo info{ shaderVisible, cpu, a_resource };
-				if (a_floats) {
-					rhi::UavClearFloat value{};
-					std::memcpy(value.v, a_floats, sizeof(value.v));
-					a_list.ClearUavFloat(info, value);
-				} else {
-					rhi::UavClearUint value{};
-					std::memcpy(value.v, a_uints, sizeof(value.v));
-					a_list.ClearUavUint(info, value);
-				}
-			};
-			if (!image) {
-				rhi::UavDesc desc{};
-				desc.dimension = rhi::UavDim::Buffer;
-				desc.buffer.kind = rhi::BufferViewKind::Raw;
-				desc.buffer.firstElement = a_offset / 4;
-				desc.buffer.numElements = static_cast<uint32_t>(a_size / 4);
-				clear(desc);
-				return;
-			}
-			const auto& shape = a_record.shape;
-			for (uint32_t mip = a_range.baseMip; mip < a_range.baseMip + a_range.mipCount; ++mip) {
-				if (shape.dimension != D3D11_RESOURCE_DIMENSION_TEXTURE3D) {
-					clear(MipUav(shape, mip, a_range.baseLayer, a_range.layerCount));
-				} else {
-					rhi::UavDesc desc{};
-					desc.dimension = rhi::UavDim::Texture3D;
-					desc.texture3D.mipSlice = mip;
-					desc.texture3D.firstWSlice = 0;
-					desc.texture3D.wSize = shape.Depth(mip);
-					clear(desc);
-				}
+			for (uint32_t i = 0; i < a_range.mipCount; ++i) {
+				const uint32_t mip = a_range.baseMip + i;
+				const rhi::DescriptorSlot shaderVisible{ a_descriptors.uavShaderVisible.heap, a_descriptors.uavShaderVisible.index + i };
+				const rhi::DescriptorSlot cpu{ a_descriptors.uavCpu.heap, a_descriptors.uavCpu.index + i };
+				const rhi::UavDesc desc = MipUav(a_shape, mip, a_range.baseLayer, a_range.layerCount);
+				if (g_device->Rhi().CreateUnorderedAccessView(shaderVisible, handle, desc) != rhi::Result::Ok ||
+					g_device->Rhi().CreateUnorderedAccessView(cpu, handle, desc) != rhi::Result::Ok)
+					continue;
+				a_list.ClearUavUint({ shaderVisible, cpu, a_resource }, rhi::UavClearUint{});
 			}
 		}
 
@@ -873,112 +843,6 @@ namespace RenderGraph::Engine::Native
 				logger::warn("[ORG native] CPU access to \"{}\" ({} bytes) waited {:.3f} ms for its graph readers (logged once)", a_record.name, a_record.size,
 					std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 			return S_OK;
-		}
-
-		/** @brief The scratch UAVs of GenerateMips cannot be sRGB. */
-		rhi::Format LinearTwin(rhi::Format a_format)
-		{
-			switch (a_format) {
-			case rhi::Format::R8G8B8A8_UNorm_sRGB:
-				return rhi::Format::R8G8B8A8_UNorm;
-			case rhi::Format::B8G8R8A8_UNorm_sRGB:
-				return rhi::Format::B8G8R8A8_UNorm;
-			case rhi::Format::B8G8R8X8_UNorm_sRGB:
-				return rhi::Format::B8G8R8X8_UNorm;
-			default:
-				return a_format;
-			}
-		}
-
-		void ScratchBarrier(rhi::CommandList& a_list, const NativeResource& a_scratch, const Use& a_before, const Use& a_after)
-		{
-			rhi::TextureBarrier barrier{};
-			barrier.texture = a_scratch.resource->GetHandle();
-			barrier.range = { 0, a_scratch.shape.mips, 0, a_scratch.shape.layers, 0, 1 };
-			barrier.beforeSync = a_before.sync;
-			barrier.afterSync = a_after.sync;
-			barrier.beforeAccess = a_before.access;
-			barrier.afterAccess = a_after.access;
-			barrier.beforeLayout = a_before.layout;
-			barrier.afterLayout = a_after.layout;
-			a_list.Barriers({ { &barrier, 1 }, {}, {} });
-		}
-
-		/** @brief GenerateMips with a compute shader in a UAV scratch texture, since BasicRHI has no blit and engine textures have no UAVs.
-		*  sRGB textures are averaged in linear space. */
-		bool GenerateMipsRhi(const std::shared_ptr<NativeResource>& a_record, bool& a_routed)
-		{
-			const Shape& shape = a_record->shape;
-			const auto refuse = [&](const char* a_why) {
-				if (FirstTime(a_why))
-					logger::warn("[ORG native] GenerateMips on \"{}\": {}; its mips stay as they are (logged once)", a_record->name, a_why);
-				return false;
-			};
-			if (shape.dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D)
-				return refuse("native builds mip chains of 2D textures, arrays and cubes only");
-			if (shape.blocks)
-				return refuse("a block-compressed texture has no mip chain to build");
-			const auto& program = shape.layers > 1 ? g_device->mipsArray : g_device->mips2D;
-			if (!program)
-				return refuse("the GenerateMips compute shader is not loaded");
-			const rhi::Format format = LinearTwin(shape.format);
-			if (!a_record->mipScratch) {
-				rhi::FormatSupport support{};
-				if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok || !(support.usage & rhi::FU_UnorderedLoad) || support.srvSwizzle)
-					return refuse("the compute shader cannot read and write its format through an unordered access view");
-				a_record->mipScratch = g_device->MakeMipScratch(*a_record, format);
-				if (!a_record->mipScratch)
-					return refuse("its scratch texture could not be made");
-			}
-			const auto scratch = a_record->mipScratch;
-			const auto scratchHandle = scratch->resource->GetHandle();
-			const uint32_t mips = shape.mips, layers = shape.layers;
-			const uint32_t flags = format != shape.format ? 1u : 0u;  // GenerateMips.hlsl's sRGB bit
-			const Use common{ scratch.get(), {} };
-			const Use copyDest{ scratch.get(), {}, rhi::ResourceLayout::CopyDest, rhi::ResourceAccessType::CopyDest, rhi::ResourceSyncState::Copy };
-			const Use copySource{ scratch.get(), {}, rhi::ResourceLayout::CopySource, rhi::ResourceAccessType::CopySource, rhi::ResourceSyncState::Copy };
-			const Use unordered{ scratch.get(), {}, rhi::ResourceLayout::UnorderedAccess, rhi::ResourceAccessType::UnorderedAccess, rhi::ResourceSyncState::ComputeShading };
-			const std::array uses{ CopySource(*a_record, { 0, 1, 0, layers, 0, 1 }), CopyDest(*a_record, { 1, mips - 1, 0, layers, 0, 1 }) };
-			const auto record = [&](rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors, std::span<const rhi::Resource> a_handles) {
-				const auto image = a_handles[0].GetHandle();
-				const auto copy = [&](rhi::ResourceHandle a_to, rhi::ResourceHandle a_from, uint32_t a_mip, uint32_t a_layer) {
-					rhi::TextureCopyRegion to{};
-					to.texture = a_to;
-					to.mip = a_mip;
-					to.arraySlice = a_layer;
-					to.width = shape.Width(a_mip);
-					to.height = shape.Height(a_mip);
-					rhi::TextureCopyRegion from = to;
-					from.texture = a_from;
-					a_list.CopyTextureRegion(to, from);
-				};
-				ScratchBarrier(a_list, *scratch, common, copyDest);
-				for (uint32_t layer = 0; layer < layers; ++layer)
-					copy(scratchHandle, image, 0, layer);
-				ScratchBarrier(a_list, *scratch, copyDest, unordered);
-				const uint32_t first = a_descriptors.uavShaderVisible.index;
-				for (uint32_t mip = 0; mip < mips; ++mip) {
-					auto desc = MipUav(shape, mip, 0, layers);
-					desc.formatOverride = format;
-					(void)g_device->Rhi().CreateUnorderedAccessView({ a_descriptors.uavShaderVisible.heap, first + mip }, scratchHandle, desc);
-				}
-				a_list.BindLayout(program->CurrentLayout());
-				a_list.BindPipeline(program->CurrentPipeline());
-				for (uint32_t mip = 1; mip < mips; ++mip) {
-					if (mip > 1)
-						ScratchBarrier(a_list, *scratch, unordered, unordered);
-					const std::array<uint32_t, 7> constants{ first + mip - 1, first + mip, shape.Width(mip - 1), shape.Height(mip - 1), shape.Width(mip), shape.Height(mip),
-						flags };
-					a_list.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, static_cast<uint32_t>(constants.size()), constants.data());
-					a_list.Dispatch((shape.Width(mip) + 7) / 8, (shape.Height(mip) + 7) / 8, layers);
-				}
-				ScratchBarrier(a_list, *scratch, unordered, copySource);
-				for (uint32_t mip = 1; mip < mips; ++mip)
-					for (uint32_t layer = 0; layer < layers; ++layer)
-						copy(image, scratchHandle, mip, layer);
-				ScratchBarrier(a_list, *scratch, copySource, common);
-			};
-			return RunOp("generate mips " + a_record->name, uses, record, { a_record, scratch }, &a_routed) != 0;
 		}
 
 		/** @brief A streamed texture's shell has no storage. */
@@ -1064,57 +928,6 @@ namespace RenderGraph::Engine::Native
 			}
 			range.layerCount = (std::min)(range.layerCount, a_shape.layers - (std::min)(range.baseArrayLayer, a_shape.layers));
 			return range;
-		}
-
-		bool UavBytes(const NativeResource& a_record, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc, VkDeviceSize& a_offset, VkDeviceSize& a_size)
-		{
-			if (a_desc.ViewDimension != D3D11_UAV_DIMENSION_BUFFER)
-				return false;
-			uint32_t element = 4;
-			if (a_desc.Format == DXGI_FORMAT_UNKNOWN)
-				element = (std::max)(a_record.bufferDesc.StructureByteStride, 4u);
-			else if (!(a_desc.Buffer.Flags & D3D11_BUFFER_UAV_FLAG_RAW))
-				element = (std::max)(rhi::helpers::BytesPerBlock(rhi::helpers::ToRHI(a_desc.Format)), 4u);
-			a_offset = VkDeviceSize(a_desc.Buffer.FirstElement) * element;
-			a_size = VkDeviceSize(a_desc.Buffer.NumElements) * element;
-			if (a_offset >= a_record.size)
-				return false;
-			a_size = (std::min)(a_size, a_record.size - a_offset) & ~VkDeviceSize(3);
-			return a_size != 0;
-		}
-
-		/** @brief With one of the two values. */
-		void ClearUnorderedAccess(ID3D11UnorderedAccessView* a_view, const char* a_operation, const UINT* a_uints, const FLOAT* a_floats)
-		{
-			const auto record = Resolve(a_view);
-			if (!record) {
-				Unknown(a_operation, a_view);
-				return;
-			}
-			D3D11_UNORDERED_ACCESS_VIEW_DESC desc{};
-			a_view->GetDesc(&desc);
-			rhi::TextureSubresourceRange range{};
-			VkDeviceSize offset = 0, size = 0;
-			if (record->kind == NativeResource::Kind::Image)
-				range = ToRhiRange(ViewRange(desc, record->shape, VK_IMAGE_ASPECT_COLOR_BIT));
-			else if (record->kind != NativeResource::Kind::Buffer || !UavBytes(*record, desc, offset, size))
-				return;
-			const std::array uses{ UnorderedUse(*record, range) };
-			// The caller's array may change before the clear is recorded.
-			std::array<UINT, 4> uints{};
-			std::array<FLOAT, 4> floats{};
-			if (a_floats)
-				std::copy_n(a_floats, 4, floats.begin());
-			else
-				std::copy_n(a_uints, 4, uints.begin());
-			bool routed = false;
-			RunOp(
-				std::string(a_floats ? "clear (float) " : "clear (uint) ") + record->name, uses,
-				[&](rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors, std::span<const rhi::Resource> a_handles) {
-					ClearUnorderedRhi(a_list, a_descriptors, *record, a_handles[0], range, offset, size, a_floats ? nullptr : uints.data(), a_floats ? floats.data() : nullptr);
-				},
-				{ record }, &routed);
-			NoteRun(a_operation, *record, routed);
 		}
 
 		/** @brief Native has no D3D11 capture tool, so it records nothing. */
@@ -1256,7 +1069,6 @@ namespace RenderGraph::Engine::Native
 			barrier.afterLayout = use.layout;
 			a_list.Barriers({ { &barrier, 1 }, {}, {} });
 			static constexpr float kZero[4]{};
-			static constexpr uint32_t kZeroWords[4]{};
 			switch (a_work.way) {
 			case ZeroWay::Depth:
 				ClearImageRhi(a_list, a_descriptors, a_record, handle, range, nullptr, true, true, (a_record.shape.aspects & VK_IMAGE_ASPECT_STENCIL_BIT) != 0, 0.0f, 0);
@@ -1265,7 +1077,7 @@ namespace RenderGraph::Engine::Native
 				ClearImageRhi(a_list, a_descriptors, a_record, handle, range, kZero, false, false, false, 0.0f, 0);
 				break;
 			case ZeroWay::Unordered:
-				ClearUnorderedRhi(a_list, a_descriptors, a_record, a_texture, range, 0, 0, kZeroWords, nullptr);
+				ZeroUnorderedRhi(a_list, a_descriptors, a_record.shape, a_texture, range);
 				break;
 			case ZeroWay::Copy:
 				for (const auto& copy : a_work.copies)
@@ -1580,22 +1392,6 @@ namespace RenderGraph::Engine::Native
 			RunCopy("CopyResource", "copy ", destination, source, true, 0, 0, 0, 0, 0, nullptr);
 		}
 
-		void ContextGenerateMips(ID3D11ShaderResourceView* a_view)
-		{
-			const auto record = Resolve(a_view);
-			if (!record || record->kind != NativeResource::Kind::Image) {
-				Unknown("GenerateMips", a_view);
-				return;
-			}
-			NoteWrite(*record);
-			const Shape& shape = record->shape;
-			if (shape.mips < 2 || shape.aspects != VK_IMAGE_ASPECT_COLOR_BIT)
-				return;
-			bool routed = false;
-			if (GenerateMipsRhi(record, routed))
-				NoteRun("GenerateMips", *record, routed);
-		}
-
 		void ContextClearRenderTargetView(ID3D11RenderTargetView* a_view, const FLOAT a_color[4])
 		{
 			const auto record = Resolve(a_view);
@@ -1620,18 +1416,6 @@ namespace RenderGraph::Engine::Native
 				},
 				{ record }, &routed);
 			NoteRun("ClearRenderTargetView", *record, routed);
-		}
-
-		void ContextClearUnorderedAccessViewUint(ID3D11UnorderedAccessView* a_view, const UINT a_values[4])
-		{
-			if (a_values)
-				ClearUnorderedAccess(a_view, "ClearUnorderedAccessViewUint", a_values, nullptr);
-		}
-
-		void ContextClearUnorderedAccessViewFloat(ID3D11UnorderedAccessView* a_view, const FLOAT a_values[4])
-		{
-			if (a_values)
-				ClearUnorderedAccess(a_view, "ClearUnorderedAccessViewFloat", nullptr, a_values);
 		}
 
 		void ContextClearDepthStencilView(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
@@ -1705,49 +1489,5 @@ namespace RenderGraph::Engine::Native
 			static Annotation* s_annotation = new Annotation();  // kept for the process
 			return s_annotation->QueryInterface(a_riid, a_out);
 		}
-
-		void NativeState::LoadMipPrograms()
-		{
-			mips2D = ComputeProgram::Load(Rhi(), ComputeProgram::GenerateMips(false));
-			mipsArray = ComputeProgram::Load(Rhi(), ComputeProgram::GenerateMips(true));
-			logger::info("[ORG native] GenerateMips: the context builds mip chains with a compute shader ({}2D textures, {}arrays and cubes)",
-				mips2D ? "" : "not for ", mipsArray ? "" : "not for ");
-		}
-
-		std::shared_ptr<NativeResource> NativeState::MakeMipScratch(const NativeResource& a_image, rhi::Format a_format)
-		{
-			const auto& shape = a_image.shape;
-			auto record = std::make_shared<NativeResource>();
-			record->name = a_image.name + " (mip scratch)";
-			record->kind = NativeResource::Kind::Image;
-			record->shape = shape;
-			record->shape.format = record->shape.viewFormat = a_format;
-			rhi::ResourceDesc desc{};
-			desc.contentLifetime = rhi::ContentLifetime::Persistent;
-			desc.type = rhi::ResourceType::Texture2D;
-			desc.heapType = rhi::HeapType::DeviceLocal;
-			desc.resourceFlags = rhi::RF_AllowUnorderedAccess;
-			desc.debugName = record->name.c_str();
-			desc.texture.format = a_format;
-			desc.texture.width = shape.width;
-			desc.texture.height = shape.height;
-			desc.texture.depthOrLayers = static_cast<uint16_t>(shape.layers);
-			desc.texture.mipLevels = static_cast<uint16_t>(shape.mips);
-			desc.texture.sampleCount = 1;
-			if (org::memory::CreateCommittedResource(Rhi(), desc, record->resource) != rhi::Result::Ok || !record->resource)
-				return nullptr;
-			const auto handle = record->resource->GetHandle();
-			NativeResource* const used[] = { record.get() };
-			const auto initialize = [&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
-				RecordInitialize(a_list, handle, { .all = { 0, shape.mips, 0, shape.layers, 0, 1 } }, rhi::ResourceLayout::Common, rhi::ResourceAccessType::Common);
-			};
-			return immediate.RunUntracked("mip scratch " + a_image.name, initialize, {}, used) ? record : nullptr;
-		}
-	}
-
-	void OnShaderCompilerReady()
-	{
-		if (g_device)
-			g_device->LoadMipPrograms();
 	}
 }

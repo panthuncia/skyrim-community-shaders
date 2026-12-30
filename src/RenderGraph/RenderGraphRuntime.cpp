@@ -132,7 +132,6 @@ void RenderGraphRuntime::Initialize()
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
 	StartShaderCompiler();
 #endif
-	RenderGraph::Engine::Native::OnShaderCompilerReady();
 	IndirectCommandsFeatureInfo indirect{};
 	if ((*impl->device)->QueryFeatureInfo(&indirect.header) == rhi::Result::Ok) {
 		logger::info("[ORG] Indirect commands: generated commands {}, index buffer arguments {}, pipeline sets {} (up to {} pipelines)",

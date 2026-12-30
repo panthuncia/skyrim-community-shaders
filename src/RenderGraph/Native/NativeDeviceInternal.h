@@ -25,7 +25,6 @@
 #include "Globals.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/DxgiFormats.h"
 #include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Fatal.h"
@@ -165,8 +164,6 @@ namespace RenderGraph::Engine::Native
 			// A GPU copy wrote the depth-stencil planes since Map last rebuilt the CPU texels.
 			std::atomic<bool> planesNewer{ false };
 			bool planeFloat = false;
-			// A UAV twin that GenerateMips builds the chain in, made on first use.
-			std::shared_ptr<NativeResource> mipScratch;
 			std::mutex windowLock;
 			winrt::com_ptr<ID3D11ShaderResourceView> window;
 			winrt::com_ptr<ID3D11ShaderResourceView> Window()
@@ -307,13 +304,6 @@ namespace RenderGraph::Engine::Native
 					if (used)
 						used->lastUse.store(value, std::memory_order_release);
 				return value;
-			}
-
-			/** @brief Work that records its own barriers and touches no graph-tracked image. */
-			uint64_t RunUntracked(const std::string& a_label, const std::function<void(rhi::CommandList&, const Descriptors&)>& a_record,
-				std::vector<std::shared_ptr<const void>> a_keep, std::span<NativeResource* const> a_used)
-			{
-				return Run(a_label, { .untracked = a_used, .used = a_used }, a_record, std::move(a_keep));
 			}
 
 			bool Done(uint64_t a_value) { return !a_value || timeline->GetCompletedValue() >= a_value; }
@@ -506,8 +496,6 @@ namespace RenderGraph::Engine::Native
 			rhi::Queue graphics;
 			Immediate immediate;
 			Creations creations;
-			// GenerateMips' programs for 2D, and for arrays and cubes.
-			std::shared_ptr<const ComputeProgram> mips2D, mipsArray;
 			// Made with the device for the external client. RenderGraphRuntime::Initialize takes it.
 			std::shared_ptr<org::Runtime> graphRuntime;
 
@@ -647,11 +635,6 @@ namespace RenderGraph::Engine::Native
 			bool MakePlacedImage(NativeResource& a_record, const rhi::ResourceDesc& a_desc);
 
 			static bool DescribeBuffer(NativeResource& a_record, const rhi::Resource& a_buffer);
-
-			void LoadMipPrograms();
-
-			/** @brief GenerateMips' UAV scratch texture, resting in Common. Null when it cannot be made. */
-			std::shared_ptr<NativeResource> MakeMipScratch(const NativeResource& a_image, rhi::Format a_format);
 
 			/** @brief A device buffer for one copy. */
 			std::shared_ptr<NativeResource> MakeBounce(uint64_t a_size);
@@ -813,10 +796,7 @@ namespace RenderGraph::Engine::Native
 		void ContextCopySubresourceRegion(ID3D11Resource* a_destination, UINT a_destinationSub, UINT a_x, UINT a_y, UINT a_z, ID3D11Resource* a_source,
 			UINT a_sourceSub, const D3D11_BOX* a_box);
 		void ContextCopyResource(ID3D11Resource* a_destination, ID3D11Resource* a_source);
-		void ContextGenerateMips(ID3D11ShaderResourceView* a_view);
 		void ContextClearRenderTargetView(ID3D11RenderTargetView* a_view, const FLOAT a_color[4]);
-		void ContextClearUnorderedAccessViewUint(ID3D11UnorderedAccessView* a_view, const UINT a_values[4]);
-		void ContextClearUnorderedAccessViewFloat(ID3D11UnorderedAccessView* a_view, const FLOAT a_values[4]);
 		void ContextClearDepthStencilView(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil);
 		void ContextEnd(ID3D11Asynchronous*);
 		HRESULT ContextGetData(ID3D11Asynchronous* a_query, void* a_data, UINT a_size, UINT);
