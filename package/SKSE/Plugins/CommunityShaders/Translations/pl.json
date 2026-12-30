@@ -4567,8 +4567,6 @@
     "feature.wetness_effects.wetness_effects": "Efekty wilgoci",
     "feature.wetness_effects.wetness_in_exterior": "Wilgoć na zewnątrz",
     "menu.advanced.addresses": "Adresy pamięci",
-    "menu.advanced.clear_shader_cache": "Wyczyść pamięć podręczną shaderów",
-    "menu.advanced.clear_shader_cache_tooltip": "Usuwa skompilowane pliki binarnych shaderów z dysku. Zostaną one utworzone na nowo przy kolejnym uruchomieniu gry.",
     "menu.advanced.desc_developer": "Tryb deweloperski, flagi kompilatora shaderów i statystyki kompilacji, do pracy nad samym Community Shaders.",
     "menu.advanced.desc_disable_at_boot": "Nie pozwalaj funkcjom wczytywać się przy starcie gry, bez ich odinstalowywania.",
     "menu.advanced.desc_logging": "Ile trafia do CommunityShaders.log, dodatkowe definicje shaderów i szybki dostęp do logów.",

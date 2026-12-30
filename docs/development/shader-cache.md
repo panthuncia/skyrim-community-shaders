@@ -16,15 +16,16 @@ was made from still has the same contents. File times play no part.
 
 Builds with shader debug info skip the sharing in step 4, because they contain the source text.
 
-A file is read and hashed once per _generation_. A hot reload or a cleared cache starts a new one, so its files are read again.
+A file is read and hashed once per _generation_. A hot reload starts a new one, so its files are read again.
 
 ## What a start compiles
 
-The engine asks for each of its shaders when it loads. For the types the graph draws from the engine's descriptors
-(`DrawcallLimitFix::HasShaderStages`), each request becomes a counted compile task, which the loading screen shows. Other pipelines are built from the
-lists of what earlier runs used, or when they are first drawn.
+The engine asks for each of its shaders when it loads. For the types the graph draws from the engine's descriptors, `DrawcallLimitFix::QueueStartupStages`
+queues a request (`src/ShaderTools/StartupStages.h`). The queue opens once the graph has a compiler, and the loading screen counts the requests and the
+stages they start. Other pipelines are built from the lists of what earlier runs used, or when they are first drawn.
 
-With **Enable Disk Cache** off, nothing is read from or written to disk, and a start compiles nothing ahead. Shaders then compile as they are needed.
+With **Enable Disk Cache** off, nothing is read from or written to disk, so every start compiles these stages again. The variants that features add ahead
+of time are then left out and compile as they are needed.
 
 **When you change a `packoffset`** in `Lighting.hlsl`, `Effect.hlsl` or `Water.hlsl`, change the C++ too. The scene renderer writes those constants at
 places kept in tables (`LightingVSPlaces`, `LightingPSPlaces`, `kEffectVSPlaces`, `kEffectPSPlaces`, `PlacementOf` for water), because its shaders
@@ -91,7 +92,7 @@ three starts used stays, or every start would compile it again. Packs that are m
 **Pipeline caches.** The graphics driver's compiled pipelines sit beside the store, in `pipelines-vulkan.dev<hash>.bin` (one set per combination of card,
 extensions and features) and `pipelines-d3d12.bin`. A file over its cap (1 GB, on D3D12 512 MB) is not read, and the next save replaces it. Vulkan
 sets not used for 30 days are deleted at a start, counted from the last start of any set, and so are the longest unused ones over 3 GB in all. A
-`.used` file per set holds its last use and stays open while a game uses the set, so a second game never deletes it. **Clear Shader Cache** deletes all of
+`.used` file per set holds its last use and stays open while a game uses the set, so a second game never deletes it. **Full Recache** deletes all of
 them.
 
 **Other builds.** `Data/ShaderCache` belongs to builds of Community Shaders without the render graph, which delete what they don't know there. That is

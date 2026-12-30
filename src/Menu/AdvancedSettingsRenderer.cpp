@@ -48,7 +48,7 @@ namespace
 	constexpr SettingsSearchEntry kSearchIndex[] = {
 		// Shaders & Cache (compiler controls)
 		{ Ids::kShadersCache, "menu.advanced.dump_shaders", "Dump Shaders" },
-		{ Ids::kShadersCache, "menu.advanced.clear_shader_cache", "Clear Shader Cache" },
+		{ Ids::kShadersCache, "menu.advanced.reload_shaders", "Reload shaders" },
 		// Developer
 		{ Ids::kDeveloper, "menu.advanced.enable_developer_mode", "Enable Developer Mode" },
 		{ Ids::kDeveloper, "menu.advanced.enable_file_watcher", "Enable File Watcher" },
@@ -111,7 +111,7 @@ namespace
 									  .c_str());
 		Util::HoverTip(T("menu.advanced.pipeline_cache_usage_tooltip",
 			"Pipelines the graphics driver has already compiled, for each graphics card and setup this game ran with. "
-			"Files that were not used for a month of play are deleted by themselves. Clear Shader Cache deletes all of them."));
+			"Files that were not used for a month of play are deleted by themselves. Full Recache deletes all of them."));
 
 		auto limitMB = static_cast<int>(globals::state->shaderStoreMaxMB.load(std::memory_order_relaxed));
 		if (ImGui::SliderInt(T("menu.advanced.shader_store_limit", "Shader Store Size Limit"), &limitMB,

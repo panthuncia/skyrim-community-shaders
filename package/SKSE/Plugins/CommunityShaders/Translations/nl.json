@@ -4568,8 +4568,6 @@
     "feature.wetness_effects.wetness_effects": "Natheidseffecten",
     "feature.wetness_effects.wetness_in_exterior": "Natheid in/exterieur",
     "menu.advanced.addresses": "Adressen",
-    "menu.advanced.clear_shader_cache": "Shadercache wissen",
-    "menu.advanced.clear_shader_cache_tooltip": "Wist alle gecompileerde shaders uit het geheugen. Dwingt het opnieuw compileren van alle shaders af bij het volgende gebruik.",
     "menu.advanced.desc_developer": "Ontwikkelaarsmodus, vlaggen van de shadercompiler en buildstatistieken, voor werk aan Community Shaders zelf.",
     "menu.advanced.desc_disable_at_boot": "Voorkomt dat functies laden wanneer het spel start, zonder ze te verwijderen.",
     "menu.advanced.desc_logging": "Hoeveel er in CommunityShaders.log terechtkomt, extra shaderdefinities en snelle toegang tot de logs.",

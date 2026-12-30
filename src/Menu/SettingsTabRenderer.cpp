@@ -693,9 +693,9 @@ void SettingsTabRenderer::RenderShadersSection()
 		}
 
 		ImGui::Spacing();
-		if (Util::Button(T("menu.advanced.clear_shader_cache", "Clear Shader Cache")))
+		if (Util::Button(T("menu.advanced.reload_shaders", "Reload shaders")))
 			shaderCache->Clear();
-		Util::HoverTip(T("menu.advanced.clear_shader_cache_tooltip", "Clear all compiled shaders from memory. Forces recompilation of all shaders on next use."));
+		Util::HoverTip(T("menu.advanced.reload_shaders_tooltip", "Reads the shader files again and compiles the shaders that changed. The game keeps drawing with the old ones until the new ones are ready."));
 		ImGui::SameLine();
 		if (Util::Button(T("menu.settings.full_recache", "Full Recache...")))
 			Util::RequestClearShaderCacheConfirmation();

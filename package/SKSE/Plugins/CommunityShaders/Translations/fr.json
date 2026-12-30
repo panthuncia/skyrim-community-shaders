@@ -4568,8 +4568,6 @@
     "feature.wetness_effects.wetness_effects": "Effets d'humidité",
     "feature.wetness_effects.wetness_in_exterior": "Humidité intérieur/extérieur",
     "menu.advanced.addresses": "Adresses",
-    "menu.advanced.clear_shader_cache": "Vider le cache des shaders",
-    "menu.advanced.clear_shader_cache_tooltip": "Supprime de la mémoire tous les shaders compilés. Force la recompilation de tous les shaders à leur prochaine utilisation.",
     "menu.advanced.desc_developer": "Mode développeur, options du compilateur de shaders et statistiques de compilation, pour travailler sur Community Shaders lui-même.",
     "menu.advanced.desc_disable_at_boot": "Empêche le chargement des fonctionnalités au démarrage du jeu, sans les désinstaller.",
     "menu.advanced.desc_logging": "Quantité d'informations écrite dans CommunityShaders.log, définitions de shaders supplémentaires et accès rapide aux journaux.",

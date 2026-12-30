@@ -4566,8 +4566,6 @@
     "feature.wetness_effects.wetness_effects": "濡れの効果",
     "feature.wetness_effects.wetness_in_exterior": "濡れ 屋内/屋外",
     "menu.advanced.addresses": "アドレス",
-    "menu.advanced.clear_shader_cache": "シェーダーのキャッシュを消去",
-    "menu.advanced.clear_shader_cache_tooltip": "コンパイル済みのシェーダーをすべてメモリから消去します。次回の使用時に、すべてのシェーダーを再コンパイルさせます。",
     "menu.advanced.desc_developer": "Community Shaders 自体の開発のための、開発者モード、シェーダーのコンパイラのフラグ、ビルドの統計です。",
     "menu.advanced.desc_disable_at_boot": "アンインストールせずに、ゲームの起動時に機能を読み込まないようにします。",
     "menu.advanced.desc_logging": "CommunityShaders.log に出力する量、追加のシェーダーのデファイン、ログへの素早いアクセスです。",

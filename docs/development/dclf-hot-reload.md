@@ -8,7 +8,8 @@ Drawcall Limit Fix's (DCLF) graphics pipelines.
 Edit the file in the installed `Data/Shaders`, then do one of these:
 
 - Turn on **Enable File Watcher** in the menu's Advanced settings. Each saved file reloads by itself.
-- Press **Reload shaders** in DCLF's menu, or **Clear Shader Cache**. Both reload everything.
+- Press **Reload shaders** in the Shaders settings or in DCLF's menu. Both reload everything. The one in the settings also has the features draw again
+  what they draw only once, such as the glint noise.
 - Call the DevBench tool `communityshaders.pipelines` with `action` `reload`, and optionally `file`. `status` gives the last reload's counts and
   errors.
 

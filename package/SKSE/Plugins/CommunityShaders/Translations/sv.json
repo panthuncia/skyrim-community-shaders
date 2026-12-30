@@ -4568,8 +4568,6 @@
     "feature.wetness_effects.wetness_effects": "Våteffekter",
     "feature.wetness_effects.wetness_in_exterior": "Väta inomhus/utomhus",
     "menu.advanced.addresses": "Adresser",
-    "menu.advanced.clear_shader_cache": "Rensa shadercache",
-    "menu.advanced.clear_shader_cache_tooltip": "Rensa alla kompilerade shaders ur minnet. Tvingar omkompilering av alla shaders vid nästa användning.",
     "menu.advanced.desc_developer": "Utvecklarläge, flaggor för shaderkompilatorn och byggstatistik för arbete med själva Community Shaders.",
     "menu.advanced.desc_disable_at_boot": "Förhindra att funktioner läses in när spelet startar utan att avinstallera dem.",
     "menu.advanced.desc_logging": "Hur mycket som skrivs till CommunityShaders.log, extra shaderdefinitioner och snabb åtkomst till loggarna.",

@@ -4590,8 +4590,6 @@
     "feature.wetness_effects.wetness_effects": "Эффекты влажности",
     "feature.wetness_effects.wetness_in_exterior": "Влажность внутри/снаружи",
     "menu.advanced.addresses": "Адреса",
-    "menu.advanced.clear_shader_cache": "Очистить кэш шейдеров",
-    "menu.advanced.clear_shader_cache_tooltip": "Очистить все скомпилированные шейдеры из памяти. Принуждает к перекомпиляции всех шейдеров при следующем использовании.",
     "menu.advanced.desc_developer": "Режим разработчика, флаги компилятора шейдеров и статистика сборки для работы над самим Community Shaders.",
     "menu.advanced.desc_disable_at_boot": "Не позволяет функциям загружаться при старте игры, не удаляя их.",
     "menu.advanced.desc_logging": "Сколько попадает в CommunityShaders.log, дополнительные определения шейдеров и быстрый доступ к логам.",

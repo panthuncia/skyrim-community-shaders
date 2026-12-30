@@ -4568,8 +4568,6 @@
     "feature.wetness_effects.wetness_effects": "Nässeeffekte",
     "feature.wetness_effects.wetness_in_exterior": "Nässe innen/außen",
     "menu.advanced.addresses": "Adressen",
-    "menu.advanced.clear_shader_cache": "Shader-Cache leeren",
-    "menu.advanced.clear_shader_cache_tooltip": "Löscht alle kompilierten Shader aus dem Speicher. Erzwingt beim nächsten Gebrauch die Neukompilierung aller Shader.",
     "menu.advanced.desc_developer": "Entwicklermodus, Flags des Shader-Compilers und Build-Statistiken zur Arbeit an Community Shaders selbst.",
     "menu.advanced.desc_disable_at_boot": "Verhindert, dass Features beim Spielstart geladen werden, ohne sie zu deinstallieren.",
     "menu.advanced.desc_logging": "Wie viel in CommunityShaders.log geschrieben wird, zusätzliche Shader-Defines und schneller Zugriff auf die Protokolle.",

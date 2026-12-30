@@ -4588,8 +4588,6 @@
     "feature.wetness_effects.wetness_effects": "湿润效果",
     "feature.wetness_effects.wetness_in_exterior": "湿润度 室内/室外",
     "menu.advanced.addresses": "地址",
-    "menu.advanced.clear_shader_cache": "清除着色器缓存",
-    "menu.advanced.clear_shader_cache_tooltip": "从内存中清除所有已编译的着色器。下次使用时强制重新编译所有着色器。",
     "menu.advanced.desc_developer": "开发者模式、着色器编译器标志和构建统计，用于开发 Community Shaders 本身。",
     "menu.advanced.desc_disable_at_boot": "游戏启动时阻止功能加载，但不卸载它们。",
     "menu.advanced.desc_logging": "CommunityShaders.log 记录的详细程度、额外的着色器定义，以及快速访问日志。",
