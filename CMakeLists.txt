@@ -855,29 +855,11 @@ function(cs_ship_runtime _src _component)
     )
 endfunction()
 
-# Stage prefixed DXVK DLLs without colliding with the system D3D modules. They back the D3D11 device other plugins' overlays draw
-# with (src/EnginePorts/Tripwire/ForeignDraws/SideDevice.h).
-set(DXVK_BUILD_DIR "${CMAKE_SOURCE_DIR}/extern/dxvk/build/src")
-set(_DXVK_RUNTIME_DLLS
-    "${DXVK_BUILD_DIR}/d3d11/dxvk_d3d11.dll"
-    "${DXVK_BUILD_DIR}/dxgi/dxvk_dxgi.dll"
-)
-install(
-    CODE
-        "
-    execute_process(
-        COMMAND powershell -NoProfile -ExecutionPolicy Bypass
-            -File \"${CMAKE_SOURCE_DIR}/tools/stage-dxvk-dlls.ps1\"
-            -Src \"${DXVK_BUILD_DIR}\"
-            -Dst \"\${CMAKE_INSTALL_PREFIX}/SKSE/Plugins/CommunityShaders/bin\"
-        RESULT_VARIABLE _dxvk_stage_rc
-    )
-    if(NOT _dxvk_stage_rc EQUAL 0)
-        message(FATAL_ERROR \"stage-dxvk-dlls.ps1 failed with code \${_dxvk_stage_rc}\")
-    endif()
-    "
-    COMPONENT DXVK
-)
+# DXVK under names of its own, which cannot collide with the system's D3D modules. It backs the D3D11 device other plugins' overlays
+# draw with (src/EnginePorts/Tripwire/ForeignDraws/SideDevice.h).
+foreach(_dxvk IN ITEMS d3d11/dxvk_d3d11 dxgi/dxvk_dxgi)
+    cs_ship_runtime("${CMAKE_SOURCE_DIR}/extern/dxvk/build/src/${_dxvk}.dll" DXVK)
+endforeach()
 
 # DXC for the render graph's runtime SPIR-V compilation, beside the DXVK DLLs (RenderGraphRuntime loads it from there).
 foreach(_dxc IN LISTS CS_DXC_RUNTIME_DLLS)
@@ -1006,20 +988,11 @@ cs_ship_runtime(
 cs_ship_terms(tree-sitter-hlsl/LICENSE SKSE tree-sitter-hlsl.license)
 get_property(CS_RUNTIME_SOURCES GLOBAL PROPERTY CS_RUNTIME_SOURCES)
 get_property(CS_RUNTIME_PATHS GLOBAL PROPERTY CS_RUNTIME_PATHS)
-set(_AIO_RUNTIME_INPUTS ${_DXVK_RUNTIME_DLLS} ${CS_RUNTIME_SOURCES})
 
 # Every runtime the AIO gets from outside package/. The staging's cleanup removes what is not listed, and the staging then copies it
 # again with a fresh timestamp each build, which changes the render graph's compiler fingerprint (the DLL's write time) and so every
 # ORG shader cache key. CI checks the packages against this list too, so it is written in every configuration.
-set(_runtime_paths ${CS_RUNTIME_PATHS})
-foreach(_dxvk_dll IN LISTS _DXVK_RUNTIME_DLLS)
-    get_filename_component(_dxvk_name "${_dxvk_dll}" NAME)
-    list(
-        APPEND _runtime_paths
-        "SKSE/Plugins/CommunityShaders/bin/${_dxvk_name}"
-    )
-endforeach()
-list(JOIN _runtime_paths "\n" _runtime_paths_text)
+list(JOIN CS_RUNTIME_PATHS "\n" _runtime_paths_text)
 set(_runtime_paths_file "${CMAKE_CURRENT_BINARY_DIR}/runtime_paths.txt")
 file(WRITE "${_runtime_paths_file}" "${_runtime_paths_text}\n")
 
@@ -1071,7 +1044,7 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
         list(FILTER _tmp EXCLUDE REGEX "/Shaders/")
         list(APPEND _AIO_PACKAGE_FILES ${_tmp})
     endforeach()
-    list(APPEND _AIO_PACKAGE_FILES ${_AIO_RUNTIME_INPUTS})
+    list(APPEND _AIO_PACKAGE_FILES ${CS_RUNTIME_SOURCES})
     list(APPEND _AIO_PACKAGE_FILES ${CS_ICON_FONT_FILES})
     list(APPEND _AIO_PACKAGE_FILES ${ROOT_LICENSE_FILES})
 
@@ -1161,31 +1134,6 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
     endforeach()
 
     # The runtimes, from the same list as their install rules (cs_ship_runtime).
-    set(_aio_runtime_dir "${AIO_DIR}/SKSE/Plugins/CommunityShaders/bin")
-
-    list(
-        APPEND _prepare_aio_cmds
-        COMMAND
-        ${CMAKE_COMMAND}
-        -E
-        make_directory
-        "${_aio_runtime_dir}"
-    )
-
-    list(
-        APPEND _prepare_aio_cmds
-        COMMAND
-        powershell
-        -NoProfile
-        -ExecutionPolicy
-        Bypass
-        -File
-        "${CMAKE_SOURCE_DIR}/tools/stage-dxvk-dlls.ps1"
-        -Src
-        "${DXVK_BUILD_DIR}"
-        -Dst
-        "${_aio_runtime_dir}"
-    )
     foreach(_src _rel IN ZIP_LISTS CS_RUNTIME_SOURCES CS_RUNTIME_PATHS)
         get_filename_component(_dst_dir "${AIO_DIR}/${_rel}" DIRECTORY)
         list(
@@ -1781,7 +1729,7 @@ endforeach()
 core_package_commands(_core_package_cmds "${CMAKE_BINARY_DIR}/Core" "${CORE_PACKAGE}")
 add_custom_command(
     OUTPUT ${CORE_PACKAGE} ${_core_package_cmds}
-    DEPENDS ${PROJECT_NAME} ${CORE_SOURCES} ${_AIO_RUNTIME_INPUTS}
+    DEPENDS ${PROJECT_NAME} ${CORE_SOURCES} ${CS_RUNTIME_SOURCES}
     COMMENT "Creating Core zip package"
 )
 add_custom_target("Package-Core" DEPENDS ${CORE_PACKAGE})
@@ -1823,7 +1771,7 @@ if(TARGET PREPARE_AIO)
 else()
     add_custom_command(
         OUTPUT ${AIO_DIR}/SKSE/Plugins/${PROJECT_NAME}.dll
-        DEPENDS ${PROJECT_NAME} ${CORE_SOURCES} ${_AIO_RUNTIME_INPUTS}
+        DEPENDS ${PROJECT_NAME} ${CORE_SOURCES} ${CS_RUNTIME_SOURCES}
         COMMAND
             ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR} --config $<CONFIG>
             --prefix ${AIO_DIR}
@@ -1862,7 +1810,7 @@ if(TARGET PREPARE_AIO)
         ${CMAKE_CURRENT_BINARY_DIR}/copy_shaders.stamp
     )
 else()
-    set(_aio_archive_inputs ${CORE_SOURCES} ${_AIO_RUNTIME_INPUTS})
+    set(_aio_archive_inputs ${CORE_SOURCES} ${CS_RUNTIME_SOURCES})
     set(_aio_install_cmds
         COMMAND
         ${CMAKE_COMMAND}
