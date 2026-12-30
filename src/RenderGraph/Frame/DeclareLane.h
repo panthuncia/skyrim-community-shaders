@@ -15,24 +15,19 @@ namespace org::services
 namespace GraphResources
 {
 	class Resource;
-	class StructuredBuffer;
 }
 
 /** @brief The revision coordinator's side of the declarations. Revision.cpp calls it on the render thread. */
 namespace RenderGraph::Frame::Declarations
 {
-	/** @brief Takes a declared texture's next extent. a_renew asks for a new version even at the same one. */
-	using TextureExtentFn = std::function<void(GraphResources::Resource&, const std::array<unsigned int, 3>&, bool a_renew)>;
-
-	/** @brief Takes a declared buffer's next element count. a_zero: the version is born zero. */
-	using BufferElementsFn = std::function<void(GraphResources::StructuredBuffer&, std::uint32_t a_elements, bool a_zero)>;
+	/** @brief Takes a declared resource's next extent, a buffer's element count first. a_renew asks for a new version even at the same one. */
+	using ExtentFn = std::function<void(GraphResources::Resource&, const std::array<unsigned int, 3>&, bool a_renew)>;
 
 	/**
 	* @brief When a revision starts: evaluates every declaration that is new, invalidated or has a changed dependency. Returns the stage
 	* builds the revision must install for the clients registered here.
 	*/
-	std::vector<FrameAnchors::StageBuildNeed> Evaluate(const org::services::VariableSnapshot& a_values, const TextureExtentFn& a_textures,
-		const BufferElementsFn& a_buffers);
+	std::vector<FrameAnchors::StageBuildNeed> Evaluate(const org::services::VariableSnapshot& a_values, const ExtentFn& a_extents);
 
 	/**
 	* @brief Before a revision starts: starts the builds of programs that a_values need. True when all are built. Never waits. Fatal when a

@@ -133,13 +133,12 @@ namespace RenderGraph::Frame
 
 	namespace Detail
 	{
-		struct TextureDeclaration;
-		struct BufferDeclaration;
+		struct ResourceDeclaration;
 		struct ClientDeclaration;
 	}
 
 	/** @brief A declared texture or buffer. Keep it for as long as the feature uses it. Render thread. */
-	template <class DeclarationType, class Twin>
+	template <class Twin>
 	class DeclaredTwin
 	{
 	public:
@@ -151,20 +150,22 @@ namespace RenderGraph::Frame
 		Twin* Get() const { return twin; }
 		explicit operator bool() const { return twin != nullptr; }
 
-		const std::shared_ptr<DeclarationType>& Declaration() const { return declaration; }
+		const std::shared_ptr<Detail::ResourceDeclaration>& Declaration() const { return declaration; }
 
-		DeclaredTwin(std::shared_ptr<DeclarationType> a_declaration, Twin* a_twin) :
+		DeclaredTwin(std::shared_ptr<Detail::ResourceDeclaration> a_declaration, Twin* a_twin) :
 			declaration(std::move(a_declaration)), twin(a_twin) {}
 
 	private:
-		std::shared_ptr<DeclarationType> declaration;
+		std::shared_ptr<Detail::ResourceDeclaration> declaration;
 		Twin* twin = nullptr;
 	};
 
 	template <class Twin>
-	using DeclaredTexture = DeclaredTwin<Detail::TextureDeclaration, Twin>;
+	using DeclaredTexture = DeclaredTwin<Twin>;
 	using DeclaredTexture2D = DeclaredTexture<GraphResources::Texture2D>;
 	using DeclaredTexture3D = DeclaredTexture<GraphResources::Texture3D>;
+	/** @brief Passes declare its slot (BufferVersions()), never Graph(), so that a new element count needs no build. */
+	using DeclaredBuffer = DeclaredTwin<GraphResources::StructuredBuffer>;
 
 	/**
 	* @brief Only the extent may change between revisions, and a 2D texture's ArraySize. A new ArraySize needs new graph builds, so it
@@ -236,9 +237,6 @@ namespace RenderGraph::Frame
 		Existence a_exists);
 	DeclaredTexture3D DeclareTexture3D(std::string a_name, Dependencies a_dependencies, Texture3DDescFn a_desc, const GraphResources::Options& a_options,
 		Existence a_exists);
-
-	/** @brief Passes declare its slot (BufferVersions()), never Graph(), so that a new element count needs no build. */
-	using DeclaredBuffer = DeclaredTwin<Detail::BufferDeclaration, GraphResources::StructuredBuffer>;
 
 	/** @brief Only ByteWidth may change between revisions, by whole elements. */
 	using BufferDescFn = std::function<D3D11_BUFFER_DESC(const Inputs&)>;
@@ -530,55 +528,47 @@ namespace RenderGraph::Frame
 			return Values().Get(a_setting);
 		}
 
-		/** @brief The bound version's width, height, and depth (3D) or slice count (2D). */
+		/** @brief The bound version's width, height, and depth (3D) or slice count (2D). A buffer's width is its element count. */
 		template <class Twin>
-		std::array<std::uint32_t, 3> Extent(const DeclaredTexture<Twin>& a_texture) const
+		std::array<std::uint32_t, 3> Extent(const DeclaredTwin<Twin>& a_resource) const
 		{
-			return ExtentOf(a_texture.Declaration().get());
+			return ExtentOf(a_resource.Declaration().get());
 		}
 
 		/** @brief The bound version, for a commit to hand to NoteWritten from its executed callback. */
 		template <class Twin>
-		const void* Version(const DeclaredTexture<Twin>& a_texture) const
+		const void* Version(const DeclaredTwin<Twin>& a_resource) const
 		{
-			return VersionOf(a_texture.Declaration().get());
+			return VersionOf(a_resource.Declaration().get());
 		}
 
 		/** @brief Whether a submitted run wrote the bound version (NoteWritten). If not, it holds only its birth. */
 		template <class Twin>
-		bool Written(const DeclaredTexture<Twin>& a_texture) const
+		bool Written(const DeclaredTwin<Twin>& a_resource) const
 		{
-			return WrittenOf(a_texture.Declaration().get());
+			return WrittenOf(a_resource.Declaration().get());
 		}
-
-		std::uint32_t Elements(const DeclaredBuffer& a_buffer) const;
-
-		const void* Version(const DeclaredBuffer& a_buffer) const;
-
-		bool Written(const DeclaredBuffer& a_buffer) const;
 
 		/** @brief For a function that also reads a revision being made. The newest written values before the first adoption. */
 		Inputs Values() const;
 
 	private:
-		std::array<std::uint32_t, 3> ExtentOf(const Detail::TextureDeclaration* a_texture) const;
-		const void* VersionOf(const Detail::TextureDeclaration* a_texture) const;
-		bool WrittenOf(const Detail::TextureDeclaration* a_texture) const;
+		std::array<std::uint32_t, 3> ExtentOf(const Detail::ResourceDeclaration* a_resource) const;
+		const void* VersionOf(const Detail::ResourceDeclaration* a_resource) const;
+		bool WrittenOf(const Detail::ResourceDeclaration* a_resource) const;
 	};
 
 	namespace Detail
 	{
-		void NoteWritten(TextureDeclaration* a_texture, const void* a_version);
+		void NoteWritten(ResourceDeclaration* a_resource, const void* a_version);
 	}
 
 	/** @brief Render thread, in a client's executed callback: the submitted run wrote a_version. Ignored when that is no longer bound. */
 	template <class Twin>
-	void NoteWritten(const DeclaredTexture<Twin>& a_texture, const void* a_version)
+	void NoteWritten(const DeclaredTwin<Twin>& a_resource, const void* a_version)
 	{
-		Detail::NoteWritten(a_texture.Declaration().get(), a_version);
+		Detail::NoteWritten(a_resource.Declaration().get(), a_version);
 	}
-
-	void NoteWritten(const DeclaredBuffer& a_buffer, const void* a_version);
 }
 
 namespace RenderGraph::Frame::Revision

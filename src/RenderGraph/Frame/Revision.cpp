@@ -70,16 +70,8 @@ namespace RenderGraph::Frame::Revision
 		const auto values = Vars::Lane::Take();
 		if (!values)
 			return;
-		const auto frame = FrameClock::BeginFrame();
 		Declarations::JoinProgramsAtSetup(*values);
-		const auto needs = Declarations::Evaluate(
-			*values,
-			[](GraphResources::Resource& a_twin, const std::array<unsigned int, 3>& a_extent, bool a_renew) {
-				OnExtent(a_twin, Extent{ a_extent[0], a_extent[1], a_extent[2] }, a_renew);
-			},
-			[&coordinator, frame](GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero) {
-				OnBufferElements(coordinator, a_buffer, a_elements, a_zero, frame);
-			});
+		const auto needs = Declarations::Evaluate(*values, &OnExtent);
 		const auto adopted = Declarations::AdoptAtSetup();
 		logger::info("[ORG] frame revision: the declarations are evaluated at {}: {} client changes go into the setup build, {} clients adopted",
 			a_point, needs.size(), adopted);

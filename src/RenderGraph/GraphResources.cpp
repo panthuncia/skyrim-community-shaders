@@ -769,7 +769,7 @@ namespace GraphResources
 		{
 			std::shared_lock lock(RegisterMutex());
 			if (!ShapeAt(CurrentExtent(), shape))
-				return RenderGraph::Frame::Birth::Undefined();
+				return options.birth.Resolved(false, false);
 		}
 		return options.birth.Resolved(options.lifetime == Lifetime::History, BirthWritable(shape));
 	}

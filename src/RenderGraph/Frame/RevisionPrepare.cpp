@@ -247,10 +247,23 @@ namespace RenderGraph::Frame::Revision
 				a_coordinator.source->watch.NoteInput();
 		}
 
+		/** @brief Latest wins. A buffer born Zero is uploaded as zeros, so its version is ready only once they are written. */
+		static void OnElements(Coordinator& a_coordinator, GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements)
+		{
+			auto zeros = a_buffer.BirthOf().Writes() ? std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(a_elements) * a_buffer.Stride()) : nullptr;
+			const std::lock_guard lock(a_coordinator.bufferMutex);
+			if (a_coordinator.bufferRequests.empty())
+				a_coordinator.bufferFirstInput = FrameClock::BeginFrame();
+			const auto& slot = a_buffer.BufferVersions();
+			a_coordinator.bufferRequests[slot->Key()] = { slot, a_elements, std::move(zeros), nullptr, a_buffer.Alive(), &a_buffer };
+		}
+
 		/** @brief a_renew asks for a new version even at the current extent. */
 		void OnExtent(GraphResources::Resource& a_twin, const Extent& a_extent, bool a_renew)
 		{
 			auto& coordinator = GetCoordinator();
+			if (a_twin.BufferVersions())
+				return OnElements(coordinator, static_cast<GraphResources::StructuredBuffer&>(a_twin), a_extent[0]);
 			++coordinator.extentSerial;
 			NoteNewInput(coordinator);
 			// Another shape class is a declaration error.
@@ -262,20 +275,6 @@ namespace RenderGraph::Frame::Revision
 			// A renew that no revision served yet stands through a later extent.
 			const std::uint64_t renew = a_renew ? ++coordinator.renewSerial : (standing ? input.renew : 0);
 			input = { a_twin.Alive(), &a_twin, a_extent, standing ? input.frame : frame, renew };
-		}
-
-		/** @brief Latest wins. A buffer born Zero is uploaded as zeros, so its version is ready only once they are written. */
-		void OnBufferElements(Coordinator& a_coordinator, GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero,
-			std::uint64_t a_frame)
-		{
-			const auto& slot = a_buffer.BufferVersions();
-			if (!slot)
-				RenderGraph::Fatal("frame revision", fmt::format("{} has a new element count but no versions", a_buffer.Name()));
-			auto zeros = a_zero ? std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(a_elements) * a_buffer.Stride()) : nullptr;
-			const std::lock_guard lock(a_coordinator.bufferMutex);
-			if (a_coordinator.bufferRequests.empty())
-				a_coordinator.bufferFirstInput = a_frame;
-			a_coordinator.bufferRequests[slot->Key()] = { slot, a_elements, std::move(zeros), nullptr, a_buffer.Alive(), &a_buffer };
 		}
 
 		/**
@@ -319,14 +318,7 @@ namespace RenderGraph::Frame::Revision
 			job->keepsSlots = host && KeepsSlots(*host, a_coordinator.variables.get());
 			if (host && a_coordinator.variables) {
 				job->needs = std::exchange(a_coordinator.carriedNeeds, {});
-				auto needs = Declarations::Evaluate(
-					*a_coordinator.variables,
-					[](GraphResources::Resource& a_twin, const std::array<unsigned int, 3>& a_extent, bool a_renew) {
-						OnExtent(a_twin, Extent{ a_extent[0], a_extent[1], a_extent[2] }, a_renew);
-					},
-					[&a_coordinator, a_frame](GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero) {
-						OnBufferElements(a_coordinator, a_buffer, a_elements, a_zero, a_frame);
-					});
+				auto needs = Declarations::Evaluate(*a_coordinator.variables, &OnExtent);
 				for (auto& need : needs)
 					job->needs.push_back(std::move(need));
 			}
