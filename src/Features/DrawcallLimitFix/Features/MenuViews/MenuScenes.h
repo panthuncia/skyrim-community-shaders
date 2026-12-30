@@ -279,17 +279,8 @@ namespace DCLF::Features::MenuViews::Scenes
 	/** @brief The engine renders at most four of a scene's shadow lights. */
 	inline constexpr std::uint32_t kMaxShadowSlices = 4;
 
-	enum class Shader : std::uint8_t
-	{
-		Utility,
-		Lighting,
-		Effect,
-		Water,
-	};
-
 	struct Draw
 	{
-		Shader shader = Shader::Utility;
 		Family::ProgramKey key;
 		std::shared_ptr<const void> program;              // the RasterProgram (MenuScenesDraws.cpp), never null in a run
 		std::array<std::uint8_t, kMaxColours> colours{};  // indices into the view's imports (TargetsOf)
@@ -745,31 +736,27 @@ namespace DCLF::Features::MenuViews::Scenes
 
 		// Shared by the menu scenes' draws (MenuScenesNative.cpp) and the world membranes (MenuScenesMembranes.cpp).
 		/**
-		 * @brief What a membrane pass reads of its geometry: the geometry for its buffers, and the values the game changes, either read
-		 * now (FactsOf) or copied by the game half (MembraneCopy).
+		 * @brief What a membrane pass reads of its geometry (FactsOf). A menu scene's draws read the geometry too, where its scene is
+		 * written. For the world and first person the game half copies the facts (MembraneCopy), and the draw reads only the copy.
 		 */
 		struct MembraneFacts
 		{
-			const RE::BSGeometry* geometry = nullptr;  // its renderer data, skin partition buffers and name
-			const RE::BSEffectShaderData* data = nullptr;
-			const RE::NiTransform* world = nullptr;
-			const RE::NiTransform* previousWorld = nullptr;
+			const RE::BSGeometry* geometry = nullptr;
+			const RE::BSEffectShaderData* data = nullptr;  // a Lighting property's, null for any other
 			RE::NiBound bound;                             // the world bound
 			std::uint64_t flags = 0;                       // the Lighting property's
-			bool lighting = false;                         // a Lighting property
-			bool material = false;                         // with a material
+			bool material = false;                         // it has a material
 			float materialAlpha = 1.0f;                    // the material's
-			const RE::NiBound* fadeBound = nullptr;        // the fade node's world bound, null without one
+			std::optional<RE::NiBound> fadeBound;          // the fade node's world bound, none without one
 			const RE::NiTexture* normalTexture = nullptr;  // the material's
 			const RE::NiTexture* diffuseTexture = nullptr;
 			std::array<float, 4> textureTransform{ 0.0f, 0.0f, 1.0f, 1.0f };  // the material's texture offset and scale
 			bool alpha = false;                                               // an alpha property
 			std::uint16_t alphaFlags = 0;
 			std::uint8_t alphaThreshold = 0;
-			// The scene object the pass covers, whose placement and palettes the vertex stage reads. Null: world, previousWorld and the
-			// geometry's own palettes.
-			const EffectObjectRows* object = nullptr;
-			const ShapeFacts* shape = nullptr;  // the game half's buffers
+			// A copy only:
+			const ShapeFacts* shape = nullptr;       // its buffers
+			std::optional<EffectObjectRows> object;  // the scene object the pass covers, whose placement and palettes the vertex stage reads
 			// The world pass's positions of a dynamic shape, which its vertex buffer does not hold. Its glow must lie on what that pass drew.
 			std::uint32_t positionsAt = ~0u;  // where the run's latch holds them, ~0u for none
 			bool AlphaTesting() const { return alpha && (alphaFlags & (1u << 9)); }
@@ -797,17 +784,16 @@ namespace DCLF::Features::MenuViews::Scenes
 
 		/**
 		 * @brief A Lighting property's membrane pass, in the membrane group (accumulation hint 3), whatever its fade node's
-		 * fade (0 for a menu model). a_copied: the facts are the game half's copy, which
-		 * the draw reads instead of the geometry's values.
+		 * fade (0 for a menu model).
 		 */
-		NotDrawn AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, Run& a_run, std::string& a_detail);
+		NotDrawn AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, Run& a_run, std::string& a_detail);
 
 		/**
 		 * @brief The holes a membrane's block-out texture cuts into its host, as the Utility pass GetRenderPasses adds for them (accumulation
 		 * hint 14, technique 0x102082): depth only, a little nearer than the host, wherever the texture's green reaches the data's
 		 * reference. What is drawn into the holes afterwards is the membrane, which takes the same bias. The host fails its depth test there.
 		 */
-		NotDrawn AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, Run& a_run, std::string& a_detail);
+		NotDrawn AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, Run& a_run, std::string& a_detail);
 
 		/**
 		 * @brief The main pass's membrane group (AE 106587, after the opaque pass and the deferred composite, before the
