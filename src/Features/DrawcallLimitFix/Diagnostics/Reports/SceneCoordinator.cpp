@@ -77,15 +77,10 @@ namespace DCLF::Diagnostics
 	std::string SceneView::PlacementLine(Scene::Coordinator& s)
 	{
 		auto& p = s.placementStats;
-		std::string line, writers;
+		std::string line;
 		const auto add = [&line](const std::string& a_part) { line += (line.empty() ? "[DCLF] placement plan: " : "; ") + a_part; };
-		for (std::size_t i = 0; i < Scene::moveWriterCalls.size(); ++i)
-			if (const auto calls = Scene::moveWriterCalls[i].exchange(0, std::memory_order_relaxed))
-				writers += fmt::format("{}{} {}", writers.empty() ? "" : ", ", Scene::moveWriterNames[i], calls);
 		if (p.roots)
 			add(fmt::format("roots: {} listed ({} of still roots on a move event)", p.roots, p.stillRoots));
-		if (!writers.empty())
-			add("move writers' calls: " + writers);
 		if (p.fadeRootsUnmirrored)
 			add(fmt::format("{} fade roots listed with no mirror record yet (their seeds hold the node's values)", p.fadeRootsUnmirrored));
 		p = {};

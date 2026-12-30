@@ -146,12 +146,6 @@ namespace SceneRenderer::Scene
 	// placed every frame regardless: the keys gate the scene pass's light path and the roots the plan lists. The writers are the animation
 	// paths, Update3DPosition, the cells' update passes, Projectile::Update3D and features' reserved ones. Thousands a frame, so no wake.
 	inline RenderGraph::Frame::EventQueue<const void*> moveEvents;
-	// For the report.
-	inline std::array<std::atomic<std::uint64_t>, Extensions::kMoveWriterSlots> moveWriterCalls{};
-	// SceneWriterFramework's at their SWF_MOVE_* numbers, then the features'.
-	extern std::array<std::string_view, Extensions::kMoveWriterSlots> moveWriterNames;
-	inline void CountMove(std::size_t a_writer) { moveWriterCalls[a_writer].fetch_add(1, std::memory_order_relaxed); }
-
 	/** @brief On the storing thread after the store. One update carries the mirror's bit and the event, so both land in the same batch. */
 	void PushHiddenUpdate(const void* a_object, std::uint32_t a_site);
 

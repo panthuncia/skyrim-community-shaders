@@ -27,22 +27,6 @@
 
 namespace SceneRenderer::Scene
 {
-	// SWF_MOVE_*, SceneWriterFramework's own writers. The features' come after them (ReserveMoveWriter).
-	static constexpr std::size_t kEngineMoveWriters = SWF_MOVE_DIRECT_UPDATE + 1;
-
-	constinit std::array<std::string_view, Extensions::kMoveWriterSlots> moveWriterNames = [] {
-		std::array<std::string_view, Extensions::kMoveWriterSlots> names{};
-		names[SWF_MOVE_ANIMATION_GRAPH_PLACE] = "animation";
-		names[SWF_MOVE_REFERENCE_3D_POSITION] = "reference 3D position";
-		names[SWF_MOVE_GRAPH_ANIMATION] = "graph animation";
-		names[SWF_MOVE_SELECTIVE_UPDATE] = "update pass";
-		names[SWF_MOVE_PROJECTILE_3D] = "projectile 3D";
-		names[SWF_MOVE_ANIMATION_START] = "animation start";
-		names[SWF_MOVE_DIRECT_UPDATE] = "direct update";
-		return names;
-	}();
-	static_assert(kEngineMoveWriters == 7, "a new SWF_MOVE_* writer needs its name above");
-
 	// Each handler takes the values it compares into scratch on PRE and pushes on POST, on the writer's thread.
 	namespace
 	{
@@ -550,8 +534,6 @@ namespace SceneRenderer::Scene
 			const auto& event = *reinterpret_cast<const SWF_MovedEvent*>(a_event);
 			PushMove(event.key);
 			WriterPublish::OnMoved(event.key, event.writer, event.keyKind);
-			if (event.writer < kEngineMoveWriters)
-				CountMove(event.writer);
 		}
 
 		// A plugin's scene write made through SWF: a property swapped on a geometry, or an alpha property's flags.
@@ -844,33 +826,12 @@ namespace SceneRenderer::Extensions
 		Scene::PushGeometryUpdate(a_geometry, SceneCapture::GeometryRecord::kRenderer);
 	}
 
-	namespace
-	{
-		// Copied, because Scene::moveWriterNames views them. Written on the main thread at PostPostLoad.
-		std::array<std::string, kMoveWriterSlots> reservedMoveWriterNames;
-	}
-
-	Api::MoveWriterId ReserveMoveWriter(std::string_view a_name)
-	{
-		if (a_name.empty())
-			::RenderGraph::Fatal("Drawcall Limit Fix", "a move writer was reserved without a name");
-		for (std::uint32_t slot = 0; slot < kMoveWriterSlots; ++slot) {
-			if (!Scene::moveWriterNames[slot].empty())
-				continue;
-			reservedMoveWriterNames[slot] = a_name;
-			Scene::moveWriterNames[slot] = reservedMoveWriterNames[slot];
-			return { slot };
-		}
-		::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the move writer {} is past Extensions::kMoveWriterSlots", a_name));
-	}
-
-	void PushReservedMove(Api::MoveWriterId a_writer, const void* a_key, Api::MoveReach a_reach)
+	void PushReservedMove(const void* a_key, Api::MoveReach a_reach)
 	{
 		if (a_reach != Api::MoveReach::Placements)
 			Scene::PushMove(a_key);
 		// The object family publishes the movers it names.
 		if (a_reach != Api::MoveReach::ScenePass)
 			WriterPublish::OnReservedMove(a_key);
-		Scene::CountMove(a_writer.index);
 	}
 }

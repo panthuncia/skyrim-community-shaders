@@ -41,8 +41,6 @@ namespace DCLF::Features::Particles
 		// SetupGeometry's IndexedTexCoord block holds 0x80 rows, zero past the data's offsets.
 		constexpr std::uint32_t kSubtextureRows = 0x80;
 
-		Api::MoveWriterId moveWriter;
-
 		// a_distances: kParticlesFadeDistances.
 		float DistanceFade(const float (&a_distances)[4], const float (&a_eye)[3], const float (&a_position)[3])
 		{
@@ -328,12 +326,11 @@ namespace DCLF::Features::Particles
 		return snapshots;
 	}
 
-	void ParticleSnapshots::Install(Api::InstallContext& a_context)
+	void ParticleSnapshots::Install()
 	{
 		static bool installed = false;
 		if (std::exchange(installed, true))
 			return;
-		moveWriter = a_context.ReserveMoveWriter("particle update");
 		const auto note = [](const char* a_class, const REL::VariantID& a_vtable) {
 			const auto* slots = reinterpret_cast<const std::uintptr_t*>(a_vtable.address());
 			if (slots[kUpdateDownwardSlot] != REL::Offset(kUpdateDownward).address())
@@ -374,12 +371,12 @@ namespace DCLF::Features::Particles
 				captures.fetch_add(1, std::memory_order_relaxed);
 				// So the scene pass's light path takes the system only when it moves.
 				if (Extensions::GeometryTypeOn(static_cast<std::uint8_t>(a_system.GetType().get())))
-					Extensions::PushReservedMove(moveWriter, &a_system, Api::MoveReach::ScenePass);
+					Extensions::PushReservedMove(&a_system, Api::MoveReach::ScenePass);
 				// The update moves the nearest BSOrderedNode's bound, by which the blended leaves beside it sort. Fires and waterfalls rely on this.
 				static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };
 				for (const auto* node = a_system.parent; node; node = node->parent)
 					if (node->GetRTTI() == orderedRtti.get()) {
-						Extensions::PushReservedMove(moveWriter, node, Api::MoveReach::Placements);
+						Extensions::PushReservedMove(node, Api::MoveReach::Placements);
 						break;
 					}
 			}

@@ -16,7 +16,6 @@ namespace DCLF::Features::Actors
 {
 	namespace
 	{
-		Api::MoveWriterId actor3DPosition, skyCellSkin, ragdoll;
 		Api::EngineChannelId fadeAmounts;
 
 		// Actor::SetAlpha (vfunc 0xE1, AE 38722) writes fadeAmount (+0x100) on the 3D root and the first-person root.
@@ -44,12 +43,12 @@ namespace DCLF::Features::Actors
 
 		void OnUpdate3DPosition(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
-			Extensions::PushReservedMove(actor3DPosition, SceneWriter::Arg<RE::Actor*>(a_event, 0), Api::MoveReach::WithPlacements);
+			Extensions::PushReservedMove(SceneWriter::Arg<RE::Actor*>(a_event, 0), Api::MoveReach::WithPlacements);
 		}
 
 		void OnSkyCellSkin(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
-			Extensions::PushReservedMove(skyCellSkin, SceneWriter::Arg<RE::Actor*>(a_event, 0), Api::MoveReach::WithPlacements);
+			Extensions::PushReservedMove(SceneWriter::Arg<RE::Actor*>(a_event, 0), Api::MoveReach::WithPlacements);
 		}
 
 		// The ragdoll job's (AE 41373) list: the actors' handles at +0x30, their count at +0x40.
@@ -60,8 +59,8 @@ namespace DCLF::Features::Actors
 			const auto count = *reinterpret_cast<const std::uint32_t*>(list + 0x40);
 			for (std::uint32_t i = 0; handles && i < count; ++i) {
 				RE::NiPointer<RE::TESObjectREFR> reference;
-				const bool found = RE::LookupReferenceByHandle(handles[i], reference);
-				Extensions::PushReservedMove(ragdoll, found ? reference.get() : nullptr, Api::MoveReach::WithPlacements);
+				if (RE::LookupReferenceByHandle(handles[i], reference))
+					Extensions::PushReservedMove(reference.get(), Api::MoveReach::WithPlacements);
 			}
 		}
 	}
@@ -74,9 +73,6 @@ namespace DCLF::Features::Actors
 	void InstallEngineEvents()
 	{
 		SceneWriter::FollowCall(SWF_HOOK_ACTOR_SET_ALPHA, &OnSetAlpha);
-		actor3DPosition = Extensions::ReserveMoveWriter("actor 3D position");
-		skyCellSkin = Extensions::ReserveMoveWriter("sky cell skin");
-		ragdoll = Extensions::ReserveMoveWriter("ragdoll");
 		SceneWriter::FollowCall(SWF_HOOK_ACTOR_UPDATE_3D_POSITION, &OnUpdate3DPosition, SWF_PHASE_POST);
 		SceneWriter::FollowCall(SWF_HOOK_ACTOR_SKY_CELL_SKIN, &OnSkyCellSkin, SWF_PHASE_POST);
 		SceneWriter::FollowCall(SWF_HOOK_ACTOR_RAGDOLL_JOB, &OnRagdollJob, SWF_PHASE_POST);

@@ -474,7 +474,6 @@ namespace SceneRenderer::Extensions
 
 			std::uint32_t ReserveHiddenSite() override { return HiddenSourceSites() + lists.reservedHiddenSites++; }
 			void RegisterNodeCapture(const Api::NodeCaptureContribution& a_capture) override { AddNodeCapture(feature, a_capture); }
-			Api::MoveWriterId ReserveMoveWriter(std::string_view a_name) override { return Extensions::ReserveMoveWriter(a_name); }
 			void RegisterFrameVSVariablePatch() override { NoteFrameVSVariablePatch(); }
 
 			Api::TableFamilyId RegisterTableFamily(const Api::TableFamily& a_family) override

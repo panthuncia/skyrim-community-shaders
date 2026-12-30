@@ -18,23 +18,20 @@ namespace DCLF::Features::TreeWind::TreeWalk
 		constexpr std::array<std::uint8_t, 6> kWalkUpdateBytes{ 0xFF, 0x90, 0x68, 0x01, 0x00, 0x00 };
 		constexpr std::size_t kUpdateSelectedSlot = 0x2D;  // NiAVObject::UpdateSelectedDownwardPass (vtable +0x168)
 
-		Api::MoveWriterId moveWriter;
-
 		// Makes the site's virtual call first.
 		void Walked(RE::NiAVObject* a_tree, RE::NiUpdateData* a_data, std::uint32_t a_flags)
 		{
 			using Pass = void (*)(RE::NiAVObject*, RE::NiUpdateData*, std::uint32_t);
 			reinterpret_cast<Pass>((*reinterpret_cast<void***>(a_tree))[kUpdateSelectedSlot])(a_tree, a_data, a_flags);
-			Extensions::PushReservedMove(moveWriter, a_tree->GetUserData(), Api::MoveReach::WithPlacements);
+			Extensions::PushReservedMove(a_tree->GetUserData(), Api::MoveReach::WithPlacements);
 		}
 	}
 
-	void Install(Api::InstallContext& a_context)
+	void Install()
 	{
 		if (!kWalkUpdateCall.Known())
 			return;
 		const auto site = REL::Module::get().base() + kWalkUpdateCall;
-		moveWriter = a_context.ReserveMoveWriter("tree animation");
 		SKSE::GetTrampoline().write_call<5>(site, reinterpret_cast<std::uintptr_t>(&Walked));
 		REL::safe_write(site + 5, std::uint8_t{ 0x90 });
 		logger::info("[DCLF] tree manager walk: its trees' update pass followed by a move event");

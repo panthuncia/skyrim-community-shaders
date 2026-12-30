@@ -17,7 +17,6 @@ namespace DCLF::Features::Particles::MeshParticles
 		// NiPSysData's end of a birth. The mesh data's shows the new meshes there: they are made hidden, and no setter writes the bit.
 		constexpr std::size_t kNewParticlesSlot = 0x2A;  // NiPSysData::ResolveAddedParticles, the last of the class
 
-		Api::MoveWriterId moveWriter;
 		std::uint32_t hiddenSite = 0;
 
 		RE::NiNode* NodeOfData(const void* a_data)
@@ -37,7 +36,7 @@ namespace DCLF::Features::Particles::MeshParticles
 			{
 				func(a_system, a_data, a_arg);
 				if (const auto* node = a_system ? NodeOf(*a_system) : nullptr; GeometryRoots::Listed(node))
-					Extensions::PushReservedMove(moveWriter, node, Api::MoveReach::WithPlacements);
+					Extensions::PushReservedMove(node, Api::MoveReach::WithPlacements);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -63,7 +62,6 @@ namespace DCLF::Features::Particles::MeshParticles
 
 	void Install(Api::InstallContext& a_context)
 	{
-		moveWriter = a_context.ReserveMoveWriter("mesh particle update");
 		hiddenSite = a_context.ReserveHiddenSite();
 		a_context.RegisterGeometryRoot({
 			.rtti = []() -> const void* { return REL::Relocation<const RE::NiRTTI*>{ RE::NiRTTI_NiMeshParticleSystem }.get(); },

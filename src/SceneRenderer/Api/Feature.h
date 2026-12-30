@@ -68,8 +68,6 @@ namespace SceneRenderer::Api
 		/** @brief Reserves a hidden-event site for the feature's own hidden events. */
 		virtual std::uint32_t ReserveHiddenSite() = 0;
 		virtual void RegisterNodeCapture(const NodeCaptureContribution& a_capture) = 0;
-		/** @brief Early hooks use Extensions::ReserveMoveWriter instead, because they have no context. */
-		virtual MoveWriterId ReserveMoveWriter(std::string_view a_name) = 0;
 		/**
 		 * @brief Declares that the feature writes every material row's frame variables each frame, such as TexcoordOffset.
 		 * Captures that only move those bytes then rewrite no record.

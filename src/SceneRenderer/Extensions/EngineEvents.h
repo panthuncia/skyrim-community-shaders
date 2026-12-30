@@ -70,13 +70,8 @@ namespace SceneRenderer::Extensions
 	void PushRangesUpdate(const RE::BSGeometry* a_geometry);
 	// A palette geometry outgrew its block (GeometryTypeContribution::paletteUnits). Its record is captured again and its block regrown.
 	void PushPaletteUnitsUpdate(const RE::BSGeometry* a_geometry);
-	// Core's and reserved. Grow it before reserving more.
-	inline constexpr std::uint32_t kMoveWriterSlots = 13;
-	// Main thread, before DCLF's threads start and before the writer's hooks go in. Core's writers keep slots 0, 1, 5, 6, 8, 9 and 10,
-	// and reserved ones fill the free slots in order, so report order stays stable.
-	Api::MoveWriterId ReserveMoveWriter(std::string_view a_name);
-	// Any thread, in a reserved writer's hook after the write. A null key is counted but not pushed.
-	void PushReservedMove(Api::MoveWriterId a_writer, const void* a_key, Api::MoveReach a_reach);
+	// Any thread, in a feature's own writer's hook after the write. A null key is dropped.
+	void PushReservedMove(const void* a_key, Api::MoveReach a_reach);
 
 	// Main thread, at install. Owned-roots observers are called only once it is installed.
 	void NoteEntryOwnershipInstalled();
