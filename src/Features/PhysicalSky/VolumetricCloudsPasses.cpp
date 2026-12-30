@@ -219,7 +219,7 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 	using namespace RenderGraph::Frame;
 	const auto& settings = a_feature.settings;
 	const std::weak_ptr<Impl> weak = next;
-	next->client = DeclareClient<CloudClientKey, const CloudClientKey>(
+	next->client = DeclareKeyedClient<CloudClientKey>(
 		kCloudsClientId, DependsOn(Vars::RenderSize(), settings.enabled, settings.enableVolumetricClouds, Vars::MemoryDemands(), next->observed.Var()),
 		[weak](const Inputs& a_in) -> std::optional<CloudClientKey> {
 			const auto state = weak.lock();
@@ -232,11 +232,9 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 				return std::nullopt;
 			return CloudClientKey{ seen->Resolved(), CloudScreenExtent(a_in) };
 		},
-		[weak](const CloudClientKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const CloudClientKey> {
+		[weak](const CloudClientKey& a_key, FrameAnchors::ClientDesc& a_client) {
 			const auto state = weak.lock();
-			if (!state || !state->Make(globals::features::physicalSky, a_key, state, a_client))
-				return nullptr;
-			return std::make_shared<const CloudClientKey>(a_key);
+			return state && state->Make(globals::features::physicalSky, a_key, state, a_client);
 		});
 	impl = next;
 	logger::info("[ORG] Physical Sky clouds: {} programs loaded; the client follows the frame revisions once a frame found its inputs", kCloudProgramCount + 3);

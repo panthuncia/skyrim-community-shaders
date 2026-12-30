@@ -169,8 +169,7 @@ namespace Testing::RayProbe
 		g.readback = org::RunReadback::Create("RayProbe::Readback", { kWords * 4u }, RenderGraph::FatalHandler(kName));
 		if (!*g.results || !g.readback)
 			RenderGraph::Fatal(kName, "its buffers could not be made");
-		g.client = RenderGraph::Frame::DeclareClient<bool>(
-			kClientId, {}, [](const RenderGraph::Frame::Inputs&) -> std::optional<bool> { return true; }, [](const bool&, FrameAnchors::ClientDesc& a_client) { return MakeClient(a_client); });
+		g.client = RenderGraph::Frame::DeclareClient(kClientId, &MakeClient);
 		RegisterFeatureCommand("rayprobe", "verify", [](const std::string&, std::string& a_error) {
 			if (!DrawcallLimitFix::GetRayScene().verifiedRays)
 				return Refuse(a_error, "it compares with the last rayscene.verify, and there was none");

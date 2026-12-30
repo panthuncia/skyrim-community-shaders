@@ -223,8 +223,7 @@ namespace Testing::GpuLoad
 		if (!*g.results)
 			RenderGraph::Fatal(kName, "its buffer could not be made");
 		g.latch = RenderGraph::MakeLatch("cs.test.gpu-load.latch", sizeof(LoadValues));
-		g.client = RenderGraph::Frame::DeclareClient<bool>(
-			kClientId, {}, [](const RenderGraph::Frame::Inputs&) -> std::optional<bool> { return true; }, [](const bool&, FrameAnchors::ClientDesc& a_client) { return MakeClient(a_client); });
+		g.client = RenderGraph::Frame::DeclareClient(kClientId, &MakeClient);
 		RegisterFeatureCommand("gpuload", "ms", &SetTarget);
 	}
 }

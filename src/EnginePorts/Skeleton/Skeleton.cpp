@@ -423,9 +423,8 @@ namespace RenderGraph::Engine::Skeleton
 			const auto& info = InfoOf(a_place);
 			// First at a shared anchor, since the work there writes the targets after.
 			const std::int32_t first = info.anchor == Anchor::EngineFrameClear || info.anchor == Anchor::EngineShadowClear ? 0 : std::numeric_limits<std::int32_t>::min();
-			return RF::DeclareClient<bool>(
-				std::string(info.id), {}, [](const RF::Inputs&) -> std::optional<bool> { return true; },
-				[=, anchor = info.anchor](const bool&, FrameAnchors::ClientDesc& a_client) {
+			return RF::DeclareClient(
+				std::string(info.id), [=, anchor = info.anchor](FrameAnchors::ClientDesc& a_client) {
 					for (const auto& spec : Skel().specs[static_cast<std::size_t>(a_place)])
 						a_client.passes.push_back({ .name = spec->name,
 							.anchor = anchor,
@@ -529,9 +528,8 @@ namespace RenderGraph::Engine::Skeleton
 		RF::DeclaredClientOf<void> DeclareCopy(const char* a_id, Anchor a_anchor, std::int32_t a_order, TargetRef a_source, TargetRef a_target,
 			std::shared_ptr<RunGate> a_gate = nullptr)
 		{
-			return RF::DeclareClient<bool>(
-				a_id, {}, [](const RF::Inputs&) -> std::optional<bool> { return true; },
-				[=](const bool&, FrameAnchors::ClientDesc& a_client) {
+			return RF::DeclareClient(
+				a_id, [=](FrameAnchors::ClientDesc& a_client) {
 					AnchorPasses::Builder builder(a_anchor, a_id, a_order, {}, a_gate);
 					builder.Add(AnchorPasses::Copy{ .name = "copy",
 						.source = Targets::Slot(a_source),
