@@ -892,15 +892,6 @@ namespace
 		std::transform(stem.begin(), stem.end(), stem.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 		return stem;
 	}
-
-	std::atomic<const LLFSprites::Source*> spriteSource{ nullptr };
-}
-
-void LLFSprites::SetSource(const Source& a_source)
-{
-	static Source source;
-	source = a_source;
-	spriteSource.store(&source, std::memory_order_release);
 }
 
 void LightLimitFix::ParticleLightConfigStore::Load()
@@ -974,8 +965,7 @@ void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lights
 	particleLightCount = 0;
 	if (!settings.EnableParticleLights.Adopted())
 		return;
-	const auto* source = spriteSource.load(std::memory_order_acquire);
-	const auto block = source ? source->newest() : nullptr;
+	const auto block = LLFSprites::Newest();
 	if (!block)
 		return;
 
@@ -1013,7 +1003,7 @@ void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lights
 		ResolvedParticleLight pl;
 		pl.radius = sprite.radius;
 		if (sprite.turn && view.valid) {
-			const auto turned = source->turned(sprite.turn, place, view.rotation, view.position);
+			const auto turned = LLFSprites::Turned(sprite.turn, place, view.rotation, view.position);
 			place = { turned[0], turned[1], turned[2] };
 			pl.radius = turned[3];
 		}
