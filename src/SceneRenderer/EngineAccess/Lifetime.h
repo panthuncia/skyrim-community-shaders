@@ -8,7 +8,7 @@
 //   as const void*.
 // - The engine's unowned fields are read only through the accessors here, which check what makes the read safe.
 // - A pointer an engine hook passes is alive for the hook's call. Take a reference to keep it, or a key to name it.
-// - Anything else needs a "lifetime-ok: why it is alive" comment on its line. tools/check-engine-lifetimes.py fails CI on new raw
+// - Anything else needs a "lifetime-ok: why it is alive" comment on its line. tools/check-engine-access.py fails CI on new raw
 //   reads of these fields outside this file.
 //
 // Engine facts these rules rest on (SE 1.5.97 and AE 1.6.1170):

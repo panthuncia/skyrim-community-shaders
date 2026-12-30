@@ -157,12 +157,12 @@ For every value a feature reads, ask what happens when this render repeats, and 
 - **Force repeats and skips.** `CS_SNAPSHOT_CADENCE=repeat:3` or `drop:3`. The "Update Rate Cap" at 30 or 240 does it as a player would. Lockstep hides cross-thread races.
 - **Look at the first frames after a load**, and at the menus, which render on another thread.
 
-| Check                             | How to turn it on        | What it says                                                                                                                      |
-| --------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Engine reads by thread and site   | `CS_SNAPSHOT_DETECT=1`   | `[Snapshot]` tables at loads and at exit. The render half's reads of game state must stay near zero                               |
-| Misplaced engine read             | on in development builds | `[Snapshot] misplaced engine read:`, once per site. Only marked reads are seen. `tools/check-engine-reads.py` counts the raw ones |
-| Engine render calls               | the same switch          | `[EngineZones]` tables: calls of the engine's render functions per frame                                                          |
-| `Current()` off the render thread | always                   | names the call site                                                                                                               |
-| `ThreadSide`                      | always                   | one line per site that touches state from the wrong thread                                                                        |
-| A revision that is never adopted  | always                   | what it waits for                                                                                                                 |
-| Render thread statistics          | always                   | `[ORG native] routed updates:` lines: updates, renders, repeats and the longest wait by kind                                      |
+| Check                             | How to turn it on        | What it says                                                                                                                       |
+| --------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Engine reads by thread and site   | `CS_SNAPSHOT_DETECT=1`   | `[Snapshot]` tables at loads and at exit. The render half's reads of game state must stay near zero                                |
+| Misplaced engine read             | on in development builds | `[Snapshot] misplaced engine read:`, once per site. Only marked reads are seen. `tools/check-engine-access.py` counts the raw ones |
+| Engine render calls               | the same switch          | `[EngineZones]` tables: calls of the engine's render functions per frame                                                           |
+| `Current()` off the render thread | always                   | names the call site                                                                                                                |
+| `ThreadSide`                      | always                   | one line per site that touches state from the wrong thread                                                                         |
+| A revision that is never adopted  | always                   | what it waits for                                                                                                                  |
+| Render thread statistics          | always                   | `[ORG native] routed updates:` lines: updates, renders, repeats and the longest wait by kind                                       |

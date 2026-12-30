@@ -7,7 +7,7 @@
 
 /**
 * @brief The catalogue of CS's writes to engine and game state, which all go through GameThread::Write. A row says when its write lands.
-* tools/check-game-writes.py finds writes that go around it.
+* tools/check-engine-access.py finds writes that go around it.
 */
 namespace GameThread
 {
