@@ -40,8 +40,8 @@ writes to unmapped memory and the device is lost. It takes a nearly full card, s
 `GetResourceAllocationInfo` and of shared textures (`VkImageMemoryNeeds` in `extern/BasicRHI/rhi_vulkan.cpp`), and makes an image only on a driver without
 `maintenance4`.
 
-**The same goes for real images that never get used:** decide whether a texture fits, and whether anything still wants it, before you create it. An image that is
-created and dropped before the next submission is the same pattern.
+**The same goes for real images.** Don't destroy an image before the GPU has finished a submission that was made after the image. Decide whether a texture fits, and
+whether anything still wants it, before you create it.
 
 **How to tell.** The fault address lies in no resource of ours. `VK_EXT_device_memory_report` shows a chunk that was made inside `vkCreateImage` and freed shortly
 before the loss, at that address. BasicRHI logs the driver's last allocations and frees when a device is lost.
