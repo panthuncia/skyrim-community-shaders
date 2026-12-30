@@ -41,8 +41,9 @@ pins their texture at full size: tree LOD, landscape seams, frame textures.
 **Grass** tells complex grass by one texel of the diffuse's finest mip, which a coarse window doesn't have. A job reads that texel from the file
 (`TextureStreaming::FileTexel`), and the grass row carries it.
 
-**A window that failed to load** leaves what was there. The worker asks again, for a missing base after about a second and for an upgrade after ten,
-until 8 tries in a row have failed (`TextureStreaming::TriesAgain`). A file that is given up is still tried now and then.
+**A window that failed to load** leaves what was there. The worker asks again after a second, and each further failure doubles the wait, up to about
+4 minutes. After 4 failed reads the file counts as broken (`TextureStreaming::TriesAgain`), but it is still tried. A lack of memory or descriptors
+never counts as a broken file.
 
 **A texture the game loaded but we could not take over** is a failure, never a normal state. `GpuTextures` logs each one with its path, its reason and
 `FAILURE`, once when it fails and once when it is given up, and says when a later try works. The regular report and a diagnostic capture hold the

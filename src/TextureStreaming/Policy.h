@@ -211,42 +211,48 @@ namespace TextureStreaming::Policy
 		Window  // no memory or no descriptor slot, which come back as others let go
 	};
 
-	// The tries after which a file counts as broken, and after which nobody waits for a texture's full window any longer.
-	inline constexpr std::uint32_t kMaxLoadTries = 8;
-	// About 8 s before the first further try of a broken file. The wait doubles with each try, up to kBrokenDoublings times (about 4 minutes).
-	inline constexpr std::uint32_t kBrokenAskAgainTicks = 32;
-	inline constexpr std::uint32_t kBrokenDoublings = 5;
+	// The failed reads after which a file counts as broken, and the failures after which nobody waits for a texture's full window any longer.
+	inline constexpr std::uint32_t kMaxLoadTries = 4;
+	// The next try comes this long after the first failure, and each further failure doubles the wait, up to about 4 minutes.
+	inline constexpr std::int64_t kFirstLoadWaitMs = 1000;
+	inline constexpr std::uint32_t kLoadWaitDoublings = 8;
 
-	/** @brief A texture's loads that failed in a row. Any thread. */
+	/** @brief A texture's loads that failed in a row. Any thread. Times are the steady clock's, in ms. */
 	class FailedLoads
 	{
 	public:
 		/** @return How many there are now. */
-		std::uint32_t Add(LoadFailure a_failure)
+		std::uint32_t Add(LoadFailure a_failure, std::int64_t a_now)
 		{
 			if (a_failure == LoadFailure::File)
 				unreadable.fetch_add(1, std::memory_order_relaxed);
-			return count.fetch_add(1, std::memory_order_acq_rel) + 1;
+			const auto failures = count.fetch_add(1, std::memory_order_acq_rel) + 1;
+			Postpone(a_now);
+			return failures;
 		}
 		/** @brief A window is shown, which ends the row. Returns whether there was one. */
 		bool End()
 		{
 			unreadable.store(0, std::memory_order_relaxed);
+			nextTry.store(0, std::memory_order_relaxed);
 			return count.exchange(0, std::memory_order_acq_rel) != 0;
 		}
 		std::uint32_t Count() const { return count.load(std::memory_order_relaxed); }
-		/** @brief The file is taken as broken. A lack of room never comes to this. */
+		/** @brief The file is taken as broken. A lack of room never comes to this. It is still tried, since a sync tool or a scanner can hold a file for long. */
 		bool GaveUp() const { return unreadable.load(std::memory_order_relaxed) >= kMaxLoadTries; }
-		/** @brief While GaveUp: the ticks to the next try. A sync tool or a scanner can hold a file longer than the quick tries last. */
-		std::uint32_t BrokenWait() const
-		{
-			const auto tries = unreadable.load(std::memory_order_relaxed);
-			return kBrokenAskAgainTicks << (std::min)(tries > kMaxLoadTries ? tries - kMaxLoadTries : 0u, kBrokenDoublings);
-		}
 		/** @brief Whoever waits for a window should go on with what there is. */
 		bool StopWaiting() const { return Count() >= kMaxLoadTries; }
+		/** @brief Until the next try. */
+		bool Waits(std::int64_t a_now) const { return a_now < nextTry.load(std::memory_order_relaxed); }
+		/** @brief The next try is under way: the one after it waits its time again. */
+		void Postpone(std::int64_t a_now)
+		{
+			if (const auto failures = Count())
+				nextTry.store(a_now + (kFirstLoadWaitMs << (std::min)(failures - 1, kLoadWaitDoublings)), std::memory_order_relaxed);
+		}
 
 	private:
 		std::atomic<std::uint32_t> count{ 0 }, unreadable{ 0 };
+		std::atomic<std::int64_t> nextTry{ 0 };
 	};
 }

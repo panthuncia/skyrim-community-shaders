@@ -7,6 +7,7 @@
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/UpgradeQueue.h"
 
+#include <algorithm>
 #include <cmath>
 #include <deque>
 
@@ -160,29 +161,32 @@ namespace
 	{
 		FailedLoads window;
 		for (std::uint32_t i = 1; i <= kMaxLoadTries * 3; ++i) {
-			CHECK(window.Add(LoadFailure::Window) == i);
+			CHECK(window.Add(LoadFailure::Window, 0) == i);
 			CHECK(!window.GaveUp() && window.StopWaiting() == (i >= kMaxLoadTries));
 		}
 		// One that is shown ends the row.
-		CHECK(window.End() && !window.Count() && !window.StopWaiting() && !window.End());
+		CHECK(window.Waits(1));
+		CHECK(window.End() && !window.Count() && !window.StopWaiting() && !window.Waits(1) && !window.End());
 		FailedLoads file;
-		file.Add(LoadFailure::Window);
+		file.Add(LoadFailure::Window, 0);
 		for (std::uint32_t i = 1; i <= kMaxLoadTries; ++i) {
 			CHECK(!file.GaveUp());
-			file.Add(LoadFailure::File);
+			file.Add(LoadFailure::File, 0);
 		}
 		CHECK(file.GaveUp() && file.StopWaiting());
-		// It is still tried, each wait twice the last up to the longest. The try that works ends the row.
-		std::uint32_t wait = file.BrokenWait();
-		CHECK(wait == kBrokenAskAgainTicks);
-		for (std::uint32_t i = 1; i <= kBrokenDoublings; ++i) {
-			file.Add(LoadFailure::File);
-			CHECK(file.BrokenWait() == wait * 2);
-			wait = file.BrokenWait();
-		}
-		file.Add(LoadFailure::File);
-		CHECK(file.BrokenWait() == wait);
 		CHECK(file.End() && !file.GaveUp());
+		// Each wait is twice the last, up to the longest.
+		std::int64_t now = 0, wait = kFirstLoadWaitMs;
+		for (std::uint32_t i = 0; i <= kLoadWaitDoublings + 1; ++i) {
+			file.Add(LoadFailure::File, now);
+			CHECK(file.Waits(now + wait - 1) && !file.Waits(now + wait));
+			now += wait;
+			// A try under way is not started twice.
+			file.Postpone(now);
+			CHECK(file.Waits(now + wait - 1));
+			wait = std::min(wait * 2, kFirstLoadWaitMs << kLoadWaitDoublings);
+		}
+		CHECK(file.GaveUp());
 	}
 
 	// An object waits for a texture that is tried again, and is drawn with the empty texture once it is given up.
@@ -195,7 +199,7 @@ namespace
 		const auto answer = [&](ImportRetry a_retry) { return FailedImportAnswer(a_retry, !file.GaveUp()); };
 		for (std::uint32_t i = 1; i <= kMaxLoadTries; ++i) {
 			CHECK(answer(ImportRetry::Contents) == Answer::Failed);
-			file.Add(LoadFailure::File);
+			file.Add(LoadFailure::File, 0);
 		}
 		CHECK(answer(ImportRetry::Contents) == Answer::Never);
 		// A lack of room passes whatever the file does, and a refusal for good never does.
