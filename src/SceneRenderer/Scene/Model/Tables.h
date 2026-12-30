@@ -324,9 +324,7 @@ namespace SceneRenderer
 		// Of an alpha-tested caster. The material is the key of its texcoord records (WriterPublish::TexcoordsAt).
 		std::vector<ID3D11ShaderResourceView*> shadowDiffuse;     // parallel to objects
 		std::vector<const RE::BSShaderMaterial*> shadowMaterial;  // parallel to objects
-		// Distinct views, so lookups refresh per view, not per caster.
-		std::vector<ID3D11ShaderResourceView*> shadowTextureSet;
-		ankerl::unordered_dense::set<ID3D11ShaderResourceView*> shadowTextureSeen;
+		// The distinct views that came or went, so lookups refresh per view, not per caster.
 		std::vector<std::pair<ID3D11ShaderResourceView*, bool>> shadowTextureChanges;
 		void TakeShadowTextureChanges(std::vector<std::pair<ID3D11ShaderResourceView*, bool>>& a_out)
 		{
@@ -475,7 +473,6 @@ namespace SceneRenderer
 		/** @brief Not to the free list. Releases its owner and its block's. */
 		void ResetObject(std::uint32_t a_slot);
 
-		void ClearFrame();
 		void Clear();
 	};
 	inline ::Snapshot::VersionHolds::Record* HoldsOf(const SceneTables& a_tables) { return a_tables.holds; }

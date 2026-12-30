@@ -1251,7 +1251,6 @@ namespace SceneRenderer::Scene
 				a_column(a_left.classMembers[c].owners, a_right.classMembers[c].owners);
 				a_column(a_left.classMembers[c].changes, a_right.classMembers[c].changes);
 			}
-			a_column(a_left.shadowTextureSeen, a_right.shadowTextureSeen);
 			a_column(a_left.shadowTextureChanges, a_right.shadowTextureChanges);
 			a_column(a_left.retiring, a_right.retiring);
 		}

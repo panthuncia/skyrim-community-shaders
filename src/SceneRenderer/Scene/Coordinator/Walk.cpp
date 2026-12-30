@@ -102,7 +102,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::BeginWalk(bool a_keepIndices)
 	{
-		tables.ClearFrame();
 		if (!a_keepIndices)
 			InvalidateObjectIndices();
 		++walkSerial;
@@ -114,8 +113,6 @@ namespace SceneRenderer::Scene
 		stats.materialsEvaluated = 0;
 		stats.derivedHits = 0;
 		stats.projectedUV = stats.landBlend = 0;
-		stats.shadowCasters = 0;
-		stats.shadowRejects = {};
 	}
 
 	namespace
@@ -401,7 +398,7 @@ namespace SceneRenderer::Scene
 			tables.PlaceBones(objectId, objectBoneRows);
 		else
 			tables.FreeBones(objectId);
-		MergeShadowColumns(objectId, geometrySlot, leaf, r, object);
+		MergeShadowColumns(objectId, r, object);
 		MergeRecordRow(geometry, a_tracked, r, face, objectId, geometrySlot, keepMember, object, a_bucket, timer);
 		return Placement::Drawn();
 	}
@@ -503,39 +500,17 @@ namespace SceneRenderer::Scene
 		return object;
 	}
 
-	void Coordinator::MergeShadowColumns(std::uint32_t objectId, std::uint32_t geometrySlot, const SceneCapture::LeafView& leaf, const EvalResult& r,
-		ObjectRecord& object)
+	void Coordinator::MergeShadowColumns(std::uint32_t objectId, const EvalResult& r, ObjectRecord& object)
 	{
-		using PropertyFlag = RE::BSShaderProperty::EShaderPropertyFlag;
 		// Every shadow view renders before the accumulate phase.
-		const auto* shadowProperty = leaf.property;
-		const auto shadowReject = static_cast<ShadowReject>(r.shadowReject);
-		static_assert(static_cast<std::size_t>(ShadowReject::Count) <= std::tuple_size_v<decltype(stats.shadowRejects)>);
-		++stats.shadowRejects[static_cast<std::size_t>(shadowReject)];
-		if (r.shadowDiffuse && tables.shadowTextureSeen.insert(r.shadowDiffuse).second)
-			tables.shadowTextureSet.push_back(r.shadowDiffuse);
-		auto useKey = [&](std::vector<ShadowPipelineKey>& a_used, std::uint32_t a_technique) {
-			const ShadowPipelineKey key{ a_technique,
-				(shadowProperty->flags & static_cast<std::uint64_t>(PropertyFlag::kTwoSided)) ? kRasterTwoSided : 0u,
-				VertexLayoutOf(tables.geometries[geometrySlot].vertexDesc) };
-			if (std::find_if(a_used.begin(), a_used.end(), [&](const auto& candidate) { return candidate == key; }) == a_used.end())
-				a_used.push_back(key);
-		};
-		if (shadowReject == ShadowReject::None) {
-			++stats.shadowCasters;
-			tables.shadowTechnique[objectId] = r.shadowTechnique;
-			useKey(tables.shadowKeysUsed, r.shadowTechnique);
-		} else {
+		const bool caster = static_cast<ShadowReject>(r.shadowReject) == ShadowReject::None;
+		if (!caster)
 			object.flags |= kObjectNoShadow;
-			tables.shadowTechnique[objectId] = 0;
-		}
+		tables.shadowTechnique[objectId] = caster ? r.shadowTechnique : 0u;
 		tables.shadowReject[objectId] = r.shadowReject;
 		// The size test is the view's BuildDraws', so an animated bound crossing it is no classification input.
-		for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
+		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
 			tables.occlusionTechnique[v][objectId] = r.occlusion[v];
-			if (r.occlusion[v])
-				useKey(tables.occlusionKeysUsed[v], r.occlusion[v]);
-		}
 	}
 
 	void Coordinator::MergeRecordRow(RE::BSGeometry* geometry, Tracked& a_tracked, const EvalResult& r, Api::EntryWrite& face, std::uint32_t objectId,
@@ -1421,10 +1396,6 @@ namespace SceneRenderer::Scene
 			shadowIndexNeedsRebuild = true;
 			shadowDirtySlots.clear();
 		}
-		auto keptTextureSet = std::move(tables.shadowTextureSet);
-		auto keptTextureSeen = std::move(tables.shadowTextureSeen);
-		auto keptKeys = std::move(tables.shadowKeysUsed);
-		auto keptOcclusionKeys = std::move(tables.occlusionKeysUsed);
 		shadowSetsDirty = full || shadowSetsDirty;
 		BeginWalk(!full);
 		PartTimer timer(stats.partMs);
@@ -1443,12 +1414,6 @@ namespace SceneRenderer::Scene
 		{
 			DCLF_SCENE_PART(Evaluate, "CS.DCLF.Scene.Evaluate");
 			EvaluateRound(timer, 0);
-		}
-		if (!shadowSetsDirty) {
-			tables.shadowTextureSet = std::move(keptTextureSet);
-			tables.shadowTextureSeen = std::move(keptTextureSeen);
-			tables.shadowKeysUsed = std::move(keptKeys);
-			tables.occlusionKeysUsed = std::move(keptOcclusionKeys);
 		}
 		FinishDeltaWalk(timer);
 		if (full) {
@@ -1576,14 +1541,8 @@ namespace SceneRenderer::Scene
 
 		DCLF_SCENE_PART(ShadowSets, "CS.DCLF.Scene.ShadowSets");
 		tables.liveObjects = tables.CountLive();
-		if (shadowSetsDirty) {
+		if (shadowSetsDirty)
 			RefreshShadowSets();
-			keptShadowCasters = stats.shadowCasters;
-			keptShadowRejects = stats.shadowRejects;
-		} else {
-			stats.shadowCasters = keptShadowCasters;
-			stats.shadowRejects = keptShadowRejects;
-		}
 		a_timer.Add(BuildPart::Record);
 	}
 

@@ -19,6 +19,7 @@
 #include "Utils/Zones.h"
 
 #include <cassert>
+#include <numeric>
 
 namespace SceneRenderer::Scene
 {
@@ -36,47 +37,6 @@ namespace SceneRenderer::Scene
 			static const std::uint64_t flags = Extensions::LightVolumes().landscapeFlags;
 			return flags;
 		}
-
-		constexpr std::uint32_t kTextureOrder = 1u, kKeyOrder = 2u, kOcclusionOrder = 4u;
-
-		// Returns +1 or -1 when the key appears or goes.
-		template <class Index, class Order, class Key>
-		std::int32_t ShadowMember(Index& a_index, Order& a_order, const Key& a_key, std::uint32_t a_slot, bool a_add, std::uint32_t a_bit, std::uint32_t& a_moved)
-		{
-			constexpr std::uint32_t kNoMember = ~0u;
-			if (a_add) {
-				auto [it, fresh] = a_index.try_emplace(a_key);
-				auto& slots = it->second;
-				const std::uint32_t before = slots.empty() ? kNoMember : *slots.begin();
-				slots.insert(a_slot);
-				if (const std::uint32_t after = *slots.begin(); after != before) {
-					if (before != kNoMember)
-						a_order.erase(before);
-					a_order.insert_or_assign(after, a_key);
-					a_moved |= a_bit;
-				}
-				return fresh ? 1 : 0;
-			}
-			const auto it = a_index.find(a_key);
-			if (it == a_index.end())
-				return 0;
-			auto& slots = it->second;
-			const std::uint32_t before = slots.empty() ? kNoMember : *slots.begin();
-			slots.erase(a_slot);
-			if (slots.empty()) {
-				a_order.erase(before);
-				a_index.erase(it);
-				a_moved |= a_bit;
-				return -1;
-			}
-			if (const std::uint32_t after = *slots.begin(); after != before) {
-				a_order.erase(before);
-				a_order.insert_or_assign(after, a_key);
-				a_moved |= a_bit;
-			}
-			return 0;
-		}
-
 	}
 
 	void Coordinator::ApplyAccumulatePatch(const AccumulatePatch& a_patch)
@@ -1058,26 +1018,13 @@ namespace SceneRenderer::Scene
 	void Coordinator::RefreshShadowSets()
 	{
 		DCLF_ZONE("CS.DCLF.Capture.ShadowSets");
-		shadowTextureNet.clear();
-		const bool rebuild = shadowIndexNeedsRebuild;
-		std::vector<std::uint32_t> changed = std::move(shadowDirtySlots);
-		shadowDirtySlots.clear();
-		auto& counters = shadowSetStats;
+		std::vector<std::uint32_t> changed = std::exchange(shadowDirtySlots, {});
 		// Every input write journals its slot, and invalidations with no slot set shadowIndexNeedsRebuild.
-		if (!rebuild) {
-			stats.shadowCasters = keptShadowCasters;
-			stats.shadowRejects = keptShadowRejects;
-		}
-		std::uint32_t moved = rebuild ? ~0u : 0u;
-		if (rebuild)
+		if (std::exchange(shadowIndexNeedsRebuild, false))
 			ResetShadowIndex(changed);
-		shadowIndexNeedsRebuild = false;
 		shadowIndexedInputs.resize(tables.objects.size());
 		shadowIndexedLive.resize(tables.objects.size(), 0);
-		std::sort(changed.begin(), changed.end());
-		changed.erase(std::unique(changed.begin(), changed.end()), changed.end());
-		counters.journaled += rebuild ? 0u : changed.size();
-		TracyCZoneN(indexZone, "CS.DCLF.Capture.ShadowSets.Index", true);
+		SortUnique(changed);
 		for (const auto slot : changed) {
 			if (slot >= tables.objects.size())
 				continue;
@@ -1085,50 +1032,44 @@ namespace SceneRenderer::Scene
 			const auto inputs = ShadowInputsOf(slot);
 			if ((shadowIndexedLive[slot] != 0) == live && shadowIndexedInputs[slot] == inputs)
 				continue;
-			++counters.applied;
-			ApplyShadowInputs(slot, shadowIndexedInputs[slot], shadowIndexedLive[slot] != 0, false, moved);
-			ApplyShadowInputs(slot, inputs, live, true, moved);
+			ApplyShadowInputs(shadowIndexedInputs[slot], shadowIndexedLive[slot] != 0, false);
+			ApplyShadowInputs(inputs, live, true);
 			shadowIndexedInputs[slot] = inputs;
 			shadowIndexedLive[slot] = live;
 		}
-		TracyCZoneEnd(indexZone);
 		shadowSetsDirty = false;
-		TracyCZoneN(emitZone, "CS.DCLF.Capture.ShadowSets.Emit", true);
-		EmitShadowSets(rebuild, moved);
-		TracyCZoneEnd(emitZone);
+		shadowTextures.Take([&](auto* a_view, bool a_present) { tables.shadowTextureChanges.emplace_back(a_view, a_present); });
+		const auto list = [](ShadowKeySet& a_set, std::vector<ShadowPipelineKey>& a_used) {
+			if (!a_set.Take([](const ShadowPipelineKey&, bool) {}))
+				return;
+			a_used.clear();
+			a_set.ForEach([&](const ShadowPipelineKey& a_key) { a_used.push_back(a_key); });
+		};
+		list(shadowKeys, tables.shadowKeysUsed);
+		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
+			list(occlusionKeys[v], tables.occlusionKeysUsed[v]);
 	}
 
 	void Coordinator::ResetShadowIndex(std::vector<std::uint32_t>& a_changed)
 	{
-		DCLF_ZONE("CS.DCLF.Capture.ShadowSets.Rebuild");
-		auto& net = shadowTextureNet;
-		auto& changed = a_changed;
-		++shadowSetStats.rebuilds;
-		for (const auto& entry : shadowTextureMembers)
-			--net[entry.first];
 		shadowIndexedInputs.clear();
 		shadowIndexedLive.clear();
-		shadowTextureMembers.clear();
-		shadowKeyMembers.clear();
-		for (auto& members : occlusionKeyMembers)
-			members.clear();
-		shadowTextureOrder.clear();
-		shadowKeyOrder.clear();
-		for (auto& keyOrder : occlusionKeyOrder)
-			keyOrder.clear();
+		shadowTextures.ReleaseAll();
+		shadowKeys.ReleaseAll();
+		for (auto& keys : occlusionKeys)
+			keys.ReleaseAll();
 		stats.shadowCasters = 0;
 		stats.shadowRejects = {};
-		changed.clear();
-		changed.reserve(tables.objects.size());
-		for (std::uint32_t slot = 0; slot < tables.objects.size(); ++slot)
-			changed.push_back(slot);
+		a_changed.resize(tables.objects.size());
+		std::iota(a_changed.begin(), a_changed.end(), 0u);
 	}
 
-	void Coordinator::ApplyShadowInputs(std::uint32_t a_slot, const ShadowInputs& a_inputs, bool a_live, bool a_add, std::uint32_t& a_moved)
+	void Coordinator::ApplyShadowInputs(const ShadowInputs& a_inputs, bool a_live, bool a_add)
 	{
-		auto& net = shadowTextureNet;
 		if (!a_live)
 			return;
+		static_assert(static_cast<std::size_t>(ShadowReject::Count) <= std::tuple_size_v<decltype(stats.shadowRejects)>);
+		const auto count = [a_add](auto& a_set, const auto& a_key) { a_add ? a_set.Add(a_key) : a_set.Release(a_key); };
 		auto& rejects = stats.shadowRejects[std::min<std::size_t>(a_inputs.reject, stats.shadowRejects.size() - 1)];
 		a_add ? ++rejects : --rejects;
 		const bool caster = !(a_inputs.flags & kObjectNoShadow);
@@ -1136,61 +1077,13 @@ namespace SceneRenderer::Scene
 			a_add ? ++stats.shadowCasters : --stats.shadowCasters;
 		const bool occluder = std::any_of(a_inputs.occlusionTechnique.begin(), a_inputs.occlusionTechnique.end(), [](std::uint32_t a_t) { return a_t != 0; });
 		if (a_inputs.diffuse && (caster || occluder))
-			if (const std::int32_t membership = ShadowMember(shadowTextureMembers, shadowTextureOrder, a_inputs.diffuse, a_slot, a_add, kTextureOrder, a_moved))
-				net[a_inputs.diffuse] += membership;
+			count(shadowTextures, a_inputs.diffuse);
 		const auto raster = (a_inputs.flags & kObjectTwoSided) ? kRasterTwoSided : 0u;
 		const auto vertex = VertexLayoutOf(a_inputs.vertexDesc);
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
 			if (a_inputs.occlusionTechnique[v])
-				ShadowMember(occlusionKeyMembers[v], occlusionKeyOrder[v], ShadowPipelineKey{ a_inputs.occlusionTechnique[v], raster, vertex }, a_slot, a_add, kOcclusionOrder << v, a_moved);
+				count(occlusionKeys[v], ShadowPipelineKey{ a_inputs.occlusionTechnique[v], raster, vertex });
 		if (caster)
-			ShadowMember(shadowKeyMembers, shadowKeyOrder, ShadowPipelineKey{ a_inputs.technique, raster, vertex }, a_slot, a_add, kKeyOrder, a_moved);
-	}
-
-	void Coordinator::EmitShadowSets(bool a_rebuild, std::uint32_t a_moved)
-	{
-		auto& net = shadowTextureNet;
-		const bool rebuild = a_rebuild;
-		const std::uint32_t moved = a_moved;
-		if (moved & kTextureOrder) {
-			shadowEmittedTextures.clear();
-			shadowEmittedTextures.reserve(shadowTextureOrder.size());
-			for (const auto& [slot, texture] : shadowTextureOrder)
-				shadowEmittedTextures.push_back(texture);
-		}
-		if (rebuild) {
-			shadowEmittedSeen.clear();
-			shadowEmittedSeen.insert(shadowEmittedTextures.begin(), shadowEmittedTextures.end());
-		} else {
-			for (const auto& [texture, change] : net) {
-				if (change < 0)
-					shadowEmittedSeen.erase(texture);
-				else if (change > 0)
-					shadowEmittedSeen.insert(texture);
-			}
-		}
-		if (moved & kKeyOrder) {
-			shadowEmittedKeys.clear();
-			for (const auto& [slot, key] : shadowKeyOrder)
-				shadowEmittedKeys.push_back(key);
-		}
-		for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
-			if (!(moved & (kOcclusionOrder << v)))
-				continue;
-			shadowEmittedOcclusionKeys[v].clear();
-			for (const auto& [slot, key] : occlusionKeyOrder[v])
-				shadowEmittedOcclusionKeys[v].push_back(key);
-		}
-		tables.shadowTextureSet = shadowEmittedTextures;
-		tables.shadowTextureSeen = shadowEmittedSeen;
-		tables.shadowKeysUsed = shadowEmittedKeys;
-		tables.occlusionKeysUsed = shadowEmittedOcclusionKeys;
-		// A texture that went and came back is no change.
-		for (const auto& [texture, change] : net)
-			if (change < 0)
-				tables.shadowTextureChanges.emplace_back(texture, false);
-		for (const auto& [texture, change] : net)
-			if (change > 0)
-				tables.shadowTextureChanges.emplace_back(texture, true);
+			count(shadowKeys, ShadowPipelineKey{ a_inputs.technique, raster, vertex });
 	}
 }

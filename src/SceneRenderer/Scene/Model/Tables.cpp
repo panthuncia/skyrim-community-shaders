@@ -243,16 +243,6 @@ namespace SceneRenderer
 		index = kNoStreamRow;
 	}
 
-	void SceneTables::ClearFrame()
-	{
-		// Every walk refills these lists and rewrites the slots' offsets into them.
-		shadowTextureSet.clear();
-		shadowTextureSeen.clear();
-		shadowKeysUsed.clear();
-		for (auto& keys : occlusionKeysUsed)
-			keys.clear();
-	}
-
 	void SceneTables::Clear()
 	{
 		// Every owner goes with the slots. The released lists and ownerSerial outlive the clear.
@@ -278,7 +268,9 @@ namespace SceneRenderer
 		geometryLog.Invalidate();
 		++geometryShapes;
 		families.Clear();
-		ClearFrame();
+		shadowKeysUsed.clear();
+		for (auto& keys : occlusionKeysUsed)
+			keys.clear();
 		techniqueKeys.clear();
 		techniqueRow.clear();
 		techniqueConstants.clear();

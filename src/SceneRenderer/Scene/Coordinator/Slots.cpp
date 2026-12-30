@@ -90,10 +90,10 @@ namespace SceneRenderer::Scene
 		membershipWitness = ~0u;
 		materialMember.clear();
 		// The next shadow index rebuild must publish additions even if an SRV address recurs.
-		shadowTextureMembers.clear();
-		shadowKeyMembers.clear();
-		for (auto& members : occlusionKeyMembers)
-			members.clear();
+		shadowTextures.Reset();
+		shadowKeys.Reset();
+		for (auto& keys : occlusionKeys)
+			keys.Reset();
 		shadowIndexNeedsRebuild = true;
 		shadowDirtySlots.clear();
 		++tablesGeneration;

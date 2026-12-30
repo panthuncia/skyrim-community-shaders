@@ -832,8 +832,7 @@ namespace SceneRenderer
 			Ineligible& a_bucket);
 		ObjectRecord RecordOfWrite(const SceneCapture::LeafView& a_leaf, const EvalResult& a_result, std::uint32_t a_geometrySlot,
 			PartTimer& a_timer, std::uint32_t& a_boneRows);
-		void MergeShadowColumns(std::uint32_t a_slot, std::uint32_t a_geometrySlot, const SceneCapture::LeafView& a_leaf, const EvalResult& a_result,
-			ObjectRecord& a_object);
+		void MergeShadowColumns(std::uint32_t a_slot, const EvalResult& a_result, ObjectRecord& a_object);
 		void MergeRecordRow(RE::BSGeometry* a_geometry, Tracked& a_tracked, const EvalResult& a_result, Api::EntryWrite& a_face, std::uint32_t a_slot,
 			std::uint32_t a_geometrySlot, bool a_keepHalf, ObjectRecord& a_object, Ineligible a_bucket, PartTimer& a_timer);
 		/** @brief In chunk order. */
@@ -951,8 +950,7 @@ namespace SceneRenderer
 		ShadowInputs ShadowInputsOf(std::uint32_t a_slot) const;
 		void RefreshShadowSets();
 		void ResetShadowIndex(std::vector<std::uint32_t>& a_changed);
-		void ApplyShadowInputs(std::uint32_t a_slot, const ShadowInputs& a_inputs, bool a_live, bool a_add, std::uint32_t& a_moved);
-		void EmitShadowSets(bool a_rebuild, std::uint32_t a_moved);
+		void ApplyShadowInputs(const ShadowInputs& a_inputs, bool a_live, bool a_add);
 
 		/** @brief Counts claimed phases the publication does not draw. Must be 0. */
 		void CheckClaimsDrawable();
