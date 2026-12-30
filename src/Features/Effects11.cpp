@@ -498,7 +498,7 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 	const auto& volumetricLighting = GetGameVolumetricLighting();
 	block.volumetricContribution = volumetricLighting.customColor.contribution;
 	block.volumetricColor = float3{ volumetricLighting.color.red, volumetricLighting.color.green, volumetricLighting.color.blue };
-	block.worldFOV = Util::GetWorldFOVDegrees();
+	block.worldFOV = Util::GetGameWorldFOVDegrees();
 	if (const auto* imageSpace = CS_ENGINE_READ(ImageSpace, globals::game::imageSpaceManager))
 		block.imageSpace = imageSpace->GetRuntimeData().data;
 	static const auto* multipleReferences = CS_ENGINE_READ(Ini, RE::GetINISetting("bUseMultipleLuminanceReferences:Display"));

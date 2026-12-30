@@ -272,7 +272,7 @@ public:
 		float volumetricContribution = 0.0f;
 		float3 volumetricColor{ 0, 0, 0 };
 
-		float worldFOV = 0.0f;                     // the drawn world FOV in degrees, fovOffset included (Util::GetWorldFOVDegrees)
+		float worldFOV = 0.0f;                     // the drawn world FOV in degrees, fovOffset included (Util::GetGameWorldFOVDegrees)
 		Snapshot::ImageSpaceValues imageSpace{};   // the ImageSpace manager's data as it is (no base override)
 		bool multipleLuminanceReferences = false;  // bUseMultipleLuminanceReferences:Display
 		float reinhardWhiteScale = 1.0f;           // fReinhardWhiteScale:Display

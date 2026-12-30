@@ -36,8 +36,7 @@ namespace Util
 	*/
 	float4 TryGetWaterData(const RE::NiPoint3& a_position);
 	/**
-	* @brief far, near, far - near, far * near of the main camera. Inside a snapshot capture it reads the game; elsewhere it reads
-	* the adopted snapshot's core block.
+	* @brief far, near, far - near, far * near of the main camera, from the adopted snapshot's core block. Render owner.
 	*/
 	float4 GetCameraData();
 	/** @brief Whether the TAA shader's flag is on: CS's copy of what SetTemporal last set (the engine's value before that). */
@@ -47,11 +46,11 @@ namespace Util
 	// Disable vanilla TAA (bUseTAA:Display). CS drives TAA itself.
 	void DisableVanillaTAA();
 	/**
-	* @brief The world FOV in degrees as drawn: the camera's worldFOV plus its fovOffset. In a snapshot capture from the game, elsewhere
-	* from the core block.
+	* @brief The world FOV in degrees as drawn: the camera's worldFOV plus its fovOffset, from the adopted snapshot's core block. Render
+	* owner.
 	*/
 	float GetWorldFOVDegrees();
-	/** @brief The same, read from the game. Game thread. */
+	/** @brief The same, read from the game, for captures. Game thread. */
 	float GetGameWorldFOVDegrees();
 	float GetVerticalFOVRad();
 	/** @brief The display size the frame renders for: the adopted DisplaySize frame variable. Render owner. */

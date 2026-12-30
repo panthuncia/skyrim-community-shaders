@@ -199,26 +199,8 @@ namespace Util
 
 	float4 GetCameraData()
 	{
-		float cameraNear = 0.0f, cameraFar = 0.0f;
-		if (Snapshot::EngineReads::InCapture()) {
-			if (auto* camera = CS_ENGINE_READ(Camera, RE::Main::WorldRootCamera())) {
-				const auto& frustum = camera->GetRuntimeData2().viewFrustum;
-				cameraNear = frustum.fNear;
-				cameraFar = frustum.fFar;
-			}
-		} else {
-			const auto& core = Snapshot::Core();
-			cameraNear = core.cameraNear;
-			cameraFar = core.cameraFar;
-		}
-
-		float4 cameraData{};
-		cameraData.x = cameraFar;
-		cameraData.y = cameraNear;
-		cameraData.z = cameraFar - cameraNear;
-		cameraData.w = cameraFar * cameraNear;
-
-		return cameraData;
+		const auto& core = Snapshot::Core();
+		return { core.cameraFar, core.cameraNear, core.cameraFar - core.cameraNear, core.cameraFar * core.cameraNear };
 	}
 
 	namespace
@@ -277,7 +259,7 @@ namespace Util
 
 	float GetWorldFOVDegrees()
 	{
-		return Snapshot::EngineReads::InCapture() ? GetGameWorldFOVDegrees() : Snapshot::Core().fovDegrees;
+		return Snapshot::Core().fovDegrees;
 	}
 
 	float GetGameWorldFOVDegrees()
