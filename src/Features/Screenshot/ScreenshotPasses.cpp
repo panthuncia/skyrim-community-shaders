@@ -2,6 +2,7 @@
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/UiTargets.h"
+#include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -20,6 +21,7 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <OpenRenderGraph/Runtime.h>
+#include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
@@ -122,6 +124,7 @@ namespace
 	{
 		Vars::Extent2D display{};
 		FrameAnchors::Texture source;  // kFRAMEBUFFER's slot, stable for the session
+		bool hdr = false;
 		bool operator==(const CleanKey&) const = default;
 	};
 
@@ -131,6 +134,7 @@ namespace
 		RenderGraph::Frame::DeclaredTexture2D texture;
 		RenderGraph::Frame::DeclaredClientOf<const CleanKey> client;
 		std::shared_ptr<RenderGraph::RunGate> gate;
+		std::shared_ptr<org::LatchBlock> latch;  // the HDR composite's constants
 		bool armed = false;          // SnapshotCleanScene is running the anchor
 		std::uint32_t copied = ~0u;  // the frame that copied it
 		// WantCleanScene. The texture exists only then.
@@ -475,15 +479,17 @@ void ScreenshotPasses::Poll()
 
 namespace
 {
-	/** @brief One gated copy, opened only by a commit SnapshotCleanScene armed. */
+	/** @brief One gated copy, or with HDR the composite without the UI. Only a commit SnapshotCleanScene armed opens it. */
 	void MakeCleanClient(const std::shared_ptr<CleanScene>& a_clean, const CleanKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
 		auto& clean = *a_clean;
-		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::FrameGeneration, kCleanClientId, 100, nullptr, clean.gate);
-		builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "copy",
-			.source = a_key.source,
-			.target = RenderGraph::AnchorPasses::TextureOf(*clean.texture),
-			.gate = 0u });
+		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::FrameGeneration, kCleanClientId, 100, a_key.hdr ? clean.latch : nullptr, clean.gate);
+		auto target = RenderGraph::AnchorPasses::TextureOf(*clean.texture);
+		if (a_key.hdr)
+			builder.Add(HDRDisplayPasses::Get().CleanComposite("composite", std::move(target), 0, 0));
+		else
+			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "copy", .source = a_key.source, .target = std::move(target), .gate = 0u });
+		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("Screenshot");
 		a_client.registerResources = [twin = clean.texture.Get()](org::RenderGraph& a_graph) { twin->Register(a_graph); };
 		const std::weak_ptr<CleanScene> weak = a_clean;
@@ -491,11 +497,16 @@ namespace
 			const auto current = weak.lock();
 			return current && current->armed;
 		};
-		a_client.commit = [weak](const FrameAnchors::Point&) {
+		a_client.commit = [weak, hdr = a_key.hdr, display = a_key.display](const FrameAnchors::Point&) {
 			const auto current = weak.lock();
 			if (!current || !current->armed)
 				return;
-			current->gate->OpenDraw(0);
+			if (hdr) {
+				current->latch->WriteValue(RenderGraph::RunGate::Current(), 0, HDRDisplayPasses::CleanConstants());
+				current->gate->OpenDispatch(0, HDRDisplayPasses::Groups(display.width), HDRDisplayPasses::Groups(display.height), 1);
+			} else {
+				current->gate->OpenDraw(0);
+			}
 			current->copied = globals::state->frameCount;
 		};
 		// The hudless copy's tap uses the same step in the frame.
@@ -503,7 +514,7 @@ namespace
 		logger::info("[ORG] Screenshot: the clean scene's copy is made for the next revision ({}x{})", a_key.display.width, a_key.display.height);
 	}
 
-	/** @brief kFRAMEBUFFER's format is fixed when the swap chain is made. The scene is read only in SDR, so with HDR on there is no client. */
+	/** @brief In kFRAMEBUFFER's format, which is fixed when the swap chain is made. */
 	std::shared_ptr<CleanScene> DeclareCleanScene()
 	{
 		using namespace RenderGraph::Frame;
@@ -514,15 +525,17 @@ namespace
 			.Format = RenderGraph::Engine::Targets::FramebufferFormat(),
 			.SampleDesc = { .Count = 1 },
 			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = D3D11_BIND_SHADER_RESOURCE };
+			// HDR's composite writes it.
+			.BindFlags = D3D11_BIND_SHADER_RESOURCE | (globals::features::hdrDisplay.loaded ? UINT(D3D11_BIND_UNORDERED_ACCESS) : 0u) };
 		auto clean = std::make_shared<CleanScene>();
 		clean->gate = RenderGraph::RunGate::Create("cs.screenshot.clean.gate");
+		clean->latch = RenderGraph::MakeLatch("cs.screenshot.clean.latch", static_cast<std::uint32_t>(sizeof(HDRDisplay::HDRDataCB)));
 		const std::weak_ptr<CleanScene> weak = clean;
 		clean->texture = DeclareTexture2D("Screenshot::CleanScene", DisplaySized(desc), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent },
-			ExistsWhen(DependsOn(Vars::HdrEnabled(), clean->wanted.Var()), [weak](const Inputs& a_in) {
+			ExistsWhen(DependsOn(clean->wanted.Var()), [weak](const Inputs& a_in) {
 				const auto current = weak.lock();
 				const auto* wanted = current ? current->wanted.Get(a_in) : nullptr;
-				return wanted && *wanted && !a_in.Get(Vars::HdrEnabled());
+				return wanted && *wanted;
 			}));
 		if (!clean->texture->Versioned())
 			RenderGraph::Fatal(ScreenshotPasses::kName,
@@ -533,12 +546,10 @@ namespace
 				const auto current = weak.lock();
 				if (!current)
 					return std::nullopt;
-				if (a_in.Get(Vars::HdrEnabled()))
-					return std::nullopt;
 				auto source = RenderGraph::Engine::UiTargets::Current(a_in).backBuffer;
 				if (!source)
 					RenderGraph::Fatal(ScreenshotPasses::kName, "kFRAMEBUFFER has no graph slot for the clean scene's copy");
-				return CleanKey{ a_in.Get(Vars::DisplaySize()), std::move(source) };
+				return CleanKey{ a_in.Get(Vars::DisplaySize()), std::move(source), a_in.Get(Vars::HdrEnabled()) };
 			},
 			[weak](const CleanKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const CleanKey> {
 				const auto current = weak.lock();
@@ -568,7 +579,7 @@ bool ScreenshotPasses::CleanSceneReady() const
 {
 	const auto held = impl ? impl->clean->client.Adopted() : nullptr;
 	const auto target = CleanSceneTexture();
-	return held && held->source.Width() == target.Width() && held->source.Height() == target.Height();
+	return held && held->display.width == target.Width() && held->display.height == target.Height();
 }
 
 void ScreenshotPasses::SnapshotCleanScene()

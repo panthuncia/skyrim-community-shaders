@@ -50,10 +50,7 @@ namespace
 	constexpr std::uint32_t kOutputEntry = 0;
 	constexpr std::uint32_t kCopyEntry = 1;
 	constexpr std::uint32_t kUiClearEntry = 2;
-	constexpr std::uint32_t kCleanEntry = 3;
-	constexpr std::uint32_t kGateEntries = 4;
-	// The latch holds the composite's constants, then the clean composite's.
-	constexpr std::uint32_t kCleanOffset = static_cast<std::uint32_t>(sizeof(HDRDisplay::HDRDataCB));
+	constexpr std::uint32_t kGateEntries = 3;
 
 	using ShaderBindings::Handle;
 
@@ -94,7 +91,6 @@ struct HDRDisplayPasses::Impl
 	RenderGraph::Frame::DeclaredClientOf<const Inputs> client;
 
 	HDRDisplay::HDRDataCB constants{};
-	bool composeClean = false;
 	Util::ReasonLog lagReasons{ "[ORG] HDR Display" };
 };
 #pragma warning(pop)
@@ -117,8 +113,6 @@ namespace
 			.program = a_state.program.Get(),
 			.bindings = { Bind::Shared(), Bind::Srv(scene), Bind::Srv(ui), Bind::Uav(output), Bind::Latch(0) },
 			.gate = kOutputEntry });
-		// The shader skips the UI texture with omitUI set, but its binding still needs a handle.
-		builder.Add(self.CleanComposite("clean-output", self.Slot(Texture::CleanOutput), kCleanOffset, kCleanEntry));
 		if (a_key.backBuffer)
 			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "back-buffer", .source = output, .target = a_key.backBuffer, .gate = kCopyEntry });
 		builder.Add(RenderGraph::AnchorPasses::Clear{ .name = "ui-clear", .target = ui, .gate = kUiClearEntry });
@@ -146,11 +140,9 @@ namespace
 			Export d3d11 = Export::None;
 		};
 		// The composite is copied into the back buffer, and a copy needs equal formats. The UI is SDR, and 8 bits round its near-black edges to zero.
-		const auto backBuffer = RenderGraph::Engine::Targets::FramebufferFormat();
 		const Row rows[] = {
 			{ Texture::Scene, "HDR::HdrTexture", DXGI_FORMAT_R16G16B16A16_FLOAT },
-			{ Texture::Output, "HDR::OutputTexture", backBuffer },
-			{ Texture::CleanOutput, "HDR::CleanOutput", backBuffer },
+			{ Texture::Output, "HDR::OutputTexture", RenderGraph::Engine::Targets::FramebufferFormat() },
 			{ Texture::Ui, "HDR::UiTexture", DXGI_FORMAT_R8G8B8A8_UNORM, Export::RTV },
 		};
 		for (const auto& row : rows) {
@@ -179,7 +171,7 @@ void HDRDisplayPasses::Setup()
 	DeclareTextures();
 	auto state = std::make_unique<Impl>();
 	state->program = RenderGraph::Programs::Queue("HDRDisplay", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<OutputBlock>() });
-	state->latch = RenderGraph::MakeLatch("cs.hdr.latch", static_cast<std::uint32_t>(2 * sizeof(HDRDisplay::HDRDataCB)));
+	state->latch = RenderGraph::MakeLatch("cs.hdr.latch", static_cast<std::uint32_t>(sizeof(HDRDisplay::HDRDataCB)));
 	state->gate = RenderGraph::RunGate::Create("cs.hdr.gate", kGateEntries);
 	impl = std::move(state);
 
@@ -199,12 +191,6 @@ void HDRDisplayPasses::Setup()
 				current.latch->WriteValue(RenderGraph::RunGate::Current(), 0, current.constants);
 				const auto& in = *held;
 				current.gate->OpenDispatch(kOutputEntry, in.groupsX, in.groupsY, 1);
-				if (current.composeClean) {
-					auto clean = current.constants;
-					clean.omitUI = 1.0f;
-					current.latch->WriteValue(RenderGraph::RunGate::Current(), kCleanOffset, clean);
-					current.gate->OpenDispatch(kCleanEntry, in.groupsX, in.groupsY, 1);
-				}
 				if (in.copies)
 					current.gate->OpenDraw(kCopyEntry);
 				current.gate->OpenDispatch(kUiClearEntry, 1);
@@ -240,7 +226,7 @@ bool HDRDisplayPasses::TakeUIClear()
 	return std::exchange(uiCleared, false);
 }
 
-void HDRDisplayPasses::Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_clean)
+void HDRDisplayPasses::Compose(const HDRDisplay::HDRDataCB& a_constants)
 {
 	uiCleared = false;
 	if (!IsActive())
@@ -262,11 +248,7 @@ void HDRDisplayPasses::Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_
 		return;
 	}
 	state.constants = a_constants;
-	state.composeClean = a_clean;
 	const auto ran = FrameAnchors::Run(FrameAnchors::Anchor::HDROutput);
-	if (state.composeClean)
-		cleanFrame = globals::state->frameCount;
-	state.composeClean = false;
 	if (!ran)
 		Fatal(fmt::format("the HDROutput anchor did not run its scheduled composite (status {})", static_cast<int>(ran.status)));
 	uiCleared = true;
@@ -278,6 +260,7 @@ RenderGraph::AnchorPasses::Dispatch HDRDisplayPasses::CleanComposite(std::string
 	using RenderGraph::AnchorPasses::Bind;
 	if (!impl)
 		Fatal("a composite without the UI is asked for before setup");
+	// The shader skips the UI texture with omitUI set, but its binding still needs a handle.
 	return { .name = std::move(a_name),
 		.program = impl->program.Get(),
 		.bindings = { Bind::Shared(), Bind::Srv(Slot(Texture::Scene)), Bind::Srv(Slot(Texture::Ui)), Bind::Uav(std::move(a_target)), Bind::Latch(a_latchOffset) },
@@ -294,9 +277,4 @@ HDRDisplay::HDRDataCB HDRDisplayPasses::CleanConstants()
 std::uint32_t HDRDisplayPasses::Groups(std::uint32_t a_extent)
 {
 	return Util::DivideRoundUp(a_extent, kGroupSize);
-}
-
-FrameAnchors::Texture HDRDisplayPasses::CleanOutputThisFrame() const
-{
-	return cleanFrame == globals::state->frameCount ? Slot(Texture::CleanOutput) : FrameAnchors::Texture{};
 }

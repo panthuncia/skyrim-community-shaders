@@ -135,7 +135,7 @@ public:
 		float uiBrightness;         ///< HDR UI brightness multiplier
 		float isSceneLinear;        ///< 1.0 = Linear Lighting active, scene already linear
 		float isMainOrLoadingMenu;  ///< 1.0 = main menu/loading screen active
-		float omitUI;               ///< 1.0 = the scene alone, without the UI texture (a screenshot's clean composite)
+		float omitUI;               ///< 1.0 = the scene alone, without the UI texture (CleanComposite)
 		float applyAutoHDR;         ///< 1.0 = expand SDR tonemap output (Effects11 or PP SDR tonemapper + AutoHDR) into HDR
 		float omitScene;            ///< 1.0 = the UI texture over black (a Bink movie's frame)
 	};

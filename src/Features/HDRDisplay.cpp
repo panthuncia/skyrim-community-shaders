@@ -16,7 +16,6 @@
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/PluginPresents.h"
-#include "ScreenshotFeature.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "Upscaling.h"
@@ -828,11 +827,7 @@ void HDRDisplay::ClearUIBuffer()
 void HDRDisplay::ApplyHDR()
 {
 	ZoneScoped;
-	const HDRDataCB constants = FrameHDRData();
-
-	// A screenshot asked for with the menu open shows no menu.
-	const bool composeClean = Menu::GetSingleton()->IsOpen() && globals::features::screenshotFeature.UserCapturePending();
-	HDRDisplayPasses::Get().Compose(constants, composeClean);
+	HDRDisplayPasses::Get().Compose(FrameHDRData());
 }
 
 void HDRDisplay::RefreshDisplayLuminance() const

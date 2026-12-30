@@ -19,7 +19,7 @@ namespace DirectX
 * @brief The Screenshot feature's readback on the render graph. One copy pass at the Capture anchor copies the source into a readback buffer, and
 * the bytes come back at a later capture point, so the frame never waits.
 *
-* The clean scene, without the UI, is a copy of kFRAMEBUFFER at the UI stage's FrameGeneration step, which a capture of that frame reads.
+* The clean scene, without the UI, is a copy of kFRAMEBUFFER, or HDR's composite, at the UI stage's FrameGeneration step, which a capture of that frame reads.
 * Its texture is one texel until WantCleanScene asks for it. Render thread throughout, except Crop.
 */
 class ScreenshotPasses : public RenderGraph::Port<ScreenshotPasses>

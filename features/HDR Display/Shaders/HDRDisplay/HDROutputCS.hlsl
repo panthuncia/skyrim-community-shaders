@@ -16,7 +16,7 @@ struct HDROutputConstants
 	float uiBrightness;
 	float isSceneLinear;
 	float isMainOrLoadingMenu;
-	float omitUI;        ///< 1.0 = the scene alone, without UITex (a screenshot's clean composite)
+	float omitUI;        ///< 1.0 = the scene alone, without UITex (HDRDisplayPasses::CleanComposite)
 	float applyAutoHDR;  ///< 1.0 = expand SDR tonemap (Effects11 or PP SDR+AutoHDR) into HDR
 	float omitScene;     ///< 1.0 = UITex over black (a movie's frame)
 };

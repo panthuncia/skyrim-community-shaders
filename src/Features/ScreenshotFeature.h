@@ -43,7 +43,7 @@ struct ScreenshotFeature : public Feature
 
 	/** @brief Takes a pending capture, then hands finished readbacks to the lane. Render thread, once a Present. */
 	void ProcessCaptureRequest();
-	/** @brief After the ImageSpace chain, before the UI: copies the clean scene for a user's pending SDR capture or the crop preview. */
+	/** @brief After the ImageSpace chain, before the UI: copies the clean scene for a user's pending capture or the crop preview. */
 	void SnapshotCleanSceneOnGraph();
 	/**
 	 * @brief Drops a queued vanilla Multi-Screenshot (Ctrl+PrintScreen) while vanilla screenshots are disabled.
