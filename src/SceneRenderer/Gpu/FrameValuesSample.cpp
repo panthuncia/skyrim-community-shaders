@@ -914,7 +914,8 @@ namespace SceneRenderer
 		                         object    ? object->drawnIsWorld :
 		                         placement ? placement->drawnIsWorld :
 		                                     false;
-		const bool drawnPrevious = sampled && continued && !lodPrevious;
+		// A row that keeps its last sample too: that sample's own previous transform is an old step.
+		const bool drawnPrevious = sampled ? continued && !lodPrevious : own && !firstPerson && !classItem;
 		const auto mode = drawnPrevious ? kDrawnPrevious : kSampledPrevious;
 		// For the presentation blend. A row with no actor or object record has none and draws its newest value.
 		const std::uint8_t clock = published && record ? ActorClockOf(*record) : object ? RowClockOf(object->clock) :
