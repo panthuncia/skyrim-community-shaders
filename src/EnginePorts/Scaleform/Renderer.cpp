@@ -23,6 +23,7 @@
 #include "Snapshot/UiCommandStream.h"
 #include "State.h"
 #include "Utils/Game.h"
+#include "Utils/Hash.h"
 
 #include <algorithm>
 #include <array>
@@ -933,15 +934,14 @@ namespace RenderGraph::Engine::Scaleform
 			const auto& schemes = manager->GetSchemeData();
 			if (schemes.currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kJournal || schemes.currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading)
 				return 0;
-			std::uint64_t key = 0xcbf29ce484222325ull;
-			const auto add = [&key](std::uint64_t a_value) { key = (key ^ a_value) * 0x100000001b3ull; };
-			add(static_cast<std::uint64_t>(schemes.currentlightScheme));
-			add(schemes.lightSchemes.size());
+			Util::Fnv1a key;
+			key.Mix(static_cast<std::uint64_t>(schemes.currentlightScheme));
+			key.Mix(static_cast<std::uint64_t>(schemes.lightSchemes.size()));
 			for (const auto scheme : schemes.lightSchemes)
-				add(static_cast<std::uint64_t>(scheme));
+				key.Mix(static_cast<std::uint64_t>(scheme));
 			for (const auto& menu : ui->menuStack)
-				add(reinterpret_cast<std::uintptr_t>(menu.get()));
-			return key ? key : 1;
+				key.Mix(menu.get());
+			return key.Value() ? key.Value() : 1;
 		}
 
 		/**

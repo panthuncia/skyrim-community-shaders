@@ -15,6 +15,7 @@
 #include "Snapshot/FaceTint.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
+#include "Utils/Hash.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -375,15 +376,6 @@ namespace SceneRenderer::MaterialWrites
 			return writes;
 		}
 
-		std::uint64_t Mix(std::uint64_t a_hash, const void* a_data, std::size_t a_size)
-		{
-			// FNV-1a, 64-bit.
-			const auto* bytes = static_cast<const std::uint8_t*>(a_data);
-			for (std::size_t i = 0; i < a_size; ++i)
-				a_hash = (a_hash ^ bytes[i]) * 0x100000001b3ull;
-			return a_hash;
-		}
-
 		/** @brief Without the count and the texture transforms, which a frame reads itself. */
 		std::uint64_t MaterialHash(const RE::BSShaderMaterial& a_material)
 		{
@@ -392,8 +384,11 @@ namespace SceneRenderer::MaterialWrites
 				return 1;
 			constexpr std::size_t from = 0x2c;
 			const std::size_t size = std::min<std::size_t>(snapshot->size, snapshot->bytes.size());
-			std::uint64_t hash = Mix(0xcbf29ce484222325ull, &snapshot->vtable, sizeof(snapshot->vtable));
-			return size > from ? Mix(hash, snapshot->bytes.data() + from, size - from) : hash;
+			Util::Fnv1a hash;
+			hash.Bytes(&snapshot->vtable, sizeof(snapshot->vtable));
+			if (size > from)
+				hash.Bytes(snapshot->bytes.data() + from, size - from);
+			return hash.Value();
 		}
 
 		/** @brief What a writer stores beside a setter: flags, material, and emissive multiple and colour. */
@@ -401,17 +396,17 @@ namespace SceneRenderer::MaterialWrites
 		{
 			const auto flags = a_property.flags.underlying();
 			const void* material = a_property.material;
-			std::uint64_t hash = Mix(0xcbf29ce484222325ull, &flags, sizeof(flags));
-			hash = Mix(hash, &material, sizeof(material));
+			Util::Fnv1a hash;
+			hash.Bytes(&flags, sizeof(flags)).Bytes(&material, sizeof(material));
 			if (const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property)) {
-				hash = Mix(hash, &lighting->emissiveMult, sizeof(lighting->emissiveMult));
+				hash.Bytes(&lighting->emissiveMult, sizeof(lighting->emissiveMult));
 				const auto* emissive = lighting->emissiveColor;
-				hash = Mix(hash, &emissive, sizeof(emissive));
+				hash.Bytes(&emissive, sizeof(emissive));
 				// Only its own colour lives as long as the property. An external emittance's changes have hooks of their own.
 				if (emissive && a_property.flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kOwnEmit))
-					hash = Mix(hash, emissive, sizeof(*emissive));
+					hash.Bytes(emissive, sizeof(*emissive));
 			}
-			return hash;
+			return hash.Value();
 		}
 
 		using EffectProperty = RE::NiPointer<RE::BSShaderProperty>;
