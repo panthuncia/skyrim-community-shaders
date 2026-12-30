@@ -290,23 +290,6 @@ namespace SceneRenderer::ScenePublish
 		{
 			a_values.ForEach([&](const auto& a_write, std::span<const std::byte> a_bytes) { a_latest.Seed(a_write, a_bytes, a_out); });
 		}
-		/**
-		 * @brief Takes what was logged before the last Logs::Mark. a_tree has every message sent before that, published, and Gone was called for
-		 * what it took apart. a_floor: every attach numbered below it is one of those messages.
-		 */
-		template <class Out>
-		void Take(Latest& a_latest, const TreeLane::Tree& a_tree, std::uint64_t a_floor, Out& a_out)
-		{
-			const auto& version = a_tree.Last();
-			const bool noEnds = !a_tree.Ending();
-			(void)Logs::TakeMarked([&]<class W>(const W& a_write, std::span<const std::byte> a_bytes) {
-				if constexpr (std::is_same_v<W, KeyWrite>)
-					a_latest.Log(a_write);
-				else
-					a_latest.Log(a_write, a_bytes, version, noEnds, a_out);
-			});
-			a_latest.Settle(version, a_floor, a_tree.LastEntered(), [&](const void* a_key) { return a_tree.EnteredWith(a_key); }, a_out);
-		}
 		/** @brief To the main thread. */
 		void SendOwed(std::vector<Latest::OwedRead>&& a_owed);
 		/** @brief Compares ReadToCheck's reads with a_latest, which has had every log since, and with its placements. */

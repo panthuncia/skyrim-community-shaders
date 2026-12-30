@@ -576,20 +576,22 @@ namespace SceneRenderer::ScenePublish
 		{
 			g_dirtyPending.store(false, std::memory_order_relaxed);
 			std::atomic_thread_fence(std::memory_order_seq_cst);  // see Wake
-			// In this order: every attach numbered below the floor is among the messages, and what an object's hooks logged before its detach's message
-			// was sent doesn't come before that message.
-			const auto floor = SceneCapture::SequenceFloor();
-			ValueLane::Logs::Mark();
 			Changes changes{ a_state };
-			const bool done = TreeLane::Pass(floor, a_more, [&](const AttachValues& a_values) { ValueLane::Seed(a_state.latest, a_values, changes); }, a_tidy);
 			auto& tree = TreeLane::LaneTree();
-			for (const void* key : tree.TakeApart())
-				a_state.latest.Gone(key, changes);
-			if (done) {
-				ValueLane::Take(a_state.latest, tree, floor, changes);
-				ValueLane::SendOwed(a_state.latest.TakeOwed());
-				ValueLane::Check(a_state.latest, tree, [&](const void* a_key) { return a_state.copies.Written().Find<SceneValues::kPlacements>(a_key); });
-			}
+			const bool done = TakeHookWrites(
+				[] { return SceneCapture::SequenceFloor(); }, [] { ValueLane::Logs::Mark(); },
+				[&](std::uint64_t a_floor) {
+					return TreeLane::Pass(a_floor, a_more, [&](const AttachValues& a_values) { ValueLane::Seed(a_state.latest, a_values, changes); }, a_tidy);
+				},
+				[&] {
+					for (const void* key : tree.TakeApart())
+						a_state.latest.Gone(key, changes);
+				},
+				[&](std::uint64_t a_floor) {
+					TakeHookLogs<ValueLane::Logs>(a_state.latest, tree, a_floor, changes);
+					ValueLane::SendOwed(a_state.latest.TakeOwed());
+					ValueLane::Check(a_state.latest, tree, [&](const void* a_key) { return a_state.copies.Written().Find<SceneValues::kPlacements>(a_key); });
+				});
 			ValueLane::NoteCounts(a_state.latest);
 			TakeSortPlaces(a_state);
 			TakeEmittanceColours(a_state);

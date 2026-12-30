@@ -38,6 +38,17 @@ namespace SceneRenderer::ChangeOrder
 	}
 
 	/**
+	 * @brief After the store of a write: a_mark() for the loaded captures (LoadedCapture.h), then PushNumbered. An attach takes its number, then
+	 * looks for marks. So a write that it doesn't see marked has the higher number and is applied after it.
+	 */
+	template <class Hold, class Mark, class Number, class Read, class PushValue, class Abandoned = Util::Nothing>
+	void PushWrite(Mark&& a_mark, Number&& a_number, Read&& a_read, PushValue&& a_push, Abandoned&& a_abandoned = {})
+	{
+		std::forward<Mark>(a_mark)();
+		PushNumbered<Hold>(std::forward<Number>(a_number), std::forward<Read>(a_read), std::forward<PushValue>(a_push), std::forward<Abandoned>(a_abandoned));
+	}
+
+	/**
 	 * @brief Drains the keys, then the records, whose drain's result it returns. A record is pushed before its key, so the record of every key
 	 * taken is in this pass or an earlier one. The records' queue must show every finished push (a stack, not an EventQueue).
 	 */

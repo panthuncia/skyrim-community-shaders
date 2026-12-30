@@ -95,7 +95,7 @@ namespace DCLF::Features::Fades
 					!levels.compare_exchange_weak(seen, static_cast<std::uint16_t>((store.levels & ~0xF00u) | (seen & 0xF00u)), std::memory_order_relaxed);) {}
 				fields |= SceneCapture::NodeRecord::kFadeLevel;
 			}
-			SceneTracker::Get().PushWritten([&] { return SceneCapture::Update{ fields, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(store.node), fields) }; });
+			SceneTracker::Get().PushWritten(store.node, [&] { return SceneCapture::Update{ fields, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(store.node), fields) }; });
 			// The simulation publication takes the fade and sort of the node's geometries again.
 			ScenePublish::NoteFade(store.node);
 			++applied;

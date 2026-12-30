@@ -4,7 +4,6 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
@@ -54,9 +53,8 @@ namespace SceneRenderer::MeshReleaseWatch
 			static std::atomic_flag logged;
 			if (!logged.test_and_set(std::memory_order_relaxed))
 				logger::info("[DCLF] {} releases meshes itself: the shapes that drew them are compared", ::RenderGraph::Engine::Tripwire::ModuleNameAt(a_caller));
-			// A capture from a load that has the old mesh is not used.
-			LoadedCapture::NoteWrite(a_mesh);
-			SceneTracker::Get().PushWritten([&] {
+			// The mark on the mesh refuses a capture from a load that has it.
+			SceneTracker::Get().PushWritten(a_mesh, [&] {
 				SceneCapture::Update update;
 				update.releasedMesh = a_mesh;
 				return update;
