@@ -120,7 +120,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 		struct Bindings
 		{
 			SharedConstants::Bindings shared;  // unused by a pass with SceneConstants
-			Extensions::DeclaredReads inputs;  // the published inputs (Client::inputs)
 			std::array<org::DeclaredViewToken, kMaxImports> colours{};
 			std::array<org::DeclaredViewToken, kMaxShadowSlices> depth{};  // a view per slice
 		};
@@ -182,7 +181,7 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 				const auto declared = a_builder.DepthReadWrite(targets.depth, std::span<const org::DsvView>(slices.data(), targets.depthSlices));
 				for (std::uint32_t slice = 0; slice < targets.depthSlices; ++slice)
 					bindings.depth[slice] = declared.View(slice);
-				bindings.inputs = client->inputs.Declare(a_builder);
+				client->inputs.Declare(a_builder);
 				// A DCLF epoch's graph is recorded again when the frame values' buffers change, so its passes declare them.
 				if (client->objectRows && scene)
 					FrameValues::Get().DeclareReads(a_builder);
@@ -198,9 +197,8 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			// fixed at setup.
 			static constexpr bool kRecordOnWorker = true;
 
-			Frame Prepare(const Bindings& a_bindings, const org::PassPrepareContext& a_preparation) const
+			Frame Prepare(const Bindings&, const org::PassPrepareContext&) const
 			{
-				Extensions::CheckDeclaredReads(a_bindings.inputs, a_preparation, client->id);
 				return { client, instance, scene };
 			}
 

@@ -64,7 +64,6 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 		struct Bindings
 		{
 			SharedConstants::Bindings shared;
-			Extensions::DeclaredReads inputs;
 			std::array<org::DeclaredViewToken, kTargets.size()> colours{};
 			org::DeclaredViewToken depth{};
 		};
@@ -92,16 +91,15 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 				for (std::size_t i = 0; i < c.colours.size(); ++i)
 					bindings.colours[i] = a_builder.RenderTarget(c.colours[i]).View();
 				bindings.depth = a_builder.DepthReadWrite(c.depth).View();
-				bindings.inputs = client->inputs.Declare(a_builder);
+				client->inputs.Declare(a_builder);
 				return bindings;
 			}
 
 			// The pass reads its run at execution, so a kept recording stays current.
 			void Revision(std::vector<std::uint64_t>&) const {}
 
-			Frame Prepare(const Bindings& a_bindings, const org::PassPrepareContext& a_preparation) const
+			Frame Prepare(const Bindings&, const org::PassPrepareContext&) const
 			{
-				Extensions::CheckDeclaredReads(a_bindings.inputs, a_preparation, kClientId);
 				return { client };
 			}
 

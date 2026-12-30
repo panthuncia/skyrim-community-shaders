@@ -64,7 +64,4 @@ namespace RenderGraph::Relocation
 
 	/** @brief The journal's sequence after the last move in place. Cached indices hold while it stands. */
 	std::uint64_t InPlaceHead();
-
-	/** @brief Whether a resource moved, or may have, at or after a_from. For a rare check: it copies the journal's entries. */
-	bool MovedSince(std::uint64_t a_from, std::uint64_t a_resourceID);
 }

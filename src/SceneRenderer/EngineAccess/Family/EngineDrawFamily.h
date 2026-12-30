@@ -214,8 +214,8 @@ namespace SceneRenderer::Family
 		/** @brief Render thread, at setup. For the main depth, lists its display pair twin under its id. */
 		void AddEngineAfterUpscale(RE::RENDER_TARGET_DEPTHSTENCIL a_target);
 
-		/** @brief Graph build. Returns the declared ids for Prepare to check. */
-		Extensions::DeclaredReads Declare(org::RenderPassBuilder& a_builder);
+		/** @brief Graph build. */
+		void Declare(org::RenderPassBuilder& a_builder);
 
 		/** @brief Render thread. On Graph, a_index gets the id's bindless index. */
 		InputResult Resolve(std::string_view a_id, std::uint32_t& a_index) const;

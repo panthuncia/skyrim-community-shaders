@@ -648,8 +648,6 @@ Rules:
   (`Extensions::UnprovidedFrameRegister`).
 - Buffers are registered the same way (`Api::FrameGraphBuffers`).
 
-The log names each source once per reader and register: `[DCLF] frame texture <name> (t<n>) reads the graph resource '<id>'`.
-
 ### Object rows
 
 The object row holds only structure, so a moving object does not change it. What moves is in the placement and shading rows. The shaders read all

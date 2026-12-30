@@ -227,19 +227,9 @@ namespace PublishedResources
 		return Core().StencilResourceIndex(a_id, a_index, a_where);
 	}
 
-	bool IsVersioned(std::string_view a_id)
-	{
-		return Core().IsVersioned(a_id);
-	}
-
 	std::uint32_t ShaderResourceVariant(std::string_view a_id)
 	{
 		return Core().ShaderResourceVariant(a_id);
-	}
-
-	std::uint64_t ResourceIdOf(std::string_view a_id)
-	{
-		return Core().ResourceIdOf(a_id);
 	}
 
 	namespace

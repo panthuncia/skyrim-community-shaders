@@ -364,27 +364,25 @@ namespace SceneRenderer::Family
 		AddAlias(EngineTargetId(a_target), display.Id());
 	}
 
-	Extensions::DeclaredReads PublishedInputs::Declare(org::RenderPassBuilder& a_builder)
+	void PublishedInputs::Declare(org::RenderPassBuilder& a_builder)
 	{
-		Extensions::DeclaredReads reads;
 		const auto known = declared.Load();
 		std::vector<std::string_view> added;
 		for (const auto& id : ids) {
 			// A feature that is not loaded publishes none, and declaring an id no graph registers fails the build.
 			if (!PublishedResources::IsRegistered(id))
 				continue;
-			Extensions::DeclarePublishedRead(a_builder, id, reads);
+			Extensions::DeclarePublishedRead(a_builder, id);
 			if (!known || !known->contains(id))
 				added.push_back(id);
 		}
 		if (added.empty())
-			return reads;
+			return;
 		auto next = known ? std::make_shared<PublishedIds>(*known) : std::make_shared<PublishedIds>();
 		for (const auto id : added)
 			next->emplace(id);
 		declared.Publish(std::move(next));
 		declaredSerial.fetch_add(1, std::memory_order_release);
-		return reads;
 	}
 
 	InputResult PublishedInputs::Resolve(std::string_view a_id, std::uint32_t& a_index) const

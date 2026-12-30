@@ -85,7 +85,6 @@ namespace DCLF::Features::Water::WaterDraws
 		struct Bindings
 		{
 			SharedConstants::Bindings shared;
-			Extensions::DeclaredReads inputs;  // the published inputs (Client::inputs)
 			std::array<org::DeclaredViewToken, 3> colours{};
 			std::array<bool, 3> hasColours{};
 			org::DeclaredViewToken depth{};
@@ -117,15 +116,14 @@ namespace DCLF::Features::Water::WaterDraws
 					bindings.hasColours[i] = true;
 				}
 				bindings.depth = a_builder.DepthReadWrite(c.depth).View();
-				bindings.inputs = client->inputs.Declare(a_builder);
+				client->inputs.Declare(a_builder);
 				return bindings;
 			}
 
 			void Revision(std::vector<std::uint64_t>&) const {}
 
-			Frame Prepare(const Bindings& a_bindings, const org::PassPrepareContext& a_preparation) const
+			Frame Prepare(const Bindings&, const org::PassPrepareContext&) const
 			{
-				Extensions::CheckDeclaredReads(a_bindings.inputs, a_preparation, client->id);
 				return { client };
 			}
 

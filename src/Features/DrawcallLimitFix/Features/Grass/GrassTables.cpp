@@ -664,7 +664,7 @@ namespace DCLF::Features::Grass
 		{
 			static constexpr std::string_view kIds[] = { GrassShared::kCollisionGraphId };
 			std::uint32_t index = 0;
-			return Extensions::DeclaredTextureIndex(Extensions::GraphTextureReader::Grass, 0, "grass collision", kIds, index) &&
+			return Extensions::DeclaredTextureIndex(kIds, index) &&
 			       a_row.Bind(&DrawRow::collisionIndex, GpuTextures::Binding{ .index = index });
 		}
 
@@ -672,7 +672,7 @@ namespace DCLF::Features::Grass
 		{
 			static constexpr std::string_view kIds[] = { GrassShared::kCollisionTileMaskGraphId };
 			std::uint32_t index = 0;
-			if (Extensions::DeclaredTextureIndex(Extensions::GraphTextureReader::Grass, 2, "grass collision tiles", kIds, index))
+			if (Extensions::DeclaredTextureIndex(kIds, index))
 				a_row.Bind(&DrawRow::collisionMaskIndex, GpuTextures::Binding{ .index = index });
 			else
 				a_row.Unbind(&DrawRow::collisionMaskIndex, DescriptorIndex::Sentinel(~0u));
@@ -701,8 +701,7 @@ namespace DCLF::Features::Grass
 			const bool engineMask = renderer && (!shadowsOnGrass || shadowsOnGrass->GetBool());
 			auto* mask = engineMask ? reinterpret_cast<ID3D11ShaderResourceView*>(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK].SRV) : DefaultView(Placeholder::White);
 			std::uint32_t maskIndex = 0;
-			if (engineMask && Extensions::EngineTargetTextureIndex(Extensions::GraphTextureReader::Grass, 1, "grass shadow mask", mask,
-								  Extensions::ShadowMaskGraphTextureIds(), maskIndex)) {
+			if (engineMask && Extensions::EngineTargetTextureIndex(mask, Extensions::ShadowMaskGraphTextureIds(), maskIndex)) {
 				if (!a_row.Bind(&DrawRow::shadowMaskIndex, GpuTextures::Binding{ .index = maskIndex }))
 					return false;
 			} else if (!Bind(a_row, &DrawRow::shadowMaskIndex, mask)) {

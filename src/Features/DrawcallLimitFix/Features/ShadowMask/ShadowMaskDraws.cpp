@@ -79,7 +79,6 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 		struct Bindings
 		{
 			SharedConstants::Bindings shared;
-			Extensions::DeclaredReads inputs;  // the published inputs (Client::inputs)
 			org::DeclaredViewToken target{};
 		};
 
@@ -103,7 +102,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 				bindings.shared = SharedConstants::Declare(a_builder);
 				bindings.target = a_builder.RenderTarget(target).View();
 				// All of them, read this frame or not, so a new Publish needs no new client.
-				bindings.inputs = client->inputs.Declare(a_builder);
+				client->inputs.Declare(a_builder);
 				// The focus masks read the main depth's stencil at t5, and on D3D12 it is a subresource of its own.
 				if (const auto& id = client->mainDepthId; PublishedResources::IsRegistered(id)) {
 					const org::SrvView stencil{ .variant = static_cast<std::uint32_t>(org::SRVViewType::Texture2DStencil) };
@@ -116,9 +115,8 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			// The run is read at execution, so a kept recording stays current when the draws change.
 			void Revision(std::vector<std::uint64_t>&) const {}
 
-			Frame Prepare(const Bindings& a_bindings, const org::PassPrepareContext& a_preparation) const
+			Frame Prepare(const Bindings&, const org::PassPrepareContext&) const
 			{
-				Extensions::CheckDeclaredReads(a_bindings.inputs, a_preparation, client->id);
 				return { client };
 			}
 

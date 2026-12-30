@@ -434,8 +434,8 @@ namespace SceneRenderer
 				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				continue;
 			}
-			if ((texture && Extensions::FrameTextureIndex(Extensions::GraphTextureReader::Colour, t, *texture, view, graphIndex)) ||
-				(t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(Extensions::GraphTextureReader::Colour, t, graphIndex))) {
+			if ((texture && Extensions::FrameTextureIndex(*texture, view, graphIndex)) ||
+				(t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(graphIndex))) {
 				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				a_frameTextures[t] = graphIndex;
 				continue;
@@ -446,7 +446,7 @@ namespace SceneRenderer
 		}
 		for (const auto& texture : frameTextures) {
 			std::uint32_t graphIndex = 0;
-			if (depthOnly && texture.depth && texture.graphId && Extensions::FrameTextureIndex(Extensions::GraphTextureReader::Depth, texture.textureRegister, texture, nullptr, graphIndex))
+			if (depthOnly && texture.depth && texture.graphId && Extensions::FrameTextureIndex(texture, nullptr, graphIndex))
 				a_frameTextures[texture.textureRegister] = graphIndex;
 		}
 		ZoneNamedN(graphBuffersZone, "CS.DCLF.CMP.FT.GraphBuffers", true);
