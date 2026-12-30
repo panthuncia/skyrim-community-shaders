@@ -241,11 +241,6 @@ namespace SceneRenderer::Scene
 			static const Lookups empty;
 			return empty;
 		}
-		bool IsMember(std::int32_t a_object) const
-		{
-			const auto& resident = View().residentSlot;
-			return a_object >= 0 && static_cast<std::size_t>(a_object) < resident.size() && resident[a_object] != 0;
-		}
 		/** @brief Game thread, in the game half. It reads only its own state, immutable publications, the log and messages. */
 		void BeginFrame();
 		std::uint8_t SetPhasesOf(std::int32_t a_object) const

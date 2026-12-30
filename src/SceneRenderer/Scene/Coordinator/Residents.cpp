@@ -64,7 +64,7 @@ namespace SceneRenderer::Scene
 		hiddenHoldTouched.push_back(pipeline);
 	}
 
-	void Coordinator::MarkResidentSlot(std::uint32_t a_slot, const ResidentPatch& a_patch)
+	void Coordinator::MarkResidentSlot(std::uint32_t a_slot, bool a_fading)
 	{
 		NoteResidentTouched(a_slot);
 		// Shown again: its own binding counts from here.
@@ -73,13 +73,11 @@ namespace SceneRenderer::Scene
 		if (residentPos.size() <= a_slot)
 			residentPos.resize(std::max<std::size_t>(a_slot + 1, tables.objects.size()), kNotResident);
 		ComponentsResident(a_slot);
-		if (residentPos[a_slot] != kNotResident) {
-			residentPatches[residentPos[a_slot]] = a_patch;
+		GrownTo(residentFading, a_slot) = a_fading ? 1 : 0;
+		if (residentPos[a_slot] != kNotResident)
 			return;
-		}
 		residentPos[a_slot] = static_cast<std::uint32_t>(residents.size());
 		residents.push_back(a_slot);
-		residentPatches.push_back(a_patch);
 		if (a_slot < tables.residentSlot.size())
 			tables.residentSlot[a_slot] = 1;
 	}
@@ -93,10 +91,8 @@ namespace SceneRenderer::Scene
 		const std::uint32_t at = residentPos[a_slot];
 		const std::uint32_t last = residents.back();
 		residents[at] = last;
-		residentPatches[at] = residentPatches.back();
 		residentPos[last] = at;
 		residents.pop_back();
-		residentPatches.pop_back();
 		residentPos[a_slot] = kNotResident;
 		UnstageBinding(a_slot);
 		ComponentsLeft(a_slot);
@@ -152,7 +148,7 @@ namespace SceneRenderer::Scene
 			keys.pipeline = object.pipelineIndex;
 			keys.material = object.materialIndex;
 			keys.geometry = a_slot < tables.objectGeometry.size() ? tables.objectGeometry[a_slot] : nullptr;
-			keys.fading = residentPatches[residentPos[a_slot]].pass.fading;
+			keys.fading = residentFading[a_slot] != 0;
 			return keys;
 		};
 		if (stagedCounted.size() < tables.objects.size())

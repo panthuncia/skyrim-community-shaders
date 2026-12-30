@@ -602,7 +602,7 @@ namespace SceneRenderer::Scene
 		ApplyAccumulatePatch(patch);
 		UnstageBinding(objectId);
 		timer.Add(BuildPart::ApplyPatch);
-		MarkResidentSlot(objectId, { *accumulated, pipelineSlot, materialSlot });
+		MarkResidentSlot(objectId, accumulated->fading);
 		(layer ? residentLayerJoining : residentJoining).erase(geometry);
 		++residentStats.joined;
 		timer.Add(BuildPart::Record);

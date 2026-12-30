@@ -49,7 +49,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::ResetSlotTables()
 	{
 		residents.clear();
-		residentPatches.clear();
 		residentPos.clear();
 		stagedBindings.clear();
 		settledAsked.clear();

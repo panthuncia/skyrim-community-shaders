@@ -3,21 +3,16 @@
 #include "SceneRenderer/Scene/Coordinator/State/Slots.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-// The resident slots and their patches, and the pipelines and materials they keep alive.
+// The resident slots, and the pipelines and materials they keep alive.
 
 namespace SceneRenderer::Scene
 {
 	struct CoordinatorResidents
 	{
-		struct ResidentPatch
-		{
-			AccumulatedPass pass;
-			std::uint32_t pipeline = 0, material = 0;
-		};
 		static constexpr std::uint32_t kNotResident = ~0u;
 		std::vector<std::uint32_t> residents;
 		std::vector<std::uint32_t> residentPos;
-		std::vector<ResidentPatch> residentPatches;
+		std::vector<std::uint8_t> residentFading;  // by slot: bound by a fade's pass, for a resident
 		// Recount every slot, not only those NoteResidentTouched named.
 		bool residentMaintenanceDirty = true;
 		/** @brief A slot is in one list at a time. */

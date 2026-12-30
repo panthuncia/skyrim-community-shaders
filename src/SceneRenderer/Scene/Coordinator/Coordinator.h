@@ -873,7 +873,7 @@ namespace SceneRenderer
 
 		bool MemberBindingStands(std::uint32_t a_slot, const Tracked& a_entry) const;
 		bool IsResidentSlot(std::uint32_t a_slot) const { return a_slot < residentPos.size() && residentPos[a_slot] != kNotResident; }
-		void MarkResidentSlot(std::uint32_t a_slot, const ResidentPatch& a_patch);
+		void MarkResidentSlot(std::uint32_t a_slot, bool a_fading);
 		/** @brief Keeps a_slot's pipeline while its geometry is hidden but attached. Call before the slot is released. */
 		void HoldHiddenPipeline(const RE::BSGeometry* a_geometry, std::uint32_t a_slot);
 		void ReleaseHiddenHold(const RE::BSGeometry* a_geometry);
