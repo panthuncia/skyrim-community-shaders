@@ -58,7 +58,7 @@ Each file's first lines say what it covers and what a failure looks like. Put a 
 | Modes                 | `native-vulkan`, `native-d3d12`; `native-vulkan-lockstep`, `native-d3d12-lockstep` (no render thread)                                                                              |
 | Shared                | `base`; `make-calm-save` makes the save it loads                                                                                                                                   |
 | First look            | `quick` (one shot at the save), `native-tour` (cells and menus), `native-interior`, `quit-cycles` (to the main menu and back, five times)                                          |
-| Views and menus       | `first-person-switch`, `fp-spells`, `menu-scenes`, `menu-main`, `menu-filters`, `menu-window-resize`, `map`, `map-local-interior`, `map-local-pbr`, `cs-editor`                    |
+| Views and menus       | `first-person-switch`, `fp-spells`, `menu-scenes`, `menu-main`, `menu-underlay`, `menu-filters`, `menu-window-resize`, `map`, `map-local-interior`, `map-local-pbr`, `cs-editor`   |
 | Window and output     | `window-resize-stress-taa`, `tabout`, `upscale-quality`, `upscale-slots`, `fg`, `hdr`                                                                                              |
 | Water, sky and light  | `river`, `water-pitch`, `underwater`, `sky-native`, `clouds`, `storm-replacement`, `rain`, `llf-local-shadows`, `interior-sun-windows`, `interior-sun-openings`, `emat-terrain-vt` |
 | Threads and streaming | `lane-tour`, `lane-combat`, `lane-slow`, `switchin-stress`, `vram-stream-budget`                                                                                                   |

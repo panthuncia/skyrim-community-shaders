@@ -1,0 +1,6 @@
+# A plugin's full-screen magenta draw under the main menu's movie, on the UI layers (CS_TEST_MENU_UNDERLAY): the logo and the list must
+# show over it in both shots. Compose it: native-vulkan+menu-underlay, native-d3d12+menu-underlay.
+extends = ["menu-main"]
+
+[env]
+CS_TEST_MENU_UNDERLAY = "1"
