@@ -81,9 +81,7 @@ namespace DCLF::Features::RayScene
 			const auto& skin = *a_body.key.skin;
 			if (!pose.held)
 				return true;
-			if (a_poses.keepAll)
-				return false;
-			if (a_poses.poseAll || !Same(pose.key, a_body.key) || a_body.key.wind == PoseKey::kUnknown || (skin.streamCount && !a_body.key.stream))
+			if (!Same(pose.key, a_body.key) || a_body.key.wind == PoseKey::kUnknown || (skin.streamCount && !a_body.key.stream))
 				return true;
 			if (a_body.key.wind == PoseKey::kShadingRow && a_changes.ShadingSince(skin.slot, pose.values))
 				return true;

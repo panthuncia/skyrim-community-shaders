@@ -128,5 +128,5 @@ match. It depends on how much foliage is in view, so it belongs to one place and
 | `land`, `tree-lod`, and the masks' names, such as `water`       | That kind alone                                                                                   |
 | `budget`                                                        | A small budget: only what is near must match                                                      |
 
-Check a city, an interior, a place with many actors and trees, and one with a wide view of the LOD. The `CS_DCLF_RAY_SCENE_TEST_` switches break one
-thing each, to show that the check can fail.
+Check a city, an interior, a place with many actors and trees, and one with a wide view of the LOD. `CS_DCLF_RAY_SCENE_TEST_DROP_EVERY=N` leaves
+out every Nth mesh, to show that the check can fail.

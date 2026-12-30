@@ -120,10 +120,9 @@ namespace DCLF::Features::RayScene
 	};
 	static_assert(sizeof(DeformJob) == 112);
 	inline constexpr std::uint32_t kDeformLowers = 1u << 0;
-	inline constexpr std::uint32_t kDeformOtherWind = 1u << 1;  // a test's: the wind of another moment
-	inline constexpr std::uint32_t kDeformClear = 1u << 2;      // with results: sets the rows [0, vertexCount) to 0
-	inline constexpr std::uint32_t kDeformWeigh = 1u << 3;      // likewise: finds what PoseRun::weighings are for
-	inline constexpr std::uint32_t kDeformRowShift = 8;         // the object's row in the results
+	inline constexpr std::uint32_t kDeformClear = 1u << 1;  // with results: sets the rows [0, vertexCount) to 0
+	inline constexpr std::uint32_t kDeformWeigh = 1u << 2;  // likewise: finds what PoseRun::weighings are for
+	inline constexpr std::uint32_t kDeformRowShift = 8;     // the object's row in the results
 	/** @brief A build or a refit. Those of one wave share the scratch memory. */
 	struct BodyBuild
 	{
@@ -148,7 +147,7 @@ namespace DCLF::Features::RayScene
 		std::uint32_t stamp = 0;
 		std::uint32_t objectCount = 0;
 		std::uint32_t placementsIndex = 0;
-		std::array<float, 3> anchor{}, instanceAnchor{};
+		std::array<float, 3> anchor{};
 		rhi::AccelerationStructureHandle top;
 		std::uint32_t topIndex = 0;      // its descriptor
 		std::uint32_t objectsIndex = 0;  // the ObjectRows' descriptor
@@ -156,7 +155,7 @@ namespace DCLF::Features::RayScene
 		std::uint64_t topScratchBytes = 0;
 		RenderGraph::BufferRef materialRows;                                        // the installed ones
 		std::uint32_t materialFramesIndex = 0;                                      // the frame's material rows' descriptor
-		std::uint32_t testFlags = 0;                                                // kTest* and kMapHides, as RayInstancesCS.hlsl has them
+		bool mapHides = false;                                                      // the world map hides the world
 		std::uint32_t fadeRootsIndex = 0, fadeStatesIndex = 0, fadeSeedsIndex = 0;  // the roots' rows, their states as the last frame left them, and what decides new ones. 0: none.
 		std::array<float, 4> fadeEye{};                                             // the camera fades are measured from, and its LOD factor
 

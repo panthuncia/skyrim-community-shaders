@@ -28,20 +28,19 @@ namespace DCLF::Features::RayScene
 			std::uint32_t rows = 0, addresses = 0, placements = 0, instances = 0;
 			float anchor[3] = {};
 			std::uint32_t frame = 0;
-			float instanceAnchor[3] = {};
 			std::uint32_t objectCount = 0;
 			std::uint32_t stampOrSeeds = 0;
 			std::uint32_t begin = 0;  // 1: write the frame row, 0: write the instances
-			std::uint32_t meshes = 0, objectsOut = 0;
+			std::uint32_t meshes = 0;
 			RenderGraph::BufferRef materialRows;
-			std::uint32_t materialFrames = 0;
+			std::uint32_t materialFrames = 0, objectsOut = 0;
 			std::uint32_t topOrShading = 0, objects = 0;
-			std::uint32_t testFlags = 0;
+			std::uint32_t mapHides = 0;
 			std::uint32_t fadeRoots = 0, fadeStates = 0, ranges = 0, parts = 0;
-			std::uint32_t padding[2]{};
+			std::uint32_t padding = 0;
 			float fadeEye[4] = {};
 		};
-		static_assert(sizeof(InstanceConstants) == 128 && offsetof(InstanceConstants, fadeEye) == 112);
+		static_assert(sizeof(InstanceConstants) == 112 && offsetof(InstanceConstants, fadeEye) == 96);
 
 		const SetupPrograms::Compute kInstanceProgram{ "DCLF ray scene",
 			[] { return ComputeProgram::Desc{ .source = "DrawcallLimitFix/Features/RayScene/RayInstancesCS.hlsl", .constantWords = sizeof(InstanceConstants) / 4 }; }, &Wanted };
@@ -348,14 +347,13 @@ namespace DCLF::Features::RayScene
 				constants.materialFrames = run->materialFramesIndex;
 				constants.topOrShading = run->topIndex;
 				constants.objects = run->objectsIndex;
-				constants.testFlags = run->testFlags;
+				constants.mapHides = run->mapHides ? 1u : 0u;
 				constants.fadeRoots = run->fadeRootsIndex;
 				constants.fadeStates = run->fadeStatesIndex;
 				constants.ranges = a_recording.Index(a_bindings.ranges);
 				constants.parts = a_recording.Index(a_bindings.parts);
 				std::copy_n(run->fadeEye.data(), 4, constants.fadeEye);
 				std::copy_n(run->anchor.data(), 3, constants.anchor);
-				std::copy_n(run->instanceAnchor.data(), 3, constants.instanceAnchor);
 				// Consumers of the last run declare only the frame buffer, so this also orders their traces before the writes below.
 				Barrier(a_recording.Commands());
 				Draws::RecordDispatch(a_recording, *a_frame.state->instances, constants, 1);

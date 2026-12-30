@@ -105,7 +105,7 @@ namespace DCLF::Features::RayScene
 				constants.firstInstance = run->objectCount + run->grass.most;
 				constants.firstRow = run->objectCount + run->grass.buckets;
 				constants.rows = trees.meshes;
-				std::copy_n(run->instanceAnchor.data(), 3, constants.anchor);
+				std::copy_n(run->anchor.data(), 3, constants.anchor);
 				const auto dispatch = [&](Mode a_mode, std::uint32_t a_threads) {
 					const rhi::GlobalBarrier barrier = rhi::FullMemoryBarrier();
 					a_recording.Commands().Barriers({ {}, {}, { &barrier, 1 } });

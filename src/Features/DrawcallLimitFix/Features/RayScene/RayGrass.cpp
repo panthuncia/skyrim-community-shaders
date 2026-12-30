@@ -125,7 +125,7 @@ namespace DCLF::Features::RayScene
 				constants.most = grass.most;
 				constants.buckets = grass.buckets;
 				constants.complexThreshold = grass.complexThreshold;
-				std::copy_n(run->instanceAnchor.data(), 3, constants.anchor);
+				std::copy_n(run->anchor.data(), 3, constants.anchor);
 				constants.radius = grass.radius;
 				std::copy_n(grass.eye.data(), 3, constants.eye);
 				const auto dispatch = [&](Mode a_mode, std::uint32_t a_threads) {

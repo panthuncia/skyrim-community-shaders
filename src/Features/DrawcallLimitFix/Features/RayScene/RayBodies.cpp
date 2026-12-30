@@ -29,7 +29,6 @@ namespace DCLF::Features::RayScene
 		{
 			const auto& wind = a_frame.wind;
 			a_job.shading = FrameValues::Get().ShadingIndex();
-			a_job.flags |= a_frame.otherWind ? kDeformOtherWind : 0;
 			const std::uint32_t tree = wind.objects && a_job.slot < wind.objects->size() ? (*wind.objects)[a_job.slot] : TreeWind::kNoTree;
 			if (!wind.rows || tree == TreeWind::kNoTree) {
 				a_key.wind = PoseKey::kShadingRow;
@@ -225,9 +224,8 @@ namespace DCLF::Features::RayScene
 			job.stream = a_stream + std::uint64_t(skin.streamFirst) * kStreamVertexBytes;
 			key.stream = StreamOf(a_frame, skin);
 		}
-		const auto rows = PaletteRowsOf(skin.boneOffset, skin.boneRows);
 		job.palettes = FrameValues::Get().PalettesIndex();
-		job.boneFirst = a_frame.latePalettes ? rows.previous : rows.current;
+		job.boneFirst = PaletteRowsOf(skin.boneOffset, skin.boneRows).current;
 		job.boneRows = skin.boneRows;
 		job.placements = a_run.placementsIndex;
 		std::copy_n(a_frame.eye.data(), 3, job.eye);
@@ -291,9 +289,6 @@ namespace DCLF::Features::RayScene
 		run->windFades = a_frame.wind.fades;
 		run->stamp = a_run->stamp;
 		run->mostTriangles = MostPosedTriangles();
-		// Bones that moved in the last frame give a new pose in this one too.
-		run->poseAll = a_frame.poseAll || a_frame.latePalettes;
-		run->keepAll = a_frame.keepPoses;
 		run->candidates.reserve(order.size());
 		std::uint64_t triangles = 0;  // of those that have to be built
 		for (auto* item : order) {

@@ -63,7 +63,6 @@ namespace DCLF::Features::RayScene
 		constexpr auto kBottomFlags = static_cast<rhi::RayTracingAccelerationStructureBuildFlags>(rhi::RTASBuild_AllowCompaction | rhi::RTASBuild_PreferFastTrace);
 
 		Api::SceneResourcesId resourcesId;  // install
-		constexpr std::uint32_t kTestSkipAlpha = 1u << 0, kTestLateMovers = 1u << 1, kTestSkipFades = 1u << 2, kTestSolidSurfaces = 1u << 3, kMapHides = 1u << 4;  // as RayInstancesCS.hlsl has them
 
 		enum class State : std::uint8_t
 		{
@@ -268,24 +267,11 @@ namespace DCLF::Features::RayScene
 
 		bool Completed(std::uint32_t a_stamp) { return g.completed->load(std::memory_order_acquire) >= a_stamp; }
 
-		/** @brief The CS_DCLF_RAY_SCENE_TEST_* switches. Each breaks something, so that a check of the ray scene must fail. */
-		struct TestSwitches
+		/** @brief CS_DCLF_RAY_SCENE_TEST_DROP_EVERY: the address of every Nth geometry stays 0, so a check must fail. */
+		std::uint32_t DropEvery()
 		{
-			std::uint32_t dropEvery = static_cast<std::uint32_t>(::Switches::Number("CS_DCLF_RAY_SCENE_TEST_DROP_EVERY"));
-			bool shiftAnchor = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_SHIFT_ANCHOR");
-			bool lateSkins = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_LATE_SKINS");
-			bool otherWind = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_OTHER_WIND");
-			bool highLand = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_HIGH_LAND");
-			bool keepPoses = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_KEEP_POSES");
-			bool poseAll = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_POSE_ALL");
-			std::uint32_t flags = (::Switches::On("CS_DCLF_RAY_SCENE_TEST_SKIP_ALPHA") ? kTestSkipAlpha : 0) | (::Switches::On("CS_DCLF_RAY_SCENE_TEST_LATE_MOVERS") ? kTestLateMovers : 0) |
-			                      (::Switches::On("CS_DCLF_RAY_SCENE_TEST_SKIP_FADES") ? kTestSkipFades : 0) | (::Switches::On("CS_DCLF_RAY_SCENE_TEST_SOLID_SURFACES") ? kTestSolidSurfaces : 0);
-		};
-
-		const TestSwitches& Tests()
-		{
-			static const TestSwitches tests;
-			return tests;
+			static const auto every = static_cast<std::uint32_t>(::Switches::Number("CS_DCLF_RAY_SCENE_TEST_DROP_EVERY"));
+			return every;
 		}
 
 		std::uint64_t BuildPageBytes() { return std::clamp<std::uint64_t>(BudgetBytes() / 4, 8ull << 20, 32ull << 20); }
@@ -725,7 +711,7 @@ namespace DCLF::Features::RayScene
 			Batch batch;
 			std::vector<std::uint64_t> addresses;
 			std::vector<std::uint32_t> rangeStarts;
-			const std::uint32_t dropEvery = Tests().dropEvery;
+			const std::uint32_t dropEvery = DropEvery();
 			const auto write = [&](std::uint32_t a_index, std::uint64_t a_address) {
 				a_run.addressIndices.push_back(a_index);
 				addresses.push_back(dropEvery && a_index % dropEvery == 0 ? 0 : a_address);
@@ -1056,9 +1042,6 @@ namespace DCLF::Features::RayScene
 			run->objectCount = static_cast<std::uint32_t>(world.scene->rows.size());
 			run->placementsIndex = FrameValues::Get().PlacementsIndex();
 			run->anchor = { std::floor(eye.x / kAnchorCell) * kAnchorCell, std::floor(eye.y / kAnchorCell) * kAnchorCell, std::floor(eye.z / kAnchorCell) * kAnchorCell };
-			run->instanceAnchor = run->anchor;
-			if (Tests().shiftAnchor)
-				run->instanceAnchor[0] += kAnchorCell;
 			run->top = g.top->structure->GetHandle();
 			run->topIndex = g.top->view.Index();
 			run->topScratchBytes = g.top->scratchBytes;
@@ -1067,7 +1050,7 @@ namespace DCLF::Features::RayScene
 			run->shadingIndex = FrameValues::Get().ShadingIndex();
 			run->materialRows = a_commit.materialRows;
 			run->materialFramesIndex = TextureTransforms::RowsIndex();
-			run->testFlags = Tests().flags | (SceneRenderer::Scene::FrameView::Get().MapHidesWorld() ? kMapHides : 0);
+			run->mapHides = SceneRenderer::Scene::FrameView::Get().MapHidesWorld();
 			// As the depth pass culls: by what the last frame decided for the roots it had in view (RayInstancesCS.hlsl).
 			if (Draws::RootRowsCurrent(a_commit.scene)) {
 				run->fadeRootsIndex = Draws::CullBindingIndex(Api::CullBindingSlot::RootRows, a_commit.scene, a_commit.frame, a_commit.adopted);
@@ -1083,7 +1066,7 @@ namespace DCLF::Features::RayScene
 			// The distances are to the objects' bounds, and as old as the last measurement.
 			if (World::Release release{ .stamp = g.stamp }; world.bodies.LetRest(*world.scene, wind.rows ? wind.reach + kMeasureStep : 0.0f, release.structures, release.positions, world.addressWrites))
 				world.releases.push_back(std::move(release));
-			world.bodies.Plan({ .device = resources->device, .resources = *resources, .commit = a_commit, .scene = *world.scene, .completed = g.completed->load(std::memory_order_acquire), .latePalettes = Tests().lateSkins, .dropEvery = Tests().dropEvery, .eye = { eye.x, eye.y, eye.z }, .wind = wind, .otherWind = Tests().otherWind, .poseAll = Tests().poseAll, .keepPoses = Tests().keepPoses, .lowered = Tests().highLand ? std::array<float, 4>{} : FrameGlobals::Current().technique.highDetailRange }, run, world.addressWrites);
+			world.bodies.Plan({ .device = resources->device, .resources = *resources, .commit = a_commit, .scene = *world.scene, .completed = g.completed->load(std::memory_order_acquire), .dropEvery = DropEvery(), .eye = { eye.x, eye.y, eye.z }, .wind = wind, .lowered = FrameGlobals::Current().technique.highDetailRange }, run, world.addressWrites);
 			FollowPoseCheck(*resources, g.completed->load(std::memory_order_acquire));
 			PreparePoseCheck(*resources, run);
 			if (run->poses)

@@ -27,13 +27,10 @@ namespace DCLF::Features::RayScene
 		const Api::CommitContext& commit;
 		const Scene& scene;
 		std::uint32_t completed = 0;  // the newest run the GPU is done with
-		bool latePalettes = false;    // a test's: the bones of the last frame
-		std::uint32_t dropEvery = 0;  // likewise: the address of every Nth geometry stays 0
+		std::uint32_t dropEvery = 0;  // a test's: the address of every Nth geometry stays 0
 		std::array<float, 3> eye{};
 		TreeWind::Wind wind;
-		bool otherWind = false;                   // a test's: the wind of another moment
-		bool poseAll = false, keepPoses = false;  // tests' (PoseRun)
-		std::array<float, 4> lowered{};           // the loaded cells' centre and half extents, which LOD land is lowered in
+		std::array<float, 4> lowered{};  // the loaded cells' centre and half extents, which LOD land is lowered in
 	};
 
 	/**

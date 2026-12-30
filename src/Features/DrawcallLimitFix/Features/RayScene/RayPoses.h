@@ -94,7 +94,6 @@ namespace DCLF::Features::RayScene
 		std::uint64_t windFades = 0;  // the count for trees whose clocks stand
 		std::uint32_t stamp = 0;
 		std::uint32_t mostTriangles = kBodyTriangles;
-		bool poseAll = false, keepAll = false;  // tests': every object counts as changed, or as unchanged once it has a pose
 
 		// The objects whose vertices' weights this run looks at, which needs no choice. ~0: no region of the readback, and none.
 		std::uint32_t weightsRegion = ~0u;
