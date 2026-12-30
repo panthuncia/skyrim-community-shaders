@@ -4,18 +4,14 @@
 
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
+#include "Features/DrawcallLimitFix/Features/RayScene/RayPass.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
-#include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
 #include "Features/GrassLighting.h"
 #include "Globals.h"
 #include "SceneRenderer/Extensions/Commits.h"
-#include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "Snapshot/FrameCamera.h"
 #include "Utils/Switches.h"
-
-#include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
 
 #include <algorithm>
 #include <optional>
@@ -50,8 +46,10 @@ namespace DCLF::Features::RayScene
 			kPlace
 		};
 
+		bool Present() { return Wanted() && GrassRadius() > 0.0f; }
+
 		const SetupPrograms::Compute kProgram{ "DCLF ray scene",
-			[] { return ComputeProgram::Desc{ .source = "DrawcallLimitFix/Features/RayScene/RayGrassCS.hlsl", .constantWords = sizeof(Constants) / 4 }; }, [] { return Wanted() && GrassRadius() > 0.0f; } };
+			[] { return ComputeProgram::Desc{ .source = "DrawcallLimitFix/Features/RayScene/RayGrassCS.hlsl", .constantWords = sizeof(Constants) / 4 }; }, &Present };
 
 		struct State
 		{
@@ -59,29 +57,15 @@ namespace DCLF::Features::RayScene
 			std::shared_ptr<const Grass::GrassTables> tables;
 			std::shared_ptr<const ComputeProgram> program;
 		};
-		struct Frame
-		{
-			std::shared_ptr<const State> state;
-		};
 		struct Bindings
 		{
 			org::DeclaredViewToken meshes, instances, objects, frame, rings;
 		};
 
-		void Barrier(rhi::CommandList& a_commands)
-		{
-			const rhi::GlobalBarrier barrier = rhi::FullMemoryBarrier();
-			a_commands.Barriers({ {}, {}, { &barrier, 1 } });
-		}
-
-		class GrassPass final : public org::TypedRenderGraphPass<GrassPass, Frame, Bindings>
+		class GrassPass final : public RunPass<GrassPass, State, Bindings>
 		{
 		public:
-			static constexpr bool kRecordOnWorker = true;
-
-			explicit GrassPass(std::shared_ptr<const State> a_state) :
-				state(std::move(a_state)) {}
-
+			using RunPass::RunPass;
 			Bindings Declare(org::PassBuilder& a_builder)
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
@@ -101,15 +85,13 @@ namespace DCLF::Features::RayScene
 				bindings.rings = a_builder.UnorderedAccess(resources.grassRings).View();
 				return bindings;
 			}
-			void Revision(std::vector<std::uint64_t>&) const {}
-			Frame Prepare(const Bindings&, const org::PassPrepareContext&) const { return { state }; }
-			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
+			static bool SkipsAtExecution(const Bindings&, const RunFrame<State>& a_frame, const org::PassRecordContext& a_recording)
 			{
 				const auto run = a_frame.state->resources->runs.Find(a_recording.Run());
 				return !run || !run->grass.most;
 			}
 
-			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
+			static void Record(const Bindings& a_bindings, const RunFrame<State>& a_frame, org::PassRecordContext& a_recording)
 			{
 				const auto run = a_frame.state->resources->runs.Find(a_recording.Run());
 				if (!run || !run->grass.most)
@@ -140,9 +122,6 @@ namespace DCLF::Features::RayScene
 				dispatch(kLimit, 1);
 				dispatch(kPlace, grass.instanceSlots);
 			}
-
-		private:
-			std::shared_ptr<const State> state;
 		};
 
 		std::shared_ptr<const void> Setup(const Api::PassSetup& a_setup)
@@ -152,12 +131,6 @@ namespace DCLF::Features::RayScene
 			if (!resources || !tables || !tables->drawRef)
 				return nullptr;
 			return std::make_shared<State>(State{ std::move(resources), std::move(tables), kProgram.Get() });
-		}
-
-		std::shared_ptr<org::RenderPass> Make(const Api::PassContext& a_context)
-		{
-			auto state = a_context.State<State>();
-			return state ? std::make_shared<GrassPass>(std::move(state)) : nullptr;
 		}
 	}
 
@@ -193,7 +166,6 @@ namespace DCLF::Features::RayScene
 
 	void RegisterGrass(Api::InstallContext& a_context)
 	{
-		const auto present = [] { return Wanted() && GrassRadius() > 0.0f; };
-		a_context.RegisterPass({ .key = "ray-scene.grass", .passName = "cs.dclf.ray-scene.grass", .kind = Api::PassKind::Compute, .make = &GrassSet::Make, .setup = present() ? &GrassSet::Setup : nullptr, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = present });
+		RegisterRunPass<GrassSet::GrassPass, GrassSet::State>(a_context, "ray-scene.grass", "cs.dclf.ray-scene.grass", Api::PassKind::Compute, &GrassSet::Setup, &GrassSet::Present);
 	}
 }

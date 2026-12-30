@@ -2,16 +2,12 @@
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayTreeLod.h"
 
+#include "Features/DrawcallLimitFix/Features/RayScene/RayPass.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
-#include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "SceneRenderer/Extensions/Commits.h"
-#include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
-
-#include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
 
 #include <algorithm>
 #include <optional>
@@ -49,23 +45,15 @@ namespace DCLF::Features::RayScene
 			std::shared_ptr<const TreeLod::TreeLodTables> tables;
 			std::shared_ptr<const ComputeProgram> program;
 		};
-		struct Frame
-		{
-			std::shared_ptr<const State> state;
-		};
 		struct Bindings
 		{
 			org::DeclaredViewToken meshes, instances, objects, frame;
 		};
 
-		class TreeLodPass final : public org::TypedRenderGraphPass<TreeLodPass, Frame, Bindings>
+		class TreeLodPass final : public RunPass<TreeLodPass, State, Bindings>
 		{
 		public:
-			static constexpr bool kRecordOnWorker = true;
-
-			explicit TreeLodPass(std::shared_ptr<const State> a_state) :
-				state(std::move(a_state)) {}
-
+			using RunPass::RunPass;
 			Bindings Declare(org::PassBuilder& a_builder)
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
@@ -82,15 +70,13 @@ namespace DCLF::Features::RayScene
 				bindings.frame = a_builder.UnorderedAccess(resources.frame).View();
 				return bindings;
 			}
-			void Revision(std::vector<std::uint64_t>&) const {}
-			Frame Prepare(const Bindings&, const org::PassPrepareContext&) const { return { state }; }
-			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
+			static bool SkipsAtExecution(const Bindings&, const RunFrame<State>& a_frame, const org::PassRecordContext& a_recording)
 			{
 				const auto run = a_frame.state->resources->runs.Find(a_recording.Run());
 				return !run || !run->treeLod.most;
 			}
 
-			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
+			static void Record(const Bindings& a_bindings, const RunFrame<State>& a_frame, org::PassRecordContext& a_recording)
 			{
 				const auto run = a_frame.state->resources->runs.Find(a_recording.Run());
 				if (!run || !run->treeLod.most)
@@ -107,17 +93,13 @@ namespace DCLF::Features::RayScene
 				constants.rows = trees.meshes;
 				std::copy_n(run->anchor.data(), 3, constants.anchor);
 				const auto dispatch = [&](Mode a_mode, std::uint32_t a_threads) {
-					const rhi::GlobalBarrier barrier = rhi::FullMemoryBarrier();
-					a_recording.Commands().Barriers({ {}, {}, { &barrier, 1 } });
+					Barrier(a_recording.Commands());
 					constants.mode = a_mode;
 					Draws::RecordDispatch(a_recording, *a_frame.state->program, constants, (a_threads + kGroup - 1) / kGroup);
 				};
 				dispatch(kClear, std::max(trees.most, trees.meshes));
 				dispatch(kPlace, trees.recordSlots);
 			}
-
-		private:
-			std::shared_ptr<const State> state;
 		};
 
 		std::shared_ptr<const void> Setup(const Api::PassSetup& a_setup)
@@ -127,12 +109,6 @@ namespace DCLF::Features::RayScene
 			if (!resources || !tables || !tables->drawRef)
 				return nullptr;
 			return std::make_shared<State>(State{ std::move(resources), std::move(tables), kProgram.Get() });
-		}
-
-		std::shared_ptr<org::RenderPass> Make(const Api::PassContext& a_context)
-		{
-			auto state = a_context.State<State>();
-			return state ? std::make_shared<TreeLodPass>(std::move(state)) : nullptr;
 		}
 	}
 
@@ -157,6 +133,6 @@ namespace DCLF::Features::RayScene
 
 	void RegisterTreeLod(Api::InstallContext& a_context)
 	{
-		a_context.RegisterPass({ .key = "ray-scene.tree-lod", .passName = "cs.dclf.ray-scene.tree-lod", .kind = Api::PassKind::Compute, .make = &TreeLodSet::Make, .setup = Wanted() ? &TreeLodSet::Setup : nullptr, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &Wanted });
+		RegisterRunPass<TreeLodSet::TreeLodPass, TreeLodSet::State>(a_context, "ray-scene.tree-lod", "cs.dclf.ray-scene.tree-lod", Api::PassKind::Compute, &TreeLodSet::Setup, &Wanted);
 	}
 }
