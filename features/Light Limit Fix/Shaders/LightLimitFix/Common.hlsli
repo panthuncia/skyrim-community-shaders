@@ -30,6 +30,16 @@ struct ClusterAABB
 	float4 maxPoint;
 };
 
+// A frame's values for the cluster shaders. Must match ClusterFrame in LightCulling.cpp.
+struct ClusterFrame
+{
+	float LightsNear;
+	float LightsFar;
+	uint LightCount;
+	uint Pad;
+	uint4 ClusterSize;  // the bound buffers' grid. The dispatches cover it in whole groups, so threads outside it return.
+};
+
 struct LightGrid
 {
 	uint offset;

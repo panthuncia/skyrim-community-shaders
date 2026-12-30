@@ -861,9 +861,6 @@ void LightLimitFix::UpdateLights()
 	inputs.lightCount = lightCount;
 	inputs.lightsNear = Snapshot::Core().cameraNear;
 	inputs.lightsFar = Snapshot::Core().cameraFar;
-	// The same matrices the shaders read from the FrameBuffer block (row-major).
-	std::memcpy(inputs.cameraProjInverse.data(), &Snapshot::FrameCamera::Main().GetCameraProjInverse(), sizeof(float) * 16);
-	std::memcpy(inputs.cameraView.data(), &Snapshot::FrameCamera::Main().GetCameraView(), sizeof(float) * 16);
 	LightCulling::Get().SetFrame(inputs);
 }
 

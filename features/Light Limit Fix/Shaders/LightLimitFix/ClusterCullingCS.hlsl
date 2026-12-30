@@ -1,15 +1,21 @@
+#define ORG_SHARED_CONSTANTS
+#include "Common/OrgResources.hlsli"
+
 #include "LightLimitFix/Common.hlsli"
 
-// The resources come from the descriptor heap, by the push block's indices.
-#include "LightLimitFix/OrgBindless.hlsli"
-#define LLF_WORLD_TO_VIEW(p) LLFWorldToView(p)
-#define LLF_DECLARE_RESOURCES                                                                    \
-	LLFLoadLatch();                                                                              \
-	StructuredBuffer<ClusterAABB> clusters = ResourceDescriptorHeap[ClustersIndex];              \
-	StructuredBuffer<Light> lights = ResourceDescriptorHeap[LightsIndex];                        \
-	RWStructuredBuffer<uint> lightIndexCounter = ResourceDescriptorHeap[LightIndexCounterIndex]; \
-	RWStructuredBuffer<uint> lightIndexList = ResourceDescriptorHeap[LightIndexListIndex];       \
-	RWStructuredBuffer<LightGrid> lightGrid = ResourceDescriptorHeap[LightGridIndex];
+#define CLUSTER_CULLING_RESOURCES(X)                       \
+	X(SHARED, ConstantBuffer, Shared, 0)                   \
+	X(SRV, StructuredBuffer<ClusterAABB>, clusters, 0)     \
+	X(SRV, StructuredBuffer<Light>, lights, 1)             \
+	X(UAV, RWStructuredBuffer<uint>, lightIndexCounter, 0) \
+	X(UAV, RWStructuredBuffer<uint>, lightIndexList, 1)    \
+	X(UAV, RWStructuredBuffer<LightGrid>, lightGrid, 2)    \
+	X(LATCH, ClusterFrame, Cluster, 0)
+ORG_PUSH_BLOCK(CLUSTER_CULLING_RESOURCES(ORG_HANDLE))
+
+#include "Common/FrameBuffer.hlsli"
+
+CLUSTER_CULLING_RESOURCES(ORG_RESOURCE)
 
 //references
 //https://github.com/pezcode/Cluster
@@ -26,11 +32,12 @@ bool LightIntersectsCluster(float3 position, float radiusSquared, ClusterAABB cl
 
 [numthreads(NUMTHREAD_X, NUMTHREAD_Y, NUMTHREAD_Z)] void main(
 	uint3 groupId : SV_GroupID, uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupThreadId : SV_GroupThreadID, uint groupIndex : SV_GroupIndex) {
-	LLF_DECLARE_RESOURCES
+	const uint LightCount = Cluster.LightCount;
+	const uint4 ClusterSize = Cluster.ClusterSize;
 
 	if (groupIndex < LightCount) {
 		Light light = lights[groupIndex];
-		sharedLightsVS[groupIndex] = float4(LLF_WORLD_TO_VIEW(light.positionWS.xyz), light.radius * light.radius);
+		sharedLightsVS[groupIndex] = float4(FrameBuffer::WorldToView(light.positionWS.xyz), light.radius * light.radius);
 	}
 
 	GroupMemoryBarrierWithGroupSync();
