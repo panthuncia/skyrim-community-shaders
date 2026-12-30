@@ -101,7 +101,7 @@ namespace DCLF
 		LightSelection() = default;
 		bool SharesRoomWithCamera(const RE::BSShadowLight* a_light);
 		static void TellKeptLights(const Frame& a_frame);
-		/** @brief A shadow light the selection weighed, for the capture's portal history. The verdict says why it was kept or not. */
+		/** @brief A shadow light the selection weighed, for a capture. The verdict says why it was kept or not. */
 		struct Candidate
 		{
 			const RE::BSShadowLight* light = nullptr;
@@ -111,7 +111,7 @@ namespace DCLF
 			std::uint32_t slot = 0;
 			std::uint32_t order = 0;  // its index in activeShadowLights
 		};
-		/** @brief Notes every candidate and the plain strict lights whose rooms changed in the portal history (LightSelectionNotes.cpp). */
+		/** @brief Notes every candidate and the plain strict lights whose rooms changed, for a capture (LightSelectionNotes.cpp). */
 		void NoteHistory(const std::vector<Candidate>& a_candidates);
 
 		Frame frame;

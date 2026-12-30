@@ -1,6 +1,6 @@
 #include "LightLimitFix.h"
+#include "Diagnostics/Capture/Rows.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
-#include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Native/RenderScene.h"
@@ -1642,6 +1642,20 @@ int32_t LightLimitFix::AcquireLocalShadowSlice(RE::BSShadowLight* a_light, uint3
 	return evictSlice;
 }
 
+namespace
+{
+	Diagnostics::Capture::Rows localShadowRows{ "lights/local-shadows.csv",
+		"render_frame,cache_frame,inputs_snapshot,light,type,outcome,claims,target,engine_slice,cache_slice,map_radius,lookup_radius,tracked_radius,depth_bias,"
+		"lookup_error,tracked_error,flags",
+		"  Light Limit Fix's local shadow cache per frame: every light it looked at, whether it copied the light's map and why not, the engine and\n"
+		"  cache slices, and the radii a lookup depends on. A paraboloid map stores distance / radius, so a lookup must divide by the radius the\n"
+		"  map was drawn with (map_radius); lookup_radius is what the cache's data holds, tracked_radius the caster tracking's. The errors are the\n"
+		"  depth error at the light's radius, in units of the lookup's bias. inputs_snapshot: the snapshot id of the tracking's inputs, 0 when read\n"
+		"  live. flags: LOOKUP-DIFFERS the lookup's radius is not the map's by more than the bias (shadows that flicker with the light's radius:\n"
+		"  whole surfaces dark past a sphere, or shadows gone); SLICE-SHARED more than one caster named the engine slice, and none was copied. The\n"
+		"  tracked radius of a flickering light differs from the map's with nothing wrong." };
+}
+
 void LightLimitFix::CopyLocalShadowMaps()
 {
 	localShadowStatRendered = 0;
@@ -1666,36 +1680,34 @@ void LightLimitFix::CopyLocalShadowMaps()
 
 	const uint32_t engineSliceCount = std::min(ENGINE_SHADOW_MAP_SLICES, localShadowEngineSlices);
 
-	// For a capture's local-shadows.csv: what became of every light looked at.
-	namespace History = DCLF::Features::Portals::History;
-	const bool recording = History::Active();
-	static std::vector<History::LocalShadowRow> notes;
-	notes.clear();
 	const float biasTexelScale = static_cast<float>(scale);
+
+	// For a capture: what became of every light looked at.
+	const bool recording = localShadowRows.Active();
+	const auto& prepared = RenderGraph::Engine::Native::Scene::Current();
+	const std::uint64_t inputs = recording && prepared.valid && prepared.pointLights && prepared.pointLights->casterInputs ? prepared.pointLights->id : 0;
+	const std::uint64_t renderFrame = recording && globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
 	const auto note = [&](const RE::BSShadowLight* a_light, const LocalShadowCaster* a_caster, const LocalShadowRenderInfo* a_info, const char* a_outcome,
 						  uint32_t a_claims) {
 		if (!recording)
 			return;
-		auto& row = notes.emplace_back();
-		row.light = a_light;
-		row.outcome = a_outcome;
-		row.claims = a_claims;
-		if (a_info) {
-			row.type = !a_info->parabolic ? "spot" : a_info->maps == 2 ? "omni" :
-			                                                             "hemisphere";
-			row.target = a_info->renderTarget;
-			row.engineSlice = a_info->engineSlice;
-			row.mapRadius = a_info->radius;
-			row.depthBias = a_info->biasScale * LOCAL_SHADOW_DEPTH_BIAS * biasTexelScale;
-		}
-		if (a_caster) {
-			row.cacheSlice = a_caster->slice;
-			// What a lookup reads for the light, from its last copy.
-			row.lookupRadius = a_caster->lastRenderedFrame != 0 ? a_caster->shadowParams.y : 0.0f;
-			row.trackedRadius = a_caster->radius;
-			if (a_caster->lastRenderedFrame != 0)
-				row.depthBias = a_caster->shadowParams.z;
-		}
+		const bool copied = a_caster && a_caster->lastRenderedFrame != 0;
+		const float mapRadius = a_info ? a_info->radius : 0.0f;
+		// What a lookup reads for the light, from its last copy.
+		const float lookupRadius = copied ? a_caster->shadowParams.y : 0.0f;
+		const float trackedRadius = a_caster ? a_caster->radius : 0.0f;
+		const float bias = copied ? a_caster->shadowParams.z : a_info ? a_info->biasScale * LOCAL_SHADOW_DEPTH_BIAS * biasTexelScale :
+		                                                                0.0f;
+		// The depth error at the light's radius when a lookup divides by a_radius instead of the map's, in bias units. Past 1 a smaller
+		// radius shadows the surface itself and a larger one loses the shadow.
+		const auto error = [&](float a_radius) { return mapRadius <= 0.0f || a_radius <= 0.0f || bias <= 0.0f ? 0.0f : std::abs(mapRadius / a_radius - 1.0f) / bias; };
+		const char* type = !a_info ? "" : !a_info->parabolic ? "spot" :
+		                              a_info->maps == 2      ? "omni" :
+		                                                       "hemisphere";
+		localShadowRows.Add(fmt::format("{},{},{},{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.6f},{:.2f},{:.2f},{}{}", renderFrame, frame, inputs, fmt::ptr(a_light), type,
+			a_outcome, a_claims, a_info ? a_info->renderTarget : -1, a_info ? std::to_string(a_info->engineSlice) : std::string(), a_caster ? a_caster->slice : -1, mapRadius,
+			lookupRadius, trackedRadius, bias, error(lookupRadius), error(trackedRadius), error(lookupRadius) > 1.0f ? "LOOKUP-DIFFERS " : "",
+			a_claims > 1 ? "SLICE-SHARED" : ""));
 	};
 
 	struct PendingLocalShadowCopy
@@ -1789,13 +1801,6 @@ void LightLimitFix::CopyLocalShadowMaps()
 		caster->rejectStreak = 0;
 		localShadowStatRendered++;
 		note(light, caster, &info, "copied", sliceClaims[engineSlice]);
-	}
-
-	if (recording) {
-		const auto& prepared = RenderGraph::Engine::Native::Scene::Current();
-		const std::uint64_t inputs = prepared.valid && prepared.pointLights && prepared.pointLights->casterInputs ? prepared.pointLights->id : 0;
-		const std::uint64_t renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
-		History::NoteLocalShadows(renderFrame, frame, inputs, notes);
 	}
 
 	if (localShadowStatRendered < localShadowDrawBudget) {

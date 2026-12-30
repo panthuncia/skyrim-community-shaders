@@ -1,5 +1,5 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
-#include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
+#include "Diagnostics/Capture/Rows.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
@@ -118,7 +118,7 @@ namespace DCLF
 			}
 		}
 		lastFocusHost = nullptr;
-		const bool history = Features::Portals::History::Active();
+		const bool history = ::Diagnostics::Capture::Rows::Active();
 		std::vector<Candidate> noted;
 		struct Weighed
 		{

@@ -27,7 +27,6 @@ namespace DCLF::Features::Portals::History
 	{
 		// The most rows kept of each kind. A 30 s window at 144 fps has about 4,300 frames.
 		constexpr std::size_t kMaxFrames = 8192;
-		constexpr std::size_t kMaxLightRows = 1 << 16;
 		constexpr std::size_t kMaxLines = 4096;
 		constexpr std::size_t kMaxGraphs = 16;
 		// The program words held, of contexts and drawn walks. Past it a frame's roots are not evaluated.
@@ -51,28 +50,8 @@ namespace DCLF::Features::Portals::History
 		const void* rootRooms = nullptr;
 		const void* rootShared = nullptr;
 		std::vector<ViewRow> views;
-		struct PickFrame
-		{
-			std::uint64_t renderFrame = 0;
-			std::uint32_t sceneFrame = 0;
-			std::string source;
-			std::vector<ShadowPick> picks;
-		};
-		std::vector<PickFrame> picks;
-		struct LocalShadowFrame
-		{
-			std::uint64_t renderFrame = 0;
-			std::uint32_t cacheFrame = 0;
-			std::uint64_t inputs = 0;
-			std::vector<LocalShadowRow> rows;
-		};
-		std::vector<LocalShadowFrame> localShadows;
-		std::vector<LightRow> lights;
-		std::size_t lightsDropped = 0;
-		std::vector<std::string> strict;
-		ankerl::unordered_dense::map<const void*, std::vector<std::int32_t>> strictLast;
 		std::vector<std::string> timeline;
-		std::size_t dropped = 0;  // walk, view, pick and local shadow rows past kMaxFrames
+		std::size_t dropped = 0;  // walk and view rows past kMaxFrames
 	};
 
 	namespace
@@ -122,22 +101,6 @@ namespace DCLF::Features::Portals::History
 		{
 			const float dx = a_a[0] - a_b[0], dy = a_a[1] - a_b[1], dz = a_a[2] - a_b[2];
 			return std::sqrt(dx * dx + dy * dy + dz * dz);
-		}
-
-		const char* WalkName(std::uint32_t a_walk)
-		{
-			switch (a_walk) {
-			case PortalViews::kLightUntouched:
-				return "untouched";
-			case PortalViews::kLightBounds:
-				return "bounds";
-			case PortalViews::kLightWalked:
-				return "walked";
-			case PortalViews::kLightNoGraph:
-				return "no graph";
-			default:
-				return "?";
-			}
 		}
 
 		std::string WalksCsv(const Recording& a_r)
@@ -411,67 +374,6 @@ namespace DCLF::Features::Portals::History
 			return out;
 		}
 
-		std::string LightsCsv(const Recording& a_r)
-		{
-			std::string out =
-				"scene_frame,light,name,kind,strict,this_graph,x,y,z,radius,fade,verdict,walk,walk_unbound,dclf_walk_rooms,engine_rooms,"
-				"holding_rooms,engine_portals,slot,mask\n";
-			auto it = std::back_inserter(out);
-			for (const auto& l : a_r.lights) {
-				fmt::format_to(it, "{},{},{},{},{},{},{:.0f},{:.0f},{:.0f},{:.0f},{:.2f},{},{},{},{},{},{},{},{},{}\n", l.sceneFrame, l.light,
-					Util::CsvField(l.name), l.kind, l.strict ? 1 : 0, l.thisGraph ? 1 : 0, l.position[0], l.position[1], l.position[2], l.radius, l.fade, l.verdict,
-					WalkName(l.walk), l.walkUnbound ? 1 : 0, RoomList(l.walked), RoomList(l.engine),
-					RoomList(l.holding), l.portals, std::string_view(l.verdict).starts_with("kept") ? std::to_string(l.slot) : std::string(),
-					l.maskIndex == 0xFF ? std::string() : std::to_string(l.maskIndex));
-			}
-			if (a_r.lightsDropped)
-				fmt::format_to(it, "# {} more rows left out\n", a_r.lightsDropped);
-			return out;
-		}
-
-		std::string PicksCsv(const Recording& a_r)
-		{
-			std::string out = "render_frame,scene_frame,source,light,kind,picked,drawn,mask,x,y,z,radius,fade,slices,reason\n";
-			auto it = std::back_inserter(out);
-			for (const auto& frame : a_r.picks)
-				for (const auto& p : frame.picks)
-					fmt::format_to(it, "{},{},{},{},{},{},{},{},{:.0f},{:.0f},{:.0f},{:.0f},{:.2f},{},{}\n", frame.renderFrame, frame.sceneFrame, frame.source, p.light, p.kind,
-						p.picked ? 1 : 0, p.drawn ? 1 : 0, p.maskIndex == 0xFF ? std::string() : std::to_string(p.maskIndex), p.position[0], p.position[1], p.position[2],
-						p.radius, p.fade, Util::CsvField(p.slices), Util::CsvField(p.reason));
-			return out;
-		}
-
-		std::string LocalShadowsCsv(const Recording& a_r)
-		{
-			std::string out =
-				"render_frame,cache_frame,inputs_snapshot,light,type,outcome,claims,target,engine_slice,cache_slice,map_radius,lookup_radius,"
-				"tracked_radius,depth_bias,lookup_error,tracked_error,flags\n";
-			auto it = std::back_inserter(out);
-			// The depth error at the light's radius when a lookup divides by a_radius instead of the map's, in bias units. Past 1 a smaller
-			// radius shadows the surface itself and a larger one loses the shadow.
-			const auto error = [](const LocalShadowRow& a_row, float a_radius) {
-				if (a_row.mapRadius <= 0.0f || a_radius <= 0.0f || a_row.depthBias <= 0.0f)
-					return 0.0f;
-				return std::abs(a_row.mapRadius / a_radius - 1.0f) / a_row.depthBias;
-			};
-			for (const auto& frame : a_r.localShadows)
-				for (const auto& row : frame.rows) {
-					const float lookup = error(row, row.lookupRadius);
-					const float tracked = error(row, row.trackedRadius);
-					std::string flags;
-					if (lookup > 1.0f)
-						flags += "LOOKUP-DIFFERS ";
-					if (row.claims > 1)
-						flags += "SLICE-SHARED ";
-					if (!flags.empty())
-						flags.pop_back();
-					fmt::format_to(it, "{},{},{},{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.6f},{:.2f},{:.2f},{}\n", frame.renderFrame, frame.cacheFrame, frame.inputs,
-						row.light, row.type, Util::CsvField(row.outcome), row.claims, row.target, row.engineSlice == ~0u ? std::string() : std::to_string(row.engineSlice),
-						row.cacheSlice, row.mapRadius, row.lookupRadius, row.trackedRadius, row.depthBias, lookup, tracked, flags);
-				}
-			return out;
-		}
-
 		std::string GraphText(const Recording& a_r)
 		{
 			std::string out = fmt::format("DCLF capture {}: the portal graph at the window's first walk and at each change in it, read by the walk's thread.\n", a_r.capture);
@@ -494,18 +396,6 @@ namespace DCLF::Features::Portals::History
 			return out;
 		}
 
-		std::string StrictText(const Recording& a_r)
-		{
-			std::string out = fmt::format(
-				"DCLF capture {}: the portal-strict lights (BSLight +0x47) of the scene node's active lights, at the window's first selection and at each change\n"
-				"of their engine rooms (+0xD8). Light Limit Fix lights a strict light only in its engine rooms and its portals' shared nodes, so a light whose\n"
-				"engine rooms do not hold it (NOT-HOLDING) lights nothing it should. holding: the graph's rooms whose multibound holds its position.\n",
-				a_r.capture);
-			for (const auto& line : a_r.strict)
-				out += line + '\n';
-			return out;
-		}
-
 		constexpr std::string_view kReadme =
 			"The DCLF capture's portal history (Features/Portals/Diagnostics/PortalHistory.h). Every file covers the capture's window, a row per\n"
 			"frame, so a problem that depends on the view angle reads from the frames it happened in. portals.txt, beside this folder, has one\n"
@@ -523,22 +413,7 @@ namespace DCLF::Features::Portals::History
 			"                  reason, and the totals per room.\n"
 			"graph.txt         the graph's rooms (bound, multibound, cull mode, portals, occluders, lights, children outside the bound),\n"
 			"                  portals with their rooms and shared nodes, DCLF's indexes against the graph's lists, bound changes in the\n"
-			"                  window, and the session's timeline (when the graph, its rooms and portals came).\n"
-			"lights.csv        every shadow light candidate of every selection (game half): verdict and why, DCLF's walk, the\n"
-			"                  engine's rooms before CS places a kept light again, the rooms holding it, slot and mask index. A strict\n"
-			"                  light's walk uses the largest radius it has had, the engine the radius of the moment, so a flickering light's\n"
-			"                  rooms can differ with nothing wrong. The sun is in no room.\n"
-			"strict-lights.txt every portal-strict light (Light Limit Fix's strict flag) when its engine rooms change, with the holding rooms.\n"
-			"shadow-picks.csv  the render side's shadow lights per render frame: candidates, which were picked and why, mask and slices, and\n"
-			"                  whether DCLF drew their maps.\n"
-			"local-shadows.csv Light Limit Fix's local shadow cache per frame: every light it looked at, whether it copied the light's map and\n"
-			"                  why not, the engine and cache slices, and the radii a lookup depends on. A paraboloid map stores distance /\n"
-			"                  radius, so a lookup must divide by the radius the map was drawn with (map_radius); lookup_radius is what\n"
-			"                  the cache's data holds, tracked_radius the caster tracking's. The errors are the depth error at the light's\n"
-			"                  radius, in units of the lookup's bias. flags: LOOKUP-DIFFERS the lookup's radius is not the map's by more\n"
-			"                  than the bias (shadows that flicker with the light's radius: whole surfaces dark past a sphere, or shadows\n"
-			"                  gone); SLICE-SHARED more than one caster named the engine slice, and none was copied. The tracked radius\n"
-			"                  of a flickering light differs from the map's with nothing wrong.\n";
+			"                  window, and the session's timeline (when the graph, its rooms and portals came).\n";
 	}
 
 	void Begin(std::uint32_t a_capture)
@@ -599,10 +474,6 @@ namespace DCLF::Features::Portals::History
 		files.emplace_back("views.csv", ViewsCsv(a_r, counts));
 		files.emplace_back("roots.txt", RootsText(a_r, counts, tracks));
 		files.emplace_back("graph.txt", GraphText(a_r));
-		files.emplace_back("lights.csv", LightsCsv(a_r));
-		files.emplace_back("strict-lights.txt", StrictText(a_r));
-		files.emplace_back("shadow-picks.csv", PicksCsv(a_r));
-		files.emplace_back("local-shadows.csv", LocalShadowsCsv(a_r));
 		a_r.contexts.clear();
 		return files;
 	}
@@ -679,49 +550,6 @@ namespace DCLF::Features::Portals::History
 			const auto& drawn = *view.drawn;
 			view.drawn = std::make_shared<::DCLF::Portals::DrawnWalk>(
 				::DCLF::Portals::DrawnWalk{ .generation = drawn.generation, .reached = drawn.reached, .unbound = drawn.unbound });
-		});
-	}
-
-	void NoteShadowPicks(std::uint64_t a_renderFrame, std::uint32_t a_sceneFrame, std::string_view a_source, std::span<const ShadowPick> a_picks)
-	{
-		WithRecording([&](Recording& a_r) {
-			AddCapped(a_r.picks, kMaxFrames, a_r.dropped, { a_renderFrame, a_sceneFrame, std::string(a_source), { a_picks.begin(), a_picks.end() } });
-		});
-	}
-
-	void NoteLocalShadows(std::uint64_t a_renderFrame, std::uint32_t a_cacheFrame, std::uint64_t a_inputs, std::span<const LocalShadowRow> a_rows)
-	{
-		WithRecording([&](Recording& a_r) {
-			AddCapped(a_r.localShadows, kMaxFrames, a_r.dropped, { a_renderFrame, a_cacheFrame, a_inputs, { a_rows.begin(), a_rows.end() } });
-		});
-	}
-
-	void NoteSelection(std::vector<LightRow> a_rows)
-	{
-		WithRecording([&](Recording& a_r) {
-			for (auto& row : a_rows)
-				AddCapped(a_r.lights, kMaxLightRows, a_r.lightsDropped, std::move(row));
-		});
-	}
-
-	bool StrictLightChanged(const void* a_light, const std::vector<std::int32_t>& a_engine)
-	{
-		std::lock_guard lock(mutex);
-		if (!current)
-			return false;
-		const auto it = current->strictLast.find(a_light);
-		return it == current->strictLast.end() || it->second != a_engine;
-	}
-
-	void NoteStrictLight(const void* a_light, std::uint32_t a_sceneFrame, std::vector<std::int32_t> a_engine, std::string a_line)
-	{
-		WithRecording([&](Recording& a_r) {
-			auto [it, added] = a_r.strictLast.try_emplace(a_light);
-			if (!added && it->second == a_engine)
-				return;
-			it->second = std::move(a_engine);
-			if (a_r.strict.size() < kMaxLines)
-				a_r.strict.push_back(fmt::format("scene frame {}{}: {}", a_sceneFrame, added ? "" : " (changed)", a_line));
 		});
 	}
 }

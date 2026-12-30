@@ -42,15 +42,6 @@ namespace DCLF
 			return { b.center.x, b.center.y, b.center.z, b.radius };
 		}
 
-		const void* SceneGraph()
-		{
-			const auto* sceneNode = Engine::Global<const std::byte*>(Engine::Address::kShadowSceneNode);
-			return sceneNode ? At<const void*>(sceneNode, kSceneNodeGraph) : nullptr;
-		}
-
-		// BSMultiBoundRoom's vfunc 0x3F.
-		using QPointWithinFn = bool (*)(const void*, const RE::NiPoint3*);
-
 		std::span<const void* const> GraphRoomsOf(const void* a_graph)
 		{
 			const auto* rooms = a_graph ? At<const void* const*>(a_graph, kGraphRooms) : nullptr;
@@ -62,28 +53,6 @@ namespace DCLF
 			const auto rooms = GraphRoomsOf(a_graph);
 			const auto it = std::ranges::find(rooms, a_room);
 			return it != rooms.end() ? static_cast<std::int32_t>(it - rooms.begin()) : -1;
-		}
-	}
-
-	namespace Features::Portals::History
-	{
-		std::vector<std::int32_t> EngineRooms(const void* a_light)
-		{
-			const void* graph = SceneGraph();
-			std::vector<std::int32_t> out;
-			for (const auto* room : static_cast<const RE::BSLight*>(a_light)->rooms)  // lifetime-ok: the caller's light, in the selection
-				out.push_back(IndexIn(graph, room));
-			return out;
-		}
-
-		std::vector<std::int32_t> HoldingRooms(const RE::NiPoint3& a_point)
-		{
-			const auto rooms = GraphRoomsOf(SceneGraph());
-			std::vector<std::int32_t> out;
-			for (std::size_t i = 0; i < rooms.size(); ++i)
-				if (rooms[i] && (*reinterpret_cast<QPointWithinFn const* const*>(rooms[i]))[0x3F](rooms[i], &a_point))
-					out.push_back(static_cast<std::int32_t>(i));
-			return out;
 		}
 	}
 

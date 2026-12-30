@@ -1,9 +1,9 @@
 // The capture itself is in NativeCasters.cpp, next to the selection.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
+#include "Diagnostics/Capture/Rows.h"
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
-#include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
@@ -202,29 +202,31 @@ namespace DCLF::Features::Shadows::Native
 
 	namespace
 	{
-		namespace History = DCLF::Features::Portals::History;
-
 		/** @brief The shadow mask channel each local light took at the last render's pick. Render thread. */
 		std::vector<std::pair<const RE::BSShadowLight*, std::uint32_t>> channels;
 
-		/** @brief This render's pick for NotePicks, while a capture records. Render thread. */
-		std::vector<History::ShadowPick> pickNotes;
+		::Diagnostics::Capture::Rows pickRows{ "lights/shadow-picks.csv", "render_frame,scene_frame,drawn,picked,light,kind,mask,x,y,z,radius,fade,slices,reason",
+			"  The render side's shadow lights per render frame: candidates, which were picked and why, mask and slices (target:slice), and whether\n"
+			"  DCLF drew their maps." };
 
-		History::ShadowPick PickNote(const ShadowLight& a_light, bool a_picked, std::string a_reason)
+		struct PickNote
 		{
-			History::ShadowPick pick;
-			pick.light = a_light.light;
-			pick.kind = a_light.kind == LightKind::Directional ? "directional" : a_light.kind == LightKind::Parabolic ? "point" :
-			                                                                                                            "spot";
-			pick.picked = a_picked;
-			pick.maskIndex = a_picked ? a_light.maskIndex : 0xFF;
-			pick.reason = std::move(a_reason);
-			pick.position = a_light.position;
-			pick.radius = a_light.radius;
-			pick.fade = a_light.fade;
+			const RE::BSShadowLight* light;  // a key
+			bool picked;
+			std::string row;  // the columns after drawn
+		};
+		/** @brief This render's pick for NotePicks, while a capture records. Render thread. */
+		std::vector<PickNote> pickNotes;
+
+		void AddPickNote(const ShadowLight& a_light, bool a_picked, std::string_view a_reason)
+		{
+			const char* kind = a_light.kind == LightKind::Directional ? "directional" : a_light.kind == LightKind::Parabolic ? "point" :
+			                                                                                                                   "spot";
+			std::string slices;
 			for (const auto& map : a_light.descriptors)
-				pick.slices += fmt::format("{}{}:{}", pick.slices.empty() ? "" : " ", map.target, map.slice);
-			return pick;
+				slices += fmt::format("{}{}:{}", slices.empty() ? "" : " ", map.target, map.slice);
+			const auto& at = a_light.position;
+			pickNotes.push_back({ a_light.light, a_picked, fmt::format("{},{},{},{},{:.0f},{:.0f},{:.0f},{:.0f},{:.2f},{},{}", a_picked ? 1 : 0, fmt::ptr(a_light.light), kind, a_picked && a_light.maskIndex != 0xFF ? std::to_string(a_light.maskIndex) : std::string(), at[0], at[1], at[2], a_light.radius, a_light.fade, slices, a_reason) });
 		}
 
 		/** @brief Whether the drawn view meets a_light: a spot light's frustum, a point light's sphere. */
@@ -339,14 +341,14 @@ namespace DCLF::Features::Shadows::Native
 			};
 			auto views = std::make_shared<ShadowViews>(*a_set.boards.views);
 			auto frame = std::make_shared<LightSelection::Frame>(*selection);
-			const bool notes = History::Active();
+			const bool notes = pickRows.Active();
 			pickNotes.clear();
 			const char* tested = !a_drawn.valid ? "picked (no drawn camera to test)" : a_drawn.frustum.bOrtho ? "picked (orthographic drawn view)" :
 			                                                                                                    "picked (in the drawn frustum)";
 			for (auto it = a_set.lights.begin(); it != a_set.lights.end();) {
 				if (&*it == sun) {
 					if (notes)
-						pickNotes.push_back(PickNote(*it, true, "the sun"));
+						AddPickNote(*it, true, "the sun");
 					++it;
 					continue;
 				}
@@ -356,8 +358,8 @@ namespace DCLF::Features::Shadows::Native
 						const bool met = std::ranges::find(inView, it->light) != inView.end();
 						const bool past = std::ranges::find(pastLimit, it->light) != pastLimit.end();
 						const char* pastReason = rotation ? "left out by the rotation" : "past the limit";
-						pickNotes.push_back(PickNote(*it, false, !met && !past ? "outside the drawn frustum" : past ? pastReason :
-																													  "no mask channel or shadow map slice left"));
+						AddPickNote(*it, false, !met && !past ? "outside the drawn frustum" : past ? pastReason :
+																									 "no mask channel or shadow map slice left");
 					}
 					views->DropLight(it->light);
 					it = a_set.lights.erase(it);
@@ -377,7 +379,7 @@ namespace DCLF::Features::Shadows::Native
 					views->MoveSlice(it->light, from, slice->second);
 				}
 				if (notes)
-					pickNotes.push_back(PickNote(*it, true, tested));
+					AddPickNote(*it, true, tested);
 				++it;
 			}
 			std::erase_if(frame->locals, [&](const LightSelection::Selected& a_selected) { return a_selected.light != frame->sun && pickOf(a_selected.light) == picked.end(); });
@@ -488,13 +490,12 @@ namespace DCLF::Features::Shadows::Native
 
 	void NotePicks()
 	{
-		if (pickNotes.empty() || !History::Active())
+		if (pickNotes.empty())
 			return;
-		auto notes = std::exchange(pickNotes, {});
-		for (auto& note : notes)
-			note.drawn = note.picked && DrewMaps(static_cast<const RE::BSShadowLight*>(note.light));  // lifetime-ok: a key, which DrewMaps only compares
 		const std::uint64_t renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
-		History::NoteShadowPicks(renderFrame, Scene::FrameView::Get().SceneStep(), "render pick", notes);
+		const std::uint32_t step = Scene::FrameView::Get().SceneStep();
+		for (const auto& note : std::exchange(pickNotes, {}))
+			pickRows.Add(fmt::format("{},{},{},{}", renderFrame, step, note.picked && DrewMaps(note.light) ? 1 : 0, note.row));
 	}
 
 	const LightSet* RenderSet()

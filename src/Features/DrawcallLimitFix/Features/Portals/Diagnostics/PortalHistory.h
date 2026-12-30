@@ -1,7 +1,7 @@
 #pragma once
 
-// The diagnostic capture's portals/ folder: while a capture's window records, the portal walk, the shadow light selection, the shadow
-// maps and the frame's programs upload each add a row per frame, for problems that depend on the view angle. kReadme in
+// The diagnostic capture's portals/ folder: while a capture's window records, the portal walk and the frame's
+// programs upload each add a row per frame, for problems that depend on the view angle. kReadme in
 // PortalHistory.cpp describes the files.
 // Without a recording, a call site costs one relaxed load. Producers copy values on their own thread, and no engine pointer is
 // dereferenced after the call. The packaging worker evaluates the roots against held contexts.
@@ -98,7 +98,7 @@ namespace DCLF::Features::Portals::History
 	/** @brief The dump's roots with the judge's indexes: frames whose context numbers rooms otherwise are not evaluated. The judge's thread. */
 	void NoteRoots(std::vector<RootRecord> a_roots, const void* a_rooms, const void* a_shared);
 
-	/** @brief A frame's drawn camera and the context its programs came from. Render thread, as the picks and the local shadows. */
+	/** @brief A frame's drawn camera and the context its programs came from. Render thread. */
 	struct ViewRow
 	{
 		std::uint64_t renderFrame = 0;
@@ -111,68 +111,4 @@ namespace DCLF::Features::Portals::History
 		std::shared_ptr<const ::DCLF::Portals::DrawnWalk> drawn;
 	};
 	void NoteView(const ViewRow& a_row);
-
-	/** @brief One render-side shadow light. The render side reports every candidate and why it was picked or not, a set the game half picked only its lights. */
-	struct ShadowPick
-	{
-		const void* light = nullptr;  // a key
-		const char* kind = "";        // "spot", "point", "directional"
-		bool picked = false;
-		bool drawn = false;
-		std::uint32_t maskIndex = 0xFF;
-		std::string reason;  // why picked or not
-		std::array<float, 3> position{};
-		float radius = 0.0f, fade = 0.0f;
-		std::string slices;  // the maps' "target:slice" list
-	};
-	/** @brief a_source says who picked: "game half" or "render pick". */
-	void NoteShadowPicks(std::uint64_t a_renderFrame, std::uint32_t a_sceneFrame, std::string_view a_source, std::span<const ShadowPick> a_picks);
-
-	/** @brief One light Light Limit Fix's local shadow cache looked at in a frame. */
-	struct LocalShadowRow
-	{
-		const void* light = nullptr;  // a key
-		const char* type = "";        // "spot", "hemisphere", "omni", empty when not read
-		const char* outcome = "";     // "copied", or why not
-		std::uint32_t claims = 0;     // casters claiming its engine slice this frame
-		std::int32_t target = -1;
-		std::uint32_t engineSlice = ~0u;
-		std::int32_t cacheSlice = -1;
-		float mapRadius = 0.0f;      // the draw's, by which a paraboloid map's distances are divided
-		float lookupRadius = 0.0f;   // what the cache's data holds for the lookup (Params.y), 0 when it holds none
-		float trackedRadius = 0.0f;  // what the caster tracking read with its other inputs
-		float depthBias = 0.0f;      // the lookup's bias (Params.z), in the map's depth units
-	};
-	/** @brief a_inputs is the snapshot id of the caster tracking's inputs, 0 when read live. */
-	void NoteLocalShadows(std::uint64_t a_renderFrame, std::uint32_t a_cacheFrame, std::uint64_t a_inputs, std::span<const LocalShadowRow> a_rows);
-
-	/** @brief One candidate of one selection. Room lists are graph room indices; -1 a room not in the graph's list. */
-	struct LightRow
-	{
-		std::uint32_t sceneFrame = 0;
-		const void* light = nullptr;  // a key
-		std::string name;
-		const char* kind = "";
-		bool strict = false, thisGraph = false;
-		std::array<float, 3> position{};
-		float radius = 0.0f, fade = 0.0f;
-		const char* verdict = "";  // "kept", "not visible", "no room shared", "past the limit", "kept as a candidate (seen)" and the like
-		std::uint32_t walk = 0;    // PortalViews::LightWalk
-		bool walkUnbound = false;
-		std::vector<std::int32_t> walked, engine, holding;
-		std::uint32_t portals = 0;  // the engine's portal list (+0xF0)
-		std::uint32_t slot = 0, maskIndex = 0xFF;
-	};
-	/** @brief The candidates of one selection. Game half, as the functions below. */
-	void NoteSelection(std::vector<LightRow> a_rows);
-
-	/** @brief Whether a_engine differs from the light's last noted rooms, or the light is new to the window. */
-	bool StrictLightChanged(const void* a_light, const std::vector<std::int32_t>& a_engine);
-	/** @brief Adds a_line when the light's engine rooms changed or it is new to the window. */
-	void NoteStrictLight(const void* a_light, std::uint32_t a_sceneFrame, std::vector<std::int32_t> a_engine, std::string a_line);
-
-	/** @brief The engine rooms of a_light, a BSLight, as indexes in the scene node's graph's room list. Reads the engine. */
-	std::vector<std::int32_t> EngineRooms(const void* a_light);
-	/** @brief The scene node's graph's rooms that hold a_point (BSMultiBoundRoom::QPointWithin). Reads the engine. */
-	std::vector<std::int32_t> HoldingRooms(const RE::NiPoint3& a_point);
 }
