@@ -38,7 +38,6 @@
 #include <format>
 #include <map>
 #include <mutex>
-#include <set>
 #include <span>
 #include <stdexcept>
 #include <unordered_map>
@@ -55,6 +54,12 @@ namespace PostChain
 		constexpr DXGI_FORMAT kInputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 	}
 
+	struct PlannedProgram
+	{
+		std::string key;
+		std::variant<RasterProgram::Desc, ComputeProgram::Desc> desc;
+	};
+
 	/** @brief The programs one chain plan lists, by key. Built on the programs lane, read by the build. */
 	struct ChainPrograms
 	{
@@ -65,6 +70,8 @@ namespace PostChain
 	/** @brief Immutable once registered. */
 	struct BuildState
 	{
+		const ChainPrograms* programs = nullptr;  // null in a listing, which has no latch, gate or passes either
+		std::vector<PlannedProgram> listed;       // in a listing: each program once
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
 		std::unique_ptr<RenderGraph::AnchorPasses::Builder> passes;  // until Take
@@ -91,7 +98,7 @@ namespace PostChain
 		Image current;
 		std::string failure;  // empty while the build is good
 
-		const std::string& Failure() const { return failure.empty() ? passes->Failure() : failure; }
+		const std::string& Failure() const { return failure.empty() && passes ? passes->Failure() : failure; }
 		bool Failed() const { return !Failure().empty(); }
 	};
 
@@ -99,18 +106,31 @@ namespace PostChain
 	{
 		std::vector<RenderGraph::AnchorPasses::Bind> Bases(const std::vector<Bind>& a_bindings) { return { a_bindings.begin(), a_bindings.end() }; }
 
-		std::string ProgramKey(std::string_view a_source, const std::wstring& a_entry, std::uint32_t a_words,
-			const std::vector<std::pair<std::string, std::string>>& a_defines)
+		std::string KeyOf(std::string_view a_source, const std::wstring& a_entry, std::uint32_t a_words, const std::vector<std::pair<std::wstring, std::wstring>>& a_defines)
 		{
 			std::string key = std::format("{}|{}|{}", a_source, Util::WStringToString(a_entry), a_words);
 			for (const auto& [name, value] : a_defines)
-				key += std::format("|{}={}", name, value);
+				key += std::format("|{}={}", Util::WStringToString(name), Util::WStringToString(value));
 			return key;
+		}
+
+		/** @brief a_key names the program by its desc, so equal keys are one program. */
+		template <class Desc, class Map>
+		typename Map::mapped_type TakeProgram(BuildState& a_state, Map ChainPrograms::* a_programs, std::string a_key, Desc a_desc)
+		{
+			if (!a_state.programs) {
+				if (std::ranges::find(a_state.listed, a_key, &PlannedProgram::key) == a_state.listed.end())
+					a_state.listed.push_back({ std::move(a_key), std::move(a_desc) });
+				return nullptr;
+			}
+			const auto& built = a_state.programs->*a_programs;
+			const auto found = built.find(a_key);
+			return found != built.end() ? found->second : nullptr;  // null fails the pass
 		}
 	}
 
-	Builder::Builder(BuildState& a_state, const ChainPrograms& a_programs, const Shape& a_shape, bool a_linear, Fusion a_fusion, std::string_view a_effect) :
-		ProgramSource(a_shape, a_linear, a_fusion), state(a_state), programs(a_programs), effect(a_effect) {}
+	Builder::Builder(BuildState& a_state, const Shape& a_shape, bool a_linear, Fusion a_fusion, std::string_view a_effect) :
+		state(a_state), shape(a_shape), linear(a_linear), fusion(a_fusion), effect(a_effect) {}
 
 	const Image& Builder::Current() const { return state.current; }
 
@@ -223,72 +243,36 @@ namespace PostChain
 		return { state.gate, EntryFor(a_when, std::array{ 1u, 1u, 1u }) };
 	}
 
-	std::shared_ptr<const RasterProgram> ProgramSource::Raster(std::string_view a_source, std::uint32_t a_words, std::vector<DXGI_FORMAT> a_targets,
-		std::vector<std::pair<std::string, std::string>> a_defines, std::wstring a_entry)
+	std::shared_ptr<const ComputeProgram> Builder::Program(ComputeProgram::Desc a_desc)
 	{
-		std::vector<RasterProgram::Target> targets;
-		for (const auto format : a_targets)
-			targets.push_back({ .format = rhi::helpers::ToRHI(format) });
-		return RasterTargets(a_source, a_words, std::move(targets), std::move(a_defines), std::move(a_entry));
-	}
-
-	std::shared_ptr<const RasterProgram> ProgramSource::RasterTargets(std::string_view a_source, std::uint32_t a_words, std::vector<RasterProgram::Target> a_targets,
-		std::vector<std::pair<std::string, std::string>> a_defines, std::wstring a_entry, std::string_view a_vertexSource, std::wstring a_vertexEntry)
-	{
-		auto key = ProgramKey(a_source, a_entry, a_words, a_defines);
-		if (!a_vertexSource.empty())
-			key += std::format("|vs:{}:{}", a_vertexSource, Util::WStringToString(a_vertexEntry));
-		for (const auto& target : a_targets) {
-			const auto& blend = target.blend;
-			key += std::format("|f{}", static_cast<int>(target.format));
-			if (blend.enable)
-				key += std::format("b{},{},{},{},{},{},{}", static_cast<int>(blend.srcColor), static_cast<int>(blend.dstColor), static_cast<int>(blend.colorOp),
-					static_cast<int>(blend.srcAlpha), static_cast<int>(blend.dstAlpha), static_cast<int>(blend.alphaOp), static_cast<int>(blend.writeMask));
-			else if (blend.writeMask != rhi::ColorWriteEnable::All)
-				key += std::format("m{}", static_cast<int>(blend.writeMask));
-		}
-		RasterProgram::Desc desc{};
-		desc.pixelSource = std::string(a_source);
-		desc.pixelEntry = std::move(a_entry);
-		if (!a_vertexSource.empty()) {
-			desc.vertexSource = std::string(a_vertexSource);
-			desc.vertexEntry = std::move(a_vertexEntry);
-		}
-		desc.constantWords = a_words;
-		desc.defines = RenderGraph::AnchorPasses::Defines(a_defines);
-		desc.targets = std::move(a_targets);
-		return TakeRaster(std::move(key), std::move(desc));
-	}
-
-	std::shared_ptr<const ComputeProgram> ProgramSource::Compute(std::string_view a_source, std::uint32_t a_words,
-		std::vector<std::pair<std::string, std::string>> a_defines, std::wstring a_entry)
-	{
-		auto key = ProgramKey(a_source, a_entry, a_words, a_defines);
-		ComputeProgram::Desc desc{ .source = std::string(a_source), .entry = std::move(a_entry), .constantWords = a_words, .defines = RenderGraph::AnchorPasses::Defines(a_defines) };
-		return TakeCompute(std::move(key), std::move(desc));
-	}
-
-	std::shared_ptr<const RasterProgram> Builder::TakeRaster(std::string a_key, RasterProgram::Desc a_desc)
-	{
-		if (const auto found = programs.raster.find(a_key); found != programs.raster.end() && found->second)
-			return found->second;
-		Fail(std::format("{} ({}) is not among the programs its Programs lists", a_desc.pixelSource, a_key));
-		return nullptr;
-	}
-
-	std::shared_ptr<const ComputeProgram> Builder::TakeCompute(std::string a_key, ComputeProgram::Desc a_desc)
-	{
-		if (const auto found = programs.compute.find(a_key); found != programs.compute.end() && found->second)
-			return found->second;
-		Fail(std::format("{} ({}) is not among the programs its Programs lists", a_desc.source, a_key));
-		return nullptr;
+		auto key = KeyOf(a_desc.source, a_desc.entry, a_desc.constantWords, a_desc.defines);
+		return TakeProgram(state, &ChainPrograms::compute, std::move(key), std::move(a_desc));
 	}
 
 	void Builder::Draw(FullscreenDraw a_draw)
 	{
+		auto bindings = Bases(a_draw.bindings);
+		const auto& blend = a_draw.blend;
+		RasterProgram::Desc desc{};
+		desc.pixelSource = a_draw.shader.source;
+		desc.pixelEntry = a_draw.shader.entry;
+		if (!a_draw.vertexEntry.empty()) {
+			desc.vertexSource = a_draw.shader.source;
+			desc.vertexEntry = a_draw.vertexEntry;
+		}
+		desc.constantWords = RenderGraph::AnchorPasses::WordCount(bindings);
+		desc.defines = RenderGraph::AnchorPasses::Defines(a_draw.shader.defines);
+		desc.targets.push_back({ .format = rhi::helpers::ToRHI(a_draw.target.format), .blend = blend });
+		auto key = std::format("{}|vs:{}|f{}|b{},{},{},{},{},{},{},{}", KeyOf(desc.pixelSource, desc.pixelEntry, desc.constantWords, desc.defines),
+			Util::WStringToString(a_draw.vertexEntry), static_cast<int>(a_draw.target.format), blend.enable, static_cast<int>(blend.srcColor),
+			static_cast<int>(blend.dstColor), static_cast<int>(blend.colorOp), static_cast<int>(blend.srcAlpha), static_cast<int>(blend.dstAlpha),
+			static_cast<int>(blend.alphaOp), static_cast<int>(blend.writeMask));
+		auto program = TakeProgram(state, &ChainPrograms::raster, std::move(key), std::move(desc));
+		if (!state.passes)
+			return;
 		state.passes->Add(RenderGraph::AnchorPasses::Draw{ .name = Step(a_draw.name),
-			.program = std::move(a_draw.program),
-			.bindings = Bases(a_draw.bindings),
+			.program = std::move(program),
+			.bindings = std::move(bindings),
 			.target = a_draw.target.graph,
 			.mip = a_draw.target.mip,
 			.slice = a_draw.slice,
@@ -300,9 +284,16 @@ namespace PostChain
 
 	void Builder::Dispatch(ComputeDispatch a_dispatch)
 	{
+		auto bindings = Bases(a_dispatch.bindings);
+		auto program = Program({ .source = a_dispatch.shader.source,
+			.entry = a_dispatch.shader.entry,
+			.constantWords = RenderGraph::AnchorPasses::WordCount(bindings),
+			.defines = RenderGraph::AnchorPasses::Defines(a_dispatch.shader.defines) });
+		if (!state.passes)
+			return;
 		state.passes->Add(RenderGraph::AnchorPasses::Dispatch{ .name = Step(a_dispatch.name),
-			.program = std::move(a_dispatch.program),
-			.bindings = Bases(a_dispatch.bindings),
+			.program = std::move(program),
+			.bindings = std::move(bindings),
 			.groups = a_dispatch.groups,
 			.gate = a_dispatch.gate ? a_dispatch.gate->index : EntryFor(a_dispatch.when, a_dispatch.groups),
 			.arguments = std::move(a_dispatch.arguments),
@@ -311,7 +302,8 @@ namespace PostChain
 
 	void Builder::Add(std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make)
 	{
-		state.passes->Add(Step(a_name), a_kind, std::move(a_make));
+		if (state.passes)
+			state.passes->Add(Step(a_name), a_kind, std::move(a_make));
 	}
 
 	void Builder::Fail(std::string_view a_reason)
@@ -353,7 +345,8 @@ namespace PostChain
 	LatchRegion<org::RunReadback::Stamp> RunReadback::BuildStamp(Builder& a_builder)
 	{
 		const auto region = a_builder.Latch<org::RunReadback::Stamp>();
-		readback->Bind(a_builder.LatchBlock(), region.offset);
+		if (auto latch = a_builder.LatchBlock())
+			readback->Bind(std::move(latch), region.offset);
 		return region;
 	}
 
@@ -433,13 +426,6 @@ namespace
 	static_assert(std::size(kChainSlots) == kSlots);
 
 	const char* StepName(Index a_index) { return kChainSlots[static_cast<std::size_t>(a_index)].step; }
-
-	// COPY_RESOURCES order.
-	struct CopyBlock
-	{
-		ShaderBindings::Handle texSrc;
-		ShaderBindings::Latch copy;
-	};
 }
 
 namespace
@@ -491,20 +477,12 @@ namespace
 		}
 	};
 
-	using ProgramDesc = std::variant<RasterProgram::Desc, ComputeProgram::Desc>;
-
-	struct PlannedProgram
-	{
-		std::string key;
-		ProgramDesc desc;
-	};
-
 	/** @brief The chain's declared program: every program one chain key's build asks for. Equal keys are one plan. */
 	struct ProgramPlanKey
 	{
 		std::uint64_t generation = 0;
 		std::vector<std::string> keys;  // sorted
-		std::shared_ptr<const std::vector<PlannedProgram>> programs;
+		std::shared_ptr<const std::vector<PostChain::PlannedProgram>> programs;
 
 		friend bool operator==(const ProgramPlanKey& a_left, const ProgramPlanKey& a_right)
 		{
@@ -519,51 +497,7 @@ namespace
 	};
 
 	/** @brief Render thread. Resolved descs by key: the common defines read State, so they are resolved here, never on the lane. */
-	using ResolvedPrograms = std::unordered_map<std::string, ProgramDesc>;
-
-	/** @brief Effect::Programs' source: it lists each program once and records what effects publish. Render thread. */
-	class ProgramPlan final : public PostChain::ProgramSource
-	{
-	public:
-		ProgramPlan(const PostChain::Shape& a_shape, bool a_linear, PostChain::Fusion a_fusion, ResolvedPrograms& a_resolved) :
-			ProgramSource(a_shape, a_linear, a_fusion), resolved(a_resolved) {}
-
-		bool Published(std::string_view a_name) const override { return published.find(a_name) != published.end(); }
-		void Publishes(std::string_view a_name) override { published.emplace(a_name); }
-
-		std::vector<PlannedProgram> programs;
-
-	protected:
-		std::shared_ptr<const RasterProgram> TakeRaster(std::string a_key, RasterProgram::Desc a_desc) override
-		{
-			Add(std::move(a_key), std::move(a_desc));
-			return nullptr;
-		}
-
-		std::shared_ptr<const ComputeProgram> TakeCompute(std::string a_key, ComputeProgram::Desc a_desc) override
-		{
-			Add(std::move(a_key), std::move(a_desc));
-			return nullptr;
-		}
-
-	private:
-		template <class Desc>
-		void Add(std::string a_key, Desc a_desc)
-		{
-			if (!seen.insert(a_key).second)
-				return;
-			auto found = resolved.find(a_key);
-			if (found == resolved.end()) {
-				RenderGraph::Programs::ResolveDefines(a_desc);
-				found = resolved.emplace(a_key, std::move(a_desc)).first;
-			}
-			programs.push_back({ std::move(a_key), found->second });
-		}
-
-		ResolvedPrograms& resolved;
-		std::set<std::string, std::less<>> seen;
-		std::set<std::string, std::less<>> published;
-	};
+	using ResolvedPrograms = std::unordered_map<std::string, decltype(PostChain::PlannedProgram::desc)>;
 
 	/** @brief One build of the chain. Its registration holds it, so a frame whose schedule holds it commits it. */
 	struct ChainBuild
@@ -695,22 +629,18 @@ struct PostProcessingPasses::Impl
 		const auto key = KeyFor(a_values);
 		if (!key)
 			return plan;
-		const auto& shape = key->shape;
-		ProgramPlan source(shape, key->observed.linear, key->observed.fusion, resolved);
-		// As Rebuild: the input copy, the effects in order, then the output copy.
-		source.Raster(PostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { PostChain::kInputFormat });
-		for (std::size_t i = 0; i < key->observed.order.size(); ++i) {
-			const auto slot = static_cast<std::size_t>(key->observed.order[i]);
-			effects[slot]->Programs(source, { .key = key->effects[i], .observed = key->observed.words[i] });
-		}
-		// Fusion::Converted's Composite writes kMAIN itself, or PostedScene, which a menu's tonemap needs copied. GradedLast's writes kMAIN
-		// only where it does not read it, which the build knows.
-		if (key->observed.fusion != PostChain::Fusion::Converted || PostsSceneOf(key->observed))
-			source.Raster(PostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { shape.mainFormat });
-		for (const auto& program : source.programs)
+		auto programs = std::move(Assemble(*key, nullptr)->state->listed);
+		for (auto& program : programs) {
+			auto found = resolved.find(program.key);
+			if (found == resolved.end()) {
+				std::visit([](auto& a_desc) { RenderGraph::Programs::ResolveDefines(a_desc); }, program.desc);
+				found = resolved.emplace(program.key, program.desc).first;
+			}
+			program.desc = found->second;
 			plan.keys.push_back(program.key);
+		}
 		std::ranges::sort(plan.keys);
-		plan.programs = std::make_shared<const std::vector<PlannedProgram>>(std::move(source.programs));
+		plan.programs = std::make_shared<const std::vector<PostChain::PlannedProgram>>(std::move(programs));
 		return plan;
 	}
 
@@ -766,31 +696,22 @@ struct PostProcessingPasses::Impl
 		return key;
 	}
 
-	/** @brief The make function: builds the chain for a_key. Null is fatal (Frame/Declare.h), so the reason is logged first. */
-	std::shared_ptr<ChainBuild> Make(const ChainKey& a_key, FrameAnchors::ClientDesc& a_client)
-	{
-		try {
-			return Rebuild(a_key, a_client);
-		} catch (const std::exception& e) {
-			logger::critical("[ORG] Post Processing: the chain could not be built: {}", e.what());
-			return nullptr;
-		}
-	}
-
-	/** @brief The build and its registration in a_client. Throws the reason when it fails. */
-	std::shared_ptr<ChainBuild> Rebuild(const ChainKey& a_key, FrameAnchors::ClientDesc& a_client)
-	{
+	/** @brief The chain of a_key: the input copy, the effects in order, the output copy. Without programs it is a listing (PostChain::Builder). */
+	std::shared_ptr<ChainBuild> Assemble(const ChainKey& a_key, const PostChain::ChainPrograms* a_programs)
+	try {
 		const auto& shape = a_key.shape;
 		const PostChain::Image main{ a_key.main, shape.mainFormat };
 		const auto& order = a_key.observed.order;
 		const bool linearKey = a_key.observed.linear;
 		const auto fusion = a_key.observed.fusion;
-		const auto& programSet = *a_key.programs;
 		auto next = std::make_shared<PostChain::BuildState>();
-		next->latch = RenderGraph::MakeLatch("cs.pp.latch", PostChain::kLatchBytes);
-		next->gate = RenderGraph::RunGate::Create("cs.pp.gate", PostChain::kGateEntries);
-		next->passes = std::make_unique<RenderGraph::AnchorPasses::Builder>(FrameAnchors::Anchor::Tonemap, PostChain::kClientId, PostChain::kOrderBase,
-			next->latch, next->gate);
+		if (a_programs) {
+			next->programs = a_programs;
+			next->latch = RenderGraph::MakeLatch("cs.pp.latch", PostChain::kLatchBytes);
+			next->gate = RenderGraph::RunGate::Create("cs.pp.gate", PostChain::kGateEntries);
+			next->passes = std::make_unique<RenderGraph::AnchorPasses::Builder>(FrameAnchors::Anchor::Tonemap, PostChain::kClientId, PostChain::kOrderBase,
+				next->latch, next->gate);
+		}
 		next->main = main;
 		if (PostsSceneOf(a_key.observed)) {
 			const auto* scene = RenderGraph::Engine::ImageSpace::PostedScene();
@@ -802,13 +723,13 @@ struct PostProcessingPasses::Impl
 		build->order = order;
 		build->single = a_key.observed.single;
 
-		const auto builderFor = [&](std::string_view a_step) { return PostChain::Builder(*next, programSet, shape, linearKey, fusion, a_step); };
+		const auto builderFor = [&](std::string_view a_step) { return PostChain::Builder(*next, shape, linearKey, fusion, a_step); };
 		// A copy.ps draw, and its constants. A real copy has no run gate, so it would run on frames the chain does not.
 		const auto copy = [](PostChain::Builder& a_builder, const char* a_name, const PostChain::Image& a_source, const PostChain::Image& a_target,
 							  PostChain::Condition a_when = {}) {
 			const auto constants = a_builder.Latch<PostProcessing::CopyCB>();
 			a_builder.Draw({ .name = a_name,
-				.program = a_builder.Raster(PostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { a_target.format }),
+				.shader = { PostChain::kCopyShader },
 				.bindings = { Bind::Srv(a_source), Bind::Latch(constants) },
 				.target = a_target,
 				.when = a_when });
@@ -861,7 +782,18 @@ struct PostProcessingPasses::Impl
 
 		if (next->Failed())
 			throw std::runtime_error(next->Failure());
+		return build;
+	} catch (const std::exception& e) {
+		RenderGraph::Fatal(PostProcessingPasses::kName, fmt::format("the chain could not be built: {}", e.what()));
+	}
+
+	/** @brief The make function: the build and its registration in a_client. */
+	std::shared_ptr<ChainBuild> Make(const ChainKey& a_key, FrameAnchors::ClientDesc& a_client)
+	{
+		auto build = Assemble(a_key, a_key.programs.get());
+		const auto& next = build->state;
 		next->descs = next->passes->Take();
+		next->programs = nullptr;  // the passes hold theirs
 
 		a_client.id = PostChain::kClientId;
 		a_client.passes = next->descs;
@@ -886,12 +818,12 @@ struct PostProcessingPasses::Impl
 		};
 		a_client.active = [this] { return readyBuild != nullptr; };
 		std::string steps = "input";
-		for (const auto index : order)
+		for (const auto index : build->order)
 			steps += std::format(", {}", StepName(index));
-		if (fusion != PostChain::Fusion::None)
+		if (const auto fusion = a_key.observed.fusion; fusion != PostChain::Fusion::None)
 			steps += PostChain::Grades(fusion) ? " (composite grades)" : " (composite converts into kMAIN)";
 		logger::info("[ORG] Post Processing: chain {} built for the next revision ({}, output; {} passes, {} programs, {}x{})", ++buildGeneration, steps,
-			next->descs.size(), programSet.raster.size() + programSet.compute.size(), shape.width, shape.height);
+			next->descs.size(), a_key.programs->raster.size() + a_key.programs->compute.size(), a_key.shape.width, a_key.shape.height);
 		return build;
 	}
 

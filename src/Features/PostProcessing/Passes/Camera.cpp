@@ -3,59 +3,33 @@
 
 #include "Features/PostProcessing/Camera.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "RenderGraph/SharedConstants.h"
 
 namespace PostChain
 {
 	namespace
 	{
-		// CAMERA_RESOURCES order, then the CameraFrame latch. Both passes share it.
-		struct CameraBlock
-		{
-			SharedConstants::Handles shared;
-			ShaderBindings::Handle inputTexture, colorSampler;
-			ShaderBindings::Latch camera;
-		};
-
 		class CameraEffect final : public Effect
 		{
 		public:
-			void Programs(ProgramSource& a_programs, const EffectInputs&) override { LoadPrograms(a_programs); }
-
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
 				const auto format = a_builder.GetShape().mainCopyFormat;
-				auto [lensProgram, finishProgram] = LoadPrograms(a_builder);
 				auto lens = a_builder.CreateImage("PostProcessing::Camera::Lens", format, D3D11_BIND_RENDER_TARGET);
 				auto image = a_builder.CreateImage("PostProcessing::Camera::Output", format, D3D11_BIND_RENDER_TARGET);
 				const auto constants = a_builder.Latch<Camera::CameraCB>();
 				const auto colorSampler = Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 				a_builder.Draw({ .name = "lens",
-					.program = std::move(lensProgram),
+					.shader = { "PostProcessing/Camera/camera.ps.hlsl" },
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), colorSampler, Bind::Latch(constants) },
 					.target = lens });
 				a_builder.Draw({ .name = "finish",
-					.program = std::move(finishProgram),
+					.shader = { "PostProcessing/Camera/camera_finish.ps.hlsl" },
 					.bindings = { Bind::Shared(), Bind::Srv(lens), colorSampler, Bind::Latch(constants) },
 					.target = image });
 				a_builder.SetCurrent(image);
 				return MakeRun([constants](const CommitContext& a_commit, PostProcessFeature& a_feature) {
 					a_commit.Write(constants, static_cast<Camera&>(a_feature).Constants(a_commit.DisplaySize()));
 				});
-			}
-
-		private:
-			struct CameraPrograms
-			{
-				std::shared_ptr<const RasterProgram> lens, finish;
-			};
-
-			static CameraPrograms LoadPrograms(ProgramSource& a_programs)
-			{
-				const auto format = a_programs.GetShape().mainCopyFormat;
-				const auto words = ShaderBindings::Words<CameraBlock>();
-				return { a_programs.Raster("PostProcessing/Camera/camera.ps.hlsl", words, { format }),
-					a_programs.Raster("PostProcessing/Camera/camera_finish.ps.hlsl", words, { format }) };
 			}
 		};
 	}

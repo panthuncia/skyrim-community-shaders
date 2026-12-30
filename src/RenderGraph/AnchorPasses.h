@@ -293,6 +293,9 @@ namespace RenderGraph::AnchorPasses
 		bool sharedConstants = false;
 	};
 
+	/** @brief The words a_bindings take, for a program's constantWords. */
+	std::uint32_t WordCount(const std::vector<Bind>& a_bindings);
+
 	/** @brief Defines as programs take them. ASCII only. */
 	std::vector<std::pair<std::wstring, std::wstring>> Defines(const std::vector<std::pair<std::string, std::string>>& a_defines);
 

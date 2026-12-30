@@ -10,7 +10,6 @@
 #include "State.h"
 
 #include <DirectXPackedVector.h>
-#include <rhi_helpers.h>
 
 #include <algorithm>
 #include <array>
@@ -24,14 +23,6 @@ namespace PostChain
 		constexpr DXGI_FORMAT kFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		constexpr std::uint32_t kLutGroups = ColorGrading::LUTDim >> 3;
 		constexpr std::size_t kExternalSlots = ColorGrading::kMaxExternalLuts * 2;
-
-		// COLOR_GRADING_RESOURCES, then ColorGradingFrame.
-		struct ColorBlock
-		{
-			ShaderBindings::Handle texColor, texLUT, rwLUT, linearSampler;
-			std::array<ShaderBindings::Handle, kExternalSlots> externalLuts;  // TexDisplayLut0-3, then TexFinishingLut0-3
-			ShaderBindings::Handle colorGradingFrame;
-		};
 
 		using ExternalTwins = std::array<std::shared_ptr<GraphResources::Texture3D>, kExternalSlots>;
 		using ExternalVersions = std::array<std::uint64_t, kExternalSlots>;
@@ -175,17 +166,8 @@ namespace PostChain
 				std::ranges::copy(boundVersions, std::back_inserter(a_observed));
 				// The curve preview's passes exist only while the menu shows it.
 				a_observed.push_back(grading.curvePreviewFrame >= static_cast<std::int64_t>(globals::state->frameCount) - 1 ? 1u : 0u);
-				// Last, as LoadPrograms reads it.
+				// Last, as BuildRun reads it.
 				a_observed.push_back(grading.TonemapId());
-			}
-
-			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override
-			{
-				LoadPrograms(a_programs, a_inputs);
-				if (Grades(a_programs.GetFusion())) {
-					a_programs.Publishes(Published::kColorGradingLUT);
-					a_programs.Publishes(Published::kColorGradingConstants);
-				}
 			}
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
@@ -197,7 +179,10 @@ namespace PostChain
 					if (twin)
 						a_builder.Register(*twin);
 				}
-				auto [bake, grade] = LoadPrograms(a_builder, a_inputs);
+				const Defines defines{ { "TONEMAP_FUNC", std::string(ColorGrading::TonemapFunctionName(static_cast<std::uint32_t>(a_inputs.observed.back()))) } };
+				const Shader grade{ kShader, L"PSColorGrading", defines };
+				// The grading vertex stage computes the white balance once per draw (colorgrading.hlsl).
+				constexpr auto kVertexEntry = L"VSColorGrading";
 				// Fused, Composite draws the grading after this effect's bake, so this effect draws no image of its own.
 				const bool fused = Grades(a_builder.GetFusion());
 				const auto constants = a_builder.ConstantLatch<ColorGrading::ColorCB>();
@@ -212,7 +197,7 @@ namespace PostChain
 					return list;
 				};
 				a_builder.Dispatch({ .name = "lut",
-					.program = std::move(bake),
+					.shader = { kShader, L"CSLUTGen", defines },
 					.bindings = bindings(Bind::Unused(), Bind::Unused(), Bind::Uav(*lut)),
 					.groups = { kLutGroups, kLutGroups, kLutGroups },
 					.when = bakes });
@@ -222,7 +207,8 @@ namespace PostChain
 				} else {
 					auto image = a_builder.CreateImage("PostProcessing::ColorGrading::Output", kFormat, D3D11_BIND_RENDER_TARGET);
 					a_builder.Draw({ .name = "draw",
-						.program = grade,
+						.shader = grade,
+						.vertexEntry = kVertexEntry,
 						.bindings = bindings(Bind::Srv(a_builder.Current()), Bind::Srv(*lut), Bind::Unused()),
 						.target = image });
 					a_builder.SetCurrent(image);
@@ -243,7 +229,8 @@ namespace PostChain
 				constexpr auto samples = static_cast<UINT>(ColorGrading::CurveSamples);
 				const auto curveImage = a_builder.CreateImage("PostProcessing::ColorGrading::Curve", kFormat, D3D11_BIND_RENDER_TARGET, samples, 1);
 				a_builder.Draw({ .name = "curve",
-					.program = std::move(grade),
+					.shader = grade,
+					.vertexEntry = kVertexEntry,
 					.bindings = bindings(Bind::Srv(*ramp), Bind::Srv(*lut), Bind::Unused()),
 					.target = curveImage });
 				curve->AddTexture(a_builder, "curve-readback", 0, curveImage.graph.Plain(), samples, 1);
@@ -251,22 +238,6 @@ namespace PostChain
 			}
 
 		private:
-			struct GradingPrograms
-			{
-				std::shared_ptr<const ComputeProgram> bake;
-				std::shared_ptr<const RasterProgram> grade;
-			};
-
-			/** @brief The tonemapper is the last word Update observed. */
-			static GradingPrograms LoadPrograms(ProgramSource& a_programs, const EffectInputs& a_inputs)
-			{
-				const std::vector<std::pair<std::string, std::string>> defines{ { "TONEMAP_FUNC", std::string(ColorGrading::TonemapFunctionName(static_cast<std::uint32_t>(a_inputs.observed.back()))) } };
-				return { .bake = a_programs.Compute(kShader, ShaderBindings::Words<ColorBlock>(), defines, L"CSLUTGen"),
-					// The grading vertex stage computes the white balance once per draw (colorgrading.hlsl, VSColorGrading).
-					.grade = a_programs.RasterTargets(kShader, ShaderBindings::Words<ColorBlock>(), { RasterProgram::Target{ .format = rhi::helpers::ToRHI(kFormat) } }, defines,
-						L"PSColorGrading", kShader, L"VSColorGrading") };
-			}
-
 			std::unique_ptr<GraphResources::Texture3D> lut;
 			std::shared_ptr<GraphResources::Texture2D> ramp;  // the curve preview's input: the same data for the session
 			std::shared_ptr<RunReadback> curve;               // kept across builds

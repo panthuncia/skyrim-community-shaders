@@ -7,8 +7,6 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/GraphResources.h"
-#include "RenderGraph/ShaderBindings.h"
-#include "RenderGraph/SharedConstants.h"
 #include "State.h"
 
 #include <algorithm>
@@ -21,14 +19,6 @@ namespace PostChain
 	{
 		constexpr const char* kShader = "PostProcessing/HistogramAutoExposure/histogram.cs.hlsl";
 		constexpr std::uint32_t kBins = 256;
-
-		// HISTOGRAM_RESOURCES order, every entry.
-		struct HistogramBlock
-		{
-			SharedConstants::Handles shared;
-			ShaderBindings::Handle texColor, rwHistogram, rwAdaptation;
-			ShaderBindings::Latch autoExposure;
-		};
 
 		enum Part : std::uint32_t
 		{
@@ -61,13 +51,6 @@ namespace PostChain
 					restart.Request();
 			}
 
-			void Programs(ProgramSource& a_programs, const EffectInputs&) override
-			{
-				LoadPrograms(a_programs);
-				a_programs.Publishes(Published::kAdaptation);
-				a_programs.Publishes(Published::kAutoExposureConstants);
-			}
-
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
 				if (!readback)
@@ -77,7 +60,6 @@ namespace PostChain
 				a_builder.Register(*histogram);
 				a_builder.Register(*adaptation);
 
-				auto programs = LoadPrograms(a_builder);
 				const auto constants = a_builder.ConstantLatch<HistogramAutoExposure::AutoExposureCB>();
 				const auto input = a_builder.Current();
 				const auto shape = a_builder.GetShape();
@@ -86,17 +68,17 @@ namespace PostChain
 				// Open on the buffers' first frame only.
 				const auto resets = a_builder.When();
 				a_builder.Dispatch({ .name = "reset",
-					.program = std::move(programs.reset),
+					.shader = { kShader, L"CS_Reset" },
 					.bindings = { Bind::Shared(), Bind::Unused(), Bind::Uav(histogram->Graph()), Bind::Uav(adaptation->Graph()), Bind::Latch(constants) },
 					.when = resets });
 				a_builder.Dispatch({ .name = "histogram",
-					.program = std::move(programs.histogram),
+					.shader = { kShader, L"CS_Histogram" },
 					.bindings = { Bind::Shared(), Bind::Srv(input), Bind::Uav(histogram->Graph()), Bind::Uav(adaptation->Graph()), Bind::Latch(constants) },
 					.groups = { groups[0], groups[1], 1 } });
 				// Before CS_Average clears the histogram.
 				readback->AddBuffer(a_builder, "histogram-readback", kHistogramPart, histogram->Graph());
 				a_builder.Dispatch({ .name = "average",
-					.program = std::move(programs.average),
+					.shader = { kShader, L"CS_Average" },
 					.bindings = { Bind::Shared(), Bind::Unused(), Bind::Uav(histogram->Graph()), Bind::Uav(adaptation->Graph()), Bind::Latch(constants) } });
 				readback->AddBuffer(a_builder, "adaptation-readback", kAdaptationPart, adaptation->Graph());
 				a_builder.Publish(Published::kAdaptation, Image{ adaptation->Graph(), DXGI_FORMAT_UNKNOWN });
@@ -122,19 +104,6 @@ namespace PostChain
 			}
 
 		private:
-			struct ExposurePrograms
-			{
-				std::shared_ptr<const ComputeProgram> reset, histogram, average;
-			};
-
-			static ExposurePrograms LoadPrograms(ProgramSource& a_programs)
-			{
-				const auto words = ShaderBindings::Words<HistogramBlock>();
-				return { .reset = a_programs.Compute(kShader, words, {}, L"CS_Reset"),
-					.histogram = a_programs.Compute(kShader, words, {}, L"CS_Histogram"),
-					.average = a_programs.Compute(kShader, words, {}, L"CS_Average") };
-			}
-
 			/** @brief The arrived readbacks, for the menu and the pre-exposure (State::UpdateSharedData). */
 			void TakeReadbacks(HistogramAutoExposure& a_exposure)
 			{

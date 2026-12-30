@@ -8,61 +8,11 @@
 #include "Features/PostProcessing/PhysicalLens.h"
 #include "Globals.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "RenderGraph/SharedConstants.h"
 
 namespace PostChain
 {
 	namespace
 	{
-		// COMPOSITE_RESOURCES order.
-		struct CompositeBlock
-		{
-			SharedConstants::Handles shared;
-			ShaderBindings::Handle texColor, texBloom, texFlare, texGlare, texAdaptation, texLocalExposureLog, texLuminanceGrid,
-				texBlurredLuminance, linearSampler, bloomSampler;
-			ShaderBindings::Handle autoExposure, localExposure, composite;
-		};
-
-		// The HAS_PHYSICAL_LENS list: the above, then the lens's entries.
-		struct CompositeLensBlock
-		{
-			CompositeBlock base;
-			ShaderBindings::Handle texPhysicalFlare, texPhysicalLens, texWaveKernel, texWaveRegions, texWaveSources, texWaveTiles, texWaveTail;
-			ShaderBindings::Latch diffraction;
-		};
-
-		// The fused outputs' entries follow either list (composite.ps.hlsl).
-		template <class Block>
-		struct GradedBlock
-		{
-			Block base;
-			ShaderBindings::Handle texLUT;
-			ShaderBindings::Handle colorGradingFrame;
-		};
-
-		template <class Block>
-		struct ConvertedBlock
-		{
-			Block base;
-			ShaderBindings::Handle conversion;
-		};
-
-		template <class Block>
-		std::uint32_t WordsOf(Fusion a_fusion)
-		{
-			switch (a_fusion) {
-			case Fusion::Graded:
-			case Fusion::GradedLast:
-				return ShaderBindings::Words<GradedBlock<Block>>();
-			case Fusion::Converted:
-				return ShaderBindings::Words<ConvertedBlock<Block>>();
-			default:
-				return ShaderBindings::Words<Block>();
-			}
-		}
-
-		constexpr DXGI_FORMAT kGradedFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
-
 		class CompositeRun final : public Run
 		{
 		public:
@@ -99,60 +49,6 @@ namespace PostChain
 			bool drawn = false;
 		};
 
-		/** @brief What this chain's earlier effects publish, and linear lighting. The plan and the build see the same. */
-		struct Contributors
-		{
-			bool bloom = false, flare = false, glare = false, exposure = false, localExposure = false, physical = false, preExposed = false;
-
-			/** @brief Nothing to add or resolve, so nothing is drawn. The chain counts on this draw to resolve exposure. */
-			bool Drawn() const { return bloom || flare || glare || exposure || localExposure || physical || preExposed; }
-
-			static Contributors Of(const ProgramSource& a_chain)
-			{
-				Contributors c;
-				c.bloom = a_chain.Published(Published::kBloomOutput);
-				c.flare = a_chain.Published(Published::kLensFlareOutput);
-				c.glare = a_chain.Published(Published::kGlare);
-				c.exposure = a_chain.Published(Published::kAdaptation) && a_chain.Published(Published::kAutoExposureConstants);
-				c.localExposure = a_chain.Published(Published::kLogLuminance) && a_chain.Published(Published::kLuminanceGrid) &&
-				                  a_chain.Published(Published::kBlurredLuminance) && a_chain.Published(Published::kLocalExposureConstants);
-				c.physical = a_chain.Published(Published::kPhysicalLensMapping) && a_chain.Published(Published::kPhysicalLensDiffraction);
-				c.preExposed = a_chain.Linear();
-				return c;
-			}
-		};
-
-		/** @brief The resolved exposure can exceed FP16 before the tone mapper. */
-		DXGI_FORMAT CompositeFormat(const Contributors& a_contributors)
-		{
-			return a_contributors.preExposed ? DXGI_FORMAT_R32G32B32A32_FLOAT : DXGI_FORMAT_R16G16B16A16_FLOAT;
-		}
-
-		/** @brief a_main: a graded Composite writes kMAIN. Null when nothing is drawn. */
-		std::shared_ptr<const RasterProgram> CompositeProgram(ProgramSource& a_programs, const Contributors& a_contributors, bool a_main)
-		{
-			if (!a_contributors.Drawn())
-				return nullptr;
-			const auto fusion = a_programs.GetFusion();
-			std::vector<std::pair<std::string, std::string>> defines;
-			for (const auto& [on, name] : { std::pair{ a_contributors.bloom, "HAS_BLOOM" }, std::pair{ a_contributors.flare, "HAS_LENS_FLARE" },
-					 std::pair{ a_contributors.glare, "HAS_GLARE" }, std::pair{ a_contributors.exposure, "HAS_EXPOSURE" },
-					 std::pair{ a_contributors.localExposure, "HAS_LOCAL_EXPOSURE" }, std::pair{ a_contributors.physical, "HAS_PHYSICAL_LENS" } }) {
-				if (on)
-					defines.emplace_back(name, "");
-			}
-			auto format = CompositeFormat(a_contributors);
-			if (Grades(fusion)) {
-				defines.emplace_back("COMPOSITE_APPLY_LUT", "");
-				format = a_main ? a_programs.GetShape().mainFormat : kGradedFormat;
-			} else if (fusion == Fusion::Converted) {
-				defines.emplace_back("COMPOSITE_CONVERT_OUTPUT", "");
-				format = a_programs.GetShape().mainFormat;
-			}
-			const auto words = a_contributors.physical ? WordsOf<CompositeLensBlock>(fusion) : WordsOf<CompositeBlock>(fusion);
-			return a_programs.Raster("PostProcessing/Composite/composite.ps.hlsl", words, { format }, std::move(defines), L"PSComposite");
-		}
-
 		/**
 		* @brief Leaves out a contributor whose outputs are not published. With none the image passes through, unless linear lighting stores the
 		* scene pre-exposed: then the draw still divides the pre-exposure out.
@@ -160,15 +56,6 @@ namespace PostChain
 		class CompositeEffect final : public Effect
 		{
 		public:
-			void Programs(ProgramSource& a_programs, const EffectInputs&) override
-			{
-				// Whether an earlier effect made an image of its own is known only in the build, so both forms are listed.
-				const auto contributors = Contributors::Of(a_programs);
-				CompositeProgram(a_programs, contributors, false);
-				if (a_programs.GetFusion() == Fusion::GradedLast)
-					CompositeProgram(a_programs, contributors, true);
-			}
-
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
 				auto run = std::make_shared<CompositeRun>();
@@ -191,37 +78,38 @@ namespace PostChain
 				const auto waveTiles = a_builder.Find(Published::kPhysicalLensWaveTiles);
 				const auto waveTail = a_builder.Find(Published::kPhysicalLensWaveTail);
 
-				if (a_builder.Failed())
-					return nullptr;
-
-				const auto contributors = Contributors::Of(a_builder);
-				const bool hasBloom = run->hasBloom = contributors.bloom;
-				const bool hasFlare = run->hasFlare = contributors.flare;
-				const bool hasGlare = contributors.glare;
-				const bool hasExposure = contributors.exposure;
-				const bool hasLocalExposure = contributors.localExposure;
+				const bool hasBloom = run->hasBloom = static_cast<bool>(bloom);
+				const bool hasFlare = run->hasFlare = static_cast<bool>(flare);
+				const bool hasGlare = static_cast<bool>(glare);
+				const bool hasExposure = adaptation && autoExposure;
+				const bool hasLocalExposure = logLuminance && grid && blurred && localExposure;
 				// Which of the lens's parts draw is decided each frame, from the lens's commit.
-				const bool hasPhysical = run->hasPhysical = contributors.physical;
-				if (!contributors.Drawn())
+				const bool hasPhysical = run->hasPhysical = lensMapping && lensDiffraction;
+				Defines defines;
+				for (const auto& [on, name] : { std::pair{ hasBloom, "HAS_BLOOM" }, std::pair{ hasFlare, "HAS_LENS_FLARE" }, std::pair{ hasGlare, "HAS_GLARE" },
+						 std::pair{ hasExposure, "HAS_EXPOSURE" }, std::pair{ hasLocalExposure, "HAS_LOCAL_EXPOSURE" }, std::pair{ hasPhysical, "HAS_PHYSICAL_LENS" } }) {
+					if (on)
+						defines.emplace_back(name, "");
+				}
+				// Nothing to add, and no pre-exposure to divide out.
+				if (defines.empty() && !a_builder.Linear())
 					return run;
 
 				const auto fusion = a_builder.GetFusion();
 				const bool last = fusion == Fusion::Converted || fusion == Fusion::GradedLast;
-				const bool posted = last && a_builder.Posted();
-				const bool intoMain = last && !posted && !a_builder.ReadsMain();
-				auto program = CompositeProgram(a_builder, contributors, intoMain || posted);
 				Image image;
-				if (posted)
+				if (last && a_builder.Posted())
 					image = a_builder.Posted();
-				else if (intoMain)
+				else if (last && !a_builder.ReadsMain())
 					image = a_builder.Main();
 				else if (Grades(fusion))
-					image = a_builder.CreateImage("PostProcessing::Composite::Graded", kGradedFormat, D3D11_BIND_RENDER_TARGET);
-				else
-					image = a_builder.CreateImage("PostProcessing::Composite::Output", CompositeFormat(contributors), D3D11_BIND_RENDER_TARGET);
+					image = a_builder.CreateImage("PostProcessing::Composite::Graded", DXGI_FORMAT_R16G16B16A16_FLOAT, D3D11_BIND_RENDER_TARGET);
+				else  // the resolved exposure can exceed FP16 before the tone mapper
+					image = a_builder.CreateImage("PostProcessing::Composite::Output", a_builder.Linear() ? DXGI_FORMAT_R32G32B32A32_FLOAT : DXGI_FORMAT_R16G16B16A16_FLOAT,
+						D3D11_BIND_RENDER_TARGET);
 				const auto constants = run->constants = a_builder.ConstantLatch<Composite::CompositeCB>();
 
-				// The shader never reads a left-out contributor's entry.
+				// COMPOSITE_RESOURCES order. The shader never reads a left-out contributor's entry.
 				const auto srvOrUnused = [](bool a_on, const Image& a_image) { return a_on ? Bind::Srv(a_image) : Bind::Unused(); };
 				const auto unusedConstants = Bind::Constants(constants);
 				std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(a_builder.Current()), srvOrUnused(hasBloom, bloom), srvOrUnused(hasFlare, flare),
@@ -243,12 +131,14 @@ namespace PostChain
 						a_builder.Fail("the fused grading has no LUT or constants from Color Grading");
 						return nullptr;
 					}
+					defines.emplace_back("COMPOSITE_APPLY_LUT", "");
 					bindings.insert(bindings.end(), { Bind::Srv(lut), Bind::Constants(*grading) });
 				} else if (fusion == Fusion::Converted) {
+					defines.emplace_back("COMPOSITE_CONVERT_OUTPUT", "");
 					run->conversion = a_builder.ConstantLatch<PostProcessing::CopyCB>();
 					bindings.push_back(Bind::Constants(*run->conversion));
 				}
-				a_builder.Draw({ .name = "draw", .program = std::move(program), .bindings = std::move(bindings), .target = image });
+				a_builder.Draw({ .name = "draw", .shader = { "PostProcessing/Composite/composite.ps.hlsl", L"PSComposite", std::move(defines) }, .bindings = std::move(bindings), .target = image });
 				a_builder.SetCurrent(image);
 				const auto& shape = a_builder.GetShape();
 				run->size = float2(static_cast<float>(shape.width), static_cast<float>(shape.height));

@@ -5,7 +5,6 @@
 #include "Globals.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "RenderGraph/SharedConstants.h"
 
 #include <algorithm>
 #include <format>
@@ -18,16 +17,6 @@ namespace PostChain
 		constexpr const char* kShader = "PostProcessing/LocalExposure/localexposure.cs.hlsl";
 		constexpr DXGI_FORMAT kLuminanceFormat = DXGI_FORMAT_R16_FLOAT;
 		constexpr DXGI_FORMAT kGridFormat = DXGI_FORMAT_R32G32_FLOAT;
-
-		// LOCAL_EXPOSURE_RESOURCES order, every entry.
-		struct LocalExposureBlock
-		{
-			SharedConstants::Handles shared;
-			ShaderBindings::Handle texColor, texLogLuminance, texLuminanceGrid, texBlurredLuminance;
-			ShaderBindings::Handle linearSampler, mirrorSampler;
-			ShaderBindings::Handle rwTexOutput, rwTexLuminanceGrid;
-			ShaderBindings::Latch localExposure;
-		};
 
 		std::uint32_t Groups8(std::uint32_t a_size) { return (a_size + 7) >> 3; }
 
@@ -64,15 +53,6 @@ namespace PostChain
 						return CD3D11_TEXTURE3D_DESC(kGridFormat, sizes.gridWidth, sizes.gridHeight, LocalExposure::s_GridDepth, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, ExistsWhen(a_feature.enabled));
 			}
 
-			void Programs(ProgramSource& a_programs, const EffectInputs&) override
-			{
-				LoadPrograms(a_programs);
-				a_programs.Publishes(Published::kLogLuminance);
-				a_programs.Publishes(Published::kLuminanceGrid);
-				a_programs.Publishes(Published::kBlurredLuminance);
-				a_programs.Publishes(Published::kLocalExposureConstants);
-			}
-
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
 				const auto shape = a_builder.GetShape();
@@ -89,7 +69,6 @@ namespace PostChain
 					sizes.blurWidth, sizes.blurHeight);
 				a_builder.Register(*grid);
 
-				auto programs = LoadPrograms(a_builder);
 				const auto constants = a_builder.ConstantLatch<LocalExposure::LocalExposureCB>();
 				const auto linear = Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 				const auto mirror = Bind::Handle(mirrorSampler.Index());
@@ -100,25 +79,25 @@ namespace PostChain
 				};
 
 				a_builder.Dispatch({ .name = "setup",
-					.program = std::move(programs.setup),
+					.shader = { kShader, L"CSSetupLogLuminance" },
 					.bindings = bindings(Bind::Srv(a_builder.Current()), Bind::Unused(), Bind::Uav(levels[0]), Bind::Unused()),
 					.groups = { Groups8(sizes.width), Groups8(sizes.height), 1 } });
 				for (std::uint32_t mip = 1; mip <= sizes.blurMip; ++mip) {
 					a_builder.Dispatch({ .name = std::format("pyramid{}", mip),
-						.program = programs.downsample,
+						.shader = { kShader, L"CSDownsampleLogLuminance" },
 						.bindings = bindings(Bind::Unused(), Bind::Srv(levels[mip - 1]), Bind::Uav(levels[mip]), Bind::Unused()),
 						.groups = { Groups8(DispatchSize(sizes.width, mip)), Groups8(DispatchSize(sizes.height, mip)), 1 } });
 				}
 				a_builder.Dispatch({ .name = "blur-horizontal",
-					.program = std::move(programs.blurHorizontal),
+					.shader = { kShader, L"CSBlurHorizontal" },
 					.bindings = bindings(Bind::Unused(), Bind::Srv(levels[sizes.blurMip]), Bind::Uav(blurTemp), Bind::Unused()),
 					.groups = { Groups8(sizes.blurWidth), Groups8(sizes.blurHeight), 1 } });
 				a_builder.Dispatch({ .name = "blur-vertical",
-					.program = std::move(programs.blurVertical),
+					.shader = { kShader, L"CSBlurVertical" },
 					.bindings = bindings(Bind::Unused(), Bind::Srv(blurTemp), Bind::Uav(blurred), Bind::Unused()),
 					.groups = { Groups8(sizes.blurWidth), Groups8(sizes.blurHeight), 1 } });
 				a_builder.Dispatch({ .name = "grid",
-					.program = std::move(programs.grid),
+					.shader = { kShader, L"CSBuildLuminanceGrid" },
 					.bindings = bindings(Bind::Unused(), Bind::Srv(levels[0]), Bind::Unused(), Bind::Uav(*grid)),
 					.groups = { sizes.gridWidth, sizes.gridHeight, 1 } });
 
@@ -132,21 +111,6 @@ namespace PostChain
 			}
 
 		private:
-			struct ExposurePrograms
-			{
-				std::shared_ptr<const ComputeProgram> setup, downsample, blurHorizontal, blurVertical, grid;
-			};
-
-			static ExposurePrograms LoadPrograms(ProgramSource& a_programs)
-			{
-				const auto words = ShaderBindings::Words<LocalExposureBlock>();
-				return { .setup = a_programs.Compute(kShader, words, {}, L"CSSetupLogLuminance"),
-					.downsample = a_programs.Compute(kShader, words, {}, L"CSDownsampleLogLuminance"),
-					.blurHorizontal = a_programs.Compute(kShader, words, {}, L"CSBlurHorizontal"),
-					.blurVertical = a_programs.Compute(kShader, words, {}, L"CSBlurVertical"),
-					.grid = a_programs.Compute(kShader, words, {}, L"CSBuildLuminanceGrid") };
-			}
-
 			RenderGraph::Frame::DeclaredTexture3D grid;
 			org::OwnedDescriptorBinding mirrorSampler;
 		};

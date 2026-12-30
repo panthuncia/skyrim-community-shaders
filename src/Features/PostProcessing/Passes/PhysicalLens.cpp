@@ -6,24 +6,19 @@
 #include "Features/PostProcessing/LocalExposure.h"
 #include "Features/PostProcessing/PhysicalLens.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/KeyedBake.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/GraphResources.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "RenderGraph/SharedConstants.h"
 
 #include <ORGModuleServices/Passes/GenerateMipsPass.h>
-#include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Runtime.h>
 #include <Render/LatchBlock.h>
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/Buffers/VersionedBuffer.h>
-#include <rhi_helpers.h>
 
 #include <algorithm>
 #include <array>
@@ -94,14 +89,6 @@ namespace PostChain
 
 		constexpr uint32_t kPlanCount = 65 * PhysicalLensOptics::MaxPaths;
 		constexpr uint32_t kAtlasMips = std::bit_width(PhysicalLensGhostWave::Size);
-
-		// FOCUS_RESOURCES order.
-		struct FocusBlock
-		{
-			SharedConstants::Handles shared;
-			ShaderBindings::Latch focusParameters;
-			ShaderBindings::Handle depth, previous, linearSampler, focus;
-		};
 
 		// The word of each handle in the lens shaders' push blocks, in the order of their resource lists. A latch takes two words.
 		// trace.cs.hlsl has the first three, and diffraction.cs.hlsl adds the others.
@@ -192,10 +179,6 @@ namespace PostChain
 				kWords = 12
 			};
 		}
-		constexpr uint32_t kTailWords = 9;
-		constexpr uint32_t kBeamWords = 12;
-		constexpr uint32_t kResolveWords = 8;
-
 		struct Placed
 		{
 			uint32_t word;
@@ -280,62 +263,8 @@ namespace PostChain
 
 		using MipGroups = std::array<org::services::GenerateMipsGroups, kAtlasMips - 1>;
 
-		using Defines = std::vector<std::pair<std::string, std::string>>;
-
 		Defines AreaDefines() { return { { "PHYSICAL_LENS_AREA_LAYERS", "1" } }; }
 		Defines PlanningDefines() { return { { "PHYSICAL_LENS_PLANNING", "1" } }; }
-
-		/** @brief The beam raster programs: two bands, the packed blue and violet, and the area layers. */
-		struct BeamPrograms
-		{
-			std::shared_ptr<const RasterProgram> fine, violet, broad;
-		};
-
-		BeamPrograms LoadBeamPrograms(ProgramSource& a_programs)
-		{
-			const auto additive = [](DXGI_FORMAT a_format) {
-				return RasterProgram::Target{ .format = rhi::helpers::ToRHI(a_format),
-					.blend = { .enable = true,
-						.srcColor = rhi::BlendFactor::One,
-						.dstColor = rhi::BlendFactor::One,
-						.colorOp = rhi::BlendOp::Add,
-						.srcAlpha = rhi::BlendFactor::One,
-						.dstAlpha = rhi::BlendFactor::One,
-						.alphaOp = rhi::BlendOp::Add } };
-			};
-			const auto program = [&](const wchar_t* a_entry, DXGI_FORMAT a_format) {
-				return a_programs.RasterTargets(kBeamShader, kBeamWords, { additive(a_format) }, AreaDefines(), a_entry, kBeamShader, L"VSMain");
-			};
-			return { program(L"PSMain", DXGI_FORMAT_R32_FLOAT), program(L"PSPackedViolet", DXGI_FORMAT_R32G32_FLOAT),
-				program(L"PSArea", DXGI_FORMAT_R32G32B32A32_FLOAT) };
-		}
-
-		/** @brief Every program the lens's builds use, whichever parts are on, so a part that turns on needs no compile. */
-		void ListLensPrograms(ProgramSource& a_programs)
-		{
-			a_programs.Compute(kFocusShader, ShaderBindings::Words<FocusBlock>(), {}, L"UpdateFocus");
-			a_programs.Compute(kTraceShader, Wave::kTraceWords, {}, L"BuildCameraMaps");
-			for (const auto* entry : { L"Extract", L"PrepareRegions", L"ExtractLayers", L"SelectSources" })
-				a_programs.Compute(kFlareShader, Flare::kWords, {}, entry);
-			for (const auto* entry : { L"BuildDetailedPupil", L"TransformDetailed", L"NormalizeDetailed", L"PrefixDetailed" })
-				a_programs.Compute(kDetailShader, Wave::kWords, {}, entry);
-			a_programs.Compute(kAmplitudeShader, Wave::kWords, {}, L"FilterAmplitudeSpectrum");
-			for (const auto* entry : { L"PrefixTail", L"BuildCoreKernel", L"BuildWaveMax", L"ReduceWaveMax" })
-				a_programs.Compute(kWaveShader, Wave::kWords, {}, entry);
-			a_programs.Compute(kSourcesShader, WaveSource::kWords, {}, L"BuildWaveSources");
-			a_programs.Compute(kSourcesShader, WaveSource::kWords, {}, L"BuildWaveTiles");
-			a_programs.Compute(kTailShader, kTailWords, {}, L"BuildWaveTail");
-			for (const auto* entry : { L"BuildMaterial", L"BuildField", L"Transform", L"Accumulate" })
-				a_programs.Compute(kGhostWaveShader, GhostWave::kWords, {}, entry);
-			a_programs.Compute(kFlareShader, Flare::kWords, AreaDefines(), L"BuildJobs");
-			for (const auto* entry : { L"ClearPlanStatus", L"RequestPlans", L"BakeRequestedPlans", L"ExpandCachedJobs" })
-				a_programs.Compute(kPlanningShader, Flare::kWords, {}, entry);
-			a_programs.Compute(kBeamTraceShader, Flare::kWords, PlanningDefines(), L"TraceBeams");
-			a_programs.Compute(kBeamTraceShader, Flare::kWords, AreaDefines(), L"ShadeBeams");
-			a_programs.Compute(kFlareShader, Flare::kWords, PlanningDefines(), L"ReduceGhosts");
-			a_programs.Compute(kResolveShader, kResolveWords, {}, L"ResolveArea");
-			LoadBeamPrograms(a_programs);
-		}
 
 		/** @brief The chain images of one build. Those of a part that is off are null. */
 		struct LensImages
@@ -389,9 +318,6 @@ namespace PostChain
 				ghostsVariable = RF::DeriveFromSetting<float>("PostProcessing.PhysicalLens.ghosts", settings.Intensity,
 					[](const float& a_intensity) { return a_intensity > 0.f ? 1u : 0u; });
 				std::ranges::copy(RF::DependsOn(settings.ImageEffects, settings.Diffraction, ghostsVariable), std::back_inserter(a_dependencies));
-				// The atlas's mip program has no inputs, so it is built once, before the first revision.
-				if (auto* host = RenderGraphRuntime::Get().Host())
-					generateMips = RF::DeclareProgram("PostProcessing::PhysicalLens::GenerateMips", RF::Dependencies{}, [](const RF::Inputs&) { return 0u; }, [device = org::host::Device(*host)](const unsigned&) { return ComputeProgram::Load(device, ComputeProgram::GenerateMips(false)); });
 			}
 
 			void Key(const RenderGraph::Frame::Inputs& a_values, const PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_key) override
@@ -408,21 +334,6 @@ namespace PostChain
 				lens.SanitizeSettings();
 				const auto display = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::DisplaySize());
 				aspect = static_cast<float>(display.width) / static_cast<float>(display.height);
-			}
-
-			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override
-			{
-				ListLensPrograms(a_programs);
-				const auto parts = LensParts::Of(a_inputs.key);
-				if (!parts.Any())
-					return;
-				a_programs.Publishes(Published::kPhysicalLensDiffraction);
-				a_programs.Publishes(Published::kPhysicalLensMapping);
-				if (parts.diffraction || parts.ghosts) {
-					for (const auto name : { Published::kPhysicalLensWaveKernel, Published::kPhysicalLensWaveRegions, Published::kPhysicalLensWaveSources,
-							 Published::kPhysicalLensWaveTiles, Published::kPhysicalLensWaveTail, Published::kPhysicalLensGhosts })
-						a_programs.Publishes(name);
-				}
 			}
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
@@ -451,7 +362,7 @@ namespace PostChain
 				if (r.ownFocus) {
 					r.ownFocusPass = a_builder.When();
 					a_builder.Dispatch({ .name = "focus",
-						.program = a_builder.Compute(kFocusShader, ShaderBindings::Words<FocusBlock>(), {}, L"UpdateFocus"),
+						.shader = { kFocusShader, L"UpdateFocus" },
 						.bindings = { Bind::Shared(), Bind::Latch(r.focusConstants), Bind::Srv(a_inputs.depth), Bind::Unused(), Bind::Sampler(kSampler), Bind::Uav(focus->Graph()) },
 						.when = r.ownFocusPass });
 				}
@@ -644,7 +555,7 @@ namespace PostChain
 				const std::vector<Placed>& a_entries, ComputeDispatch a_dispatch)
 			{
 				a_dispatch.name = std::move(a_name);
-				a_dispatch.program = a_builder.Compute(a_source, a_words, a_defines, a_entry);
+				a_dispatch.shader = { a_source, a_entry, a_defines };
 				a_dispatch.bindings = PushBlock(a_words, a_entries);
 				a_builder.Dispatch(std::move(a_dispatch));
 			}
@@ -771,7 +682,7 @@ namespace PostChain
 						{ WaveSource::kDispatch, Bind::Uav(waveDispatch) }, { WaveSource::kWorkTiles, Bind::Uav(waveWorkTiles) } },
 					{ .groups = { ((r.width + 15) / 16 + 7) / 8, ((r.height + 15) / 16 + 7) / 8, 1 }, .when = r.wave });
 				a_builder.Dispatch({ .name = "wave-tail",
-					.program = a_builder.Compute(kTailShader, kTailWords, {}, L"BuildWaveTail"),
+					.shader = { kTailShader, L"BuildWaveTail" },
 					.bindings = { diffraction, Bind::Srv(waveSources), Bind::Srv(waveTiles), Bind::SrvArray(spectrum), Bind::Srv(waveWorkTiles), Bind::Srv(waveDispatch),
 						Bind::UavArray(a_images.waveRadiance), Bind::Sampler(kSampler) },
 					.when = r.wave,
@@ -805,7 +716,7 @@ namespace PostChain
 						{ { GhostWave::kField, Bind::SrvArray(scratch[0]) }, { GhostWave::kAtlas, Bind::Uav(Image{ atlas->Graph() }.Mip(0)) } }, { waveSize / 8, waveSize / 8, 1 }, { sample });
 				}
 				r.mipGroups = a_builder.Latch<MipGroups>();
-				const auto mipProgram = generateMips.For(RenderGraph::Frame::Inputs(nullptr));
+				const auto mipProgram = a_builder.Program(ComputeProgram::GenerateMips(false));
 				a_builder.Add("ghost-mips", FrameAnchors::PassKind::Compute,
 					[program = org::services::GenerateMipsProgram{ mipProgram, false }, texture = atlas->Graph(), latch = a_builder.LatchBlock(), offset = r.mipGroups.offset]() {
 						return org::services::MakeGenerateMipsPass(program, texture, { latch, offset });
@@ -842,12 +753,19 @@ namespace PostChain
 					counted(48));
 
 				// The raster: two bands into the ghost slices, blue and violet packed, then the three area layers.
-				const auto beams = LoadBeamPrograms(a_builder);
 				// beam.hlsl's push block, then its band and area layer.
-				const auto draw = [&](std::string a_name, const std::shared_ptr<const RasterProgram>& a_program, const Image& a_target,
+				const auto draw = [&](std::string a_name, const wchar_t* a_entry, const Image& a_target,
 									  std::optional<uint32_t> a_slice, uint32_t a_band, uint32_t a_layer, uint32_t a_offset) {
 					a_builder.Draw({ .name = std::move(a_name),
-						.program = a_program,
+						.shader = { kBeamShader, a_entry, AreaDefines() },
+						.vertexEntry = L"VSMain",
+						.blend = { .enable = true,
+							.srcColor = rhi::BlendFactor::One,
+							.dstColor = rhi::BlendFactor::One,
+							.colorOp = rhi::BlendOp::Add,
+							.srcAlpha = rhi::BlendFactor::One,
+							.dstAlpha = rhi::BlendFactor::One,
+							.alphaOp = rhi::BlendOp::Add },
 						.bindings = { lens, ghostPaths, Bind::Srv(rays), lensSources, Bind::Srv(jobs), Bind::Srv(bundles), Bind::Srv(*atlas), Bind::Sampler(kSampler),
 							Bind::Handle(a_band), Bind::Handle(a_layer), Bind::Unused(), Bind::Unused() },
 						.target = a_target,
@@ -857,15 +775,15 @@ namespace PostChain
 						.arguments = ghostArguments,
 						.argumentsOffset = a_offset });
 				};
-				draw("ghosts-red", beams.fine, a_images.ghosts, 0, 0, 0, 12);
-				draw("ghosts-green", beams.fine, a_images.ghosts, 1, 1, 0, 12);
-				draw("ghosts-blue", beams.violet, a_images.blueViolet, std::nullopt, 2, 0, 12);
+				draw("ghosts-red", L"PSMain", a_images.ghosts, 0, 0, 0, 12);
+				draw("ghosts-green", L"PSMain", a_images.ghosts, 1, 1, 0, 12);
+				draw("ghosts-blue", L"PSPackedViolet", a_images.blueViolet, std::nullopt, 2, 0, 12);
 				for (uint32_t level = 0; level < 3; ++level)
 					for (uint32_t band = 0; band < 3; ++band)
-						draw(std::format("ghosts-area-{}-{}", level, band), beams.broad, a_images.areaLayers[level], std::nullopt, band, level + 1, 64 + 20 * level);
+						draw(std::format("ghosts-area-{}-{}", level, band), L"PSArea", a_images.areaLayers[level], std::nullopt, band, level + 1, 64 + 20 * level);
 
 				a_builder.Dispatch({ .name = "resolve",
-					.program = a_builder.Compute(kResolveShader, kResolveWords, {}, L"ResolveArea"),
+					.shader = { kResolveShader, L"ResolveArea" },
 					.bindings = { Bind::Srv(ghostArguments), Bind::Srv(a_images.blueViolet), Bind::Srv(a_images.areaLayers[0]), Bind::Srv(a_images.areaLayers[1]), Bind::Srv(a_images.areaLayers[2]),
 						Bind::UavArray(a_images.ghosts), Bind::Uav(waveTiles), Bind::Sampler(kSampler) },
 					.groups = { (r.ghostSize[0] + 7) / 8, (r.ghostSize[1] + 7) / 8, 1 },
@@ -930,7 +848,6 @@ namespace PostChain
 			}
 
 			RenderGraph::Frame::Vars::Var<std::uint32_t> ghostsVariable;  // Derived.PostProcessing.PhysicalLens.ghosts: Intensity above zero
-			RenderGraph::Frame::DeclaredProgram<ComputeProgram> generateMips;
 			float aspect = 16.f / 9.f;
 
 			// The persistent resources, for the session. The tile buffers are the newest build's.
