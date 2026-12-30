@@ -19,9 +19,7 @@
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "State.h"
 
-#include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -34,20 +32,7 @@ namespace RenderGraph::Engine::ImageSpace
 	namespace
 	{
 		constexpr std::uint16_t kFlowInstances = 32;  // a frame's flow copies; more wait for the next
-
-		/** @brief Seconds (0x3ccccccd, set by ImageSpaceEffectWaterDisplacement's Render). */
-		constexpr double kHeightmapStep = 0.025;
-
-		/**
-		* @brief Slots for a_heightmaps, the most heightmap steps of one update: these, its texture offset, one more when the pair's newest state is
-		* in the first slot's texture, and room for updates no render drew. What does not fit waits for the next render.
-		*/
-		std::uint32_t DisplacementSlots(std::uint32_t a_heightmaps)
-		{
-			constexpr std::uint32_t kMost = 64;
-			static_assert(2 + 3 * kMost + kFlowInstances <= kGateEntries);
-			return std::min(a_heightmaps + 4, kMost);
-		}
+		static_assert(2 + 3 * kDisplacementSlots + kFlowInstances <= kGateEntries);
 
 		/** @brief None while the engine has no displacement pair. */
 		template <class Values>
@@ -56,7 +41,7 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto shape = ReadyShape(a_values);
 			if (!shape || !shape->displacementSize)
 				return std::nullopt;
-			return StartKey{ shape->displacementSize, shape->flowCopySize, shape->flowMap, shape->effects, shape->states, DisplacementSlots(shape->heightmapSteps),
+			return StartKey{ shape->displacementSize, shape->flowCopySize, shape->flowMap, shape->effects, shape->states,
 				a_values.Get(Frame::Vars::DisplaySize()) };
 		}
 
@@ -84,7 +69,7 @@ namespace RenderGraph::Engine::ImageSpace
 			// they are added.
 			add(WorldScope::WaterDisplacement, E::ISWaterDisplacementClearSimulation, 0,
 				StepDesc{ .name = "water.clear", .output = engine(static_cast<std::int32_t>(T::kWATER_DISPLACEMENT)) });
-			for (std::uint32_t s = 0; s < a_key.slots; ++s) {
+			for (std::uint32_t s = 0; s < kDisplacementSlots; ++s) {
 				const auto out = DisplacementSlotTarget(s), in = DisplacementSlotTarget(s + 1);
 				StepDesc offset{ .name = fmt::format("water.texoffset.{}", s), .output = engine(out) };
 				offset.Read(0, engine(in), kPoint);
@@ -118,7 +103,7 @@ namespace RenderGraph::Engine::ImageSpace
 			logger::info(
 				"[ORG] ImageSpace: the water effects are pre-depth stage passes: {} passes ({} displacement slots, {} flow copies, "
 				"the underwater mask), displacement {}x{}, flow map {}x{}, built for the revision starting now",
-				part.count, a_key.slots, a_key.flowCopySize ? kFlowInstances : 0, a_key.displacementSize, a_key.displacementSize,
+				part.count, kDisplacementSlots, a_key.flowCopySize ? kFlowInstances : 0, a_key.displacementSize, a_key.displacementSize,
 				a_key.flowCopySize, a_key.flowCopySize);
 		}
 
@@ -140,26 +125,6 @@ namespace RenderGraph::Engine::ImageSpace
 			a_pending.source = std::move(owners);
 			return {};
 		}
-	}
-
-	std::uint32_t HeightmapStepBound()
-	{
-		const auto* timer = RE::BSTimer::GetSingleton();
-		const double sample = timer->clamp > 0.0f ? static_cast<double>(timer->clamp) * 0.001 : 1.0 / 6.0;
-		double delta = sample;
-		const std::uint32_t history = timer->smoothingSampleCount;
-		if (history >= 3)
-			delta = ((history - 1) * sample - std::min(sample, 0.05)) / (history - 2);
-		// The game only slows time. A faster multiplier counts as its next whole multiple, so ramps do not move the bound.
-		const float multiplier = std::max({ 1.0f, RE::BSTimer::QGlobalTimeMultiplier(), RE::BSTimer::QGlobalTimeMultiplierTarget() });
-		delta *= std::ceil(static_cast<double>(multiplier));
-		// The clamp only keeps the cast defined.
-		const auto steps = static_cast<std::uint32_t>(std::min(std::ceil(delta / kHeightmapStep) + 1.0, static_cast<double>(kGateEntries)));
-		// The largest bound so far: menus change the timer's smoothing, which moves the bound between 8 and 9, and following it down would rebuild a
-		// graph at every menu.
-		static std::uint32_t most = 9;
-		most = (std::max)(most, steps);
-		return most;
 	}
 
 	StartSteps& Start()

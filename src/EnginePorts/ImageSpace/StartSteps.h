@@ -14,24 +14,12 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
-	/**
-	* @brief The most heightmap steps one water update can run (ImageSpaceEffectWaterDisplacement's Render, SE 100799, AE 107582). The update carries
-	* at most one step into a frame, so it runs at most ceil(delta / step) steps, plus one for the float rounding of its clock. The delta comes from
-	* BSTimer::Update (66987 / 68244), scaled by the global time multiplier:
-	* - each sample is the fixed step in fixed mode (iFPSClamp), else the frame's time, set to 1/6 s past 166.7 ms;
-	* - with bCompensateUnstableFrameTime (on by default), the delta is the mean of the last n samples without the smallest, and without the largest
-	*   clamped to 0.05 s: ((n - 1) s - min(s, 0.05)) / (n - 2) for all samples at the largest value s.
-	* The result never falls during a session.
-	*/
-	std::uint32_t HeightmapStepBound();
-
 	/** @brief What the start steps' registration is a function of (StepGroup). */
 	struct StartKey
 	{
 		std::uint32_t displacementSize = 0, flowCopySize = 0;
 		std::uint64_t flowMap = 0;
 		std::uint32_t effects = 0, states = 0;
-		std::uint32_t slots = 0;          // displacement slots (DisplacementSlotTarget)
 		Frame::Vars::Extent2D display{};  // the underwater mask is display-sized
 		friend bool operator==(const StartKey&, const StartKey&) = default;
 	};
@@ -41,7 +29,9 @@ namespace RenderGraph::Engine::ImageSpace
 	/**
 	* @brief The displacement's passes run in slots, one after another. A slot has a texture offset, a ripple and a heightmap pass, in that order,
 	* which write its texture of the pair and read the other. The slots alternate, so any sequence of steps finds its passes in order.
+	* A heightmap step is 25 ms of play, so an update needs a few. What does not fit waits for the next render.
 	*/
+	inline constexpr std::uint32_t kDisplacementSlots = 16;
 	constexpr std::int32_t DisplacementSlotTarget(std::uint32_t a_slot)
 	{
 		return static_cast<std::int32_t>(SlotWritesSecond(a_slot) ? RE::RENDER_TARGET::kWATER_DISPLACEMENT_SWAP : RE::RENDER_TARGET::kWATER_DISPLACEMENT);

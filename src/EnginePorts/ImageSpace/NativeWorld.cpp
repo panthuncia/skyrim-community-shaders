@@ -11,7 +11,6 @@
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
-#include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
@@ -453,7 +452,6 @@ namespace RenderGraph::Engine::ImageSpace
 			block.waterClears = s_waterClears;
 			block.adaptResets = s_adaptResets;
 			block.taaResets = s_taaResets;
-			block.heightmapSteps = HeightmapStepBound();
 			CaptureScreenshots(block);
 			// A map mod's settings can change while the map is closed, so its file is read as the map opens.
 			static bool s_mapWasOpen = false;
@@ -469,7 +467,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			Block block;
 			ReadGameA(block.inputs);
-			block.heightmapSteps = HeightmapStepBound();
 			a_builder.Set(block);
 		}
 

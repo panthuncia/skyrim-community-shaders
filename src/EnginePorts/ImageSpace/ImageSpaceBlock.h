@@ -121,8 +121,6 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t taaResets = 0;
 		// Clears of the water blend's history (its effect's +0x0C, bit 0).
 		std::uint32_t waterClears = 0;
-		// HeightmapStepBound
-		std::uint32_t heightmapSteps = 9;
 		// Save screenshots (manager +0x211; Screenshots.cpp).
 		std::uint32_t saveShots = 0;
 		LensFlareInputs lensFlares{};

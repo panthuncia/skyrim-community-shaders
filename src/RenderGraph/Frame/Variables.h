@@ -96,7 +96,6 @@ namespace RenderGraph::Frame::Vars
 		std::uint64_t flowMap = 0;           // the water's texture, 0 for none
 		std::uint32_t effects = 0;           // those the engine has made, 0 before its ImageSpace manager exists
 		std::uint32_t states = 0;            // the engine blend states made, of those the steps use
-		std::uint32_t heightmapSteps = 0;    // the most wading heightmap steps one water update runs, from the engine timer
 		bool taaWater = false;               // bTAAWater, or the console's ttaaw
 		bool sao = false;                    // Screen Space GI's Vanilla SSAO, or the INI's setting without the feature
 		friend bool operator==(const ImageSpaceShape&, const ImageSpaceShape&) = default;

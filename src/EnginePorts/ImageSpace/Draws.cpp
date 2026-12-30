@@ -95,8 +95,6 @@ namespace RenderGraph::Engine::ImageSpace
 			a_shape.flowCopySize = desc.Width;
 		}
 		a_shape.flowMap = reinterpret_cast<std::uint64_t>(FlowMapTexture());
-		const auto* block = NativePost::NativeBlock();
-		a_shape.heightmapSteps = block ? block->heightmapSteps : Block{}.heightmapSteps;
 	}
 
 	bool TaaWaterNow()
@@ -120,8 +118,8 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		logger::info(
 			"[ORG] ImageSpace: the engine's shape changed ({}): luminance {}, SAO {}, displacement {}, flow copies {}, effects {}, states {}, "
-			"heightmap steps {}, TAA water {}, SAO on {}",
-			a_writer, shape.luminanceLevels, shape.saoLevels, shape.displacementSize, shape.flowCopySize, shape.effects, shape.states, shape.heightmapSteps,
+			"TAA water {}, SAO on {}",
+			a_writer, shape.luminanceLevels, shape.saoLevels, shape.displacementSize, shape.flowCopySize, shape.effects, shape.states,
 			shape.taaWater, shape.sao);
 		// So the composites' programs build before their first revision.
 		WantMenuPrograms(shape);

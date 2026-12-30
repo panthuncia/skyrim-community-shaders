@@ -96,8 +96,7 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				auto& start = Start();
 				auto& waiting = a_simulation.waiting;
-				const auto held = start.group.Held(0);
-				if (!held) {
+				if (!start.group.Held(0)) {
 					Frame::Driver::NoteStepLag(Frame::SegmentId::PreDepth, IS().post[static_cast<std::size_t>(PostPart::Start)].id, "the water displacement");
 					return;
 				}
@@ -114,7 +113,7 @@ namespace RenderGraph::Engine::ImageSpace
 						a_simulation.newest = RE::RENDER_TARGET::kWATER_DISPLACEMENT;
 					}
 				}
-				SlotCursor cursor{ .slots = held->key.slots };
+				SlotCursor cursor{ .slots = kDisplacementSlots };
 				const std::span<const Step> steps = waiting.steps;
 				std::size_t taken = 0;
 				while (!waiting.clear && taken < steps.size()) {
@@ -213,12 +212,12 @@ namespace RenderGraph::Engine::ImageSpace
 																								 "not the render owner");
 			return;
 		}
-		// A change of the pair, the flow map or the timer in the shape is an event.
+		// A change of the pair or the flow map in the shape is an event.
 		const auto raised = RaisedShape();
 		auto water = raised;
 		WaterShapeNow(water);
 		if (!(water == raised))
-			RaiseShape("ImageSpace: the water update's textures or timer changed");
+			RaiseShape("ImageSpace: the water update's textures changed");
 		if (waiting.clear || !waiting.steps.empty())
 			StageDisplacement(a_simulation);
 		if (!a_simulation.copies.empty())
