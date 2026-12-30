@@ -4,7 +4,6 @@
 #include "ContentsFile.h"
 #include "FrameRecords.h"
 
-#include "Features/RenderDoc.h"
 #include "Globals.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Backend.h"
@@ -64,18 +63,6 @@ namespace Diagnostics::Sections
 
 		// The frame's depth, motion and final image after their last writes. The composite's inputs have the rest that is wanted whole.
 		constexpr std::array<std::string_view, 4> kNamedTextures{ "Engine::Depth::kMAIN", "Engine::kMOTION_VECTOR", "HDR::OutputTexture", "Engine::kFRAMEBUFFER" };
-
-		// For a test that compares the copies with a RenderDoc replay of the same run.
-		bool WithRenderDoc()
-		{
-			static const bool on = Switches::On("CS_TEST_CONTENTS_RENDERDOC");
-			return on;
-		}
-		void AroundRun(bool a_begins)
-		{
-			auto& renderDoc = globals::features::renderDoc;
-			a_begins ? renderDoc.BeginSpan() : renderDoc.EndSpan();
-		}
 
 		struct Chosen
 		{
@@ -326,7 +313,7 @@ namespace Diagnostics::Sections
 					// After the clients, whose passes make the graphs' next revision: the request's memory is given out once.
 					if (result->noContents.empty())
 						AskForContents(*host);
-					patience = now + (WithRenderDoc() ? 10 * kPatience : kPatience);
+					patience = now + kPatience;
 					step = Step::Recordings;
 					return false;
 				}
@@ -466,7 +453,6 @@ namespace Diagnostics::Sections
 					.inputs = &TakesInputs,
 					.idle = IdleSince(result->played.get()),
 					.hostBytes = budget,
-					.around = WithRenderDoc() ? &AroundRun : nullptr,
 				};
 				copying = Contents::BeginContents(a_host, std::move(request), result->noContents);
 			}
@@ -500,7 +486,7 @@ namespace Diagnostics::Sections
 	{
 		if (Switches::Off("CS_CAPTURE_CONTENTS"))
 			return;
-		Capture::Register({ .name = "frame/contents", .stage = Capture::Stage::Contents, .perturbs = Capture::Perturbs::Yes, .maxBytes = 2ull << 30, .deadline = std::chrono::milliseconds(WithRenderDoc() ? 120000 : 45000), .order = Capture::kOrderFrameContents },
+		Capture::Register({ .name = "frame/contents", .stage = Capture::Stage::Contents, .perturbs = Capture::Perturbs::Yes, .maxBytes = 2ull << 30, .deadline = std::chrono::milliseconds(45000), .order = Capture::kOrderFrameContents },
 			std::make_unique<AnchorFrame>());
 	}
 }

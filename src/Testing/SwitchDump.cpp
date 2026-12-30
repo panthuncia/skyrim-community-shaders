@@ -109,7 +109,6 @@ namespace Testing
 			{ .name = "CS_STALL_PROBE", .key = "cs.stall_probe", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_STREAMLINE_DLSS", .type = Bool },
 			{ .name = "CS_TEST_CHAIN_HOOK", .key = "cs.test_chain_hook", .type = Bool, .defaultValue = "0" },
-			{ .name = "CS_TEST_CONTENTS_RENDERDOC", .type = Bool },
 			{ .name = "CS_TEST_MENU_UNDERLAY", .type = Bool },
 			{ .name = "CS_TEST_PIN_COMPOSITE_SIZE", .type = Bool },
 			{ .name = "CS_TEST_RAY_PROBE_SKIP_ANCHOR", .type = Bool },
