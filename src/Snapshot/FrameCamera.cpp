@@ -2,7 +2,6 @@
 
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/GameCamera.h"
-#include "Snapshot/MotionTrace.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Presented.h"
 #include "Snapshot/Publication.h"
@@ -351,7 +350,7 @@ namespace Snapshot::FrameCamera
 				a_render.firstPersonEye = a_drawn.position + firstPersonOffset;
 			}
 			SideEffects::PostDrawnView(*snapshot, a_drawn);
-			MotionTrace::OnRender(*snapshot, historyBreak, a_drawn.position);
+			PresentationClock::RecordRender(*snapshot, historyBreak, a_drawn.position);
 			// The body turns by the difference about the pivot the camera orbits (BodyTurn).
 			if (const auto* look = snapshot->Block<CameraLatency::LateLook::LookCamera>();
 				!a_render.pinned && look && look->follows && look->thirdPerson && !look->freeRotation && !look->mounted && !historyBreak &&

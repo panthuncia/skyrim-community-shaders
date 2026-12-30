@@ -37,7 +37,6 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/GameCamera.h"
-#include "Snapshot/MotionTrace.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Publication.h"
 #include "StallProbe.h"

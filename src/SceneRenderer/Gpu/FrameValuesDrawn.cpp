@@ -360,7 +360,7 @@ namespace SceneRenderer
 
 		InTicket sample{ &ticket, static_cast<std::uint32_t>(a_at) };
 		sample.Take();
-		const auto pushed = track->Push(sample, ticket.times.Of(clock), AppliedBefore(clock), camera, [&](const InTicket& a_last, const InTicket& a_next) {
+		(void)track->Push(sample, ticket.times.Of(clock), AppliedBefore(clock), camera, [&](const InTicket& a_last, const InTicket& a_next) {
 			const auto& last = a_last.ticket->rows[a_last.at];
 			const auto& next = a_next.ticket->rows[a_next.at];
 			// A row hidden or shown (the third-person body's bound radius) is a break too.
@@ -374,11 +374,6 @@ namespace SceneRenderer
 			Blend::ToCamera(*camera, next.world, nextLocal);
 			return Blend::Discontinuous(lastLocal, nextLocal);
 		});
-		if (camera && pushed != RowTrack::Pushed::Replaced) {
-			float local[12];
-			Blend::ToCamera(*camera, row.world, local);
-			Snapshot::MotionTrace::OnFirstPerson(Snapshot::MotionTrace::FirstPersonKind::Sample, a_slot, { local[3], local[7], local[11] });
-		}
 	}
 
 	void FrameValues::Impl::ApplyRows(Applying& a_applying)

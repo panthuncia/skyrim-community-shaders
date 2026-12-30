@@ -1,4 +1,4 @@
-// The screenshot, and the traces that late look, motion and the UI keep while a capture records.
+// The screenshot, and the traces that late look and the UI keep while a capture records.
 
 #include "SectionsInternal.h"
 
@@ -8,7 +8,6 @@
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
-#include "Snapshot/MotionTrace.h"
 
 namespace Diagnostics::Sections
 {
@@ -130,27 +129,11 @@ namespace Diagnostics::Sections
 			}
 			bool on = false;
 		};
-
-		Capture::Files EndMotion(Capture::Context&)
-		{
-			auto trace = Snapshot::MotionTrace::End();
-			return { { "motion/updates.csv", std::move(trace.updates), RowsState(trace.updatesDropped) },
-				{ "motion/renders.csv", std::move(trace.renders), RowsState(trace.rendersDropped) },
-				{ "motion/firstperson.csv", std::move(trace.firstPerson), RowsState(trace.firstPersonDropped) } };
-		}
 	}
 
 	void RegisterTraces()
 	{
 		Capture::Register({ .name = "screenshot.png", .stage = Capture::Stage::AsPlayed }, std::make_unique<Screenshot>());
-		Capture::RegisterRecorder({ .name = "motion" },
-			{ .unavailable = [] { return Snapshot::MotionTrace::kBuilt ? std::string{} : "this build leaves the motion record out"; },
-				.begin = [](Capture::Context&) { Snapshot::MotionTrace::Begin(); },
-				.end = &EndMotion,
-				.cancel = [] {
-					if (Snapshot::MotionTrace::Recording())
-						(void)Snapshot::MotionTrace::End(); },
-				.armed = [] { return Snapshot::MotionTrace::Recording(); } });
 		Capture::Register({ .name = "late-look" }, std::make_unique<LateLookTrace>());
 		Capture::Register({ .name = "ui" }, std::make_unique<UiDraws>());
 	}

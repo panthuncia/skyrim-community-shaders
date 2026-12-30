@@ -34,38 +34,6 @@ namespace Diagnostics::Capture
 			const std::function<std::string(std::string_view)> read;
 		};
 
-		class RecorderSection final : public Contributor
-		{
-		public:
-			explicit RecorderSection(Recorder a_recorder) :
-				calls(std::move(a_recorder)) {}
-
-			std::string Unavailable() const override { return calls.unavailable ? calls.unavailable() : std::string{}; }
-			void Begin(Context& a_context) override
-			{
-				files = {};
-				if (calls.begin)
-					calls.begin(a_context);
-			}
-			void End(Context& a_context) override
-			{
-				if (calls.end)
-					files = calls.end(a_context);
-			}
-			void Cancel() override
-			{
-				if (calls.cancel)
-					calls.cancel();
-				files = {};
-			}
-			bool Armed() const override { return calls.armed && calls.armed(); }
-			void Write(Writer& a_writer) override { WriteFiles(a_writer, std::exchange(files, {})); }
-
-		private:
-			const Recorder calls;
-			Files files;
-		};
-
 		class RingSection final : public Contributor
 		{
 		public:
@@ -99,8 +67,6 @@ namespace Diagnostics::Capture
 		Section section{ .name = a_file, .stage = a_moment == Moment::End ? Stage::Finish : Stage::Window, .order = a_order };
 		Register(std::move(section), std::make_unique<SnapshotSection>(std::move(a_file), a_thread, a_moment, std::move(a_read)));
 	}
-
-	void RegisterRecorder(Section a_section, Recorder a_recorder) { Register(std::move(a_section), std::make_unique<RecorderSection>(std::move(a_recorder))); }
 
 	void RegisterRing(Section a_section, std::function<Files(const Keys&, const Keys&)> a_read)
 	{

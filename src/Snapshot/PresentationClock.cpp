@@ -5,9 +5,11 @@
 #include "Snapshot/GameCamera.h"
 #include "Snapshot/Presented.h"
 
+#include "Diagnostics/Capture/Rows.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/Native.h"
 #include "Simulation/Step.h"
+#include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>
@@ -47,6 +49,13 @@ namespace Snapshot::PresentationClock
 		}
 
 		std::atomic<bool> g_setting{ true };
+
+		::Diagnostics::Capture::Rows renderRows{ "motion/renders.csv",
+			"ms,snapshot,history_break,active,interval_ms,"
+			"main_shown_rate,main_alpha,main_ahead_ms,main_period_ms,main_margin_ms,main_delay_ms,"
+			"lane_shown_rate,lane_alpha,lane_ahead_ms,lane_period_ms,lane_margin_ms,lane_delay_ms,camera_alpha,game_time_s,eye_x,eye_y,eye_z",
+			"  A row per render frame. shown_rate is how fast a clock's motion ran on screen, 1 when even. A rate that leaves 1 while the updates\n"
+			"  are even comes from the presentation clock." };
 
 		std::optional<bool> Override()
 		{
@@ -165,6 +174,39 @@ namespace Snapshot::PresentationClock
 	}
 
 	const Frame& Current() { return Get().frame; }
+
+	void RecordRender(const FrameSnapshot& a_snapshot, bool a_historyBreak, const RE::NiPoint3& a_eye)
+	{
+		using ::Diagnostics::Capture::Rows;
+		if (!Rows::Active())
+			return;
+		// The row before, for the interval and the rates.
+		static struct
+		{
+			std::uint32_t window = 0;
+			std::uint64_t epoch = 0;
+			double ms = 0.0;
+			std::array<double, kClocks> shown{};
+		} last;
+		const auto& frame = Current();
+		const double ms = Rows::Ms(Util::ClockNs());
+		const double interval = last.window == Rows::Window() ? ms - last.ms : 0.0;
+		std::string row = fmt::format("{:.3f},{},{:d},{:d},{:.3f}", ms, a_snapshot.id, a_historyBreak, frame.active, interval);
+		for (std::size_t c = 0; c < kClocks; ++c) {
+			// The presentation time, held between the clock's last two samples.
+			const double shown = frame.active ? std::clamp(frame.present[c], frame.previous[c], frame.newest[c]) : frame.newest[c];
+			const double rate = interval > 0.0 && last.epoch == frame.epoch ? (shown - last.shown[c]) / (interval * 1e-3) : 1.0;
+			const auto stats = GetStats(static_cast<Clock>(c));
+			row += fmt::format(",{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f}", rate, stats.alpha, frame.active ? (frame.present[c] - frame.newest[c]) * 1000.0 : 0.0,
+				stats.periodMs, stats.marginMs, stats.delayMs);
+			last.shown[c] = shown;
+		}
+		row += fmt::format(",{:.3f},{:.6f},{:.3f},{:.3f},{:.3f}", CameraAlpha(), frame.gameTime, a_eye.x, a_eye.y, a_eye.z);
+		renderRows.Add(std::move(row));
+		last.window = Rows::Window();
+		last.epoch = frame.epoch;
+		last.ms = ms;
+	}
 
 	double GameTime(const FrameSnapshot& a_snapshot)
 	{

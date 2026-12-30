@@ -66,6 +66,9 @@ namespace Snapshot::PresentationClock
 	/** @brief Render owner. */
 	const Frame& Current();
 
+	/** @brief This render's row of a diagnostic capture's motion/renders.csv. a_eye is the drawn camera's. Render owner, after BeginRender. */
+	void RecordRender(const FrameSnapshot& a_snapshot, bool a_historyBreak, const RE::NiPoint3& a_eye);
+
 	/**
 	 * @brief Game time at this render's presentation time, on the main clock. It never passes a_snapshot's and never runs back within an epoch.
 	 * a_snapshot's own when the frame is inactive or BeginRender did not take a_snapshot. Render owner.

@@ -71,7 +71,7 @@ For players: "Watch for changes other plugins make" in the menu, or `CS_DCLF_PLA
 or shared material that changed with no hook seeing it (`Diagnostics/PlayerParity.cpp`). Each new one logs a line that ends in `<- OFFENDER`. A
 diagnostic capture has the report as `compat.txt`. Turning the monitor on starts a new list.
 
-The CMake option `CS_DCLF_DIAGNOSTICS` builds the monitor, mirror parity and the capture's `motion/` folder. The Release preset turns it off.
+The CMake option `CS_DCLF_DIAGNOSTICS` builds the monitor and mirror parity. The Release preset turns it off.
 
 ### Lines in every report
 

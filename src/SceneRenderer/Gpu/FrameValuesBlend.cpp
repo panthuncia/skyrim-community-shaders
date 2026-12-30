@@ -231,11 +231,6 @@ namespace SceneRenderer
 			}
 			float value[Blend::kRowBlendWidth];
 			RowValue(a_blending, track, at, value);
-			if (firstPerson) {
-				float local[12];
-				Blend::ToCamera(a_blending.place, value, local);
-				Snapshot::MotionTrace::OnFirstPerson(Snapshot::MotionTrace::FirstPersonKind::Member, slot, { local[3], local[7], local[11] });
-			}
 			if (Blend::PutRow(value, out[slot].world))
 				drawn.rows.Mark(slot);
 			// A first-person member stays: the drawn camera places it every render. A turned body leaves only once the turn ends.

@@ -56,7 +56,7 @@ option(
 )
 option(
     CS_DCLF_DIAGNOSTICS
-    "Build DCLF's compatibility monitor and the diagnostic capture's motion record. OFF compiles both out. The Release preset turns it off."
+    "Build DCLF's compatibility monitor. OFF compiles it out. The Release preset turns it off."
     ON
 )
 option(

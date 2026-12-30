@@ -8,7 +8,6 @@
 #include "Snapshot/FaceTint.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/GameCamera.h"
-#include "Snapshot/MotionTrace.h"
 #include "Snapshot/PrecipitationOcclusion.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Retire.h"
@@ -18,6 +17,7 @@
 #include "State.h"
 #include "Testing/Testing.h"
 
+#include "Diagnostics/Capture/Rows.h"
 #include "EnginePorts/MainTick.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameClock.h"
@@ -94,6 +94,7 @@ namespace Snapshot
 			std::shared_ptr<const FrameSnapshot> dropped;    // a routed update the cadence mode dropped
 			std::shared_ptr<const FrameSnapshot> updateEnd;  // for UpdateEndAtTick
 			bool stepsAtTick = false;                        // whether a routed update's test steps run there too
+			std::int64_t pacedNs = 0;                        // the update-rate cap's waits since the last publish
 			std::uint64_t nextId = 1;
 			RE::FormID previousCell = 0;   // by form id, since an address can be reused
 			RE::FormID previousWorld = 0;  // 0 for an interior
@@ -400,6 +401,46 @@ namespace Snapshot
 			Retire::LetGo(std::move(snapshot));
 		}
 
+		::Diagnostics::Capture::Rows updateRows{ "motion/updates.csv",
+			"ms,snapshot,world,paused,interval_ms,cap_wait_ms,work_ms,captured_ms,capture_to_publish_ms,game_delta_ms,game_time_s,step,steps,step_ms,"
+			"step_time_s,step_sealed_ms,player_x,player_y,player_z,player_speed,camera_x,camera_y,camera_z",
+			"  A row per game update, at its publish. Uneven intervals here with even renders come from the game thread. step is the simulation\n"
+			"  step the update carries." };
+
+		/** @brief The update's row of motion/updates.csv, while a capture records. Game thread. */
+		void RecordUpdate(const FrameSnapshot& a_snapshot, Producer& a_game)
+		{
+			using ::Diagnostics::Capture::Rows;
+			const double paced = static_cast<double>(std::exchange(a_game.pacedNs, 0)) * 1e-6;
+			if (!Rows::Active())
+				return;
+			// The row before, for the interval and the speed.
+			static struct
+			{
+				std::uint32_t window = 0;
+				double published = 0.0, captured = 0.0;
+				std::uint64_t step = 0;
+				RE::NiPoint3 player{};
+			} last;
+			const auto& sample = GameCameraAccess::Sample(a_snapshot);
+			const auto& camera = sample.view.position;
+			const auto& player = a_game.previousPlayer;
+			const double published = Rows::Ms(std::chrono::duration_cast<std::chrono::nanoseconds>(a_snapshot.published.time_since_epoch()).count());
+			const double captured = Rows::Ms(sample.timeNs);
+			const bool follows = last.window == Rows::Window();
+			const double interval = follows ? captured - last.captured : 0.0;
+			const double speed = interval > 0.0 ? player.GetDistance(last.player) / (interval * 1e-3) : 0.0;
+			const auto* step = a_snapshot.sim.get();
+			const std::uint64_t stepId = step ? step->id : 0;
+			updateRows.Add(fmt::format(
+				"{:.3f},{},{:d},{:d},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.6f},{},{},{:.3f},{:.6f},{:.3f},{:.3f},{:.3f},{:.3f},{:.1f},{:.3f},{:.3f},{:.3f}",
+				published, a_snapshot.id, a_snapshot.kind == FrameKind::World, a_snapshot.menus.paused, interval, paced, follows ? published - last.published - paced : 0.0,
+				captured, published - captured, a_snapshot.gameDelta * 1000.0f, a_snapshot.gameTime, stepId, follows ? stepId - last.step : 0,
+				step ? step->seconds * 1000.0f : 0.0f, step ? step->time : 0.0, step && step->sealNs ? Rows::Ms(step->sealNs) : 0.0, player.x, player.y, player.z,
+				speed, camera.x, camera.y, camera.z));
+			last = { Rows::Window(), published, captured, stepId, player };
+		}
+
 		void Supersede(const FrameSnapshot& a_older, FrameSnapshot& a_fresh)
 		{
 			a_fresh.events.MergeOlder(a_older.events);
@@ -422,7 +463,7 @@ namespace Snapshot
 			a_fresh->published = std::chrono::steady_clock::now();
 			StallProbe::OnPublish(std::chrono::duration_cast<std::chrono::nanoseconds>(a_fresh->published.time_since_epoch()).count());
 			if (a_fresh->sub == 0)
-				MotionTrace::OnPublish(*a_fresh, Game().previousPlayer);
+				RecordUpdate(*a_fresh, Game());
 			std::shared_ptr<const FrameSnapshot> published = std::move(a_fresh);
 			Retire::LetGo(std::exchange(Game().previous, published));
 			Slot().Post(std::make_unique<std::shared_ptr<const FrameSnapshot>>(published));
@@ -821,7 +862,7 @@ namespace Snapshot
 				RenderGraph::Fatal("snapshot publication", fmt::format("the update-rate cap's wait failed (error {})", ::GetLastError()));
 			const auto wait = clock::now() - now;
 			RenderGraph::Engine::Native::RenderThread::CountWait(RenderGraph::Engine::Native::RenderThread::Wait::UpdateCap, wait);
-			MotionTrace::OnPaced(wait);
+			Game().pacedNs += std::chrono::duration_cast<std::chrono::nanoseconds>(wait).count();
 		}
 		next += period;
 	}
