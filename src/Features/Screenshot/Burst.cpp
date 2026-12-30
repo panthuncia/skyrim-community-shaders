@@ -89,7 +89,6 @@ namespace ScreenshotBurst
 		out["source"] = a_burst.source;
 		out["png"] = a_burst.png;
 		out["pre_frame_ms"] = a_burst.preFrameMs;
-		out["waited_frames"] = a_burst.waited;
 		json list = json::array();
 		std::ofstream grid(a_burst.directory / "grid.bin", std::ios::binary | std::ios::trunc);
 		std::uint32_t written = 0;

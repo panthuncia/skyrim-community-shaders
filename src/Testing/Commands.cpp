@@ -41,6 +41,7 @@
 #	include "EnginePorts/Tripwire/Tripwire.h"
 #	include "RenderGraph/Async/Lanes.h"
 #	include "RenderGraph/Frame/Recipe.h"
+#	include "RenderGraph/GraphResources.h"
 #	include "SaveManager.h"
 #	include "ShaderCache.h"
 #	include "Simulation/Lane/Lane.h"
@@ -50,6 +51,7 @@
 #	include "Utils/Climate.h"
 #	include "Utils/Format.h"
 #	include "Utils/GameThread.h"
+#	include "Utils/Switches.h"
 #	include "TextureStreaming/Streamer.h"
 #	include "Vram/BlockTrim.h"
 #	include "Vram/MemProbe.h"
@@ -665,15 +667,22 @@ namespace Testing
 
 		/**
 		 * @brief Refuses an engine target with no memory this session: a capture would use it on the GPU, which is fatal in the render
-		 * graph's modes. Its replacement is a graph resource, which a capture cannot name.
+		 * graph's modes. Its replacement is a graph resource, which a capture cannot name. Also refuses one that lives within the frame and
+		 * shares its memory with other passes: a capture copies after the last of them.
 		 */
 		bool Backed(std::int32_t a_target, std::string_view a_command, std::string& a_error)
 		{
 			const auto ref = RenderGraph::Engine::Targets::Colour(static_cast<std::uint32_t>(a_target));
-			if (!RenderGraph::Engine::Targets::Unbacked(ref))
-				return true;
-			return Refuse(a_error, "{}: engine target {} has no memory this session ({})", a_command, a_target,
-				RenderGraph::Engine::Targets::UnbackedReason(ref));
+			if (RenderGraph::Engine::Targets::Unbacked(ref))
+				return Refuse(a_error, "{}: engine target {} has no memory this session ({})", a_command, a_target,
+					RenderGraph::Engine::Targets::UnbackedReason(ref));
+			const auto name = RenderGraph::Engine::Targets::Name(ref);
+			const bool ownMemory = Switches::On("ORG_FRAME_PLACEMENT_EXCLUDE_MODE") &&
+			                       std::ranges::any_of(Switches::List("ORG_FRAME_PLACEMENT_EXCLUDE_NAMES"), [&](const auto& a_part) { return name.contains(a_part); });
+			if (!ownMemory && GraphResources::TransientNames().contains(name))
+				return Refuse(a_error, "{}: {} shares its memory within the frame. Set ORG_FRAME_PLACEMENT_EXCLUDE_NAMES={} and ORG_FRAME_PLACEMENT_EXCLUDE_MODE=1",
+					a_command, name, name);
+			return true;
 		}
 
 		/** @brief Makes the folder shots go to, or a burst's own. Outside a test run both are under dclf-shots in the log folder. */

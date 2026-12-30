@@ -179,7 +179,15 @@ finds a black frame, a world in a corner or a missing layer, not a wrong shade (
 
 `burst <name>:<count>` captures 3-600 consecutive rendered frames, for flicker that lasts one frame. `:grid` keeps no PNGs. `@<target>`
 after a `burst` or `shot` captures an engine render target instead: a name (`main`, `normal`, `motion`, `shadowmask`, `indirect`, ...) or an
-index into `RE::RENDER_TARGETS`.
+index into `RE::RENDER_TARGETS`. The copy is made after the frame's last pass. `shadowmask`, `indirect` and a few others live only within
+the frame, so other passes may have reused their memory by then. The step refuses such a target unless the configuration gives it memory
+of its own:
+
+```toml
+[env]
+ORG_FRAME_PLACEMENT_EXCLUDE_NAMES = "Engine::kSHADOW_MASK"
+ORG_FRAME_PLACEMENT_EXCLUDE_MODE = "1"
+```
 
 ```toml
 [expect.flicker]

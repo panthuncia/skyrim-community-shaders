@@ -61,7 +61,6 @@ namespace FrameAnchors
 			"Present",
 			"Overlay",
 			"HDROutput",
-			"Capture",
 			"EngineShadowClear",
 			"EngineFrameClear",
 			"EngineDepthCopy",

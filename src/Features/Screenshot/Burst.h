@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Features/Screenshot/ScreenshotPasses.h"
-
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -34,13 +32,21 @@ namespace ScreenshotBurst
 	// The grid of cell lumas each frame becomes: 8x8 pixel cells at 1920x1080.
 	constexpr std::uint32_t kCellsX = 240;
 	constexpr std::uint32_t kCellsY = 135;
-	// A readback takes about eight capture points.
-	constexpr std::size_t kRing = 12;
+
+	/** @brief The frame a capture copied. */
+	struct Rendered
+	{
+		std::uint32_t present = 0;  // State::frameCount
+		std::uint64_t renderFrame = 0;
+		std::uint64_t snapshot = 0;
+		std::uint32_t rendersOfSnapshot = 0;
+		bool repeat = false;
+	};
 
 	struct Frame
 	{
 		std::uint32_t index = 0;
-		ScreenshotPasses::Frame frame;
+		Rendered frame;
 		double timeMs = 0.0;              // from the burst's first
 		std::vector<std::uint16_t> grid;  // kCellsY rows of kCellsX cell lumas, times 256; empty when the frame was lost
 		std::uint32_t sourceChanges = 0;  // a watch: the source changes before this capture
@@ -110,17 +116,15 @@ namespace ScreenshotBurst
 		std::uint32_t count = 0;
 		bool png = true;
 		std::uint64_t minSnapshot = 0;
-		bool watch = false;              // no count: captures until the game exits
-		std::int32_t engineTarget = -1;  // RE::RENDER_TARGETS, or -1 for the frame
+		bool watch = false;                   // no count: captures until the game exits
+		std::int32_t engineTarget = -1;       // RE::RENDER_TARGETS, or -1 for the frame
+		std::shared_ptr<const void> counted;  // ScriptedCapturesPending counts it until the last frame is written
 
 		// Render thread.
 		bool started = false;
 		std::uint32_t asked = 0;
 		std::uint32_t attempts = 0;  // frames since the first capture
-		std::uint32_t handed = 0;    // given to the lane
 		std::uint32_t lastPresent = ~0u;
-		std::uint32_t waited = 0;  // frames waited for the graph's ring before the first capture
-		std::uint32_t idle = 0;    // frames since every capture was asked
 		double startMs = 0.0;
 		double preFrameMs = 0.0;  // the median frame time of the frames before the burst
 		std::string source;

@@ -47,6 +47,11 @@ world-ready+120  shot isw-outside
 [game]
 data_files = ["isw-dragonsreach"]
 
+[env]
+# The mask lives within the frame. Without a place of its own, later passes write over it before the shot copies it.
+ORG_FRAME_PLACEMENT_EXCLUDE_NAMES = "Engine::kSHADOW_MASK"
+ORG_FRAME_PLACEMENT_EXCLUDE_MODE = "1"
+
 [saved_settings."Interior Sun"]
 WindowShadows = true
 DetectOpenings = false

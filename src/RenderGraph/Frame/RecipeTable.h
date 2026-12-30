@@ -252,7 +252,6 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::Present, .clients = { "cs.bink" }, .whole = true },
 				{ .anchor = Anchor::Overlay, .clients = { "cs.texture-viewer", "cs.imgui" }, .whole = true },
 				{ .anchor = Anchor::HDROutput, .clients = { "cs.hdr" }, .whole = true },
-				{ .anchor = Anchor::Capture, .clients = { "cs.screenshot" }, .whole = true },
 				{ .point = true },
 			} },
 			.opensLast = true,

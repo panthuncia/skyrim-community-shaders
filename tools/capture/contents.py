@@ -480,11 +480,12 @@ def trace(contents, handle, x, y, most=200):
 
 
 def final_image(contents):
-    """The texture the screenshot was copied from."""
+    """The back buffer as the last pass left it, which is what the screenshot copies."""
     for step in reversed(contents.steps):
-        if step.name == "cs.screenshot.copy" and step.ran and step.reads:
-            return step.reads[0]
-    raise CaptureError("the anchor frame has no copy of its final image: the capture took no screenshot of it")
+        for handle in step.writes if step.ran else ():
+            if contents.frame.name(handle) == "Engine::kFRAMEBUFFER":
+                return handle
+    raise CaptureError("no pass of the anchor frame wrote the back buffer")
 
 
 def pixel(capture, x, y, most=200):
