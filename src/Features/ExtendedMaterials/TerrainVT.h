@@ -124,6 +124,12 @@ public:
 	/** @brief Replaces the request set with a readback's kRequestUints words. */
 	void DecodeRequests(const uint32_t* data);
 
+	/**
+	 * @brief The view asks for more pages than the pool has tiles, as of the last readback. It ends once a view also has room for
+	 * the pages of textures a mip sharper, so a sharper mip bias that follows it never makes the pool crowded again in the same view.
+	 */
+	bool Crowded() const { return crowded; }
+
 	/** @brief Starts a new window of the counters, with the last one in `shown`. */
 	void CloseWindow();
 
@@ -180,6 +186,7 @@ private:
 	int32_t AllocateTile(const Page& page);
 
 	bool enabled = false;
+	bool crowded = false;
 	TerrainVTPasses::Writes* writes = nullptr;
 
 	std::array<uint32_t, kTableSize * kTableSize * kMips> cpuTable{};

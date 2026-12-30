@@ -28,6 +28,7 @@
 #include "Features/DrawcallLimitFix.h"
 #include "Features/Effects11.h"
 #include "Features/ExponentialHeightFog.h"
+#include "Features/ExtendedMaterials.h"
 #include "Features/HDRDisplay.h"
 #include "Features/InteriorSun.h"
 #include "Features/LinearLighting.h"
@@ -1500,7 +1501,11 @@ void State::UpdateLateSharedData(bool a_inWorld)
 		if (temporal && upscaleMethod != Upscaling::UpscaleMethod::kTAA) {
 			// Only a frame that draws the world renders below the display size.
 			const auto renderSize = Upscaling::FrameRendersWorld() ? Util::RenderSize() : display;
-			data.MipBias = std::log2f(renderSize.x / display.x) - 1.0f;
+			data.MipBias = std::log2f(renderSize.x / display.x);
+			// DLSS keeps detail a mip sharper. At 1080p the terrain page pool is small, and a view that asks for more pages than it holds
+			// shows coarse ones, so the extra mip waits until they fit.
+			if (upscaleMethod == Upscaling::UpscaleMethod::kDLSS && !(display.y <= 1080.0f && terrainPagesCrowded))
+				data.MipBias -= 1.0f;
 		} else {
 			data.MipBias = 0;
 		}
@@ -1514,8 +1519,11 @@ void State::UpdateSharedData(bool a_inWorld)
 	ZoneScopedN("CS.State.UpdateSharedData");
 	const auto render = RenderGraph::FrameClock::BeginFrame();
 	const bool newRender = std::exchange(sharedDataRender, render) != render;
-	if (newRender)
+	if (newRender) {
+		// Once a render, since its depth and colour draws need the same mips.
+		terrainPagesCrowded = globals::features::extendedMaterials.TerrainPagesCrowded();
 		MakeSharedData();
+	}
 	UpdateLateSharedData(a_inWorld);
 
 	{

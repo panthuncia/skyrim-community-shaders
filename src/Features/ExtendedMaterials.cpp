@@ -243,6 +243,11 @@ void ExtendedMaterials::EarlyPrepass()
 	terrainVTWasActive = vtActive;
 }
 
+bool ExtendedMaterials::TerrainPagesCrowded() const
+{
+	return terrainPages && terrainPages->Crowded();
+}
+
 void ExtendedMaterials::ClearShaderCache()
 {
 	if (terrainPages)

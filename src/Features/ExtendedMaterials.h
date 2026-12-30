@@ -86,6 +86,9 @@ struct ExtendedMaterials : Feature
 	 */
 	bool TerrainVTActive() const;
 
+	/** @brief The view asks for more terrain pages than fit (TerrainVT::Crowded). Any thread. */
+	bool TerrainPagesCrowded() const;
+
 	/** @brief What the terrain virtual texture reads of the game. */
 	struct Block
 	{

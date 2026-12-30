@@ -547,6 +547,7 @@ private:
 	 */
 	void UpdateLateSharedData(bool a_inWorld);
 	std::uint64_t sharedDataRender = UINT64_MAX;  // the FrameClock frame MakeSharedData last ran in
+	bool terrainPagesCrowded = false;             // ExtendedMaterials::TerrainPagesCrowded in that frame
 	uint historyResetFrame = UINT_MAX;
 	uint historyBreakFrame = UINT_MAX;  // the frame historyBreaks last counted
 	std::uint32_t historyBreaks = 0;
