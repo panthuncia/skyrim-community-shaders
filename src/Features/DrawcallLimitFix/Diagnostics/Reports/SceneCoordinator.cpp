@@ -201,16 +201,11 @@ namespace DCLF::Diagnostics
 			mb.stats = {};
 		}
 		if (auto& sb = s.sharedBindings; sb.stats.fixedPublished || sb.stats.projectedCaptures || sb.stats.shadowAdded || sb.stats.shadowRemoved ||
-										 sb.stats.writtenShared || sb.stats.writtenMasks || sb.stats.writtenShadow || !sb.inFlight.empty()) {
+										 sb.stats.writtenShared || sb.stats.writtenShadow || !sb.inFlight.empty()) {
 			std::array<std::size_t, SharedBindings::kKinds> waitingByKind{};
 			for (const auto& waitingView : sb.inFlight)
 				for (std::uint32_t kind = 0; kind < SharedBindings::kKinds; ++kind)
 					waitingByKind[kind] += (waitingView.second >> kind) & 1;
-			std::size_t masksWaiting = 0;
-			Tables::ForEachBit(tables.usedPipelineBits, [&](std::uint32_t a_slot) {
-				if (a_slot < sb.masks.size() && sb.masks[a_slot].wanted && !sb.masks[a_slot].settled)
-					++masksWaiting;
-			});
 			const auto& ss = sb.stats;
 			std::string byKind;
 			for (std::uint32_t kind = 0; kind < SharedBindings::kKinds; ++kind)
@@ -218,12 +213,12 @@ namespace DCLF::Diagnostics
 					ss.requested[kind], ss.answered[kind], ss.givenUp[kind], ss.cached[kind], waitingByKind[kind]);
 			text += fmt::format(
 				"[DCLF] shared bindings (the scene work's): fixed (null, samplers) {} ({} taken); projected: {} captures taken, {} textures "
-				"pending; masks: {} used waiting, {} passes holding the previous view, {} rows naming a view the frame does not hold{}; shadow "
+				"pending; shadow mask {}; shadow "
 				"textures: {} added, {} removed, {} in the index, {} pending; {} stale answers; changes written into the scene lane's lookups: "
-				"shared {}, masks {}, shadow textures {}{}\n",
-				sb.fixed ? "published" : "not published yet", ss.fixedPublished, ss.projectedCaptures, std::popcount(sb.projectedPending), masksWaiting,
-				ss.masksHeld, ss.masksUnheld, ss.masksUnheld ? " <- MASK UNHELD" : "", ss.shadowAdded, ss.shadowRemoved, sb.shadowTextures.size(),
-				sb.shadowPending, ss.stale, ss.writtenShared, ss.writtenMasks, ss.writtenShadow, byKind);
+				"shared {}, shadow textures {}{}\n",
+				sb.fixed ? "published" : "not published yet", ss.fixedPublished, ss.projectedCaptures, std::popcount(sb.projectedPending), sb.maskSettled ? "answered" : "waiting",
+				ss.shadowAdded, ss.shadowRemoved, sb.shadowTextures.size(),
+				sb.shadowPending, ss.stale, ss.writtenShared, ss.writtenShadow, byKind);
 			sb.stats = {};
 		}
 		s.ComponentsReportText(Api::ReportPoint::SceneCoordinatorSegments, text);

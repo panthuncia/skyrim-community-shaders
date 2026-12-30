@@ -472,8 +472,6 @@ namespace SceneRenderer::Scene
 																				State::ExtraShaderDescriptors::HairNormalFlow);
 		tables.permutations[slot] = permutation;
 		tables.pipelineBindingVersion[slot] = tables.NextVersion();
-		// A slot keyed again may keep its used bit.
-		sharedBindings.MarkMask(slot);
 		return slot;
 	}
 

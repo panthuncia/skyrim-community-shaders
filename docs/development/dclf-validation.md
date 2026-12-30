@@ -116,7 +116,6 @@ Without a parity or diagnostic switch the reports come every 18,000 frames, so a
 | `... <- UNPINNED PROPERTY`                                      | A tracked geometry's shader property came without a reference to hold, so the geometry goes on without it. Report it, with the first one the line names (`HoldProperties`)                                           |
 | `... <- UNPINNED FADE NODE`                                     | A node that fades with its object had no reference to hold: the object may not fade until the next capture. Harmless for a request still on its way (`AcquireFadeNode`)                                              |
 | `... <- FREED MATERIAL`                                         | A hook found a material the game had already freed. It is not read, and its object is drawn once it has a new one. A few while another plugin swaps materials are harmless (`EngineAccess/Capture/SceneCapture.cpp`) |
-| `... <- MASK UNHELD`                                            | A pipeline samples a shadow mask that is not this frame's: wrong shadows on its objects, for a frame after a resize (`Scene/Coordinator/SharedBindings.cpp`)                                                         |
 
 Every other `<- NAME` in capitals, except `OK` and `SAME`, marks a count that should be 0. Search `src` for the name: the line that prints it says what it counts.
 

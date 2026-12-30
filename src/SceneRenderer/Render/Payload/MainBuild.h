@@ -172,10 +172,8 @@ namespace SceneRenderer::Draws
 			bool ok = true;  // its rows can draw
 			// What the last resolution read, 0 before the first. It is resolved again only when this changes.
 			std::uint64_t witness = 0;
-			std::uint32_t skip = 0;  // its skip reason when it cannot draw
-			// The owners it adds to ownerCounts.
-			const void* bindingSeen = nullptr;
-			const void* maskSeen = nullptr;
+			std::uint32_t skip = 0;             // its skip reason when it cannot draw
+			const void* bindingSeen = nullptr;  // the owner it adds to ownerCounts
 		};
 		ankerl::unordered_dense::map<std::uint64_t, Pair> pairs;
 		// The frame inputs the resolutions read, plus every pair's binding owners, counted. The owner bundle is

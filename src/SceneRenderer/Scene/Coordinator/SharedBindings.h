@@ -20,7 +20,7 @@
 namespace SceneRenderer
 {
 	/**
-	 * @brief The texture bindings that records and pipelines share: projected textures, technique shadow masks and shadow textures. Answers
+	 * @brief The texture bindings that records and pipelines share: projected textures, the shadow mask and shadow textures. Answers
 	 * arrive as events in `replies` for the next pass. The entries live in the lookups. This holds only what is not published.
 	 */
 	struct SharedBindings
@@ -32,7 +32,7 @@ namespace SceneRenderer
 			kShadow,
 			kKinds
 		};
-		static constexpr std::array<const char*, kKinds> kKindNames{ "projected", "shadow masks", "shadow textures" };
+		static constexpr std::array<const char*, kKinds> kKindNames{ "projected", "shadow mask", "shadow textures" };
 
 		/** @brief As a native ProjectedUV draw bound them. */
 		struct ProjectedCapture
@@ -43,12 +43,6 @@ namespace SceneRenderer
 		{
 			std::weak_ptr<const void> owner;
 			std::uint32_t index = Lookups::kNone;
-		};
-		struct Mask
-		{
-			bool wanted = false;   // the technique binds one
-			bool settled = false;  // answered, or binds none. An engine target that is given up is not asked for again
-			bool listed = false;   // on `dirty`
 		};
 		/** @brief An answer stands until the view's import is superseded, also that of a given up texture which loads after all. */
 		struct ShadowTexture
@@ -64,31 +58,16 @@ namespace SceneRenderer
 			std::uint64_t stale = 0;                     // answers to a request made before a reset
 			std::uint64_t shadowAdded = 0, shadowRemoved = 0;
 			std::uint64_t projectedCaptures = 0;  // new ones taken
-			std::uint64_t masksHeld = 0;          // kept while its new view is asked for
-			std::uint64_t masksUnheld = 0;        // not the frame's mask (FrameGlobals::shadowMaskHeld), so asked for unheld
 			std::uint64_t fixedPublished = 0;     // new ones taken
-			std::uint64_t writtenShared = 0, writtenMasks = 0, writtenShadow = 0;
+			std::uint64_t writtenShared = 0, writtenShadow = 0;
 		};
 
 		std::shared_ptr<const ProjectedCapture> projectedSeen;  // the last seen
 		std::uint32_t projectedPending = 0;                     // a bit per texture asked for
 		std::shared_ptr<const DCLF::GpuTextures::FixedBindings> fixed;
-		bool sharedChanged = false;  // since the binding block was sealed
-		std::vector<Mask> masks;
-		// The masks to look up this pass, each once.
-		std::vector<std::uint32_t> dirty;
-		std::vector<std::uint64_t> usedSeen;       // the used pipelines at the last pass
-		std::vector<std::uint32_t> techniqueSeen;  // each technique row's bindingVersion then
-		std::uint64_t relocationCursor = 0;        // into GpuTextures::RelocatedViews
-		void MarkMask(std::uint32_t a_slot)
-		{
-			if (!std::exchange(GrownTo(masks, a_slot).listed, true))
-				dirty.push_back(a_slot);
-		}
-		struct Work
-		{
-			std::uint64_t masksChecked = 0, masksResolved = 0, maskSweeps = 0;
-		} work;
+		bool sharedChanged = false;                    // since the binding block was sealed
+		ID3D11ShaderResourceView* maskView = nullptr;  // the frame's shadow mask at the last pass
+		bool maskSettled = false;                      // its answer is in the lookups. An engine target that is given up is not asked for again
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, ShadowTexture> shadowTextures;
 		std::uint32_t shadowPending = 0;
 		// With a bit per Kind that waits on it.

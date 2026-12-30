@@ -103,7 +103,7 @@ namespace SceneRenderer::Scene
 			return WaitReason::Material;
 		if (!tables.PipelineConstantsCurrent(p) || !tables.TechniqueConstantsValid(p))
 			return WaitReason::Constants;
-		if (tables.TechniqueShadowMask(p) && lookups.pipelines[p].shadowMaskIndex == Lookups::kNone)
+		if (tables.TechniqueShadowMask(p) && lookups.shadowMask == Lookups::kNone)
 			return WaitReason::ShadowMask;
 		if (!lookups.samplersResolved || lookups.nullTexture == Lookups::kNone)
 			return WaitReason::SharedLookups;
@@ -1158,9 +1158,6 @@ namespace SceneRenderer::Scene
 					break;
 				case Tables::kRetiredMaterialLookup:
 					RetireMaterialBinding(slot);
-					break;
-				case Tables::kRetiredPipelineLookup:
-					RetireMaskBinding(slot);
 					break;
 				case Tables::kRetiredGeometrySlot:
 					tables.geometrySlots.Recycle(slot, retired.extra);

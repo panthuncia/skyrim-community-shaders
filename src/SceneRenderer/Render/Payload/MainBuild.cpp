@@ -25,7 +25,6 @@ namespace SceneRenderer::Draws
 			std::uint32_t setIndex = Lookups::kNone;
 			std::span<const std::uint8_t> vsTable, psTable;
 			std::array<const RegisterUsage*, 2> usage{};  // per segment, its variant's
-			std::uint32_t shadowMaskIndex = Lookups::kNone;
 			std::uint64_t tables = 0;
 		};
 
@@ -125,7 +124,6 @@ namespace SceneRenderer::Draws
 				std::uint32_t slot = 0, skip = kNoSkip;
 				bool ok = false;
 				const void* binding = nullptr;
-				const void* mask = nullptr;
 			};
 			std::vector<Verdict> verdicts;
 
@@ -237,7 +235,7 @@ namespace SceneRenderer::Draws
 			void RegionRelease(std::uint64_t a_key, std::uint32_t o);
 			/** @brief The material's pairs that were refused its row are resolved again. */
 			void RetryRefused(std::uint32_t a_material);
-			void SetPairOwners(ResidentRegion::Pair& a_pair, std::uint32_t m, std::uint32_t p, const void* a_binding, const void* a_mask);
+			void SetPairOwners(ResidentRegion::Pair& a_pair, std::uint32_t m, const void* a_binding);
 			void AcquireOwner(const void* a_owner, const std::shared_ptr<const void>& a_held);
 			void ReleaseOwner(const void* a_owner);
 			/** @brief After a Reset, on the pool. */
@@ -369,7 +367,6 @@ namespace SceneRenderer::Draws
 			blocks.psTable = reflection.psTable;
 			blocks.usage[kAsyncColour] = &reflection.usage[kColorVariant];
 			blocks.usage[kAsyncZPrepass] = &reflection.usage[kDepthVariant];
-			blocks.shadowMaskIndex = entry.shadowMaskIndex;
 			auto& hashed = rows.tablesHashes[p];
 			if (hashed.instance != lookups.instance || hashed.version != entry.version)
 				hashed = { lookups.instance, entry.version, TablesHash(blocks.vsTable, blocks.psTable) };
@@ -424,7 +421,7 @@ namespace SceneRenderer::Draws
 		static_assert(sizeof(data) == sizeof(State::PermutationCB));
 		std::memcpy(row.bytes.data() + kPipelineRowPermutation, data, sizeof(data));
 		auto& header = HeaderOf(row);
-		const std::uint32_t shadowMask = technique.shadowMask ? blocks.shadowMaskIndex : lookups.nullTexture;
+		const std::uint32_t shadowMask = technique.shadowMask ? lookups.shadowMask : lookups.nullTexture;
 		header.shadowMask = shadowMask == Lookups::kNone ? 0u : shadowMask;
 		const std::uint32_t filter = technique.shadowMask && technique.filterModes[kShadowMaskSlot] != kUnwrittenFilterMode ? technique.filterModes[kShadowMaskSlot] : 0u;
 		const std::uint32_t sampler = lookups.Sampler(0, filter);
@@ -872,7 +869,6 @@ namespace SceneRenderer::Draws
 				if (!pair.ok && pair.skip != kNoSkip)
 					--r.skipCounts[pair.skip];
 				ReleaseOwner(pair.bindingSeen);
-				ReleaseOwner(pair.maskSeen);
 				// The last one takes its place.
 				auto unlist = [&](auto& a_lists, std::uint32_t a_list, std::uint32_t a_at, std::uint32_t ResidentRegion::Pair::* a_place) {
 					const auto list = a_lists.find(a_list);
@@ -933,18 +929,13 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	void MainBuild::SetPairOwners(ResidentRegion::Pair& a_pair, std::uint32_t m, std::uint32_t p, const void* a_binding, const void* a_mask)
+	void MainBuild::SetPairOwners(ResidentRegion::Pair& a_pair, std::uint32_t m, const void* a_binding)
 	{
 		// The count keeps the owner alive, so a new one never reuses a counted one's address.
 		if (a_binding != a_pair.bindingSeen) {
 			AcquireOwner(a_binding, a_binding ? lookups.materials[m].bindingBlock : nullptr);
 			ReleaseOwner(a_pair.bindingSeen);
 			a_pair.bindingSeen = a_binding;
-		}
-		if (a_mask != a_pair.maskSeen) {
-			AcquireOwner(a_mask, a_mask ? lookups.pipelines[p].shadowMaskOwner : nullptr);
-			ReleaseOwner(a_pair.maskSeen);
-			a_pair.maskSeen = a_mask;
 		}
 	}
 
@@ -1164,8 +1155,7 @@ namespace SceneRenderer::Draws
 			value = Mix(value, usage->samplers);
 		}
 		const auto& pipeline = rows.pipelines[p];
-		value = Mix(value, (pipeline.written ? 1u : 0u) | (pipeline.blocksOk ? 2u : 0u) | (pipeline.shadowMask ? 4u : 0u) | (pipeline.shadowMaskSampler ? 8u : 0u));
-		return Mix(value, reinterpret_cast<std::uintptr_t>(p < lookups.pipelines.size() ? lookups.pipelines[p].shadowMaskOwner.get() : nullptr));
+		return Mix(value, (pipeline.written ? 1u : 0u) | (pipeline.blocksOk ? 2u : 0u) | (pipeline.shadowMask ? 4u : 0u) | (pipeline.shadowMaskSampler ? 8u : 0u));
 	}
 
 	void MainBuild::ResolvePairsChunk(const std::vector<std::uint64_t>& a_check, std::size_t a_begin, std::size_t a_end, bool a_everyPair, PairWork& a_work)
@@ -1182,16 +1172,15 @@ namespace SceneRenderer::Draws
 			const auto m = static_cast<std::uint32_t>(key >> 32);
 			const bool pipelineOk = p < pipelineBlocks.size() && pipelineBlocks[p].setIndex != Lookups::kNone;
 			const void* binding = m < lookups.materials.size() ? lookups.materials[m].bindingBlock.get() : nullptr;
-			const void* mask = p < lookups.pipelines.size() ? lookups.pipelines[p].shadowMaskOwner.get() : nullptr;
 			// The row always follows the material's frame values.
 			std::uint64_t witness = 1ull;
 			if (pipelineOk) {
 				WriteMaterialRow(m, p, pipelineBlocks[p], a_work);
 				witness = Mix(r.pipelineWitnessNow[p], MaterialStateWitness(rows.materials[m])) | 1;  // never 0, which is "never resolved"
 			}
-			if (!a_everyPair && witness == pair.witness && binding == pair.bindingSeen && mask == pair.maskSeen)
+			if (!a_everyPair && witness == pair.witness && binding == pair.bindingSeen)
 				continue;
-			PairWork::Verdict verdict{ &pair, key, witness, pair.slot, kNoSkip, pipelineOk, binding, mask };
+			PairWork::Verdict verdict{ &pair, key, witness, pair.slot, kNoSkip, pipelineOk, binding };
 			if (pipelineOk) {
 				ResolvedBindings resolved;
 				ResolvePair(m, p, pipelineBlocks[p], rows.materials[m], resolved, a_work);
@@ -1332,14 +1321,13 @@ namespace SceneRenderer::Draws
 		for (auto& work : a_works) {
 			for (const auto& verdict : work.verdicts) {
 				auto& pair = *verdict.pair;
-				const auto p = static_cast<std::uint32_t>(verdict.key);
 				const auto m = static_cast<std::uint32_t>(verdict.key >> 32);
 				if (!pair.ok && pair.skip != kNoSkip)
 					--r.skipCounts[pair.skip];
 				pair.skip = verdict.skip;
 				if (!verdict.ok && verdict.skip != kNoSkip)
 					++r.skipCounts[verdict.skip];
-				SetPairOwners(pair, m, p, verdict.binding, verdict.mask);
+				SetPairOwners(pair, m, verdict.binding);
 				pair.witness = verdict.witness;
 				if (verdict.ok != pair.ok || (verdict.ok && verdict.slot != pair.slot)) {
 					pair.ok = verdict.ok;

@@ -84,17 +84,15 @@ namespace SceneRenderer::Scene
 				"{} inline; transform captures left to the frame values {}; applications pooled {}",
 				s.deduped, s.transformsOnly, s.relisted, r.evaluationsPooled, r.poolRounds, r.joinPrepared, r.joinInline, r.transformsWatched, r.appliedPooled);
 			auto& mw = materialBindings.work;
-			auto& sw = sharedBindings.work;
 			auto& lr = lookupsResolve;
 			logger::info(
-				"[DCLF] material bindings: owner blocks sealed {} shared {}, waiters deduplicated {}; masks resolved {} of {} checked, {} sweeps; "
+				"[DCLF] material bindings: owner blocks sealed {} shared {}, waiters deduplicated {}; "
 				"pipeline lookups resolved {} of {} witnessed, {} sweeps; shadow lookups resolved {} skipped {}",
-				mw.sealed, mw.sealShared, mw.waitersDeduped, sw.masksResolved, sw.masksChecked, sw.maskSweeps, lr.pipelinesResolved, lr.pipelinesChecked,
+				mw.sealed, mw.sealShared, mw.waitersDeduped, lr.pipelinesResolved, lr.pipelinesChecked,
 				lr.pipelineSweeps, lr.shadowResolved, lr.shadowSkipped);
 			s.deduped = s.transformsOnly = s.relisted = 0;
 			r.evaluationsPooled = r.poolRounds = r.joinPrepared = r.joinInline = r.appliedPooled = 0;
 			mw = {};
-			sw.masksChecked = sw.masksResolved = sw.maskSweeps = 0;
 			lr.pipelinesChecked = lr.pipelinesResolved = lr.pipelineSweeps = lr.shadowResolved = lr.shadowSkipped = 0;
 		}
 	}

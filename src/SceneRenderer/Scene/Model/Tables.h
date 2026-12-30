@@ -442,7 +442,6 @@ namespace SceneRenderer
 			kRetiredBones,           // slot: the block's offset, extra: its rows
 			kRetiredStreamRow,
 			kRetiredMaterialLookup,  // a material slot's bindings to drop (Coordinator::RetireMaterialBinding)
-			kRetiredPipelineLookup,  // a pipeline slot's lookups to drop (its mask binding: Coordinator::RetireMaskBinding)
 			kRetiredGeometrySlot,    // a SlotTable's slot, with its generation when freed in extra
 			kRetiredMaterialSlot,
 			kRetiredPipelineSlot,

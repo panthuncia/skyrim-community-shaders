@@ -270,7 +270,6 @@ namespace SceneRenderer::Scene
 		freed += tables.pipelineSlots.DrainUnreferenced([&](std::uint32_t a_slot) {
 			pipelineIndex.erase(tables.pipelines[a_slot]);
 			tables.SetPipelineUsed(a_slot, false);
-			tables.Retire(Tables::kRetiredPipelineLookup, a_slot);
 		});
 		freed += tables.materialSlots.DrainUnreferenced([&](std::uint32_t a_slot) {
 			ClearMaterialSlot(a_slot);

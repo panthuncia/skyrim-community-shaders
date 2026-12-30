@@ -745,14 +745,12 @@ namespace SceneRenderer
 		std::uint32_t DrainSharedReplies();
 		/** @brief The null and sampler bindings. Both binding updates call it after their answers. */
 		void TakeFixedBindings();
-		void ResolveMaskBindings(const RelocatedTextures& a_relocated);
+		void ResolveShadowMask();
 		void ApplyShadowTextureChanges(const std::vector<std::pair<ID3D11ShaderResourceView*, bool>>& a_changes);
 		void SealSharedBindingBlock();
 		DCLF::GpuTextures::Binding SharedViewBinding(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, SharedBindings::Kind a_kind);
 		void ResolveProjectedBindings(std::uint32_t a_textures);
-		bool ResolveMaskBinding(std::uint32_t a_slot, ID3D11ShaderResourceView* a_frameMask);
 		void ResolveShadowTextureBinding(ID3D11ShaderResourceView* a_view);
-		void RetireMaskBinding(std::uint32_t a_slot);
 		/** @brief Keeps the posted capture. */
 		void ResetSharedBindings();
 		void ResolveLookups();

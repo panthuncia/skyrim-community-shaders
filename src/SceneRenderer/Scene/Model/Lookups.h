@@ -53,10 +53,6 @@ namespace SceneRenderer
 			PipelineKey key{};
 			std::uint32_t setIndex = kNone;  // in the published PipelineCatalog; kNone while compiling or unused
 			std::shared_ptr<const PipelineReflection> reflection;  // the catalog entry's, null while setIndex is kNone
-			// The technique's shadow mask (t14), if it binds one.
-			std::uint32_t shadowMaskIndex = kNone;
-			std::shared_ptr<const void> shadowMaskOwner;
-			ID3D11ShaderResourceView* shadowMaskView = nullptr;
 			std::uint32_t version = 0;  // new whenever any of the above changes (NextVersion)
 		};
 
@@ -102,11 +98,14 @@ namespace SceneRenderer
 		// Heap index per (address mode, filter mode) of the engine's sampler table, then the shadow alpha test's, as GpuTextures::FixedBindings
 		// orders them. kNone where the engine has no state.
 		std::array<std::uint32_t, 4 * 5 + 1> samplers;
-		std::shared_ptr<const void> sharedBindingBlock;  // null, fixed samplers and projected textures
+		std::shared_ptr<const void> sharedBindingBlock;  // null, fixed samplers, projected textures and the shadow mask
 		bool samplersResolved = false;
 		std::uint32_t nullTexture = kNone;
 		std::array<std::uint32_t, 4> projectedTextures{ kNone, kNone, kNone, kNone };
 		std::array<std::shared_ptr<const void>, 4> projectedOwners{};
+		// The frame's shadow mask (t14), for every technique that reads one. kNone until its first answer.
+		std::uint32_t shadowMask = kNone;
+		std::shared_ptr<const void> shadowMaskOwner;
 		// The projected diffuse view (slot 3) is sRGB, so sampling decodes it and Lighting.hlsl skips its own decode.
 		bool projectedDiffuseSRGB = false;
 		ankerl::unordered_dense::map<ShadowPipelineKey, std::uint32_t, ShadowPipelineKeyHash> shadowPipelines;

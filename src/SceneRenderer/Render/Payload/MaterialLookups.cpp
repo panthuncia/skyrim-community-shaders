@@ -33,7 +33,6 @@ namespace SceneRenderer::Draws
 			if (current.key == key && current.setIndex == resolved && current.reflection == reflection)
 				return;
 			auto& entry = a_lookups.pipelines.Mutable(p);
-			// A re-keyed entry keeps its technique mask, which belongs to the shared bindings.
 			if (entry.key == key && entry.setIndex != Lookups::kNone && entry.setIndex != resolved)
 				++a_lookups.generation;  // a build may hold the old index
 			entry.key = key;
