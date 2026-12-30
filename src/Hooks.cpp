@@ -400,10 +400,10 @@ struct IDXGISwapChain_Present
 		// The frame's end, then a_present. HDR Display's deferred composite runs it at its own present, after HDR output.
 		const auto frameEnd = [&](IDXGISwapChain* sc, UINT si, UINT f, const PresentFn& a_present) -> HRESULT {
 			ZoneScopedN("CS.Present.NativeWait");
-			// Before the UI stage commits, so a screenshot is a pass of the stage, after the overlay.
-			globals::features::screenshotFeature.ProcessCaptureRequest();
 			(void)FrameAnchors::TapPoint(RenderGraph::Frame::SegmentId::Ui);
 			FrameAnchors::BeforeGpuWork("the present");
+			// After the UI stage's submission, overlay included, so a screenshot copies the picture the present shows.
+			globals::features::screenshotFeature.ProcessCaptureRequest();
 			queueFrameEnd();
 			// The frame's epochs must reach the queue before the present. The render owner's present is itself queued on the submission
 			// thread, after them. A loading screen's thread that presents without owning rendering drains: it copies what they draw.

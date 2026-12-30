@@ -258,7 +258,7 @@ namespace RenderGraph::Engine::Bink
 			static void thunk(const void* a_set)
 			{
 				auto* tick = t_tick;
-				// With HDR on the tiles go into the UI texture. The scene below is cleared for a tick that lags too, so it does not show through.
+				// With HDR on the tiles go into the UI texture. The composite leaves the scene out for a tick that lags too, so it does not show through.
 				if (auto& hdr = globals::features::hdrDisplay; hdr.loaded)
 					hdr.PrepareMovieDraw();
 				if (tick && tick->movie && !tick->lags && a_set == tick->set && Graph::Queue(tick->movie)) {

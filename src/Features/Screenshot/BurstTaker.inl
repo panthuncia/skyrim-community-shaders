@@ -45,9 +45,9 @@ namespace ScreenshotBurst
 		burst->png = a_png;
 		burst->minSnapshot = a_minSnapshot;
 		auto& feature = globals::features::screenshotFeature;
+		burst->counted = feature.CountInFlight();
 		std::lock_guard lock(feature.requestedPathsMutex);
 		feature.requestedPaths.push({ .path = burst->directory, .minSnapshot = a_minSnapshot, .burst = std::move(burst) });
-		feature.scriptedInFlight.fetch_add(1, std::memory_order_acq_rel);
 	}
 
 	void Taker::RequestWatch(std::filesystem::path a_directory, float a_threshold, bool a_record, std::uint64_t a_minSnapshot)
@@ -79,19 +79,16 @@ namespace ScreenshotBurst
 		while (!queue.empty() && queue.front().burst) {
 			logger::error("[TEST] burst {}: dropped, a flicker watch holds the Presents for good", queue.front().burst->directory.filename().string());
 			queue.pop();
-			a_feature.scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 		}
 		return queue.empty();
 	}
 
-	void Taker::LogShot(const ScreenshotFeature& a_feature)
+	void Taker::LogShot(const std::filesystem::path& a_path)
 	{
-		if (a_feature.captureWaiting || a_feature.captureOutputPath.empty())
-			return;
 		// The eye to compare with the player's place the shot step logged, and what DCLF still withholds.
 		const auto rows = CameraRows();
 		logger::info("[TEST] shot {} rendered snapshot {} (render frame {}), eye {:.0f} {:.0f} {:.0f}, view rows ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}); {}",
-			a_feature.captureOutputPath.stem().string(), Snapshot::CurrentId(), Snapshot::Render().frame, rows[0], rows[1], rows[2], rows[3], rows[4], rows[5],
+			a_path.stem().string(), Snapshot::CurrentId(), Snapshot::Render().frame, rows[0], rows[1], rows[2], rows[3], rows[4], rows[5],
 			rows[6], rows[7], rows[8], rows[9], rows[10], rows[11], DrawcallLimitFix::DescribeLoadHold());
 	}
 
@@ -108,31 +105,29 @@ namespace ScreenshotBurst
 			a_burst->source = src.description;
 			++a_burst->sourceChanges;
 		}
-		auto shared = std::make_shared<ScreenshotFeature::PendingScreenshot>();
-		if (!a_feature.Prepare(*shared, src, a_burst->directory / fmt::format("f{:03}", a_burst->asked), a_why))
+		ScreenshotFeature::PendingScreenshot shot;
+		if (!a_feature.Prepare(shot, src, a_burst->directory / fmt::format("f{:03}", a_burst->asked), a_why))
 			return false;
-		shared->burst = std::make_shared<Entry>(Entry{ .burst = a_burst, .frame = {}, .end = false });
-		auto& frame = shared->burst->frame;
+		try {
+			shot.copy = RenderGraph::HostCopy::SubmitTexture("cs.screenshot", src.texture);
+		} catch (const std::exception& e) {
+			a_why = e.what();
+			return false;
+		}
+		shot.burst = std::make_shared<Entry>(Entry{ .burst = a_burst, .frame = {}, .end = false });
+		auto& frame = shot.burst->frame;
+		const auto& render = Snapshot::Render();
+		frame.frame = { .present = globals::state->frameCount,
+			.renderFrame = render.frame,
+			.snapshot = Snapshot::CurrentId(),
+			.rendersOfSnapshot = render.rendersOfSnapshot,
+			.repeat = render.repeat };
 		frame.index = a_burst->asked;
 		frame.timeMs = NowMs() - a_burst->startMs;
 		frame.sourceChanges = a_burst->sourceChanges;
 		if (a_burst->watch)
 			frame.camera = CameraRows();
-		auto onPixels = [&a_feature, shared](ScreenshotPasses::Pixels&& a_pixels) {
-			// A lost capture: the burst gives its frame up by itself.
-			if (a_pixels.data.empty())
-				return;
-			// The frame the graph copied, which may be a later one than this Present's.
-			shared->burst->frame.frame = a_pixels.frame;
-			++shared->burst->burst->handed;
-			shared->readback = std::move(a_pixels);
-			shared->readback.Own();
-			a_feature.EnqueueScreenshot(std::move(*shared));
-		};
-		if (ScreenshotPasses::Get().Capture(src, std::move(onPixels), true) != ScreenshotPasses::Taken::Yes) {
-			a_why = "render graph busy";
-			return false;
-		}
+		a_feature.copying.push_back(std::move(shot));
 		logger::debug("Screenshot copied on the render graph from {}", src.description);
 		return true;
 	}
@@ -153,30 +148,17 @@ namespace ScreenshotBurst
 		// A frame a load hold keeps back is never on screen (Hooks.cpp's frameEnd).
 		if (DrawcallLimitFix::PresentsHeld() && !globals::features::upscaling.IsFrameGenerationActive())
 			return;
-		// Every capture is asked: once each is handed to the lane, the lane writes the files after them. A lost one is given up after 600 frames.
+		// Every capture is made: the lane writes the files after them.
 		if (!burst.watch && (burst.asked == burst.count || burst.attempts >= 2 * burst.count)) {
-			if (burst.handed < burst.asked && ++burst.idle < 600)
-				return;
-			if (burst.handed < burst.asked)
-				logger::warn("[TEST] burst {}: {} of {} captures were never read back", burst.directory.filename().string(), burst.asked - burst.handed, burst.asked);
 			ScreenshotFeature::PendingScreenshot end;
 			end.burst = std::make_shared<Entry>(Entry{ .burst = std::exchange(s_active, nullptr), .frame = {}, .end = true });
-			if (!a_feature.EnqueueScreenshot(std::move(end)))
-				a_feature.scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
+			a_feature.copying.push_back(std::move(end));
 			return;
 		}
 		if (!burst.started) {
 			if (Snapshot::CurrentId() < burst.minSnapshot)
 				return;
 			const auto src = SelectCaptureSource(burst.engineTarget);
-			// Until the ring is built, the first frames would be skipped.
-			if (ScreenshotPasses::Get().IsActive()) {
-				ScreenshotPasses::Get().SetRing(kRing);
-				if (!ScreenshotPasses::Get().Ready(src)) {
-					++burst.waited;
-					return;
-				}
-			}
 			burst.started = true;
 			burst.source = src.description;
 			burst.startMs = NowMs();
@@ -192,8 +174,8 @@ namespace ScreenshotBurst
 				logger::info("[TEST] flicker watch {}: every frame from Present {} (snapshot {}, render frame {}) until the game exits, source {}, threshold {:.1f}, {:.2f} ms a frame before",
 					burst.directory.filename().string(), present, Snapshot::CurrentId(), Snapshot::Render().frame, burst.source, burst.watchState.threshold, burst.preFrameMs);
 			} else {
-				logger::info("[TEST] burst {}: {} frames from Present {} (snapshot {}, render frame {}), source {}, {:.2f} ms a frame before, {} frames waited for the readback ring",
-					burst.directory.filename().string(), burst.count, present, Snapshot::CurrentId(), Snapshot::Render().frame, burst.source, burst.preFrameMs, burst.waited);
+				logger::info("[TEST] burst {}: {} frames from Present {} (snapshot {}, render frame {}), source {}, {:.2f} ms a frame before",
+					burst.directory.filename().string(), burst.count, present, Snapshot::CurrentId(), Snapshot::Render().frame, burst.source, burst.preFrameMs);
 			}
 		}
 		++burst.attempts;
@@ -209,7 +191,7 @@ namespace ScreenshotBurst
 			burst.skipped.push_back({ present, std::move(why) });
 	}
 
-	bool Taker::Process(ScreenshotFeature& a_feature, ScreenshotFeature::PendingScreenshot& a_screenshot)
+	bool Taker::Process(ScreenshotFeature::PendingScreenshot& a_screenshot)
 	{
 		if (!a_screenshot.burst)
 			return false;
@@ -220,7 +202,6 @@ namespace ScreenshotBurst
 			} catch (const std::exception& e) {
 				logger::error("[TEST] burst {}: its files could not be written: {}", burst.directory.filename().string(), e.what());
 			}
-			a_feature.scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 		} else if (burst.watch) {
 			ProcessWatchFrame(a_screenshot);
 		} else {

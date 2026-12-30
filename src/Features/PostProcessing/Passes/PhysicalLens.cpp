@@ -400,7 +400,6 @@ namespace PostChain
 			bool hasExposure = false, ownFocus = true;
 			bool hasLocalExposure = false;  // Local Exposure is in the chain, so Composite exposes the scene with its setting
 			uint32_t focusReset = 0;
-			LatchRegion<org::RunReadback::Stamp> stamp;
 			LatchRegion<PhysicalLens::FocusInputs> focusConstants;
 			LatchRegion<PhysicalLensImaging::DiffractionParameters> diffraction;
 			LatchRegion<GhostWaveLatch> ghostWaveLatch;
@@ -480,8 +479,7 @@ namespace PostChain
 				a_builder.Register(tableBuffer);
 				a_builder.Register(lensBuffer);
 				if (!readback)
-					readback = RunReadback::Create("PostProcessing::PhysicalLens::FocusReadback", { 256 });
-				r.stamp = readback->BuildStamp(a_builder);
+					readback = MakeReadback("PostProcessing::PhysicalLens::FocusReadback", { 256 });
 
 				// The camera focus: DoF's when it runs in this chain, else this effect's own pass.
 				const auto dofFocus = a_builder.Find(Published::kDoFFocus);
@@ -495,7 +493,7 @@ namespace PostChain
 						.gate = r.focusGate });
 				}
 				// Every run copies it, so a kept recording can replay it. Commit takes it only while the camera is active.
-				readback->AddTexture(a_builder, "focus-readback", 0, r.ownFocus ? focus->Graph() : dofFocus.graph.Plain(), 1, 1);
+				a_builder.AddReadback("focus-readback", *readback, 0, r.ownFocus ? focus->Graph() : dofFocus.graph.Plain(), 1, 1);
 				// A new build may switch between DoF's focus and its own, so the focus restarts for a few commits.
 				r.focusReset = kFocusResetCommits;
 
@@ -530,7 +528,7 @@ namespace PostChain
 				const auto& run = a_commit.Run();
 				const auto* camera = lens.owner ? lens.owner->GetActivePhysicalCameraState() : nullptr;
 				float focusM = 0.f;
-				const auto stamp = readback->Commit(a_commit, r.stamp);
+				const auto stamp = readback->Commit(run);
 				if (camera) {
 					// A frame gap or a history reset starts the focus over at the manual distance.
 					const bool reset = !focusHistory.Valid();
@@ -1043,13 +1041,13 @@ namespace PostChain
 			std::shared_ptr<org::Buffer> imagingBuffer, tableBuffer, lensBuffer;
 			std::shared_ptr<org::Buffer> candidates, regions, sources, waveKernel, waveSources, jobs, bundles, rays, pupils;
 			std::shared_ptr<org::Buffer> planTable, planStatus, planRequests, waveDispatch, ghostArguments, planArguments;
-			std::array<std::unique_ptr<GraphResources::Texture2D>, 3> waveTextures;            // 1024, 512 and 1024 squared, 3 bands; 0 and 2 are scratch
+			std::array<std::unique_ptr<GraphResources::Texture2D>, 3> waveTextures;  // 1024, 512 and 1024 squared, 3 bands; 0 and 2 are scratch
 			std::unique_ptr<GraphResources::Texture2D> waveMax, atlas, material;
 			std::shared_ptr<const LensSized> sized;  // the newest size's
 			std::unique_ptr<RevisedBuffer> paths, indices;
 			std::uint64_t stagedPaths = 0;
 
-			std::shared_ptr<RunReadback> readback;                           // kept across builds; each build has its stamp region
+			std::shared_ptr<org::RunReadback> readback;                      // kept across builds
 			std::uint32_t firstFocusStamp = 0;                               // the stamp of the last reset's run
 			RenderGraph::Frame::TemporalHistory focusHistory, ghostHistory;  // the resolved focus and the traced beams
 			std::shared_ptr<const void> beamModel;                           // the paths snapshot the beams last traced, held as PlanKey::model

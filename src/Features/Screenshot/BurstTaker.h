@@ -15,8 +15,8 @@ namespace ScreenshotBurst
 #if defined(CS_RELEASE_PROFILE)
 		static bool HoldsQueue(ScreenshotFeature&) { return false; }
 		static void Step(ScreenshotFeature&, bool) {}
-		static void LogShot(const ScreenshotFeature&) {}
-		static bool Process(ScreenshotFeature&, ScreenshotFeature::PendingScreenshot&) { return false; }
+		static void LogShot(const std::filesystem::path&) {}
+		static bool Process(ScreenshotFeature::PendingScreenshot&) { return false; }
 #else
 		/**
 		 * @brief Any thread: captures a_count consecutive rendered frames into a_directory, from the first Present whose frame renders
@@ -34,14 +34,14 @@ namespace ScreenshotBurst
 		/** @brief With the request queue locked and not empty: starts the burst at its front. True when no single capture may be taken now. Render thread. */
 		static bool HoldsQueue(ScreenshotFeature& a_feature);
 
-		/** @brief The active burst's next capture, its start, or its end, once a Present. With a_shotTaken a single capture takes this Present. Render thread. */
+		/** @brief The active burst's next capture, or its end, once a Present. With a_shotTaken a single capture takes this Present. Render thread. */
 		static void Step(ScreenshotFeature& a_feature, bool a_shotTaken);
 
 		/** @brief After a capture was tried: a scripted shot's line, which cs-test's cadence comparison reads. Render thread. */
-		static void LogShot(const ScreenshotFeature& a_feature);
+		static void LogShot(const std::filesystem::path& a_path);
 
 		/** @brief The lane: whether a_screenshot was a burst's. */
-		static bool Process(ScreenshotFeature& a_feature, ScreenshotFeature::PendingScreenshot& a_screenshot);
+		static bool Process(ScreenshotFeature::PendingScreenshot& a_screenshot);
 
 	private:
 		/** @brief False, with a_why, when the frame cannot be taken. */

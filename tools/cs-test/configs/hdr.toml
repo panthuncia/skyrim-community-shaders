@@ -3,7 +3,6 @@
 extends = ["base"]
 steps = """
 world-ready+60  shot sdr
-# A shot's copy may wait for a build to switch in: give it time to land before HDR changes.
 +60             hdr 1
 # Two frames after the switch: the old swap chain presents until the revision is adopted, so no black frame.
 +2              shot hdr-2

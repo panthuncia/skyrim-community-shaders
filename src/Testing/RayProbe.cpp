@@ -66,7 +66,6 @@ namespace Testing::RayProbe
 			kTraceGate,
 			kGates
 		};
-		constexpr std::uint32_t kStampOffset = sizeof(ProbeValues);
 
 		// Render thread.
 		struct State
@@ -104,8 +103,7 @@ namespace Testing::RayProbe
 		void Commit()
 		{
 			const auto run = RenderGraph::RunGate::Current();
-			const org::RunReadback::Stamp stamp{ .value = g.readback->Commit(run) };
-			g.latch->WriteValue(run, kStampOffset, stamp);
+			const std::uint32_t stamp = g.readback->Commit(run);
 			std::uint32_t arrived = 0;
 			const auto bytes = g.readback->Take(0, &arrived);
 			if (g.stamp && !bytes.empty() && arrived >= g.stamp) {
@@ -116,7 +114,7 @@ namespace Testing::RayProbe
 			if (!g.asked || g.stamp || !DrawcallLimitFix::GetRayScene().built)
 				return;
 			g.asked = false;
-			g.stamp = stamp.value;
+			g.stamp = stamp;
 			const auto& camera = ::Snapshot::FrameCamera::Main();
 			std::array<float, 16> clip{};
 			std::memcpy(clip.data(), &camera.GetCameraViewProj(), sizeof(clip));
@@ -137,7 +135,6 @@ namespace Testing::RayProbe
 			const std::vector<Bind> bindings{ Bind::Published(SceneRenderer::Api::RaySceneAccess::kFrameId), Bind::Uav(*g.results), Bind::Latch(0) };
 			builder.Add(Dispatch{ .name = "begin", .program = g.begin.Get(), .bindings = bindings, .gate = kBeginGate });
 			builder.Add(Dispatch{ .name = "trace", .program = g.trace.Get(), .bindings = bindings, .gate = kTraceGate });
-			g.readback->Bind(g.latch, kStampOffset);
 			std::string why;
 			auto copy = g.readback->BufferPass(0, g.results->Graph(), why);
 			if (!copy)
@@ -164,7 +161,7 @@ namespace Testing::RayProbe
 		g.trace = program(L"Trace");
 		g.results = std::make_unique<GraphResources::StructuredBuffer>(StructuredBufferDesc<std::uint32_t>(std::uint64_t{ kWords }), kWords, "RayProbe::Results",
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-		g.latch = RenderGraph::MakeLatch("cs.test.ray-probe.latch", static_cast<std::uint32_t>(sizeof(ProbeValues) + sizeof(org::RunReadback::Stamp)));
+		g.latch = RenderGraph::MakeLatch("cs.test.ray-probe.latch", static_cast<std::uint32_t>(sizeof(ProbeValues)));
 		g.gate = RenderGraph::RunGate::Create("cs.test.ray-probe.dispatch", kGates);
 		g.readback = org::RunReadback::Create("RayProbe::Readback", { kWords * 4u }, RenderGraph::FatalHandler(kName));
 		if (!*g.results || !g.readback)

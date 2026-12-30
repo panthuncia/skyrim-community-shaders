@@ -16,7 +16,6 @@
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/PluginPresents.h"
-#include "ScreenshotFeature.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "Upscaling.h"
@@ -694,48 +693,16 @@ void HDRDisplay::SetupResources()
 		std::lock_guard<std::mutex> lock(settingsMutex);
 		enableHDR = settings.enableHDR;
 	}
-	// The frame renders for the HDR state of the revision it adopted.
-	hdrEnabledForFrame = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::HdrEnabled());
 	RaiseHdrVariable(enableHDR, "HDRDisplay::SetupResources");
 
 	RefreshDisplayLuminance();
 
-	auto renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
-	auto& main = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
+	HDRDisplayPasses::Get().Setup();
+}
 
-	D3D11_TEXTURE2D_DESC texDesc{};
-	REX::W32::AsReal(main.texture)->GetDesc(&texDesc);
-
-	// Get the actual swap chain format for output texture
-	DXGI_FORMAT swapChainFormat = DXGI_FORMAT_R10G10B10A2_UNORM;  // HDR format
-	DXGI_SWAP_CHAIN_DESC scDesc;
-	if (SUCCEEDED(globals::d3d::swapChain->GetDesc(&scDesc))) {
-		swapChainFormat = scDesc.BufferDesc.Format;
-		logger::info("[HDR] Swap chain format: {} ({})", (int)swapChainFormat,
-			swapChainFormat == DXGI_FORMAT_R10G10B10A2_UNORM  ? "R10G10B10A2_UNORM (HDR10)" :
-			swapChainFormat == DXGI_FORMAT_R16G16B16A16_FLOAT ? "R16G16B16A16_FLOAT (scRGB)" :
-			swapChainFormat == DXGI_FORMAT_R8G8B8A8_UNORM     ? "R8G8B8A8_UNORM (SDR 8-bit)" :
-			swapChainFormat == DXGI_FORMAT_B8G8R8A8_UNORM     ? "B8G8R8A8_UNORM (SDR 8-bit)" :
-																"other");
-	}
-
-	auto& passes = HDRDisplayPasses::Get();
-	texDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-	passes.Declare(HDRDisplayPasses::Texture::Scene, texDesc, "HDR::HdrTexture");
-
-	// The composite is copied into the back buffer, and a copy needs equal formats. A shot's clean composite has the same one.
-	texDesc.Format = swapChainFormat;
-	passes.Declare(HDRDisplayPasses::Texture::Output, texDesc, "HDR::OutputTexture");
-	passes.Declare(HDRDisplayPasses::Texture::CleanOutput, texDesc, "HDR::CleanOutput");
-
-	// UI texture for separate UI rendering
-	// Use R8G8B8A8_UNORM (8-bit SDR) - vanilla UI is SDR and 8-bit precision
-	// naturally truncates near-black ghost bar artifacts to zero
-	texDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-	texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	passes.Declare(HDRDisplayPasses::Texture::Ui, texDesc, "HDR::UiTexture");
-
-	passes.Setup();
+bool HDRDisplay::IsHDREnabledForFrame() const
+{
+	return loaded && RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::HdrEnabled());
 }
 
 void HDRDisplay::BeginRenderFrame()
@@ -746,9 +713,9 @@ void HDRDisplay::BeginRenderFrame()
 		requestedHDR = settings.enableHDR;
 	}
 	// The presenter asked for its swap chain at the same adoption, so no frame presents into the other colour space.
-	if (const bool adopted = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::HdrEnabled()); adopted != hdrEnabledForFrame) {
-		hdrEnabledForFrame = adopted;
-		logger::info("HDR: enableHDR={} adopted with the frame revision (the setting is {})", hdrEnabledForFrame, requestedHDR);
+	static bool s_adopted = false;
+	if (const bool adopted = IsHDREnabledForFrame(); std::exchange(s_adopted, adopted) != adopted) {
+		logger::info("HDR: enableHDR={} adopted with the frame revision (the setting is {})", adopted, requestedHDR);
 		RefreshDisplayLuminance();
 	}
 	RaiseHdrVariable(requestedHDR, "HDRDisplay::BeginRenderFrame");
@@ -758,13 +725,12 @@ void HDRDisplay::PrepareMovieDraw()
 {
 	if (!UsesDeferredPresentComposite())
 		return;
-	sceneClearFrame = globals::state->frameCount;
 	movieDrawnFrame = globals::state->frameCount;
 }
 
 bool HDRDisplay::UsesDeferredPresentComposite() const
 {
-	return loaded && IsHDREnabledForFrame() && HDRDisplayPasses::Get().IsActive();
+	return IsHDREnabledForFrame() && HDRDisplayPasses::Get().IsActive();
 }
 
 namespace
@@ -773,12 +739,6 @@ namespace
 	{
 		PresentSuppressionScope() { globals::features::hdrDisplay.SetPresentSuppressed(true); }
 		~PresentSuppressionScope() { globals::features::hdrDisplay.SetPresentSuppressed(false); }
-	};
-
-	struct DeferredPresentCleanupScope
-	{
-		HDRDisplay& hdr;
-		~DeferredPresentCleanupScope() { hdr.ClearUIBuffer(); }
 	};
 
 	struct SwapChainPresentBottom
@@ -823,19 +783,15 @@ HRESULT HDRDisplay::HandleSwapChainPresent(
 	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& presentChain,
 	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT, const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>&)>& frameEnd)
 {
-	// Minimized or being resized. An unfocused window still composes: with HDR on, only the composite writes the back buffer.
-	const bool suspended = Upscaling::IsUpscalerSuspended();
-	if (suspended)
-		ClearUIBuffer();
 	{
 		ZoneScopedN("CS.Present.Overlay");
 		globals::menu->DrawOverlay();
 	}
-	if (suspended || !UsesDeferredPresentComposite())
+	// With HDR on, only the composite writes the back buffer, also in a window that is unfocused, minimized or being resized.
+	if (!UsesDeferredPresentComposite())
 		return presentChain(swapChain, syncInterval, flags);
 
 	ZoneScopedN("CS.Present.HdrChain");
-	DeferredPresentCleanupScope cleanup{ *this };
 	{
 		PresentSuppressionScope suppress;
 		const HRESULT suppressedResult = presentChain(swapChain, syncInterval, flags);
@@ -848,27 +804,10 @@ HRESULT HDRDisplay::HandleSwapChainPresent(
 	return frameEnd(swapChain, syncInterval, flags, &SwapChainPresentBottom::PresentNow);
 }
 
-void HDRDisplay::ClearUIBuffer()
-{
-	auto& passes = HDRDisplayPasses::Get();
-	auto* target = passes.UiTarget();
-	if (passes.TakeUIClear() || !target)
-		return;
-	const float clearColor[4]{};
-	globals::d3d::context->ClearRenderTargetView(target, clearColor);
-}
-
 void HDRDisplay::ApplyHDR()
 {
 	ZoneScoped;
-	const HDRDataCB constants = FrameHDRData();
-
-	// PrepareMovieDraw's. One from an earlier frame is dropped.
-	const bool clearScene = std::exchange(sceneClearFrame, UINT32_MAX) == globals::state->frameCount;
-
-	// A screenshot asked for with the menu open shows no menu.
-	const bool composeClean = Menu::GetSingleton()->IsOpen() && globals::features::screenshotFeature.UserCapturePending();
-	HDRDisplayPasses::Get().Compose(constants, clearScene, composeClean);
+	HDRDisplayPasses::Get().Compose(FrameHDRData());
 }
 
 void HDRDisplay::RefreshDisplayLuminance() const
@@ -932,12 +871,8 @@ float4 HDRDisplay::GetSharedDataHDR() const
 HDRDisplay::HDRDataCB HDRDisplay::FrameHDRData()
 {
 	std::lock_guard<std::mutex> lock(settingsMutex);
-	return BuildHDRData();
-}
-
-HDRDisplay::HDRDataCB HDRDisplay::BuildHDRData() const
-{
-	bool isMainOrLoadingMenu = globals::state->IsMainOrLoadingMenuOpen() || movieDrawnFrame == globals::state->frameCount;
+	const bool isMovie = movieDrawnFrame == globals::state->frameCount;
+	bool isMainOrLoadingMenu = globals::state->IsMainOrLoadingMenuOpen() || isMovie;
 	// Linear Lighting keeps the pipeline linear throughout.
 	// Without it, ISHDR gamma-encodes its output even in HDR mode.
 	bool isSceneLinear = globals::features::linearLighting.IsLinearLightingActive() && !isMainOrLoadingMenu && !globals::state->IsFlatWorldMapOpen();
@@ -951,6 +886,7 @@ HDRDisplay::HDRDataCB HDRDisplay::BuildHDRData() const
 	data.uiBrightness = settings.hdrUIBrightness;
 	data.isSceneLinear = isSceneLinear ? 1.f : 0.f;
 	data.isMainOrLoadingMenu = isMainOrLoadingMenu ? 1.f : 0.f;
+	data.omitScene = isMovie ? 1.f : 0.f;
 	// Effects11 ENB presets are SDR; Jiaye SDR-only tonemappers opt in via Color Grading AutoHDR.
 	data.applyAutoHDR = (applyAutoHDR || globals::features::postProcessing.WantsAutoHDR()) ? 1.f : 0.f;
 	return data;

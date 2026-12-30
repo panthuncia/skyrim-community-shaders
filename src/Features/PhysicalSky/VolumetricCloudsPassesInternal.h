@@ -71,8 +71,7 @@ namespace VolumetricCloudsPassesDetail
 	inline constexpr std::uint32_t kZeroRectOffset = kVoxelRectOffset + 16;
 	inline constexpr std::uint32_t kAmbientOffset = kZeroRectOffset + 16;
 	inline constexpr std::uint32_t kVoxelUpdateOffset = kAmbientOffset + sizeof(PhysicalSky::CloudAmbientVolumeCB);
-	inline constexpr std::uint32_t kStampOffset = kVoxelUpdateOffset + 16;
-	inline constexpr std::uint32_t kShadowLightOffset = kStampOffset + sizeof(org::RunReadback::Stamp);
+	inline constexpr std::uint32_t kShadowLightOffset = kVoxelUpdateOffset + 16;
 	inline constexpr std::uint32_t kBoundaryOffset = kShadowLightOffset + sizeof(PhysicalSkyPasses::ShadowLatch);
 	inline constexpr std::uint32_t kSingleStormOffset = kBoundaryOffset + sizeof(PhysicalSky::CloudBoundaryCB);
 	inline constexpr std::uint32_t kStormsOffset = kSingleStormOffset + sizeof(CloudStormData);
@@ -426,8 +425,7 @@ struct VolumetricCloudsPasses::Impl
 		}
 		auto& frame = *pending;
 		const auto run = RenderGraph::RunGate::Current();
-		const org::RunReadback::Stamp stamp{ .value = readback->Commit(run) };
-		Put(frame, kStampOffset, stamp);
+		const std::uint32_t stamp = readback->Commit(run);
 		latch->Write(run, 0, std::span<const std::byte>(frame.latch));
 		// Half-rate march. The resample blends the kept raw volume in slowly, so reusing it for one run is invisible.
 		if (frame.shadowMarch) {
@@ -454,7 +452,7 @@ struct VolumetricCloudsPasses::Impl
 		if (frame.boundary)
 			gate->OpenDraw(kBoundary, PhysicalSky::kCloudBoundaryCells * PhysicalSky::kCloudBoundaryCells * 6u, 2);
 		if (frame.query)
-			queryStamp = stamp.value;
+			queryStamp = stamp;
 		for (const auto& mark : frame.marks)
 			mark();
 		pending.reset();

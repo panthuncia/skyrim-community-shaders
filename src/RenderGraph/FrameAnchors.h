@@ -144,8 +144,7 @@ namespace FrameAnchors
 		FrameGeneration,     // the finished picture without the interface, where frame generation's inputs are taken (Upscaling::AroundEndOfFrame)
 		Present,             // the game's interface is drawn; the overlay is not (CS's present hook)
 		Overlay,             // CS's own menu and overlays, over the interface (ImGuiRenderer)
-		HDROutput,           // everything is drawn: the output composite for an HDR display (HDRDisplay)
-		Capture,             // the picture as the display gets it, for the screenshot. The last point of a frame
+		HDROutput,           // everything is drawn: the output composite for an HDR display (HDRDisplay). The last point of a frame
 		// The game's own clears and copies. They run zero or more times a frame, so they come last.
 		EngineShadowClear,  // a shadow map slice's clear, where Drawcall Limit Fix's shadow views do not clear it
 		EngineFrameClear,   // every other clear

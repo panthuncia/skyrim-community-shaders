@@ -18,7 +18,7 @@ DUMP = {
         {"name": "CS_HANG_WATCHDOG", "key": "cs.hang_watchdog", "type": "int", "default": "", "choices": [], "kind": "other", "family": "cs", "description": ""},
         {"name": "CS_DISABLE_FEATURES", "key": "cs.disable_features", "type": "string", "default": "", "choices": [], "kind": "other", "family": "cs",
          "description": ""},
-        {"name": "CS_ORG_SHOT_TARGET", "key": "", "type": "string", "default": "", "choices": [], "kind": "other", "family": "org", "description": ""},
+        {"name": "CS_ORG_SHUFFLE_PASSES", "key": "", "type": "string", "default": "", "choices": [], "kind": "other", "family": "org", "description": ""},
     ],
 }
 
@@ -31,8 +31,8 @@ def test_the_dump_is_the_schema():
     assert schema.get("cs.disable_features")["use_instead"].startswith("[features]")
     assert schema.get("features.Skylighting")["sweep"] and schema.expand("features.*") == ["features.Skylighting", "features.Upscaling"]
     # A row without a key is set by name; a prefix family by any name.
-    assert schema.get("org.shot_target") is None
-    assert schema.env_allowed("CS_ORG_SHOT_TARGET") and schema.env_allowed("DXVK_HUD") and not schema.env_allowed("CS_ORG_NO_SUCH")
+    assert schema.get("org.shuffle_passes") is None
+    assert schema.env_allowed("CS_ORG_SHUFFLE_PASSES") and schema.env_allowed("DXVK_HUD") and not schema.env_allowed("CS_ORG_NO_SUCH")
 
 
 @pytest.mark.parametrize("change, problem", [
@@ -50,7 +50,7 @@ def test_bad_rows_are_named():
     rows[4]["choices"] = ["a"]
     problems = check_dump({**DUMP, "switches": rows})
     assert any("CS_ORG_NATIVE_LOCKSTEP: key" in p for p in problems) and any("CS_HANG_WATCHDOG: type" in p for p in problems)
-    assert any("CS_ORG_SHOT_TARGET: an enum" in p for p in problems)
+    assert any("CS_ORG_SHUFFLE_PASSES: an enum" in p for p in problems)
 
 
 def test_schema_copies_a_dump_and_check_schema_compares(fake, tmp_path):

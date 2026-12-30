@@ -22,7 +22,7 @@ def write_burst(folder, grids, repeats=()):
     frames = [{"index": i, "present": 1000 + i, "render_frame": 500 + i, "snapshot": 200 + i // 2, "renders_of_snapshot": 1, "repeat": i in repeats,
                "t_ms": i * 10.0, "grid": i} for i in range(len(grids))]
     (folder / "burst.json").write_text(json.dumps({"version": 1, "count": len(grids), "width": 1920, "height": 1080, "cells": [W, H],
-                                                   "source": "kFRAMEBUFFER", "png": False, "pre_frame_ms": 8.0, "waited_frames": 3,
+                                                   "source": "kFRAMEBUFFER", "png": False, "pre_frame_ms": 8.0,
                                                    "frames": frames, "skipped": []}), encoding="utf-8")
     return folder
 

@@ -135,7 +135,7 @@ struct TerrainVTPasses::Impl
 	std::array<std::unique_ptr<GraphResources::Texture2D>, kSlices> scratch;
 	std::unique_ptr<GraphResources::StructuredBuffer> lodConstants, requests;
 
-	std::shared_ptr<org::LatchBlock> bakeLatch, feedbackLatch;
+	std::shared_ptr<org::LatchBlock> bakeLatch;
 	std::shared_ptr<RenderGraph::RunGate> bakeGate, feedbackGate;
 	std::shared_ptr<const RenderGraph::RunSlots<UploadFrame>> groundSlots, tableSlots;
 	std::shared_ptr<const RenderGraph::RunSlots<PoolFrame>> poolSlots;
@@ -413,11 +413,10 @@ namespace
 			logger::error("[ORG] {}: the depth copy cannot be imported for the feedback", TerrainVTPasses::kName);
 			return false;
 		}
-		AnchorPasses::Builder builder(FrameAnchors::Anchor::DeferredPasses, kFeedbackClientId, kFeedbackOrder, a_impl.feedbackLatch, a_impl.feedbackGate);
+		AnchorPasses::Builder builder(FrameAnchors::Anchor::DeferredPasses, kFeedbackClientId, kFeedbackOrder, nullptr, a_impl.feedbackGate);
 		const std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(depth), Bind::Uav(*a_impl.requests), Bind::SrvArray(AnchorPasses::TextureOf(*a_impl.pageTable)) };
 		builder.Add(AnchorPasses::Dispatch{ .name = "clear", .program = a_impl.clearRequests.Get(), .bindings = bindings, .gate = kClearEntry });
 		builder.Add(AnchorPasses::Dispatch{ .name = "mark", .program = a_impl.feedback.Get(), .bindings = bindings, .gate = kMarkEntry });
-		a_impl.readback->Bind(a_impl.feedbackLatch, 0);
 		std::string why;
 		auto copy = a_impl.readback->BufferPass(0, a_impl.requests->Graph(), why);
 		if (!copy) {
@@ -435,15 +434,11 @@ namespace
 			impl->pageTable->Register(a_graph);
 		};
 		a_client.commit = [&state = a_impl, depth](const FrameAnchors::Point&) {
-			const org::RunRef run = RenderGraph::RunGate::Current();
 			const std::uint32_t width = depth.Width(), height = depth.Height();
-			const bool on = state.feedbackOn && width && height;
-			// The copy runs either way. Without a commit its stamp stays 0, and it is never read.
-			const std::uint32_t stamp = on ? state.readback->Commit(run) : 0;
-			state.feedbackLatch->WriteValue(run, 0, org::RunReadback::Stamp{ .value = stamp });
-			if (!on)
+			// The copy runs either way. Without a commit it is never read.
+			if (!state.feedbackOn || !width || !height)
 				return;
-			state.lastStamp = stamp;
+			state.lastStamp = state.readback->Commit(RenderGraph::RunGate::Current());
 			state.feedbackGate->OpenDispatch(kClearEntry, kClearGroups);
 			state.feedbackGate->OpenDispatch(kMarkEntry, (width + kFeedbackGroupPixels - 1) / kFeedbackGroupPixels, (height + kFeedbackGroupPixels - 1) / kFeedbackGroupPixels);
 			FrameAnchors::AfterSubmit([&state] { state.readback->Executed(); });
@@ -564,7 +559,6 @@ void TerrainVTPasses::Setup(TerrainPages& a_pages)
 
 	next->bakeLatch = RenderGraph::MakeLatch("ExtendedMaterials::TerrainVT::BakeLatch", kTilesOffset + static_cast<std::uint32_t>(sizeof(CompressTiles)));
 	next->bakeGate = RenderGraph::RunGate::Create("ExtendedMaterials::TerrainVT::BakeGate", 2);
-	next->feedbackLatch = RenderGraph::MakeLatch("ExtendedMaterials::TerrainVT::FeedbackLatch", static_cast<std::uint32_t>(sizeof(org::RunReadback::Stamp)));
 	next->feedbackGate = RenderGraph::RunGate::Create("ExtendedMaterials::TerrainVT::FeedbackGate", 2);
 	next->groundSlots = std::make_shared<const RenderGraph::RunSlots<UploadFrame>>();
 	next->tableSlots = std::make_shared<const RenderGraph::RunSlots<UploadFrame>>();

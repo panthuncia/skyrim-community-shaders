@@ -307,11 +307,11 @@ def tsv(row):
 
 
 def anchor(tmp_path, noise=NAN, light=(NAN, 1.0), push=(), square=False, block=()):
-    """An anchor frame of 2x1 textures: cs.noise writes Noise, cs.light reads it and writes Light, cs.blit reads that and writes Final, cs.gate did not run,
-    cs.sprite writes Final and changes nothing, and the screenshot copies it. Everything is copied in full. square: Noise is 2x2, no picture of the
+    """An anchor frame of 2x1 textures: cs.noise writes Noise, cs.light reads it and writes Light, cs.blit reads that and writes the back buffer, cs.gate did
+    not run, cs.sprite writes the back buffer and changes nothing. Everything is copied in full. square: Noise is 2x2, no picture of the
     screen, and has a reduced copy with its NaN in the last cell. block: the words of a host-written block named like cs.light."""
-    names = ["Noise", "Light", "Final"]
-    passes = [("cs.noise", [], [0]), ("cs.light", [0], [1]), ("cs.blit", [1], [2]), ("cs.gate", [1], [2]), ("cs.sprite", [], [2]), ("cs.screenshot.copy", [2], [])]
+    names = ["Noise", "Light", "Engine::kFRAMEBUFFER"]
+    passes = [("cs.noise", [], [0]), ("cs.light", [0], [1]), ("cs.blit", [1], [2]), ("cs.gate", [1], [2]), ("cs.sprite", [], [2])]
     data = copy.deepcopy(GOOD)
     data["resources"] = [{"id": f"{i}:1", "name": name, "type": "texture2d", "format": "R32_Float", "width": 2, "height": 1, "depthOrLayers": 1, "mips": 1, "memory": "device"}
         for i, name in enumerate(names)]
@@ -327,7 +327,7 @@ def anchor(tmp_path, noise=NAN, light=(NAN, 1.0), push=(), square=False, block=(
     rows, blob = [{"kind": "epoch", "epoch": 7, "name": "deferred"}], b""
     # The final image has no NaN: its format cannot hold one, as a screenshot's.
     for index, pass_name, resource, values in ((0, "cs.noise", 0, (noise, 0.25)), (1, "cs.light", 1, light), (2, "cs.blit", 2, (0.0, 1.0)), (3, "cs.gate", None, ()),
-            (4, "cs.sprite", 2, (0.0, 1.0)), (5, "cs.screenshot.copy", None, ())):
+            (4, "cs.sprite", 2, (0.0, 1.0))):
         rows.append({"kind": "pass", "epoch": 7, "batch": 0, "pass": index, "name": pass_name, "ran": pass_name != "cs.gate"})
         if values:
             rows.append({"kind": "copy", "epoch": 7, "batch": 0, "pass": index, "what": "full", "resource": f"{resource}:1", "name": names[resource], "format": "R32_Float",
@@ -368,26 +368,26 @@ def traced(path, name, x):
 
 def test_trace_goes_past_a_format_without_nan(tmp_path):
     path = anchor(tmp_path)
-    origins, lines = traced(path, "Final", 0)
+    origins, lines = traced(path, "Engine::kFRAMEBUFFER", 0)
     assert [(o.step.name, o.resource, o.nan) for o in origins] == [("cs.noise", "Noise", True)]
     text = "\n".join(lines)
-    assert "[0] Final at 0,0: 0\n      written by cs.blit" in text and "1 later passes left the texel as it was" in text
+    assert "[0] Engine::kFRAMEBUFFER at 0,0: 0\n      written by cs.blit" in text and "1 later passes left the texel as it was" in text
     assert "cs.gate" not in text
-    assert cli.main(["trace", str(path), "Final", "0", "0"]) == 1
+    assert cli.main(["trace", str(path), "Engine::kFRAMEBUFFER", "0", "0"]) == 1
 
 
 def test_trace_ends_where_the_inputs_are_good(tmp_path):
-    origins, _ = traced(anchor(tmp_path, noise=0.5), "Final", 0)
+    origins, _ = traced(anchor(tmp_path, noise=0.5), "Engine::kFRAMEBUFFER", 0)
     assert [o.step.name for o in origins] == ["cs.light"]
 
 
 def test_trace_names_the_processor(tmp_path):
-    origins, _ = traced(anchor(tmp_path, push=[0x7FC00000]), "Final", 0)
+    origins, _ = traced(anchor(tmp_path, push=[0x7FC00000]), "Engine::kFRAMEBUFFER", 0)
     assert origins[0].cpu == ["push constant word 0"]
 
 
 def test_trace_follows_a_nan_through_another_shape(tmp_path):
-    origins, lines = traced(anchor(tmp_path, square=True), "Final", 0)
+    origins, lines = traced(anchor(tmp_path, square=True), "Engine::kFRAMEBUFFER", 0)
     assert [o.step.name for o in origins] == ["cs.noise"]
     assert any("reads Noise at 1,1: nan" in line for line in lines)
 
@@ -396,26 +396,26 @@ def test_a_block_of_the_family_is_blamed_only_without_another_origin(tmp_path):
     nan = [0, 0x7FC00000]
     for name, options, expected in (("a", {}, "cs.noise"), ("b", {"square": True}, "cs.noise"), ("c", {"noise": 0.5}, "cs.light")):
         (tmp_path / name).mkdir()
-        origins, lines = traced(anchor(tmp_path / name, block=nan, **options), "Final", 0)
+        origins, lines = traced(anchor(tmp_path / name, block=nan, **options), "Engine::kFRAMEBUFFER", 0)
         assert [o.step.name for o in origins] == [expected]
         assert any("the processor gave it NaN: cs.light.latch word 1" in line for line in lines)
 
 
 def test_trace_of_a_good_texel_lists_its_values(tmp_path):
     path = anchor(tmp_path, noise=0.5, light=(0.125, 1.0))
-    origins, lines = traced(path, "Final", 1)
+    origins, lines = traced(path, "Engine::kFRAMEBUFFER", 1)
     assert not origins
     assert any("Noise at 1,0: 0.25" in line for line in lines) and any("Light at 1,0: 1" in line for line in lines)
-    assert cli.main(["trace", str(path), "Final", "1", "0"]) == 0
-    assert cli.main(["trace", str(path), "Final", "9", "0"]) == 2
+    assert cli.main(["trace", str(path), "Engine::kFRAMEBUFFER", "1", "0"]) == 0
+    assert cli.main(["trace", str(path), "Engine::kFRAMEBUFFER", "9", "0"]) == 2
     assert cli.main(["trace", str(path), "None", "0", "0"]) == 2
 
 
 def test_infinity_is_no_finding(tmp_path):
     path = anchor(tmp_path, noise=float("inf"), light=(1.0, 1.0))
-    origins, lines = traced(path, "Final", 0)
+    origins, lines = traced(path, "Engine::kFRAMEBUFFER", 0)
     assert [o.nan for o in origins] == [False] and any(line.startswith("Infinity starts in") for line in lines)
-    assert cli.main(["trace", str(path), "Final", "0", "0"]) == 0
+    assert cli.main(["trace", str(path), "Engine::kFRAMEBUFFER", "0", "0"]) == 0
 
 
 def test_pixel(tmp_path):
@@ -425,7 +425,7 @@ def test_pixel(tmp_path):
     assert found.passes == ["cs.blit", "cs.light", "cs.noise"]
     assert "object 61: 'Wall:0' < 'Wall'" in lines and "  owner REFR 000D91C3, object LOD no" in lines and "mesh 50: good" in lines
     assert "draw 5 of phase 1: 36 indices from 100, triangle 3, depth 0.5, 9 pixels in all" in lines and "material 7: lighting, wall.dds" in lines
-    assert "The colour, back from Final:" in lines and origins[0].step.name == "cs.noise"
+    assert "The colour, back from Engine::kFRAMEBUFFER:" in lines and origins[0].step.name == "cs.noise"
     with pytest.raises(CaptureError, match="screenshot is 2x1"):
         meshes.drawn_at(capture, 2, 0)
 
@@ -484,7 +484,7 @@ def test_a_copy_in_another_file_is_named(tmp_path):
     with zipfile.ZipFile(path, "w") as archive:
         for name, data in kept.items():
             archive.writestr(name, data)
-    _, lines = traced(path, "Final", 0)
+    _, lines = traced(path, "Engine::kFRAMEBUFFER", 0)
     assert any("Light at 0,0: no copy has it: whole in screen/surface" in line for line in lines)
 
 

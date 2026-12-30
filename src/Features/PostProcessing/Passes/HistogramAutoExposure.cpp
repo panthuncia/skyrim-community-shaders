@@ -73,9 +73,8 @@ namespace PostChain
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
 				if (!readback)
-					readback = RunReadback::Create("PostProcessing::HistogramAutoExposure::Readback",
+					readback = MakeReadback("PostProcessing::HistogramAutoExposure::Readback",
 						{ kBins * static_cast<std::uint32_t>(sizeof(std::uint32_t)), static_cast<std::uint32_t>(sizeof(float)) });
-				const auto stamp = readback->BuildStamp(a_builder);
 				a_builder.Register(*histogram);
 				a_builder.Register(*adaptation);
 
@@ -96,15 +95,15 @@ namespace PostChain
 					.bindings = { Bind::Shared(), Bind::Srv(input), Bind::Uav(histogram->Graph()), Bind::Uav(adaptation->Graph()), Bind::Latch(constants) },
 					.groups = { groups[0], groups[1], 1 } });
 				// Before CS_Average clears the histogram.
-				readback->AddBuffer(a_builder, "histogram-readback", kHistogramPart, histogram->Graph());
+				a_builder.AddReadback("histogram-readback", *readback, kHistogramPart, histogram->Graph());
 				a_builder.Dispatch({ .name = "average",
 					.program = std::move(programs.average),
 					.bindings = { Bind::Shared(), Bind::Unused(), Bind::Uav(histogram->Graph()), Bind::Uav(adaptation->Graph()), Bind::Latch(constants) } });
-				readback->AddBuffer(a_builder, "adaptation-readback", kAdaptationPart, adaptation->Graph());
+				a_builder.AddReadback("adaptation-readback", *readback, kAdaptationPart, adaptation->Graph());
 				a_builder.Publish(Published::kAdaptation, Image{ adaptation->Graph(), DXGI_FORMAT_UNKNOWN });
 				a_builder.PublishLatch(Published::kAutoExposureConstants, constants);
 				return MakeRun(
-					[this, constants, stamp, resetGate](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					[this, constants, resetGate](const CommitContext& a_commit, PostProcessFeature& a_feature) {
 						auto& exposure = static_cast<HistogramAutoExposure&>(a_feature);
 						const bool filling = fill.Due(), restarting = restart.Due();
 						if (filling) {
@@ -117,7 +116,7 @@ namespace PostChain
 						// it cannot adapt later: the map opened in a dark room would stay overexposed.
 						const bool stillPicture = RenderGraph::Frame::Driver::Current().kind == RenderGraph::Frame::Kind::FrozenWorld && DrawcallLimitFix::PresentsHeld();
 						a_commit.Write(constants, exposure.Constants(filling || restarting || stillPicture));
-						readback->Commit(a_commit, stamp);
+						readback->Commit(a_commit.Run());
 						TakeReadbacks(exposure);
 					},
 					[this] { readback->Executed(); });
@@ -159,7 +158,7 @@ namespace PostChain
 
 			RenderGraph::Frame::DeclaredBuffer histogram;
 			RenderGraph::Frame::DeclaredBuffer adaptation;
-			std::shared_ptr<RunReadback> readback;
+			std::shared_ptr<org::RunReadback> readback;
 			RenderGraph::Frame::OneShot fill{ "the auto exposure buffers' first fill" };
 			RenderGraph::Frame::OneShot restart{ "the auto exposure's restart" };  // the adaptation starts over, as after a shader recompile
 		};

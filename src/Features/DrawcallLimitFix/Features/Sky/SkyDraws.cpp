@@ -93,7 +93,6 @@ namespace DCLF::Features::Sky::SkyDraws
 			rhi::QueryPoolPtr pool;
 			std::unique_ptr<::GraphResources::StructuredBuffer> count;  // the run's count, 64 bits
 			std::shared_ptr<org::RunReadback> readback;
-			std::shared_ptr<org::LatchBlock> stamp;
 			// The render thread writes both. The game thread reads them.
 			std::atomic<std::uint32_t> last{ 0 };  // the last query committed, which is its readback stamp
 			std::atomic<SunAnswer> answer{};
@@ -426,7 +425,6 @@ namespace DCLF::Features::Sky::SkyDraws
 					.StructureByteStride = kBytes },
 				1, a_name + ".count", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 			sun->readback = org::RunReadback::Create(a_name + ".readback", { kBytes }, ::RenderGraph::FatalHandler("sky"));
-			sun->stamp = ::RenderGraph::MakeLatch(a_name + ".stamp", static_cast<std::uint32_t>(sizeof(org::RunReadback::Stamp)));
 			return sun;
 		}
 
@@ -520,7 +518,6 @@ namespace DCLF::Features::Sky::SkyDraws
 			if (a_client->view == View::Sun) {
 				addPass("occlusion", Part::Sun, 0);
 				const auto& sun = a_client->sun;
-				sun->readback->Bind(sun->stamp, 0);
 				std::string why;
 				auto copy = sun->readback->BufferPass(0, sun->count->Graph(), why);
 				if (!copy)
@@ -558,11 +555,8 @@ namespace DCLF::Features::Sky::SkyDraws
 					if (draw.program)
 						storage->gate->OpenDraw(latchRun, i, draw.indexCount, 1);
 				}
-				if (client->sun) {
-					const org::RunReadback::Stamp stamp{ .value = client->sun->readback->Commit(latchRun) };
-					client->sun->stamp->WriteValue(latchRun, 0, stamp);
-					client->sun->last.store(stamp.value, std::memory_order_relaxed);
-				}
+				if (client->sun)
+					client->sun->last.store(client->sun->readback->Commit(latchRun), std::memory_order_relaxed);
 			};
 			if (a_client->instances > 1) {
 				a_desc.maxInstances = a_client->instances;

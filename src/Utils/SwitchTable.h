@@ -129,7 +129,6 @@ namespace SwitchRegistry
 		{ .name = "CS_ORG_PASS_STATISTICS", .kind = Kind::Diagnostic, .description = "0: the render graph records no pass timestamps and reads none back (the performance overlay's pass graph has no GPU times)" },
 		{ .name = "CS_ORG_PIPELINE_CACHE", .kind = Kind::Feature, .description = "false: no on-disk pipeline cache (Data/ShaderCacheORG/v3/pipelines-*.bin); every pipeline is built again each run" },
 		{ .name = "CS_ORG_RECORDING_TIMESTAMPS", .kind = Kind::Diagnostic, .description = "1|passes: the recordings kept across frames carry pass timestamps; lists: list timestamps only; 0: none. Unset: while the profiler has a reader" },
-		{ .name = "CS_ORG_SHOT_TARGET", .kind = Kind::Diagnostic, .description = "<n>: a shot copies engine render target n instead of the framebuffer, as it is at the capture point" },
 		{ .name = "CS_ORG_SHUFFLE_PASSES", .kind = Kind::Diagnostic, .description = "a number: every graph runs the passes that nothing orders in an order shuffled by this seed, to find passes that use something they do not declare. An image that changes with the seed names one. Unset or 0: off" },
 		{ .name = "CS_ORG_VK_QUEUES", .kind = Kind::Diagnostic, .description = "<n>: native Vulkan: the device uses at most n queues of each queue family, and FSR frame generation is chosen by that number; 1 plays an Intel GPU" },
 		{ .name = "CS_ORG_VK_RESOURCE_HEAP", .kind = Kind::Diagnostic, .description = "<n>: native Vulkan: the shader-visible resource heap holds at most n descriptors (at least 65535), as on Intel Arc under Mesa" },
