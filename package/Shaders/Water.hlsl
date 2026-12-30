@@ -381,6 +381,17 @@ struct VS_OUTPUT
 
 #	ifdef VSHADER
 
+#		if !defined(WATER_ORG_SCENE)
+// DCLF's mask writes the depth that the wading stamps, a second draw of the same tiles, are tested against. Both must place a vertex the same,
+// to the bit: far from the origin the matrix product rounds by more than DCLFMaskDepthPush. So both take the product here, and it is precise.
+// The engine's WorldViewProj uses the jittered view-projection while TAA jitters (SE 513713).
+float4x4 WaterWorldViewProj(float4x4 a_world)
+{
+	precise float4x4 worldViewProj = mul(FrameBuffer::CameraViewProj, a_world);
+	return worldViewProj;
+}
+#		endif
+
 #		if defined(CS_ORG_BINDLESS)
 static float4 QPosAdjust = WaterDraw.VSTechnique[0];
 static float4 VSFogParam = WaterDraw.VSMaterial[0];
@@ -391,7 +402,12 @@ static float4 NormalsScroll1 = WaterDraw.VSMaterial[4];
 static float4 NormalsScale = WaterDraw.VSMaterial[5];
 static float4x4 World = float4x4(WaterDraw.VSGeometry[0], WaterDraw.VSGeometry[1], WaterDraw.VSGeometry[2], WaterDraw.VSGeometry[3]);
 static float4x4 PreviousWorld = float4x4(WaterDraw.VSGeometry[4], WaterDraw.VSGeometry[5], WaterDraw.VSGeometry[6], WaterDraw.VSGeometry[7]);
+#			if defined(WATER_ORG_SCENE)
+// A menu scene has its own camera, which is only in the latch.
 static float4x4 WorldViewProj = float4x4(WaterDraw.VSGeometry[8], WaterDraw.VSGeometry[9], WaterDraw.VSGeometry[10], WaterDraw.VSGeometry[11]);
+#			else
+static float4x4 WorldViewProj = WaterWorldViewProj(World);
+#			endif
 static float3 ObjectUV = WaterDraw.VSGeometry[12].xyz;
 static float4 CellTexCoordOffset = WaterDraw.VSGeometry[13];
 #		else
@@ -427,8 +443,7 @@ void DCLFWaterVertexStatics()
 	NormalsScale = float4(MaterialNormalsScale.xyz, fog.z);
 	World = DCLFWaterWorld(DCLFObjectIndex, FrameBuffer::CameraPosAdjust.xyz);
 	PreviousWorld = DCLFWaterWorld(DCLFObjectIndex, FrameBuffer::CameraPreviousPosAdjust.xyz);
-	// The engine's WorldViewProj uses the jittered view-projection while TAA jitters (SE 513713).
-	WorldViewProj = mul(FrameBuffer::CameraViewProj, World);
+	WorldViewProj = WaterWorldViewProj(World);
 	DCLFWaterObjectValues(DCLFObjectIndex, Permutation::VertexShaderDescriptor, ObjectUV, CellTexCoordOffset);
 }
 #		endif
@@ -465,12 +480,14 @@ VS_OUTPUT WaterVertex(VS_INPUT input)
 
 	float4 inputPosition = float4(input.Position.xyz, 1.0);
 	float4 worldPos = mul(World, inputPosition);
-	float4 worldViewPos = mul(WorldViewProj, inputPosition);
+	// Precise, as WaterWorldViewProj is: the mask and the wading stamps must get the same depth.
+	precise float4 worldViewPos = mul(WorldViewProj, inputPosition);
 
 	float heightMult = min((1.0 / 10000.0) * max(worldViewPos.z - 70000, 0), 1);
+	precise float depth = heightMult * 0.5 + worldViewPos.z;
 
 	vsout.HPosition.xy = worldViewPos.xy;
-	vsout.HPosition.z = heightMult * 0.5 + worldViewPos.z;
+	vsout.HPosition.z = depth;
 	vsout.HPosition.w = worldViewPos.w;
 
 #		if defined(EXTENDED_HORIZON)
