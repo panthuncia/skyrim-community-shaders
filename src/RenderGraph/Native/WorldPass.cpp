@@ -102,11 +102,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 		return inRenderWorld;
 	}
 
-	std::array<RE::RENDER_TARGET, 4> ForwardTargets()
-	{
-		return { T::kMAIN, T::kMOTION_VECTOR, static_cast<RE::RENDER_TARGET>(NormalsTarget()), T::kNONE };
-	}
-
 	namespace
 	{
 		using Access::Global;

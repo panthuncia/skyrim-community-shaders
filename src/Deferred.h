@@ -58,7 +58,7 @@ public:
 	/** @brief Runs early feature prepasses and keeps the sun shadow record after shadow map rendering. */
 	void EarlyPrepasses();
 
-	/** @brief Begins deferred rendering: keeps the forward targets, runs the prepasses and overrides the blend states. */
+	/** @brief Begins deferred rendering: runs the prepasses and overrides the blend states. */
 	void StartDeferred();
 
 	/** @brief Keeps the engine's blend states and makes the deferred pass's variants, once. Any thread, after the engine made its own and before the first deferred pass, or in it. */
@@ -104,8 +104,6 @@ public:
 	// The engine's blend states as the deferred pass draws with them, null until MakeBlendStates, and the forward ones.
 	ID3D11BlendState* deferredBlendStates[7][2][13][2]{};
 	ID3D11BlendState* forwardBlendStates[7][2][13][2]{};
-
-	RE::RENDER_TARGET forwardRenderTargets[4];
 
 	bool deferredPass = false;
 

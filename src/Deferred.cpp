@@ -167,9 +167,6 @@ void Deferred::StartDeferred()
 	sceneDepthFinal = false;
 	globals::state->UpdateSharedData(true);
 
-	const auto forward = RenderGraph::Engine::Native::WorldPass::ForwardTargets();
-	for (uint i = 0; i < 4; i++)
-		forwardRenderTargets[i] = forward[i];
 	deferredPass = true;
 	PrepassPasses();
 	OverrideBlendStates();
@@ -199,20 +196,13 @@ void Deferred::DeferredPasses()
 		sss.AfterDeferredPasses();
 	}
 
-	auto& dynamicCubemaps = globals::features::dynamicCubemaps;
-	if (dynamicCubemaps.loaded) {
-		ZoneScopedN("CS.Deferred.UpdateCubemap");
-		dynamicCubemaps.UpdateCubemap();
-	}
-
 	// Deferred Composite
 	{
 		ZoneScopedN("CS.Deferred.CompositeInputs");
 		auto& composite = DeferredComposite::Get();
 		composite.SetFrame({ .interior = interior,
 			.ssgiSpecular = ssgi.loaded && ssgi.FrameSpecularGI(),
-			.main = static_cast<std::uint32_t>(forwardRenderTargets[0]),
-			.normals = static_cast<std::uint32_t>(forwardRenderTargets[2]),
+			.normals = static_cast<std::uint32_t>(RenderGraph::Engine::Native::WorldPass::NormalsTarget()),
 			.groupsX = dispatchCount.x,
 			.groupsY = dispatchCount.y });
 		FrameAnchors::Run(FrameAnchors::Anchor::DeferredComposite);
@@ -226,7 +216,7 @@ void Deferred::DeferredPasses()
 		}
 	}
 
-	if (dynamicCubemaps.loaded) {
+	if (auto& dynamicCubemaps = globals::features::dynamicCubemaps; dynamicCubemaps.loaded) {
 		ZoneScopedN("CS.Deferred.CubemapPostDeferred");
 		dynamicCubemaps.PostDeferred();
 	}

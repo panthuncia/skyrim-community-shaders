@@ -26,9 +26,6 @@ public:
 
 	void Setup();
 
-	/** @brief After the anchor ran. Notes the capture's colour source for the next revision. */
-	void AfterUpdate();
-
 	/** @brief The programs reload with every live pipeline, so only the step in flight is dropped. */
 	void ClearShaderCache();
 	~DynamicCubemapsPasses();

@@ -88,9 +88,8 @@ namespace
 
 	struct CompositeInputs
 	{
-		std::uint32_t main = 0;  // the engine target the graph composite writes
-		bool depth = false;      // with Dynamic Cubemaps only
-		bool clouds = false;     // the clouds' reprojected targets and lightning channels
+		bool depth = false;   // with Dynamic Cubemaps only
+		bool clouds = false;  // the clouds' reprojected targets and lightning channels
 
 		bool operator==(const CompositeInputs&) const = default;
 	};
@@ -202,7 +201,7 @@ struct PhysicalSkyPasses::Impl
 
 	RenderGraph::Frame::DeclaredClient lutClient;
 	RenderGraph::Frame::DeclaredClientOf<const ShadowInputs> prepassClient;
-	RenderGraph::Frame::DeclaredClientOf<const CompositeInputs> compositeClient;
+	RenderGraph::Frame::DeclaredClient compositeClient;
 	RenderGraph::Frame::Observed<ShadowSeen> shadowObserved{ "PhysicalSky.ApShadow" };
 	RenderGraph::Frame::Observed<CompositeInputs> compositeObserved{ "PhysicalSky.Composite" };
 
@@ -243,15 +242,14 @@ struct PhysicalSkyPasses::Impl
 		shadow.reset();
 	}
 
-	/** @brief Only when the graph composite writes this frame's kMAIN into the target the pass declares. */
+	/** @brief Only when the graph composites this frame. */
 	void CommitComposite()
 	{
-		const auto held = compositeClient.Adopted();
-		if (compositeFrame != RenderGraph::FrameClock::BeginFrame() || !held)
+		if (compositeFrame != RenderGraph::FrameClock::BeginFrame())
 			return;
 		const auto frame = DeferredComposite::Get().GraphComposite();
 		// The sky may be forced on in interiors, which get no aerial perspective.
-		if (!frame || frame->interior || frame->main != held->main)
+		if (!frame || frame->interior)
 			return;
 		// Not in the composite's schedule yet.
 		if (!FrameAnchors::Place(kDeferredClientId, FrameAnchors::Anchor::DeferredComposite).draws)
@@ -345,10 +343,10 @@ struct PhysicalSkyPasses::Impl
 
 	bool MakeComposite(const CompositeInputs& a_inputs, FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
 	{
-		const auto main = FrameAnchors::EngineTexture(FrameAnchors::Colour(a_inputs.main));
+		const auto main = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN));
 		const auto depth = a_inputs.depth ? FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)) : FrameAnchors::Texture{};
 		if (!main || (a_inputs.depth && !depth)) {
-			logger::error("[ORG] Physical Sky: the main target {} or the depth copy cannot be imported for the aerial perspective", a_inputs.main);
+			logger::error("[ORG] Physical Sky: kMAIN or the depth copy cannot be imported for the aerial perspective");
 			return false;
 		}
 		const auto null = Bind::Handle(nulls(DCLF::NullTextures::Kind::Texture2D));
@@ -369,8 +367,8 @@ struct PhysicalSkyPasses::Impl
 		a_client.passes = builder.TakeOrFatal("Physical Sky");
 		a_client.active = [state = a_self] { return state->compositeFrame == RenderGraph::FrameClock::BeginFrame(); };
 		a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->CommitComposite(); };
-		logger::info("[ORG] Physical Sky: an aerial perspective after the graph composite for the next revision ({}; main target {}, depth {}, clouds {})",
-			kCompositeClientId, a_inputs.main, a_inputs.depth ? "the depth copy" : "none (no Dynamic Cubemaps)", a_inputs.clouds ? "the graph's" : "none");
+		logger::info("[ORG] Physical Sky: an aerial perspective after the graph composite for the next revision ({}; depth {}, clouds {})",
+			kCompositeClientId, a_inputs.depth ? "the depth copy" : "none (no Dynamic Cubemaps)", a_inputs.clouds ? "the graph's" : "none");
 		return true;
 	}
 
@@ -409,7 +407,7 @@ struct PhysicalSkyPasses::Impl
 				return std::make_shared<const ShadowInputs>(a_inputs);
 			});
 		// The clouds' screen targets have one texel while the clouds are off.
-		compositeClient = DeclareClient<CompositeInputs, const CompositeInputs>(
+		compositeClient = DeclareClient<CompositeInputs>(
 			kCompositeClientId, DependsOn(settings.enabled, settings.enableVolumetricClouds, compositeObserved.Var()),
 			[weak](const Inputs& a_in) -> std::optional<CompositeInputs> {
 				const auto state = weak.lock();
@@ -424,11 +422,9 @@ struct PhysicalSkyPasses::Impl
 				inputs.clouds = inputs.clouds && a_in.Get(sky.enableVolumetricClouds);
 				return inputs;
 			},
-			[weak](const CompositeInputs& a_inputs, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const CompositeInputs> {
+			[weak](const CompositeInputs& a_inputs, FrameAnchors::ClientDesc& a_client) {
 				const auto state = weak.lock();
-				if (!state || !state->MakeComposite(a_inputs, a_client, state))
-					return nullptr;
-				return std::make_shared<const CompositeInputs>(a_inputs);
+				return state && state->MakeComposite(a_inputs, a_client, state);
 			});
 	}
 };
@@ -595,15 +591,13 @@ void PhysicalSkyPasses::StageComposite()
 	if (!IsActive())
 		return;
 	auto& state = *impl;
-	// The last frame's target, as SetFrame comes later. The commit checks this frame's.
-	const auto frame = DeferredComposite::Get().GraphComposite();
-	if (!frame)
+	// The last frame's, as SetFrame comes later. The commit checks this frame's.
+	if (!DeferredComposite::Get().GraphComposite())
 		return;
 	// ViewAtmosphere's medium replaces the aerial perspective, and this pass has no medium.
 	if (globals::features::viewAtmosphere.IsPrepared())
 		return;
 	CompositeInputs inputs;
-	inputs.main = frame->main;
 	inputs.clouds = VolumetricCloudsPasses::OutputsWritten();
 	state.compositeObserved.Observe(inputs);
 	state.compositeFrame = RenderGraph::FrameClock::BeginFrame();
