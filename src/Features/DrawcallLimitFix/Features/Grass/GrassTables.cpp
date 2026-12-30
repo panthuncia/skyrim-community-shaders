@@ -245,8 +245,9 @@ namespace DCLF::Features::Grass
 		template <class Row>
 		bool Bind(OwnedRow<Row>& a_row, DescriptorIndex Row::* a_field, ID3D11ShaderResourceView* a_view)
 		{
+			auto& textures = GpuTextures::Get();
 			GpuTextures::Binding binding;
-			return GpuTextures::Get().ResolveBinding(a_view, 0).Take(binding).Ready() && a_row.Bind(a_field, std::move(binding));
+			return textures.ResolveBinding(a_view, 0).Take(binding).Ready() && a_row.Bind(a_field, textures.OfKind(std::move(binding), GpuTextures::ViewKind::Texture2D));
 		}
 
 		constexpr Util::Outcome kBound{ .answer = Util::Answer::Ready };
@@ -256,9 +257,10 @@ namespace DCLF::Features::Grass
 		{
 			if (!a_view)
 				return { .why = "one of its textures was not loaded" };
+			auto& textures = GpuTextures::Get();
 			GpuTextures::Binding binding;
-			const Util::Outcome outcome = GpuTextures::Get().ResolveFollowingWindow(a_view, 0).Take(binding);
-			if (outcome.Ready() && !a_row.Bind(a_field, std::move(binding)))
+			const Util::Outcome outcome = textures.ResolveFollowingWindow(a_view, 0).Take(binding);
+			if (outcome.Ready() && !a_row.Bind(a_field, textures.OfKind(std::move(binding), GpuTextures::ViewKind::Texture2D)))
 				return { .why = "one of its textures has no descriptor" };
 			return outcome;
 		}

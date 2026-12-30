@@ -381,6 +381,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 					const auto resolved = textures.ResolveBinding(diffuse).Take(texture);
 					if (resolved.Waits())
 						return false;
+					texture = textures.OfKind(std::move(texture), GpuTextures::ViewKind::Texture2D);
 					auto sampler = textures.SamplerBinding(material.addressModes[0], static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic));
 					// A diffuse that never binds cuts nothing out, as one the material lacks.
 					if (!resolved.Ready() || !texture || !sampler) {

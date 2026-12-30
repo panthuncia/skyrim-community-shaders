@@ -164,7 +164,7 @@ namespace DCLF::Features::Landscape
 				// Moved meanwhile: the capture asks again.
 				if (GpuTextures::Superseded(a_reply.binding.owner.get()))
 					return;
-				it->second.binding = std::move(a_reply.binding);
+				it->second.binding = GpuTextures::Get().OfKind(std::move(a_reply.binding), GpuTextures::ViewKind::Texture2D);
 			});
 		}
 

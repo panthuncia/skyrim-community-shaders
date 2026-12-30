@@ -1534,11 +1534,17 @@ namespace DCLF
 		return binding;
 	}
 
+	GpuTextures::Binding GpuTextures::OfKind(Binding a_import, ViewKind a_kind)
+	{
+		return !a_import.owner || KindOf(a_import.owner.get()) == a_kind ? std::move(a_import) : NullOf(a_kind);
+	}
+
 	Util::Resolved<GpuTextures::Binding> GpuTextures::OrNull(Util::Resolved<Binding> a_resolved, ViewKind a_kind)
 	{
-		if (a_resolved.State().Ready() || a_resolved.State().Waits())
+		if (a_resolved.State().Waits())
 			return a_resolved;
-		auto null = NullOf(a_kind);
+		Binding binding;
+		auto null = a_resolved.Take(binding).Ready() ? OfKind(std::move(binding), a_kind) : NullOf(a_kind);
 		return null ? Util::Resolved<Binding>::Ready(std::move(null)) : Util::Resolved<Binding>::Never("the null view of its kind could not be made");
 	}
 

@@ -238,8 +238,10 @@ namespace SceneRenderer::Scene
 	DCLF::GpuTextures::Binding Coordinator::SharedViewBinding(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, SharedBindings::Kind a_kind)
 	{
 		auto& sb = sharedBindings;
+		// Every slot this answers is a Texture2D.
+		const auto flat = [](DCLF::GpuTextures::Binding a_binding) { return DCLF::GpuTextures::Get().OfKind(std::move(a_binding), DCLF::GpuTextures::ViewKind::Texture2D); };
 		if (const auto it = sb.arrived.find(a_view); it != sb.arrived.end() && !DCLF::GpuTextures::Superseded(it->second.owner.get()))
-			return it->second;
+			return flat(it->second);
 		// A caster's diffuse is its material's t0. A live owner holds the view, so its address still names the same view.
 		auto known = [&](auto& a_cache, DCLF::GpuTextures::Binding& a_out) {
 			const auto it = a_cache.find(a_view);
@@ -254,7 +256,7 @@ namespace SceneRenderer::Scene
 		};
 		if (DCLF::GpuTextures::Binding binding; known(sb.cache, binding) || known(materialBindings.cache, binding)) {
 			++sb.stats.cached[a_kind];
-			return binding;
+			return flat(std::move(binding));
 		}
 		// The request takes its own reference on the view at once.
 		auto [waiting, asked] = sb.inFlight.try_emplace(a_view, 0u);
