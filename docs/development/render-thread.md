@@ -154,7 +154,7 @@ For every value a feature reads, ask what happens when this render repeats, and 
 
 [debugging.md](./debugging.md) has the general workflow. For threading in particular:
 
-- **Force repeats and skips.** `CS_SNAPSHOT_CADENCE=repeat:3` or `drop:3`. The "Update Rate Cap" at 30 or 240 does it as a player would. Lockstep hides cross-thread races.
+- **Force repeats and skips.** `CS_SNAPSHOT_CADENCE=repeat:3` or `drop:3`. The "Update Rate Cap" at 30 or 240 does it as a player would. Lockstep refuses the switch, since it has no render thread, and it hides cross-thread races.
 - **Look at the first frames after a load**, and at the menus, which render on another thread.
 
 | Check                             | How to turn it on        | What it says                                                                                                                      |

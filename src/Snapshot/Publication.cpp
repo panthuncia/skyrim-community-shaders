@@ -89,7 +89,6 @@ namespace Snapshot
 			std::vector<UpdateEndFn> updateEnds;
 			std::shared_ptr<const FrameSnapshot> previous;   // the last published
 			std::shared_ptr<const FrameSnapshot> building;   // the newest game update's, never a frame-only one
-			std::shared_ptr<const FrameSnapshot> dropped;    // a routed update the cadence mode dropped
 			std::shared_ptr<const FrameSnapshot> updateEnd;  // for UpdateEndAtTick
 			bool stepsAtTick = false;                        // whether a routed update's test steps run there too
 			std::int64_t pacedNs = 0;                        // the update-rate cap's waits since the last publish
@@ -99,7 +98,6 @@ namespace Snapshot
 			RE::NiPoint3 previousPlayer{};
 			bool havePlayer = false;
 			std::uint64_t loggedLoads = ~0ull;  // the load epoch of the last stats line
-			std::uint64_t updates = 0;          // as the cadence mode counts
 			std::uint64_t lineUpdates = 0;      // for the periodic lines
 		};
 
@@ -181,13 +179,25 @@ namespace Snapshot
 				if ((name != "repeat" && name != "drop") || !number)
 					RenderGraph::Fatal("snapshot cadence", fmt::format("CS_SNAPSHOT_CADENCE={} is not repeat:N or drop:N with N from 2 to 16", value));
 				parsed.mode = name == "repeat" ? Cadence::Mode::Repeat : Cadence::Mode::Drop;
+				if (RenderGraph::Mode::Lockstep())
+					RenderGraph::Fatal("snapshot cadence", "CS_SNAPSHOT_CADENCE needs the render thread, which lockstep does not have");
 				parsed.n = n;
 				logger::info("[Snapshot] CS_SNAPSHOT_CADENCE={}: {}", value,
-					parsed.mode == Cadence::Mode::Repeat ? fmt::format("the render half runs {} times for each game update", n) :
-														   fmt::format("the render half runs for one game update in {}", n));
+					parsed.mode == Cadence::Mode::Repeat ? fmt::format("the render thread draws each update {} times", n) :
+														   fmt::format("the render thread draws one update in {}", n));
 				return parsed;
 			}();
 			return cadence;
+		}
+
+		/** @brief Whether the cadence mode keeps the render thread on its snapshot: repeat:N until N frames drew it, drop:N until a game update N later. */
+		bool CadenceHolds(const Consumer& a_side)
+		{
+			const auto& cadence = CadenceMode();
+			if (cadence.mode == Cadence::Mode::Off || !a_side.current || !a_side.current->nativeFrame || !RenderGraph::Engine::Native::RenderThread::OnRenderThread())
+				return false;
+			return cadence.mode == Cadence::Mode::Repeat ? a_side.render.rendersOfSnapshot < cadence.n :
+			                                               g_lastGameId.load(std::memory_order_acquire) < a_side.current->id + cadence.n;
 		}
 
 		KeepWorldLiveFn keepWorldLive = nullptr;
@@ -422,24 +432,15 @@ namespace Snapshot
 			last = { Rows::Window(), published, captured, stepId, player };
 		}
 
-		void Supersede(const FrameSnapshot& a_older, FrameSnapshot& a_fresh)
-		{
-			a_fresh.events.MergeOlder(a_older.events);
-			RenderGraph::Engine::Native::RenderThread::Superseded(a_older, a_fresh);
-		}
-
 		/** @brief From here on nobody writes a_fresh. */
 		std::shared_ptr<const FrameSnapshot> Publish(std::shared_ptr<FrameSnapshot>&& a_fresh)
 		{
-			const auto replace = [&](std::shared_ptr<const FrameSnapshot> a_older) {
-				Supersede(*a_older, *a_fresh);
+			if (const auto unadopted = Slot().Take()) {
+				a_fresh->events.MergeOlder((*unadopted)->events);
+				RenderGraph::Engine::Native::RenderThread::Superseded(**unadopted, *a_fresh);
 				counters.replaced.fetch_add(1, std::memory_order_relaxed);
-				Retire::LetGo(std::move(a_older));
-			};
-			if (const auto unadopted = Slot().Take())
-				replace(std::move(*unadopted));
-			if (auto dropped = std::move(Game().dropped))
-				replace(std::move(dropped));
+				Retire::LetGo(std::move(*unadopted));
+			}
 			a_fresh->published = std::chrono::steady_clock::now();
 			StallProbe::OnPublish(std::chrono::duration_cast<std::chrono::nanoseconds>(a_fresh->published.time_since_epoch()).count());
 			if (a_fresh->sub == 0)
@@ -502,16 +503,6 @@ namespace Snapshot
 			logger::info("{}", Retire::StatsLine());
 		}
 
-		/** @brief 1 outside the cadence test mode. Main thread. */
-		std::uint32_t RendersThisUpdate()
-		{
-			const auto& cadence = CadenceMode();
-			const auto update = Game().updates++;
-			if (cadence.mode == Cadence::Mode::Repeat)
-				return cadence.n;
-			return cadence.mode == Cadence::Mode::Drop && update % cadence.n ? 0u : 1u;
-		}
-
 		struct MainUpdate_DrawFrame
 		{
 			static void thunk(RE::Main* a_main)
@@ -529,10 +520,9 @@ namespace Snapshot
 				SideEffects::AfterCapture(*fresh);
 				const bool outer = std::exchange(t_inGameUpdate, true);
 				g_gameHalf.store(true, std::memory_order_release);
-				const auto renders = RendersThisUpdate();
 				namespace Routed = RenderGraph::Engine::Native::RenderThread;
 				if (Routed::Routes(*fresh)) {
-					RoutedUpdate(a_main, std::move(fresh), renders);
+					RoutedUpdate(a_main, std::move(fresh));
 					t_inGameUpdate = outer;
 					EndUpdate(Routed::Running());
 					return;
@@ -541,20 +531,13 @@ namespace Snapshot
 				Routed::Park();
 				const auto published = Publish(std::move(fresh));
 				LogFirst(*published);
-				// A load that starts inside a render (a console coc) ends the repeats: the kept scene lists still name the cells it unloaded.
-				const auto epoch = LoadEpoch();
-				std::uint32_t rendered = 0;
+				StallProbe::OnLookHop(StallProbe::LookHop::DrawIn, 0.0f, 0.0f, published->id);
 				{
 					const SideEffects::RenderHalfScope scope;
-					for (; rendered < renders && LoadEpoch() == epoch; ++rendered) {
-						StallProbe::OnLookHop(StallProbe::LookHop::DrawIn, 0.0f, 0.0f, published->id);
-						{
-							const Trace::Scope drawn(Trace::Part::EngineFrame);
-							func(a_main);
-						}
-						StallProbe::OnLookHop(StallProbe::LookHop::DrawOut, 0.0f, 0.0f, published->id);
-					}
+					const Trace::Scope drawn(Trace::Part::EngineFrame);
+					func(a_main);
 				}
+				StallProbe::OnLookHop(StallProbe::LookHop::DrawOut, 0.0f, 0.0f, published->id);
 				EndGameHalf();
 				Game().updateEnd = Game().previous;
 				t_inGameUpdate = outer;
@@ -568,8 +551,8 @@ namespace Snapshot
 				SideEffects::ReleaseWriters();
 			}
 
-			/** @brief CS's game frame in place of Main::DrawFrame, then the publish with the frame's payload and its renders. */
-			static void RoutedUpdate(RE::Main* a_main, std::shared_ptr<FrameSnapshot> a_fresh, std::uint32_t a_renders)
+			/** @brief CS's game frame in place of Main::DrawFrame, then the publish with the frame's payload. */
+			static void RoutedUpdate(RE::Main* a_main, std::shared_ptr<FrameSnapshot> a_fresh)
 			{
 				namespace Routed = RenderGraph::Engine::Native::RenderThread;
 				{
@@ -582,13 +565,6 @@ namespace Snapshot
 				Game().updateEnd = a_fresh;
 				Game().stepsAtTick = true;
 				const bool interfaceInline = static_cast<const Routed::FramePayload*>(a_fresh->nativeFrame.get())->interfaceInline;
-				// Dropped by the cadence mode, so its events go to the next update's.
-				if (!a_renders) {
-					if (Game().dropped)
-						Supersede(*Game().dropped, *a_fresh);
-					Retire::LetGo(std::exchange(Game().dropped, std::move(a_fresh)));
-					return;
-				}
 				// The producer draws the interface itself, and lockstep has no render thread, so this thread renders the update.
 				const bool renderHere = interfaceInline || RenderGraph::Mode::Lockstep();
 				if (renderHere) {
@@ -705,9 +681,7 @@ namespace Snapshot
 	{
 		// Renderer::Lock, or parking native's render thread, keeps adoptions from overlapping.
 		auto& side = RenderSide();
-		// The cadence mode's repeat: a routed snapshot renders N times before a newer one is taken.
-		const bool hold = CadenceMode().mode == Cadence::Mode::Repeat && side.current && side.current->nativeFrame &&
-		                  RenderGraph::Engine::Native::RenderThread::OnRenderThread() && side.render.rendersOfSnapshot < CadenceMode().n;
+		const bool hold = CadenceHolds(side);
 		const auto now = std::chrono::steady_clock::now();
 		const auto lastRendered = side.render.frame;
 		side.render.delta = side.lastAdopt.time_since_epoch().count() ? std::chrono::duration<float>(now - side.lastAdopt).count() : 0.0f;
