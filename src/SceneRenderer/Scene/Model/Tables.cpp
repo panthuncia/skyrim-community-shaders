@@ -46,7 +46,6 @@ namespace SceneRenderer
 		{
 			a_column(a_tables.objectGroup);
 			a_column(a_tables.boneGeneration);
-			a_column(a_tables.shadowReject);
 			a_column(a_tables.objectSeen);
 		}
 	}
@@ -98,7 +97,6 @@ namespace SceneRenderer
 		columns.streamRow = streamRow[a_slot];
 		columns.sceneFlags = sceneFlags[a_slot];
 		columns.drawnRanges = drawnRanges[a_slot];
-		columns.shadowReject = shadowReject[a_slot];
 		columns.resident = residentSlot[a_slot];
 		return columns;
 	}
@@ -120,7 +118,7 @@ namespace SceneRenderer
 			causes |= kChangeSkin;
 		if (a.extraOffset != b.extraOffset || !same(a.extras, b.extras))
 			causes |= kChangeExtras;
-		if (a.shadowTechnique != b.shadowTechnique || a.shadowReject != b.shadowReject || a.occlusionTechnique != b.occlusionTechnique || a.shadowDiffuse != b.shadowDiffuse ||
+		if (a.shadowTechnique != b.shadowTechnique || a.occlusionTechnique != b.occlusionTechnique || a.shadowDiffuse != b.shadowDiffuse ||
 			a.shadowMaterial != b.shadowMaterial)
 			causes |= kChangeShadow;
 		auto geometryHalf = [](DrawSequence a_draw) {

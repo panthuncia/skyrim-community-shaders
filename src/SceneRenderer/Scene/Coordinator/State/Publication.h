@@ -1,5 +1,10 @@
 #pragma once
 
+#include <optional>
+#include <variant>
+
+#include <ORGModuleServices/Async/ReplayPool.h>
+
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
@@ -10,17 +15,16 @@ namespace SceneRenderer::Scene
 	struct CoordinatorPublication
 	{
 		std::vector<std::shared_ptr<const void>> retiredImports;  // into the next publication's deltas
-		// Written again once no publication holds it.
-		std::vector<std::shared_ptr<SceneTables>> tablesPool;
-		// A new snapshot is copied whole once, then replayed.
-		std::vector<std::uint8_t> tablesPoolReplayable;
-		std::vector<std::uint32_t> replaySlots;
-		std::vector<std::uint32_t> replaySlotCauses;
-		std::vector<std::uint32_t> replayMaterialSlots;
-		std::vector<std::uint8_t> replayMaterialMarks, replayGeometryMarks;
-		static constexpr std::size_t kReplayMinSlots = 96, kReplayMinMaterials = 24;
-		// A material record is about 2.4 KB.
-		static constexpr std::size_t kReplayMaterialGrain = 32;
+		// A snapshot is copied whole when it is made and replayed from the tables' logs afterwards. The geometry columns stay the lane's, since a
+		// dropped lease must be let go there.
+		struct TablesTraits
+		{
+			using Payload = std::monostate;
+			using Spare = org::async::ReplaySpare;
+			static void CatchUp(SceneTables& a_snapshot, const SceneTables& a_source, Spare& a_spare);
+		};
+		using TablesPool = org::async::ReplayPool<SceneTables, TablesTraits>;
+		std::optional<TablesPool> tablesPool{ std::in_place };  // made anew at a world's end
 		std::shared_ptr<SceneTables> publishedTables;
 		std::shared_ptr<const RetirementNode> publishedRetirement;
 		using PublicationDeltas = SceneRenderer::PublicationDeltas;

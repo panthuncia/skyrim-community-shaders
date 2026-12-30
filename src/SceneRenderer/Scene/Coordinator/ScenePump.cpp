@@ -320,8 +320,8 @@ namespace SceneRenderer::Scene
 		H::Register({ .name = "DCLF.Coordinator.TablesHeld", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] {
 						 const auto& c = Get();
 						 std::size_t held = 0;
-						 for (const auto& pooled : c.tablesPool)
-							 held += pooled.use_count() > 1 && pooled != c.publishedTables ? 1 : 0;
+						 for (const auto& pooled : *c.tablesPool)
+							 held += pooled.snapshot.use_count() > 1 && pooled.snapshot != c.publishedTables ? 1 : 0;
 						 // The published tables are the coordinator's own current ones. The world's end lets go of them.
 						 return H::Count{ .items = held };
 					 },

@@ -7,7 +7,7 @@
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-// Each tracked geometry's entry with its caches and list keys, the scene identity, and the walk's and joins' orders.
+// Each tracked geometry's entry with its caches and list keys, the scene identity, and the walk's order.
 
 namespace SceneRenderer::Scene
 {
@@ -35,30 +35,40 @@ namespace SceneRenderer::Scene
 			RE::NiNode* categoryNode = nullptr;
 			Ineligible parentReason = Ineligible::None;
 
+			/** @brief What a join's binding is made from. While it is equal, the binding stands. */
+			struct JoinWitness
+			{
+				std::uint32_t generation = 0;  // of the slot tables
+				std::uint32_t geometrySlot = ~0u;
+				const RE::BSShaderProperty* property = nullptr;
+				const RE::BSShaderMaterial* material = nullptr;  // also the material slot's key
+				// A change, such as SetRefraction's kTempRefraction, changes the pass with the same material.
+				std::uint64_t flags = 0;
+				std::uint32_t alphaState = 0;  // LeafView::AlphaState, 0 for a layer, whose draws apply no alpha property
+				std::uint32_t biasWitness = 0;
+				std::uint32_t technique = 0;
+				std::uint32_t subPass = 0;
+				bool interior = false;
+				bool alphaBelowOne = false;
+				bool fading = false, blendFade = false;
+
+				bool operator==(const JoinWitness&) const = default;
+			};
+			struct JoinBinding
+			{
+				std::uint32_t pipelineSlot = ~0u;
+				std::uint32_t materialSlot = ~0u;
+				std::uint32_t staticFlags = 0;
+				std::uint32_t featureBits = 0;  // made with the static flags
+				PipelineKey key{};
+			};
 			/** @brief Slots are checked against their keys before use, so a reused one is never handed back. */
 			struct Derived
 			{
 				bool valid = false;
-				std::uint32_t generation = 0;  // of the slot tables
-				const RE::BSGraphics::TriShape* triShape = nullptr;
-				const RE::BSShaderProperty* property = nullptr;
-				const RE::BSShaderMaterial* material = nullptr;
-				// A change, such as SetRefraction's kTempRefraction, changes the pass with the same material.
-				std::uint64_t flags = 0;
-				bool interior = false;
-				bool alphaBelowOne = false;
-				std::uint32_t alphaState = 0;  // LeafView::AlphaState
-				std::uint32_t technique = 0;
-				std::uint32_t subPass = 0;
-				bool fading = false, blendFade = false;
-				std::uint32_t biasWitness = 0;
+				JoinWitness witness;
 				LightingDescriptors descriptors;
-				std::uint32_t staticFlags = 0;
-				std::uint32_t featureBits = 0;
-				PipelineKey key{};
-				std::uint32_t geometrySlot = ~0u;
-				std::uint32_t pipelineSlot = ~0u;
-				std::uint32_t materialSlot = ~0u;
+				JoinBinding binding;
 			};
 			Derived derived;
 
@@ -109,14 +119,6 @@ namespace SceneRenderer::Scene
 		};
 		ankerl::unordered_dense::map<RE::BSGeometry*, Tracked> tracked;
 		SceneIdentity sceneIdentity;
-		struct OrderEntry
-		{
-			RE::BSGeometry* geometry;
-			Tracked* tracked;  // mutable for ClassifyObjects
-			const AccumulatedPass* accumulated;
-			bool layer = false;  // the entry's layer, not its base
-		};
-		std::vector<OrderEntry> order;
-		std::vector<OrderEntry> accumulateOrder;
+		std::vector<Tracked*> order;  // the entries of the walk, by round
 	};
 }

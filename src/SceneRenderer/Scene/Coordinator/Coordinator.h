@@ -276,11 +276,6 @@ namespace SceneRenderer
 		bool MirrorSubtree(const void* a_root, Ineligible a_reason, std::vector<std::pair<RE::BSGeometry*, Ineligible>>& a_out) const;
 		RE::NiNode* MirrorCategoryNode(const void* a_object, Ineligible& a_reason, bool& a_unmirrored) const;
 		void PrepareMirrorCaptures(const std::vector<const SceneCapture::Records*>& a_captures, std::size_t a_records);
-		void PinBatch(const std::vector<RE::NiPointer<RE::NiRefObject>>& a_pins)
-		{
-			for (const auto& pin : a_pins)
-				batchPins.insert_or_assign(pin.get(), pin.get());
-		}
 		template <class T>
 		RE::NiPointer<T> Pinned(const T* a_key)
 		{
@@ -310,6 +305,8 @@ namespace SceneRenderer
 		/** @brief The nearest ancestor of the ancestor value's classes, or null. */
 		const void* AncestorKeyOf(const void* a_object) const;
 		void ApplyMirrorEvents(const EventBatch& a_batch, BatchIndex& a_index);
+		/** @brief Also names what the walk must look at for it. */
+		void ApplyMirrorUpdate(SceneCapture::Update& a_update);
 		/** @brief Hands back the pins of the records let go, then keeps the batch's pins of the records the mirror holds. */
 		void PinRecords(const EventBatch& a_batch, std::span<const void* const> a_letGo);
 		/** @brief The main thread compares the mesh of each geometry whose record names one a plugin released. */
@@ -333,7 +330,7 @@ namespace SceneRenderer
 		void ReleaseRootOwner(const RE::NiAVObject* a_root);
 		RE::NiPointer<RE::NiAVObject> OwnedRoot(const RE::NiAVObject* a_root);
 
-		void RefreshCategoryNodes(bool a_force = false);
+		void RefreshCategoryNodes(bool a_force);
 		void DropRemovedCategories(const CategoryCapture& a_capture, bool a_removedRoot);
 		void TrackAppearedCategories(const std::vector<RE::NiNode*>& a_added,
 			const std::vector<RE::NiAVObject*>& a_addedRoots);
@@ -431,11 +428,13 @@ namespace SceneRenderer
 		{
 			return (a_switch.kind & SceneCapture::kKindSwitch) && a_switch.switchChild && a_switch.switchChild == a_child && a_switch.switchCurrent;
 		}
+		/** @brief a_visit(RE::BSGeometry*, Tracked&) for a_node and all below it in the mirror. */
+		template <class Visit>
+		void ForEachTrackedUnder(const void* a_node, Visit&& a_visit);
 		void ApplySwitchesSelected(bool a_full);
 		/** @brief Takes each engine queue only up to where it stood when the pass began. */
 		std::shared_ptr<EventBatch> CollectEvents();
 		void ApplyEvents(std::shared_ptr<EventBatch> a_batch);
-		void RefreshBatchCategories(const BatchIndex& a_index);
 		void ApplyAttachDetach(const BatchIndex& a_index);
 		void ApplyDetaches(const std::vector<RE::BSGeometry*>& a_detached);
 		void HoldLeafProperties(const BatchIndex& a_index);
@@ -508,7 +507,7 @@ namespace SceneRenderer
 			MaterialEvaluation& a_out) const;
 		/** @brief a_body must be pure. */
 		void PrepareMaterials(std::string_view a_zone, std::size_t a_count, const std::function<void(std::size_t, std::size_t)>& a_body);
-		void PrepareJoinMaterials(std::size_t a_count);
+		void PrepareJoinMaterials();
 
 		void UpdateMaterialBindings();
 		void ResolveMaterialBinding(std::uint32_t a_slot, bool a_force = false);
@@ -575,17 +574,15 @@ namespace SceneRenderer
 		bool UnderMapNode(const Tracked& a_tracked) const;
 		bool WriteObjectExtras(std::uint32_t a_object);
 		void ClassifyObjects();
-		void BeginWalk();
 
 		/** @brief Evaluates only entries whose inputs can have changed. */
 		void DeltaWalk();
 		void ScheduleFullEvaluation();
 		void ScheduleEventEntries();
-		void BuildFullOrder();
 		/** @brief Releases the slot without a_member or a layer. */
 		void WriteLayer(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, Tracked& a_tracked, std::uint32_t a_base, bool a_member, bool a_keepMember);
 		std::uint32_t MoverTraitsOf(bool a_entryClassTrait, bool a_actorOwned, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
-		void Schedule(RE::BSGeometry* a_geometry, Tracked& a_tracked);
+		void Schedule(Tracked& a_tracked);
 		void Reclassify(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		void MoveBucket(Tracked& a_tracked, Ineligible a_bucket);
 		void FinishDeltaWalk();
@@ -595,7 +592,7 @@ namespace SceneRenderer
 		void ScheduleRefreshedGeometry();
 		/** @brief Evaluations are pure and merge in index order. A large round merges the pool's chunks as they finish. */
 		void EvaluateRound(std::size_t a_first);
-		void EvaluateStreamed(std::size_t a_first, std::size_t a_count, std::size_t a_chunks, std::uint64_t a_mirrorWrites, std::uint64_t a_layout);
+		void EvaluateStreamed(std::size_t a_first);
 		void EvaluateEntry(std::size_t a_index, RootMotion& a_rootMotion, EvalResult& a_out) const;
 		void EvaluateWrite(RE::BSGeometry* a_geometry, const Tracked& a_tracked, EvalResult& a_out) const;
 		/** @brief False when rejected with no record. */
@@ -617,8 +614,7 @@ namespace SceneRenderer
 		bool UnclaimedShader(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf) const;
 		/** @brief Tables::kSlotFree when the buffers are unstable and the entry was rebucketed. */
 		std::uint32_t ResolveWriteGeometry(const SceneCapture::GeometryRecord& a_record, const EvalResult& a_result, Ineligible& a_bucket);
-		ObjectRecord RecordOfWrite(const SceneCapture::LeafView& a_leaf, const EvalResult& a_result, std::uint32_t a_geometrySlot,
-			std::uint32_t& a_boneRows);
+		ObjectRecord RecordOfWrite(const SceneCapture::LeafView& a_leaf, const EvalResult& a_result, std::uint32_t a_geometrySlot);
 		void MergeShadowColumns(std::uint32_t a_slot, const EvalResult& a_result, ObjectRecord& a_object);
 		void MergeRecordRow(RE::BSGeometry* a_geometry, Tracked& a_tracked, const EvalResult& a_result, Api::EntryWrite& a_face, std::uint32_t a_slot,
 			std::uint32_t a_geometrySlot, bool a_keepHalf, ObjectRecord& a_object, Ineligible a_bucket);
@@ -628,22 +624,18 @@ namespace SceneRenderer
 		void InvalidateVerdicts();
 
 		void BindObjects();
-		struct JoinFrame;
-		struct JoinBinding;
-		void RunJoins(JoinFrame& a_frame);
-		void MergeJoin(const OrderEntry& a_entry, JoinResult& a_result, JoinFrame& a_frame);
-		std::uint32_t BindJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer);
-		std::uint32_t MakeJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer);
-		Placement BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_objectId, const JoinResult& a_result, const LightingDescriptors& a_descriptors,
-			Tracked::Derived& a_derived, std::uint32_t& a_materialSlot);
+		void RunJoins();
+		void CountJoins();
+		void MergeJoin(JoinEntry& a_entry, JoinResult& a_result);
+		std::uint32_t BindJoinPipeline(const JoinResult& a_result, bool a_layer);
+		std::uint32_t MakeJoinPipeline(const JoinResult& a_result, bool a_layer);
+		/** @brief Fills in a_result's material slot. */
+		Placement BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_slot, JoinResult& a_result);
 		/** @brief For the log line of a join that found no capture of its material. */
 		std::string DescribeUncaptured(const RE::BSGeometry* a_geometry, const JoinResult& a_result) const;
-		void RecordJoinDerivation(const OrderEntry& a_entry, const JoinResult& a_result, const JoinFrame& a_frame,
-			const LightingDescriptors& a_descriptors, const JoinBinding& a_binding, Tracked::Derived& a_derived);
-		void PatchJoin(const OrderEntry& a_entry, const JoinResult& a_result, JoinFrame& a_frame, ObjectRecord& a_object, std::uint32_t a_objectId,
-			const LightingDescriptors& a_descriptors, const JoinBinding& a_binding);
+		/** @brief Writes the binding into the slot's record, which becomes a resident. */
+		void PatchJoin(const JoinEntry& a_entry, const Tracked::Derived& a_derived);
 		void SettleJoinResidency();
-		void ApplyAccumulatePatch(const AccumulatePatch& a_patch);
 		void LeaveMainForRebind(std::uint32_t a_slot);
 		bool RebindKeepsDrawing(std::uint32_t a_slot) const;
 		bool RefractionGroupWaits(std::uint32_t a_slot, const void* a_group, std::uint32_t a_pipeline) const;
@@ -651,15 +643,16 @@ namespace SceneRenderer
 		bool StagedWaitSettles(std::uint32_t a_slot, std::uint32_t a_pipeline, WaitReason a_why) const;
 		void StageBinding(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material);
 		void UnstageBinding(std::uint32_t a_slot);
-		void RequestSettledPipeline(const OrderEntry& a_entry, const JoinResult& a_result);
+		void RequestSettledPipeline(const JoinEntry& a_entry, const JoinResult& a_result);
 		/** @brief Binds the queued records as residents until they are rewritten. */
 		void BindByMembership();
 		void EvaluateJoinPre(std::uint32_t a_slot, JoinPre& a_out) const;
-		void EvaluateJoin(const OrderEntry& a_entry, bool a_classify, JoinResult& a_out) const;
-		void KeyJoin(bool a_layer, const SceneCapture::PropertyRecord& a_property, bool a_interior, JoinResult& a_out) const;
+		void EvaluateJoin(const JoinEntry& a_entry, bool a_classify, JoinResult& a_out) const;
+		void KeyJoin(bool a_layer, const SceneCapture::PropertyRecord& a_property, JoinResult& a_out) const;
 		template <class Result, class Evaluate>
-		void EvaluateJoins(std::size_t a_count, bool a_pool, std::vector<Result>& a_results, Evaluate&& a_evaluate);
-
+		void EvaluateJoins(std::size_t a_count, std::vector<Result>& a_results, Evaluate&& a_evaluate);
+		/** @brief The witness but for its pass, which the caller fills in. */
+		Tracked::JoinWitness WitnessOf(const SceneCapture::LeafView& a_leaf, bool a_layer, std::uint32_t a_geometrySlot) const;
 		bool MemberBindingStands(std::uint32_t a_slot, const Tracked& a_entry) const;
 		bool IsResidentSlot(std::uint32_t a_slot) const { return a_slot < residentPos.size() && residentPos[a_slot] != kNotResident; }
 		void MarkResidentSlot(std::uint32_t a_slot, bool a_fading);
@@ -731,7 +724,7 @@ namespace SceneRenderer
 		ShadowInputs ShadowInputsOf(std::uint32_t a_slot) const;
 		void RefreshShadowSets();
 		void ResetShadowIndex(std::vector<std::uint32_t>& a_changed);
-		void ApplyShadowInputs(const ShadowInputs& a_inputs, bool a_live, bool a_add);
+		void ApplyShadowInputs(const ShadowInputs& a_inputs, bool a_add);
 
 		/** @brief Counts claimed phases the publication does not draw. Must be 0. */
 		void CheckClaimsDrawable();
@@ -759,8 +752,6 @@ namespace SceneRenderer
 			}
 			return kWaitOther;
 		}
-		void NoteSetPhases(const RE::BSGeometry* a_geometry) { setPhaseLog.Push(a_geometry); }
-		std::size_t TakeClaimsEntry();
 		/** @brief False when the last publication's claims stand. */
 		bool PublishClaims();
 		void RefreshPending();
@@ -771,24 +762,22 @@ namespace SceneRenderer
 		void LeaveSet(std::uint32_t a_slot, std::uint8_t a_lost, bool a_partner = true);
 		/** @brief Changes only on a toggle, load, failure or setup, so the views the engine asks for never change the set. */
 		static std::uint32_t SetCapability();
-		std::uint8_t SetParticipation(std::uint32_t a_slot, std::uint32_t a_drawn) const;
+		std::uint8_t SetParticipation(std::uint32_t a_slot) const;
 		/** @brief Notes a first-person slot its view cannot draw, once per geometry. Any pool thread. */
 		void NoteRootViewLeftOut(std::uint32_t a_slot, std::string_view a_reason) const;
 		mutable std::mutex rootViewLeftOutLock;
 		mutable ankerl::unordered_dense::set<const void*> rootViewLeftOut;
 		/** @brief Pure. */
-		SlotDecision DecideSlot(std::uint32_t a_slot, bool a_live, std::uint32_t a_drawn) const;
-		struct SetCommit;
-		void CommitMembershipEvents(const SetCommit& a_commit);
+		SlotDecision DecideSlot(std::uint32_t a_slot) const;
+		void CommitMembershipEvents();
 		void CommitReadinessSources();
 		void QueueMembersOfLostPipelines(const PipelineCatalog& a_last);
-		void CommitShadowModeRequeues(std::size_t a_objects);
-		std::uint8_t CommitDecideSlot(std::uint32_t a_slot, const SetCommit& a_commit, bool& a_wait);
-		void CommitApplySlot(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait, SetCommit& a_commit);
-		void CommitQueuedSlots(SetCommit& a_commit);
-		void CommitComponentsSettle(SetCommit& a_commit);
+		void CommitShadowModeRequeues();
+		void CommitApplySlot(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait);
+		void CommitQueuedSlots(bool a_gatesLive);
+		void CommitComponentsSettle();
 		/** @brief Hold applies nothing. Observe also records what it would have applied. */
-		std::uint8_t VetoedPhases(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait, std::uint32_t a_drawn, bool a_live);
+		std::uint8_t VetoedPhases(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait);
 		/** @brief Why the main view can't draw the slot yet. */
 		std::optional<WaitReason> MainWait(std::uint32_t a_slot) const;
 		/** @brief MainWait for a rebind, before the slot is bound. */
@@ -796,7 +785,6 @@ namespace SceneRenderer
 		Api::ViewSetId ViewRootOfSlot(std::uint32_t a_slot) const;
 
 		void PublishTables();
-		void ReplayTableColumns(SceneTables& a_snapshot, bool a_replay);
 		// A kept publication may still name them, so they go through the retirement chain.
 		template <class T>
 		void HandBack(RE::NiPointer<T>&& a_reference)
@@ -814,7 +802,6 @@ namespace SceneRenderer
 		/** @brief The deltas go onto the log first, so whoever adopts the publication finds its node. */
 		void PublishScene();
 		void TakeDeltas(PublicationDeltas& a_deltas);
-		void DropReturnedPublications();
 		/** @brief Once the world ends. The pooled tables' geometry imports hold leases. */
 		void ReleaseWorldTables();
 		void RetireIntoChain();

@@ -32,7 +32,7 @@ namespace SceneRenderer::Scene
 		};
 		static constexpr std::size_t kFanoutGrain = 64;
 		static constexpr std::size_t kFanoutMinEntries = 128;
-		/** @brief RootMovesNow's answers within one chunk of an evaluation round. */
+		/** @brief RootMovesNow's answers within one chunk of an evaluation round, or a whole round off the pool. */
 		using RootMotion = ankerl::unordered_dense::map<const RE::NiAVObject*, bool>;
 		struct TrackedDelta
 		{
@@ -63,10 +63,9 @@ namespace SceneRenderer::Scene
 			bool entryTaken = false;  // a taken entry class's, which the merge resolves (ComponentsResolve)
 			std::uint16_t drawnRanges = 0;
 			bool lodChain = false;
-			bool mapHidden = false;          // kObjectMapHidden
-			std::uint32_t boneRows = 0;      // 0 without a palette that fits
-			std::uint32_t particleRows = 0;  // its block's, for a particle member
-			std::uint8_t shadowReject = 0;
+			bool mapHidden = false;         // kObjectMapHidden
+			std::uint32_t paletteRows = 0;  // of the bones, if they fit, or of a particle member's block
+			bool caster = false;
 			std::uint32_t shadowTechnique = 0;
 			const RE::BSShaderMaterial* shadowMaterial = nullptr;  // for the alpha-tested techniques' diffuse
 			ID3D11ShaderResourceView* shadowDiffuse = nullptr;
@@ -84,8 +83,7 @@ namespace SceneRenderer::Scene
 		std::vector<EvalResult> evalResults;
 		bool fullEvaluation = true;  // after a reset, a load or a live toggle
 		std::uint32_t walkSerial = 0;
-		std::uint64_t trackedLayout = 0;     // moves when an entry joins or leaves the tracked set
-		std::uint32_t validatedFrame = ~0u;  // the pass that ran the validation slice
+		std::uint64_t trackedLayout = 0;  // moves when an entry joins or leaves the tracked set
 		std::vector<RE::BSGeometry*> pendingEvaluation;
 		std::uint64_t pluginFirstWrites = 0;  // PluginGeometry::FirstWrites at the last walk
 		std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> buckets{};

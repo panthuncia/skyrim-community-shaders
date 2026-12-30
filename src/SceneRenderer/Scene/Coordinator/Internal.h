@@ -88,47 +88,14 @@ namespace SceneRenderer
 
 		inline constexpr auto kGrowColumn = [](auto& a_column, auto&&... a_initial) { a_column.emplace_back(a_initial...); };
 
-		// The columns the accumulate patch can change.
-		struct AccumulateSnapshot
-		{
-			std::uint32_t flags, featureBits, material, pipeline, drawPipeline, extras;
-			ObjectAncestorValue ancestorValue;
-			float fade;
-			std::uint8_t resident;
-
-			AccumulateSnapshot(const Coordinator::Tables& a_tables, std::uint32_t a_slot) :
-				flags(a_tables.objects[a_slot].flags), featureBits(a_tables.featureBits[a_slot]), material(a_tables.objects[a_slot].materialIndex),
-				pipeline(a_tables.objects[a_slot].pipelineIndex), drawPipeline(a_tables.draws[a_slot].pipelineIndex),
-				extras(a_tables.extraOffset[a_slot]), ancestorValue(a_tables.ancestorValue[a_slot]), fade(a_tables.fadeDistance[a_slot]),
-				resident(a_tables.residentSlot[a_slot])
-			{}
-
-			void NoteWrite(Coordinator::Tables& a_tables, std::uint32_t a_slot) const
-			{
-				auto differs = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof(a)) != 0; };
-				const auto& object = a_tables.objects[a_slot];
-				std::uint32_t causes = 0;
-				if (flags != object.flags || featureBits != a_tables.featureBits[a_slot] || material != object.materialIndex || pipeline != object.pipelineIndex ||
-					drawPipeline != a_tables.draws[a_slot].pipelineIndex || differs(fade, a_tables.fadeDistance[a_slot]))
-					causes |= kChangeBindings;
-				if (differs(ancestorValue, a_tables.ancestorValue[a_slot]))
-					causes |= kChangeAncestorValue;
-				if (extras != a_tables.extraOffset[a_slot])
-					causes |= kChangeExtras;
-				if (resident != a_tables.residentSlot[a_slot])
-					causes |= kChangeMembership;
-				a_tables.NoteChange(a_slot, causes);
-			}
-		};
 	}
 
 	using namespace Scene;
 
-	/** @brief A pass's events. Its tracker events hold attached subtrees, so it is released whole through the retire queue. */
+	/** @brief A pass's events. ApplyEvents moves the references they hold, attached subtrees among them, to the retirement chain. */
 	struct Scene::Coordinator::EventBatch
 	{
 		SceneTracker::Event* head = nullptr;  // and the game half's mirror-only captures
-		SceneTracker::Event* tail = nullptr;
 		std::vector<const void*> properties;
 		std::vector<RE::NiPointer<RE::NiAVObject>> nodes;
 		std::array<std::vector<const void*>, Extensions::kEngineChannelSlots> channelKeys;
@@ -141,15 +108,6 @@ namespace SceneRenderer
 		~EventBatch()
 		{
 			SceneTracker::FreeEvents(head);
-		}
-
-		void Append(SceneTracker::Event* a_events)
-		{
-			if (!a_events)
-				return;
-			(tail ? tail->next : head) = a_events;
-			for (tail = a_events; tail->next;)
-				tail = tail->next;
 		}
 	};
 

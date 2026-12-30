@@ -62,7 +62,6 @@ namespace SceneRenderer::Scene
 			std::vector<SlotReference> link;
 		} slotReferences;
 		std::vector<std::uint32_t> freedGeometry;
-		std::vector<std::uint32_t> staleGeometrySlots;
 		BufferSlots bufferSlots;          // of the live slots
 		std::uint64_t movedGeometry = 0;  // GpuResources::MovedSince's cursor
 		std::vector<std::uint64_t> movedBuffers;

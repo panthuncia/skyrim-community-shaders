@@ -13,6 +13,7 @@ namespace SceneRenderer::Scene
 		// Bound slots waiting for readiness, read again when a source moved.
 		std::vector<std::uint32_t> setWaiting;
 		std::vector<std::uint8_t> setWaitingMark;
+		bool setWaitingMoved = false;  // a mark changed in this commit
 		std::vector<std::uint32_t> setQueue;
 		std::vector<std::uint8_t> setQueueMark;
 		LogCursor claimCheckCursor;
@@ -30,10 +31,11 @@ namespace SceneRenderer::Scene
 		// Held so no other catalog can take its address.
 		std::shared_ptr<const PipelineCatalog> setReadinessCatalog;
 		std::vector<std::uint8_t> setWaitCause;
-		std::vector<std::uint8_t> setWaitWhy;      // per slot: the first WaitReason of its last wait
-		std::uint64_t setShadowModes = ~0ull;      // the modes and states caster readiness was last taken under
-		std::uint32_t setPhaseMask = ~0u;          // at the last commit
-		std::shared_ptr<SetSnapshot> setBuilding;  // the next publication's, kept current by each commit
+		std::vector<std::uint8_t> setWaitWhy;  // per slot: the first WaitReason of its last wait
+		std::uint64_t setShadowModes = ~0ull;  // the modes and states caster readiness was last taken under
+		std::uint32_t setPhaseMask = ~0u;      // SetCapability at the last commit, or 0 before the scene is built
+		// The next publication's claims, kept current by each commit.
+		decltype(SetSnapshot::phases) claimedPhases;
 		EventLog<const RE::BSGeometry*> setPhaseLog;
 		// Pooled like the tables. The phase log brings a free one up to date, or it is copied whole.
 		struct ClaimsTraits
@@ -42,9 +44,7 @@ namespace SceneRenderer::Scene
 			using Spare = org::async::ReplaySpare;
 		};
 		org::async::ReplayPool<SetSnapshot, ClaimsTraits> claimsPool;
-		std::size_t claimsPublished = ~std::size_t(0);
-		bool claimsFresh = false;      // made by this publication. One shared from the last is never written
-		bool setSnapshotDirty = true;  // setBuilding, the vetoes or the own hides changed since
+		bool setSnapshotDirty = true;  // claimedPhases, setPhaseMask, the vetoes or the own hides changed since
 		using PendingMap = ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint8_t>;
 		PendingMap setPending;
 		bool setPendingDirty = true;

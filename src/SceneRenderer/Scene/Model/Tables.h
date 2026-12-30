@@ -38,7 +38,7 @@ namespace SceneRenderer
 		kChangeAncestorValue = 1u << 1,
 		kChangeSkin = 1u << 2,  // drawn ranges, palette block (offset and rows)
 		kChangeExtras = 1u << 3,
-		kChangeShadow = 1u << 4,      // shadow technique and reason, sky technique, shadow material and diffuse
+		kChangeShadow = 1u << 4,      // shadow and sky technique, shadow material and diffuse
 		kChangeGeometry = 1u << 5,    // geometry slot, the draw's geometry half, face stream, the object's geometry
 		kChangeMembership = 1u << 6,  // residency
 	};
@@ -124,8 +124,8 @@ namespace SceneRenderer
 		std::vector<std::uint32_t> extraOffset;  // parallel to objects
 		// Every block written, allocated or freed, for the publication's replay.
 		SharedEventLog<std::uint32_t> extrasBlockLog;
-		// The caster's Utility technique, or why the engine would not draw it into a shadow map. The scene phase decides it, because the shadow
-		// views are drawn before the accumulate phase.
+		// The caster's Utility technique, or 0 with kObjectNoShadow. The scene phase decides it, because the shadow views are drawn before the
+		// accumulate phase.
 		std::vector<std::uint32_t> shadowTechnique;  // parallel to objects
 		// Per view, the Utility technique the map draws each object with, or 0.
 		std::array<std::vector<std::uint32_t>, kOcclusionViews> occlusionTechnique;
@@ -249,6 +249,12 @@ namespace SceneRenderer
 		std::vector<std::uint32_t> layerBase;
 		std::vector<std::uint32_t> layerOf;
 		bool IsLayer(std::uint32_t a_slot) const { return a_slot < layerBase.size() && layerBase[a_slot] != kNoObjectSlot; }
+		/** @brief A layer's base or a base's layer, else kNoObjectSlot. */
+		std::uint32_t PartnerOf(std::uint32_t a_slot) const
+		{
+			return IsLayer(a_slot) ? layerBase[a_slot] : a_slot < layerOf.size() ? layerOf[a_slot] :
+			                                                                       kNoObjectSlot;
+		}
 		void GrowObjects(std::size_t a_count);
 	};
 	inline ::Snapshot::VersionHolds::Record* HoldsOf(const SceneTables& a_tables) { return a_tables.holds; }
@@ -296,7 +302,6 @@ namespace SceneRenderer
 		// A walk sweeps the slots it did not write.
 		std::vector<std::uint32_t> objectSeen;   // parallel to objects
 		std::vector<std::uint64_t> objectGroup;  // parallel to objects, shared by an actor's shapes
-		std::vector<std::uint8_t> shadowReject;  // parallel to objects (ShadowReject)
 		std::vector<std::uint32_t> objectFree;
 		/** @brief Freed slots wait until no published version can name them. PublishTables moves them into the retirement chain. */
 		enum RetiredKind : std::uint8_t
@@ -410,7 +415,7 @@ namespace SceneRenderer
 			std::array<std::uint32_t, kOcclusionViews> occlusionTechnique{};
 			std::uint32_t sceneFlags = 0;
 			std::uint16_t drawnRanges = 0;
-			std::uint8_t shadowReject = 0, resident = 0, hasFadeNode = 0;
+			std::uint8_t resident = 0, hasFadeNode = 0;
 		};
 		Columns ColumnsOf(std::uint32_t a_slot) const;
 		static std::uint32_t CausesBetween(const Columns& a_before, const Columns& a_after);

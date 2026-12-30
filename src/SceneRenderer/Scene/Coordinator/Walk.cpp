@@ -71,7 +71,6 @@ namespace SceneRenderer::Scene
 		const auto& globals = FrameGlobals::Current();
 		if (globals.loading) {
 			ResetSlotTables();
-			accumulatedPasses.clear();
 			stats.objects = 0;
 			stats.geometries = 0;
 			stats.pipelines = 0;
@@ -111,12 +110,6 @@ namespace SceneRenderer::Scene
 		PublishPlacementPlan();
 		stats.objects = tables.liveObjects;
 		sceneBuilt = true;
-	}
-
-	void Coordinator::BeginWalk()
-	{
-		++walkSerial;
-		ComponentsWalkBegun();
 	}
 
 	namespace
@@ -253,12 +246,13 @@ namespace SceneRenderer::Scene
 		if (leaf.Skinned()) {
 			const std::uint32_t rows = SkinPalettes::RowsOf(*leaf.geometry);
 			if (SkinPalettes::Fits(rows))
-				a_out.boneRows = rows;
+				a_out.paletteRows = rows;
 		}
 		// Such as a particle system's rows, filled by FrameValues every frame.
 		if (a_out.reason == Ineligible::None)
 			if (const auto itemClass = PaletteItemClassOf(leaf); itemClass != Api::FrameValueItemClass::None)
-				a_out.particleRows = Extensions::PaletteRowsOf(itemClass, leaf.geometry->particles.capacity);
+				if (const std::uint32_t rows = Extensions::PaletteRowsOf(itemClass, leaf.geometry->particles.capacity))
+					a_out.paletteRows = rows;
 	}
 
 	void Coordinator::EvaluateShadowInputs(const SceneCapture::LeafView& leaf, bool a_rootAdmitted, EvalResult& a_out) const
@@ -266,8 +260,7 @@ namespace SceneRenderer::Scene
 		using PropertyFlag = RE::BSShaderProperty::EShaderPropertyFlag;
 		const auto* shadowProperty = leaf.property;
 		// An object LOD shape without the LOD flags is LOD all the same: no shadow cull reaches its root.
-		const auto shadowReject = a_rootAdmitted ? ShadowReject::Lod : ShadowCasterReject(leaf);
-		a_out.shadowReject = static_cast<std::uint8_t>(shadowReject);
+		a_out.caster = !a_rootAdmitted && ShadowCasterReject(leaf) == ShadowReject::None;
 		auto sampleDiffuse = [&]() {
 			if (a_out.shadowMaterial)
 				return;
@@ -276,7 +269,7 @@ namespace SceneRenderer::Scene
 				a_out.shadowDiffuse = static_cast<ID3D11ShaderResourceView*>(const_cast<void*>(shadowProperty->diffuseView));
 			}
 		};
-		if (shadowReject == ShadowReject::None) {
+		if (a_out.caster) {
 			a_out.shadowTechnique = ShadowUtilityTechnique(leaf);
 			if (shadowProperty && !(shadowProperty->flags & static_cast<std::uint64_t>(PropertyFlag::kTwoSided)) &&
 				(shadowProperty->flags & (static_cast<std::uint64_t>(PropertyFlag::kAssumeShadowmask) | static_cast<std::uint64_t>(PropertyFlag::kSkinned))))
@@ -363,8 +356,7 @@ namespace SceneRenderer::Scene
 		if (geometrySlot == Tables::kSlotFree)
 			return Refuse(geometry, a_bucket, shadowOnly, UnstableCause(g));
 
-		std::uint32_t objectBoneRows = 0;
-		ObjectRecord object = RecordOfWrite(leaf, r, geometrySlot, objectBoneRows);
+		ObjectRecord object = RecordOfWrite(leaf, r, geometrySlot);
 		// Past the last early return, so a slot is only taken by a record that is written.
 		const std::uint32_t slotBefore = a_tracked.slot;
 		const std::uint32_t meshBefore = slotBefore != kNoObjectSlot ? tables.objects[slotBefore].geometryIndex : Tables::kSlotFree;
@@ -379,8 +371,8 @@ namespace SceneRenderer::Scene
 		if (wasMember && !keepMember)
 			DropResidentSlot(slotBefore, false);
 		tables.objectSeen[objectId] = walkSerial;
-		if (objectBoneRows)
-			tables.PlaceBones(objectId, objectBoneRows);
+		if (r.paletteRows)
+			tables.PlaceBones(objectId, r.paletteRows);
 		else
 			tables.FreeBones(objectId);
 		MergeShadowColumns(objectId, r, object);
@@ -396,7 +388,7 @@ namespace SceneRenderer::Scene
 		return geometrySlot;
 	}
 
-	ObjectRecord Coordinator::RecordOfWrite(const SceneCapture::LeafView& leaf, const EvalResult& r, std::uint32_t geometrySlot, std::uint32_t& objectBoneRows)
+	ObjectRecord Coordinator::RecordOfWrite(const SceneCapture::LeafView& leaf, const EvalResult& r, std::uint32_t geometrySlot)
 	{
 		const bool shadowOnly = r.shadowOnly;
 		ObjectRecord object{};
@@ -414,25 +406,17 @@ namespace SceneRenderer::Scene
 			object.flags |= kObjectAlphaTest | (static_cast<std::uint32_t>(leaf.alpha->threshold) << kObjectAlphaThresholdShift) |
 			                (leaf.AlphaBlending() ? kObjectAlphaBlended : 0u);
 		// FrameValues runs the engine's palette update itself (AE 77461), which sizes the palette by the bone count.
-		if (r.boneRows) {
-			objectBoneRows = r.boneRows;
+		if (r.paletteRows)
 			object.flags |= kObjectPaletteBlock;
-		}
-		if (r.particleRows) {
-			objectBoneRows = r.particleRows;
-			object.flags |= kObjectPaletteBlock;
-		}
 		return object;
 	}
 
 	void Coordinator::MergeShadowColumns(std::uint32_t objectId, const EvalResult& r, ObjectRecord& object)
 	{
 		// Every shadow view renders before the accumulate phase.
-		const bool caster = static_cast<ShadowReject>(r.shadowReject) == ShadowReject::None;
-		if (!caster)
+		if (!r.caster)
 			object.flags |= kObjectNoShadow;
-		tables.shadowTechnique[objectId] = caster ? r.shadowTechnique : 0u;
-		tables.shadowReject[objectId] = r.shadowReject;
+		tables.shadowTechnique[objectId] = r.shadowTechnique;
 		// The size test is the view's BuildDraws', so an animated bound crossing it is no classification input.
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
 			tables.occlusionTechnique[v][objectId] = r.occlusion[v];
@@ -489,7 +473,7 @@ namespace SceneRenderer::Scene
 			DropResidentSlot(slot, false);
 		ObjectRecord object{};
 		object.geometryIndex = geometrySlot;
-		// The layer's draws apply no alpha property and cast no shadow.
+		// The layer's draws apply no alpha property and cast no shadow: shadow modes register only the main property's passes (AE 106576).
 		object.flags = kObjectNoBindings | kObjectNoShadow |
 		               ((property->flags & static_cast<std::uint64_t>(RE::BSShaderProperty::EShaderPropertyFlag::kTwoSided)) ? kObjectTwoSided : 0u);
 		tables.objectSeen[slot] = walkSerial;
@@ -497,7 +481,6 @@ namespace SceneRenderer::Scene
 		tables.BorrowBones(slot, a_base);
 		object.flags |= tables.objects[a_base].flags & (kObjectPaletteBlock | kObjectMapHidden);
 		tables.shadowTechnique[slot] = 0;
-		tables.shadowReject[slot] = static_cast<std::uint8_t>(ShadowReject::Layer);
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
 			tables.occlusionTechnique[v][slot] = 0;
 		tables.listedRoot[slot] = tables.listedRoot[a_base];
@@ -526,7 +509,6 @@ namespace SceneRenderer::Scene
 			tables.NoteWrite(slot, columnsBefore);
 		else
 			tables.NoteChange(slot, kChangeAll);
-		shadowSetsDirty = true;
 		shadowDirtySlots.push_back(slot);
 		bindQueue.push_back(slot);
 	}
@@ -785,31 +767,21 @@ namespace SceneRenderer::Scene
 		SortUnique(a_out);
 	}
 
-	void Coordinator::BuildFullOrder()
-	{
-		order.clear();
-		order.reserve(tracked.size());
-		for (auto& [geometry, entry] : tracked) {
-			entry.scheduledWalk = walkSerial;
-			order.push_back({ geometry, &entry, nullptr });
-		}
-	}
-
-	void Coordinator::Schedule(RE::BSGeometry* a_geometry, Tracked& a_tracked)
+	void Coordinator::Schedule(Tracked& a_tracked)
 	{
 		if (a_tracked.scheduledWalk == walkSerial)
 			return;
 		a_tracked.scheduledWalk = walkSerial;
-		order.push_back({ a_geometry, &a_tracked, nullptr });
+		order.push_back(&a_tracked);
 	}
 
 	Coordinator::ShadowInputs Coordinator::ShadowInputsOf(std::uint32_t a_slot) const
 	{
-		if (a_slot == kNoObjectSlot || a_slot >= tables.objects.size() || (tables.objects[a_slot].flags & kObjectFree))
-			return {};
 		const auto& object = tables.objects[a_slot];
+		if (object.flags & kObjectFree)
+			return {};
 		return { tables.shadowDiffuse[a_slot], object.geometryIndex < tables.geometries.size() ? tables.geometries[object.geometryIndex].vertexDesc : 0,
-			tables.shadowTechnique[a_slot], object.flags & (kObjectNoShadow | kObjectTwoSided | kObjectFree), tables.shadowReject[a_slot],
+			tables.shadowTechnique[a_slot], object.flags & (kObjectNoShadow | kObjectTwoSided),
 			{ tables.occlusionTechnique[kOcclusionSky][a_slot], tables.occlusionTechnique[kOcclusionPrecipitation][a_slot] } };
 	}
 
@@ -969,7 +941,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::Reclassify(RE::BSGeometry* a_geometry, Tracked& a_tracked)
 	{
 		a_tracked.candidateFrame = 0;
-		Schedule(a_geometry, a_tracked);
+		Schedule(a_tracked);
 	}
 
 	bool Coordinator::PlacementMatters(const Tracked& a_tracked)
@@ -1051,8 +1023,8 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::EvaluateEntry(std::size_t a_index, RootMotion& a_rootMotion, EvalResult& a_out) const
 	{
-		RE::BSGeometry* geometry = order[a_index].geometry;
-		const Tracked& entry = *order[a_index].tracked;
+		const Tracked& entry = *order[a_index];
+		RE::BSGeometry* geometry = entry.geometry.get();
 		EvaluateWrite(geometry, entry, a_out);
 		EvaluateClassified(geometry, entry, a_rootMotion, a_out);
 	}
@@ -1087,38 +1059,32 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::MergeEntry(std::size_t a_index, EvalResult& a_result)
 	{
-		RE::BSGeometry* geometry = order[a_index].geometry;
-		Tracked& entry = *order[a_index].tracked;
+		Tracked& entry = *order[a_index];
+		RE::BSGeometry* geometry = entry.geometry.get();
 		auto& r = a_result;
-		const ShadowInputs shadowBefore = ShadowInputsOf(entry.slot);
-		const bool hadSlot = entry.slot != kNoObjectSlot;
 		const std::uint32_t slotBefore = entry.slot;
+		const bool hadSlot = slotBefore != kNoObjectSlot;
 		const Tables::Columns columnsBefore = hadSlot ? tables.ColumnsOf(slotBefore) : Tables::Columns{};
 		const Ineligible reasonBefore = entry.candidateReason;
 		Ineligible bucket = Ineligible::Count;
 		const bool written = MergeWrite(geometry, entry, r, bucket).IsDrawn();
 		MoveBucket(entry, bucket);
-		if (!written && entry.slot != kNoObjectSlot && bucket == Ineligible::Hidden)
-			HoldHiddenPipeline(geometry, entry.slot);
-		if (!written && entry.slot != kNoObjectSlot)
-			ReleaseObjectSlot(entry);
-		if (written && entry.slot != kNoObjectSlot) {
+		if (written) {
 			WalkPlan().written.push_back(PlanItemOf(geometry, entry));
-			if (entry.slot == slotBefore) {
+			if (entry.slot == slotBefore)
 				tables.NoteWrite(entry.slot, columnsBefore);
-			} else {
+			else
 				tables.NoteChange(entry.slot, kChangeAll);
-			}
+		} else if (entry.slot != kNoObjectSlot) {
+			if (bucket == Ineligible::Hidden)
+				HoldHiddenPipeline(geometry, entry.slot);
+			ReleaseObjectSlot(entry);
 		}
 		if (hadSlot != (entry.slot != kNoObjectSlot) || reasonBefore != entry.candidateReason || written)
 			MarkListedRootDirty(entry.entryRoot);
-		if (!(ShadowInputsOf(written ? entry.slot : kNoObjectSlot) == shadowBefore)) {
-			shadowSetsDirty = true;
-			if (slotBefore != kNoObjectSlot)
-				shadowDirtySlots.push_back(slotBefore);
-			if (written && entry.slot != kNoObjectSlot)
-				shadowDirtySlots.push_back(entry.slot);
-		}
+		for (const std::uint32_t slot : { slotBefore, entry.slot })
+			if (slot != kNoObjectSlot)
+				shadowDirtySlots.push_back(slot);
 		ListDependents(geometry, entry);
 		if (entry.candidateFrame == PassStamp()) {
 			assert(r.classified);
@@ -1136,37 +1102,28 @@ namespace SceneRenderer::Scene
 		if (a_first >= order.size())
 			return;
 		const std::size_t count = order.size() - a_first;
-		const bool parallel = UsePool(count);
-		ShardScope passScope(*this, false);
-		const std::size_t chunks = (count + kFanoutGrain - 1) / kFanoutGrain;
 		evalResults.clear();
 		evalResults.resize(count);
 		// Witnesses that nothing writes the mirror or the tracked set while evaluations read them.
 		[[maybe_unused]] const std::uint64_t mirrorWrites = mirror.Writes();
 		[[maybe_unused]] const std::uint64_t layout = trackedLayout;
-		if (parallel) {
-			EvaluateStreamed(a_first, count, chunks, mirrorWrites, layout);
-			return;
-		}
-		{
-			DCLF_ZONE("CS.DCLF.Scene.EvaluateFanout");
-			for (std::size_t begin = 0; begin < count; begin += kFanoutGrain) {
+		if (UsePool(count)) {
+			EvaluateStreamed(a_first);
+		} else {
+			{
+				DCLF_ZONE("CS.DCLF.Scene.EvaluateFanout");
 				RootMotion motion;
-				ShardScope scope(*this, false);
-				for (std::size_t i = begin; i < std::min(count, begin + kFanoutGrain); ++i)
+				for (std::size_t i = 0; i < count; ++i)
 					EvaluateEntry(a_first + i, motion, evalResults[i]);
 			}
-		}
-		assert(mirror.Writes() == mirrorWrites && trackedLayout == layout);
-		{
 			DCLF_ZONE("CS.DCLF.Scene.EvaluateMerge");
 			for (std::size_t i = 0; i < count; ++i)
 				MergeEntry(a_first + i, evalResults[i]);
 		}
+		assert(mirror.Writes() == mirrorWrites && trackedLayout == layout);
 	}
 
-	void Coordinator::EvaluateStreamed(std::size_t a_first, std::size_t count, std::size_t chunks,
-		[[maybe_unused]] std::uint64_t mirrorWrites, [[maybe_unused]] std::uint64_t layout)
+	void Coordinator::EvaluateStreamed(std::size_t a_first)
 	{
 		// Chunk k merges as soon as it is ready while this thread evaluates or waits. Safe because a merge writes only state no evaluation reads.
 		// A late helper finds every chunk claimed and touches only the shared Shards.
@@ -1199,6 +1156,8 @@ namespace SceneRenderer::Scene
 					RunOne(chunk);
 			}
 		};
+		const std::size_t count = evalResults.size();
+		const std::size_t chunks = (count + kFanoutGrain - 1) / kFanoutGrain;
 		auto shards = std::make_shared<Shards>(chunks);
 		shards->run = [this, a_first, count, results = evalResults.data()](std::size_t a_chunk) {
 			const std::size_t begin = a_chunk * kFanoutGrain;
@@ -1227,7 +1186,6 @@ namespace SceneRenderer::Scene
 			for (std::size_t i = k * kFanoutGrain; i < end; ++i)
 				MergeEntry(a_first + i, evalResults[i]);
 		}
-		assert(mirror.Writes() == mirrorWrites && trackedLayout == layout);
 		if (shards->failed.load(std::memory_order_acquire))
 			std::rethrow_exception(shards->error);
 	}
@@ -1243,8 +1201,8 @@ namespace SceneRenderer::Scene
 			shadowIndexNeedsRebuild = true;
 			shadowDirtySlots.clear();
 		}
-		shadowSetsDirty = full || shadowSetsDirty;
-		BeginWalk();
+		++walkSerial;
+		ComponentsWalkBegun();
 		if (full) {
 			ScheduleFullEvaluation();
 		} else {
@@ -1300,12 +1258,15 @@ namespace SceneRenderer::Scene
 		hiddenDependents.Clear();
 		tables.InvalidateChangeLog();
 		buckets = {};
+		order.clear();
+		order.reserve(tracked.size());
 		for (auto& [geometry, entry] : tracked) {
 			entry.bucket = Tracked::kNoBucket;
 			// Only a classification lists the hidden chain and finds the moving root again, both cleared above.
 			entry.candidateFrame = 0;
+			entry.scheduledWalk = walkSerial;
+			order.push_back(&entry);
 		}
-		BuildFullOrder();
 	}
 
 	void Coordinator::ScheduleEventEntries()
@@ -1315,11 +1276,11 @@ namespace SceneRenderer::Scene
 			std::exchange(pluginFirstWrites, writes) != writes && buckets[static_cast<std::size_t>(Ineligible::UnstableBuffer)]) {
 			for (auto& [geometry, entry] : tracked)
 				if (entry.bucket == static_cast<std::uint8_t>(Ineligible::UnstableBuffer))
-					Schedule(geometry, entry);
+					Schedule(entry);
 		}
 		for (auto* geometry : pendingEvaluation)
 			if (const auto it = tracked.find(geometry); it != tracked.end())
-				Schedule(it->first, it->second);
+				Schedule(it->second);
 		pendingEvaluation.clear();
 		ComponentsScheduling(false);
 		for (const void* key : propertyChanged) {
@@ -1365,43 +1326,40 @@ namespace SceneRenderer::Scene
 
 		DCLF_ZONE("CS.DCLF.Scene.ShadowSets");
 		tables.liveObjects = tables.CountLive();
-		if (shadowSetsDirty)
+		if (shadowIndexNeedsRebuild || !shadowDirtySlots.empty())
 			RefreshShadowSets();
 	}
 
 	void Coordinator::ScheduleStaleGeometry()
 	{
-		staleGeometrySlots.assign(freedGeometry.begin(), freedGeometry.end());
-		freedGeometry.clear();
-		if (!staleGeometrySlots.empty()) {
-			SortUnique(staleGeometrySlots);
-			const auto staleObject = [&](std::uint32_t s) {
-				if (s >= tables.objects.size())
-					return false;
-				const auto& object = tables.objects[s];
-				if ((object.flags & kObjectFree) || tables.objectSeen[s] == walkSerial)
-					return false;
-				bool stale = false;
-				std::uint32_t g = object.geometryIndex;
-				const std::uint32_t links = RangeSlots(tables.drawnRanges[s]);
-				for (std::uint32_t link = 0; !stale && link < links && g != kNoNextRange; ++link) {
-					stale = g >= tables.geometries.size() || std::binary_search(staleGeometrySlots.begin(), staleGeometrySlots.end(), g);
-					g = stale ? g : tables.geometries[g].nextRange;
-				}
-				return stale;
-			};
-			std::vector<std::uint32_t> candidates, hits;
-			ObjectsUnder(staleGeometrySlots, true, candidates);
-			for (const std::uint32_t s : candidates)
-				if (staleObject(s))
-					hits.push_back(s);
-			for (const std::uint32_t s : hits) {
-				if (const auto it = tracked.find(tables.objectGeometry[s]); it != tracked.end()) {
-					Schedule(it->first, it->second);
-				} else {
-					FreeObjectSlot(s);
-				}
+		std::vector<std::uint32_t> stale = std::exchange(freedGeometry, {});
+		if (stale.empty())
+			return;
+		SortUnique(stale);
+		const auto drawsStale = [&](std::uint32_t s) {
+			if (s >= tables.objects.size())
+				return false;
+			const auto& object = tables.objects[s];
+			if ((object.flags & kObjectFree) || tables.objectSeen[s] == walkSerial)
+				return false;
+			std::uint32_t g = object.geometryIndex;
+			const std::uint32_t links = RangeSlots(tables.drawnRanges[s]);
+			for (std::uint32_t link = 0; link < links && g != kNoNextRange; ++link) {
+				if (g >= tables.geometries.size() || std::binary_search(stale.begin(), stale.end(), g))
+					return true;
+				g = tables.geometries[g].nextRange;
 			}
+			return false;
+		};
+		std::vector<std::uint32_t> candidates;
+		ObjectsUnder(stale, true, candidates);
+		for (const std::uint32_t s : candidates) {
+			if (!drawsStale(s))
+				continue;
+			if (const auto it = tracked.find(tables.objectGeometry[s]); it != tracked.end())
+				Schedule(it->second);
+			else
+				FreeObjectSlot(s);
 		}
 	}
 
@@ -1427,21 +1385,18 @@ namespace SceneRenderer::Scene
 	{
 		SortUnique(refreshedGeometry);
 		const std::size_t third = order.size();
-		const auto refreshedObject = [&](std::uint32_t s) {
-			if (s >= tables.objects.size())
-				return false;
-			const auto& object = tables.objects[s];
-			return !(object.flags & kObjectFree) && tables.objectSeen[s] != walkSerial &&
-			       std::binary_search(refreshedGeometry.begin(), refreshedGeometry.end(), object.geometryIndex);
-		};
-		std::vector<std::uint32_t> candidates, hits;
+		std::vector<std::uint32_t> candidates;
 		ObjectsUnder(refreshedGeometry, false, candidates);
-		for (const std::uint32_t s : candidates)
-			if (refreshedObject(s))
-				hits.push_back(s);
-		for (const std::uint32_t s : hits)
+		for (const std::uint32_t s : candidates) {
+			if (s >= tables.objects.size())
+				continue;
+			const auto& object = tables.objects[s];
+			if ((object.flags & kObjectFree) || tables.objectSeen[s] == walkSerial ||
+				!std::binary_search(refreshedGeometry.begin(), refreshedGeometry.end(), object.geometryIndex))
+				continue;
 			if (const auto it = tracked.find(tables.objectGeometry[s]); it != tracked.end())
-				Schedule(it->first, it->second);
+				Schedule(it->second);
+		}
 		EvaluateRound(third);
 		refreshedGeometry.clear();
 	}
