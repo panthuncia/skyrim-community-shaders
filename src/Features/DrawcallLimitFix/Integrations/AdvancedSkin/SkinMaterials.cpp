@@ -279,7 +279,7 @@ namespace DCLF::Integrations::AdvancedSkin
 				if (change.clear) {
 					while (!state.members.empty())
 						LeaveSlot(state, state.members.back());
-				} else if (change.group) {
+				} else if (change.owner) {
 					JoinSlot(state, change.slot);
 				} else {
 					LeaveSlot(state, change.slot);

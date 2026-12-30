@@ -53,9 +53,9 @@ struct Skin : Feature
 	void DrawEditorPageActions();
 	/**
 	 * @brief The wetness of the actor that owns a geometry, from the snapshot: (sweat, waterWetness, positionZ, waterDepth). Zero when
-	 * the owner isn't a captured actor, nothing without an owner, as for a geometry just detached.
+	 * the owner isn't a captured actor.
 	 */
-	std::optional<float4> GetWetness(RE::BSGeometry* a_geometry);
+	float4 GetWetness(RE::BSGeometry* a_geometry);
 
 	/** @brief Every loaded actor's wetness, sorted by actor. */
 	struct WetnessBlock
@@ -69,8 +69,13 @@ struct Skin : Feature
 			bool operator==(const Entry&) const = default;
 		};
 		std::vector<Entry> actors;
+		/** @brief Zero for an actor that wasn't captured. a_actor is only a key. */
+		float4 Of(const void* a_actor) const;
 		bool operator==(const WetnessBlock&) const = default;
 	};
+
+	/** @brief The block of the snapshot this thread reads, or null. */
+	static std::shared_ptr<const WetnessBlock> HeldWetness();
 
 	struct Settings
 	{

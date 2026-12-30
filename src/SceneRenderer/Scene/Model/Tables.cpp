@@ -181,7 +181,7 @@ namespace SceneRenderer
 
 	void LiveTables::ResetObject(std::uint32_t a_slot)
 	{
-		SetClassMembers(a_slot, Api::EntryClass::None, 0, 0);
+		SetClassMembers(a_slot, Api::EntryClass::None, nullptr);
 		const auto before = ColumnsOf(a_slot);
 		FreeExtras(a_slot);
 		FreeBones(a_slot);

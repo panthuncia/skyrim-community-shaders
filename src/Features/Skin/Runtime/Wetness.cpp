@@ -52,19 +52,24 @@ float Skin::GetWaterHeight(float a_own, const RE::NiPoint3& a_pos)
 	return waterHeight;
 }
 
-std::optional<float4> Skin::GetWetness(RE::BSGeometry* geometry)
+float4 Skin::WetnessBlock::Of(const void* a_actor) const
 {
-	// DCLF's game half asks while it builds a snapshot; the render side reads the adopted one. The owner is only a key.
+	const auto it = std::ranges::lower_bound(actors, a_actor, std::less<const void*>{}, &Entry::actor);
+	return it != actors.end() && it->actor == a_actor ? it->wetness : float4(0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+std::shared_ptr<const Skin::WetnessBlock> Skin::HeldWetness()
+{
+	// DCLF's game half asks while it builds a snapshot; the render side reads the adopted one.
 	const auto& snapshot = ThreadSide::GameSideOfRunningSplit() ? Snapshot::Building() : Snapshot::Current();
-	const auto* block = snapshot ? snapshot->Block<WetnessBlock>() : nullptr;
+	return { snapshot, snapshot ? snapshot->Block<WetnessBlock>() : nullptr };
+}
+
+float4 Skin::GetWetness(RE::BSGeometry* geometry)
+{
 	const auto* owner = geometry ? geometry->GetUserData() : nullptr;
-	if (!owner)
-		return std::nullopt;
-	if (!block)
-		return float4(0.0f, 0.0f, 0.0f, 0.0f);
-	const auto& actors = block->actors;
-	const auto it = std::ranges::lower_bound(actors, owner, std::less{}, &WetnessBlock::Entry::actor);
-	return it != actors.end() && it->actor == owner ? it->wetness : float4(0.0f, 0.0f, 0.0f, 0.0f);
+	const auto block = HeldWetness();
+	return owner && block ? block->Of(owner) : float4(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 namespace
