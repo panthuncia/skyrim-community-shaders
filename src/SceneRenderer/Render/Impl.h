@@ -279,13 +279,12 @@ namespace SceneRenderer
 		void DecideViewCoverage(ViewKind a_kind, bool a_main, std::uint32_t a_frame);
 		void SubmitRevisionRecording(std::uint32_t a_epoch, const RevisionRecordings& a_recordings, std::size_t a_index);
 		std::string RevisionReport();
-		using FamilyPipelinesSet = std::array<const FamilyPipelines*, Extensions::kDrawFamilies>;
 		/** @brief The key of the make's shapes. */
-		ShapesKey RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make) const;
+		std::uint64_t RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make) const;
 		/** @brief Parity runs only. Makes kept shapes again to compare, and names the first field that differs. */
 		void AuditKeptShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout);
 		void MixMainShapesKey(const RevisionMake& a_make, ShapesKeyMixer& a_mixer) const;
-		void MixViewShapesKey(ShapesKeyMixer& a_mixer, const FamilyPipelinesSet& a_families) const;
+		void MixViewShapesKey(ShapesKeyMixer& a_mixer) const;
 		// Registered in ShapeKind order, which every loop over the participants relies on.
 		struct MainParticipant final : RevisionParticipant
 		{
@@ -305,7 +304,7 @@ namespace SceneRenderer
 			{}
 			Impl& owner;
 			void RequireSequences(RevisionMake& a_make, GrowthBuild& a_build) override { owner.RequireRevisionViews(a_make, a_build); }
-			void MixShapesKey(const RevisionMake& a_make, ShapesKeyMixer& a_mixer) const override;
+			void MixShapesKey(const RevisionMake&, ShapesKeyMixer& a_mixer) const override { owner.MixViewShapesKey(a_mixer); }
 			void MakeShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout) override { owner.MakeViewShapes(a_make, a_sealed, a_layout); }
 		};
 		MainParticipant mainParticipant{ *this };

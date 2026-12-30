@@ -40,9 +40,8 @@ namespace SceneRenderer
 
 		struct ShapesKeyMixer
 		{
-			ImplProducer::ShapesKey& key;
-			std::size_t group = 0;
-			void Mix(std::uint64_t a_value) { MixWitness(key[group], a_value); }
+			std::uint64_t key = Util::Fnv1a::kOffset;
+			void Mix(std::uint64_t a_value) { MixWitness(key, a_value); }
 			void Ptr(const void* a_pointer) { Mix(reinterpret_cast<std::uintptr_t>(a_pointer)); }
 			template <class T>
 			void Raw(const T& a_value)

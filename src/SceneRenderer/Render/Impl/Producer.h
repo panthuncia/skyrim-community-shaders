@@ -97,23 +97,7 @@ namespace SceneRenderer
 		} revisions;
 		/** @brief Requests not yet completed. The build point releases unsubmitted tickets for them. The last one to complete wakes the builder. */
 		std::atomic<std::uint32_t> recordingsOutstanding{ 0 };
-		/** @brief What the shapes are made from, in groups hashed separately. Shapes are remade only when one moves. */
-		enum ShapesKeyGroup : std::size_t
-		{
-			kKeyVersions,
-			kKeyPipelines,
-			kKeyLookups,
-			kKeyMain,
-			kKeyShadow,
-			kKeyBound,
-			kKeyViewFirst,  // one group per view set, in set order (ViewSlots)
-			kKeyGroups = kKeyViewFirst + Api::kMaxViewSets
-		};
-		// KeyGroupName names the view sets' groups by their set.
-		static constexpr std::array<const char*, kKeyViewFirst> kKeyGroupNames = { "named set", "pipelines", "lookups", "main latch and captures", "shadow latch and layouts",
-			"casting bound outgrown" };
-		using ShapesKey = std::array<std::uint64_t, kKeyGroups>;
-		ShapesKey revisionShapesKey{};
+		std::uint64_t revisionShapesKey = 0;  // a hash of what the shapes are made from. They are remade only when it moves
 		// Development runs: kept shapes compared with ones made again (AuditKeptShapes).
 		DCLF::Diagnostics::ParityCounter keptShapes;
 		// Only outgrowing the casting bound remakes the shapes.

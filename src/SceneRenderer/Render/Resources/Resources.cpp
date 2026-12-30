@@ -951,7 +951,7 @@ namespace SceneRenderer
 			if (!slot) {
 				static std::uint32_t logged = 0;
 				if (logged++ < 4)
-					logger::warn("[DCLF] kPOST_ZPREPASS_COPY has no declared slot; {} {}", KeyGroupName(ViewSlotOf(a_kind).keyGroup), LeftOutPhrase(false));
+					logger::warn("[DCLF] kPOST_ZPREPASS_COPY has no declared slot; {} {}", TraitsOf(a_kind).name, LeftOutPhrase(false));
 				return false;
 			}
 			r.target = std::move(slot);

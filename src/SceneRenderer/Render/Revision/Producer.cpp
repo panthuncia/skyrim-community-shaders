@@ -852,95 +852,70 @@ namespace SceneRenderer
 		}
 	}
 
-	IndirectDraws::Impl::ShapesKey IndirectDraws::Impl::RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make) const
+	std::uint64_t IndirectDraws::Impl::RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make) const
 	{
-		ShapesKey key;
-		key.fill(Util::Fnv1a::kOffset);
-		ShapesKeyMixer mixer{ key };
-		auto& group = mixer.group;
+		ShapesKeyMixer mixer;
 		auto mix = [&mixer](std::uint64_t a_value) { mixer.Mix(a_value); };
-		auto raw = [&mixer]<class T>(const T& a_value) { mixer.Raw(a_value); };
 		// Everything a shape reads must be mixed in, or a stale shape is kept.
 		const auto& inputs = producer.inputs;
 		const auto& lookups = a_make.lookups;
 		// Moves when a version or latch block is replaced.
-		group = kKeyVersions;
 		mix(a_sealed.Serial());
 		if (const auto& layout = revisions.layout) {
 			mix(layout->zBucketsLayout);
 			mix(layout->slotsLayout);
-			raw(std::array<std::uint32_t, 7>{ layout->sequenceDraws, layout->sequenceDecals, layout->decalRanges, layout->terrainCapacity[0], layout->terrainCapacity[1],
+			mixer.Raw(std::array<std::uint32_t, 7>{ layout->sequenceDraws, layout->sequenceDecals, layout->decalRanges, layout->terrainCapacity[0], layout->terrainCapacity[1],
 				layout->forwardCapacity, layout->refractionCapacity });
 		}
-		group = kKeyPipelines;
 		mix(inputs.resourceHeap.index);
 		mix(inputs.resourceHeap.generation);
 		mix(inputs.samplerHeap.index);
 		mix(inputs.samplerHeap.generation);
-		group = kKeyLookups;
 		mix(a_make.lookupsWitness);
 		mix(ShadowRowsWitness(lookups, inputs.shadowPlacements, producer.occlusionLayouts));
 		mix(a_make.tables.pipelines.size());
 		// No shadow input carries the SharedData and FeatureData sizes.
 		if (inputs.shadow) {
-			group = kKeyShadow;
 			const auto blocks = ShadowArenaBlocksOf();
 			mix((std::uint64_t(blocks.sharedBytes) << 32) | blocks.featureBytes);
 		}
 		for (const auto* participant : participants)
 			participant->MixShapesKey(a_make, mixer);
-		return key;
+		return mixer.key;
 	}
 
 	void IndirectDraws::Impl::MixMainShapesKey(const RevisionMake& a_make, ShapesKeyMixer& a_mixer) const
 	{
-		auto& group = a_mixer.group;
-		auto mix = [&a_mixer](std::uint64_t a_value) { a_mixer.Mix(a_value); };
-		auto ptr = [&a_mixer](const void* a_pointer) { a_mixer.Ptr(a_pointer); };
-		auto raw = [&a_mixer]<class T>(const T& a_value) { a_mixer.Raw(a_value); };
 		const auto& inputs = producer.inputs;
-		const auto& latches = producer.latches;
-		group = kKeyPipelines;
 		a_mixer.Fields(a_make.indirect);
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
-			mix(a_make.familyOn[d] ? 1u : 0u);
-			if (!a_make.familyOn[d])
-				continue;
-			raw(a_make.familyPipelines[d]);
+			a_mixer.Mix(a_make.familyOn[d] ? 1u : 0u);
+			if (a_make.familyOn[d])
+				a_mixer.Raw(a_make.familyPipelines[d]);
 		}
-		group = kKeyMain;
 		const auto& r = *inputs.main;
-		ptr(&r);
-		raw(latches.main);
-		ptr(r.latchedTargets.load(std::memory_order_acquire).get());
-		ptr(r.pool.get());
+		a_mixer.Ptr(&r);
+		a_mixer.Raw(producer.latches.main);
+		a_mixer.Ptr(r.latchedTargets.load(std::memory_order_acquire).get());
+		a_mixer.Ptr(r.pool.get());
 		for (const std::size_t shape : { kDepthShape, kColourShape }) {
-			mix(inputs.mainKnown[shape]);
-			raw(inputs.viewport[shape]);
-			raw(inputs.blockSizes[shape]);
+			a_mixer.Mix(inputs.mainKnown[shape]);
+			a_mixer.Raw(inputs.viewport[shape]);
+			a_mixer.Raw(inputs.blockSizes[shape]);
 		}
 	}
 
-	void IndirectDraws::Impl::ViewParticipant::MixShapesKey(const RevisionMake& a_make, ShapesKeyMixer& a_mixer) const
-	{
-		FamilyPipelinesSet families{};
-		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
-			families[d] = a_make.familyOn[d] ? &a_make.familyPipelines[d] : nullptr;
-		owner.MixViewShapesKey(a_mixer, families);
-	}
-
-	void IndirectDraws::Impl::MixViewShapesKey(ShapesKeyMixer& a_mixer, const FamilyPipelinesSet& a_families) const
+	void IndirectDraws::Impl::MixViewShapesKey(ShapesKeyMixer& a_mixer) const
 	{
 		const auto& inputs = producer.inputs;
 		const auto& latches = producer.latches;
 		for (const auto& slot : ViewSlots()) {
 			const auto kind = slot.view;
 			const std::size_t v = ViewIndex(kind);
-			a_mixer.group = slot.keyGroup;
 			const auto& view = inputs.views[v];
+			a_mixer.Ptr(view.resources.get());
 			if (!view.resources)
 				continue;
-			a_mixer.Ptr(view.resources.get());
 			// Named by the view's latched copies, and remade when the main frame buffers change shape.
 			if (const auto frameBuffers = view.resources->frameBuffers.Load())
 				a_mixer.Ptr(frameBuffers.get());
@@ -963,21 +938,9 @@ namespace SceneRenderer
 					a_mixer.Mix(pipeline.generation);
 				}
 		}
-		for (const auto& slot : ViewSlots()) {
-			if (!TraitsOf(slot.view).trees)
-				continue;
-			a_mixer.group = slot.keyGroup;
-			if (const auto& sceneState = inputs.scene)
-				for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
-					if (!Extensions::DrawFamilyHasFaces(static_cast<Api::DrawFamily>(d)))
-						continue;
-					if (const auto* family = a_families[d]) {
-						a_mixer.Mix(family->drawSignature.index);
-						a_mixer.Mix(family->drawSignature.generation);
-					}
-					a_mixer.Mix(a_families[d] ? 1u : 0u);
-					a_mixer.Mix(FamilySetUp(*sceneState, static_cast<Api::DrawFamily>(d)) ? 1u : 0u);
-				}
-		}
+		// The families' pipelines are in the main part.
+		for (std::size_t d = 0; inputs.scene && d < Extensions::kDrawFamilies; ++d)
+			if (const auto family = static_cast<Api::DrawFamily>(d); Extensions::DrawFamilyHasFaces(family))
+				a_mixer.Mix(FamilySetUp(*inputs.scene, family) ? 1u : 0u);
 	}
 }
