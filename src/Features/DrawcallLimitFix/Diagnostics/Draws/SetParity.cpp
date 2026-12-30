@@ -430,7 +430,7 @@ namespace DCLF::Diagnostics
 		}
 		snapshot.cullViewProj = a_depth.cullViewProj;
 		snapshot.ticket = std::exchange(diagnostics.setParityTicket, std::nullopt);
-		if (!snapshot.ticket && !Draws::AttachedGraphConditions().cpuPipeline)
+		if (!snapshot.ticket && !Draws::CpuFrame())
 			++counts.skipped;
 		const auto& tables = *snapshot.tables;
 		const std::size_t objects = tables.objects.size();

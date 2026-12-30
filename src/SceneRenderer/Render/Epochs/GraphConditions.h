@@ -3,9 +3,7 @@
 // The frame facts that decide which passes the graph has. A pass with nothing to do still costs its dispatch and barriers, so it is left
 // out.
 
-#include <memory>
-#include <string>
-#include <string_view>
+#include <cstdint>
 
 namespace SceneRenderer
 {
@@ -55,19 +53,18 @@ namespace SceneRenderer::Draws
 	void FirstGraphConditions();
 
 	/** @brief Render thread. The conditions the next builds are for. */
-	std::shared_ptr<const GraphConditions> RequestedGraphConditions();
+	GraphConditions RequestedGraphConditions();
 
 	/** @brief Render thread. */
-	void AttachGraphConditions(std::shared_ptr<const GraphConditions> a_conditions);
-
-	/** @brief Any thread. Whether direct sites draw the attached graph, not epochs. */
-	bool GraphBuiltForCpu();
+	void AttachGraphConditions(GraphConditions a_conditions);
 
 	/**
 	 * @brief Any thread. For frame code only, such as the direct sites, coverage and diagnostics. A pass reads the conditions of the build
-	 * that made it (Api::PassContext::Conditions), so a staged build never mixes two sets. The reference stays valid.
+	 * that made it (Api::PassContext::Conditions), so a staged build never mixes two sets.
 	 */
-	const GraphConditions& AttachedGraphConditions();
+	GraphConditions AttachedGraphConditions();
+	/** @brief Any thread. Whether the direct sites draw the frame, and not the epochs. */
+	inline bool CpuFrame() { return AttachedGraphConditions().cpuPipeline; }
 
 	/** @brief Whether a phase 1 cull tests occlusion. Without the HZB pass in the graph the pyramid holds an old frame's depth. */
 	bool OcclusionTested(const GraphConditions& a_conditions, const Resources& a_resources, const PassFrame& a_frame);

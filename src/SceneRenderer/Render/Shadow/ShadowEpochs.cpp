@@ -573,13 +573,14 @@ namespace SceneRenderer
 			TracyCZoneN(shadowViewsZone, "CS.DCLF.ShadowInputs.BuildViews", true);
 			const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
 			// For the CPU pipeline's shadow site.
+			const bool cpuFrame = Draws::CpuFrame();
 			std::vector<Direct::ShadowSiteView> directViews;
 			TracyCZoneN(latchViewsZone, "CS.DCLF.ShadowInputs.LatchViews", true);
-			std::uint64_t active = Draws::LatchShadowViews(commit, latchRun, revisionShape, layouts, revision.direct ? &directViews : nullptr);
+			std::uint64_t active = Draws::LatchShadowViews(commit, latchRun, revisionShape, layouts, cpuFrame ? &directViews : nullptr);
 			TracyCZoneEnd(latchViewsZone);
 			const auto occlusionStart = std::chrono::steady_clock::now();
 			TracyCZoneN(occlusionZone, "CS.DCLF.ShadowInputs.Occlusion", true);
-			mapsDrawn = Draws::LatchOcclusionViews(commit, latchRun, revisionShape, engine.occlusion, maps, active, revision.direct ? &directViews : nullptr);
+			mapsDrawn = Draws::LatchOcclusionViews(commit, latchRun, revisionShape, engine.occlusion, maps, active, cpuFrame ? &directViews : nullptr);
 			occlusionMs = MillisecondsSince(occlusionStart);
 			TracyCZoneEnd(occlusionZone);
 			TracyCZoneN(constantsZone, "CS.DCLF.ShadowInputs.Constants", true);
@@ -603,11 +604,11 @@ namespace SceneRenderer
 			}
 			// The CPU pipeline's recording holds only the latched and index pool copies. The frame's first DCLF epoch scatters the frame values
 			// before any pass reads them, in a run that is submitted.
-			if (!revision.direct || (revision.recordings && !revision.recordings->recordings.empty())) {
+			if (!cpuFrame || (revision.recordings && !revision.recordings->recordings.empty())) {
 				FrameValues::Get().LatchScatter(latchRun);
 				impl->SubmitRevisionRecording(epoch, *revision.recordings, Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape->Value<ShadowVariants>()->shapes, active));
 			}
-			if (revision.direct)
+			if (cpuFrame)
 				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, in.sunEntryProcesses, &payload.materialRows });
 			owners.Seal(impl->scene.get());
 			{

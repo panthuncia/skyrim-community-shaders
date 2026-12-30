@@ -1,6 +1,6 @@
 // Whether DCLF draws each draw family this frame, decided in the game half and published as the frame's ownership.
 
-#include "SceneRenderer/Render/Direct/Sites.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "Snapshot/Publication.h"
 #include "Utils/Game.h"
@@ -105,7 +105,7 @@ namespace SceneRenderer
 			bool owned = false, waits = false, empty = false, expected = false, building = false, failed = false;
 			// The CPU pipeline draws a family only through its main.direct.
 			if (scene && Draws::FamilySetUp(*scene, family) && Extensions::DrawFamilyOn(family) && !Scene::FrameView::Get().NotDrawingYet() &&
-				(!Direct::CpuFrame() || entry.contribution.main.direct)) {
+				(!Draws::CpuFrame() || entry.contribution.main.direct)) {
 				owned = entry.contribution.frame.decide({ a_frame, scene, family, &waits, &empty });
 				// Asked before there is anything to draw: the engine attaches tree LOD and grass in game updates that an open loading menu stops.
 				expected = exterior && AskFamily(family);

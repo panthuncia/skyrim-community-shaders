@@ -19,6 +19,7 @@
 #include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
@@ -457,7 +458,7 @@ namespace DCLF::Features::Fades
 			const auto* input = a_producer.Input<CpuStageInput>();
 			if (!input || !input->set || !input->tables) {
 				// Nothing draws from the last frame any more.
-				if (!Direct::CpuFrame())
+				if (!Draws::CpuFrame())
 					Direct::DropCullFrame();
 				return;
 			}

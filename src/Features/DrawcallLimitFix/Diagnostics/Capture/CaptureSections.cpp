@@ -627,7 +627,7 @@ namespace DCLF::CaptureSections
 			if (!Installed())
 				return;
 			a_json["toggles"] = { { "requested", ToggleText(Toggles::Get().Requested()) }, { "active", ToggleText(ActiveToggles()) } };
-			const auto& conditions = Draws::AttachedGraphConditions();
+			const auto conditions = Draws::AttachedGraphConditions();
 			a_json["graph"] = { { "cpuPipeline", conditions.cpuPipeline }, { "interior", conditions.interior },
 				{ "cpuForced", Draws::GpuPipelineSupported() == Draws::GpuPipelineSupport::None } };
 			a_json["frame"] = Scene::FrameView::Get().SceneStep();

@@ -118,7 +118,7 @@ namespace SceneRenderer
 		}
 		next.build = CurrentBuildState();
 		// Of the build the recordings are of, not the attached ones: the frame runs these conditions once it adopts the scene.
-		next.cpuPipeline = next.build->Conditions().cpuPipeline;
+		next.cpuPipeline = next.build->conditions.cpuPipeline;
 		next.shadowCandidates = ShadowViews::Rendered().Candidates();
 		next.mainKnown = mainEpochInputs.known;
 		next.viewport = mainEpochInputs.viewport;
@@ -244,7 +244,7 @@ namespace SceneRenderer
 			adopted ? adopted->mainGeneration : 0, s.postedInputs.mainGeneration, s.snapshotStale, !payload ? "none" : FrameValues::Get().Available() ? "installed" :
 																																						"installed, NO FRAME VALUES",
 			s.adoptedSet ? "named" : "none", revisionSet, PayloadPools::Available(),
-			Draws::AttachedGraphConditions().cpuPipeline, Direct::FrameBatches() != nullptr, Direct::ForwardBatches() != nullptr, epochs);
+			Draws::CpuFrame(), Direct::FrameBatches() != nullptr, Direct::ForwardBatches() != nullptr, epochs);
 	}
 
 	void IndirectDraws::Impl::DecideEpochCoverage(org::GraphHost* a_host)
@@ -273,7 +273,7 @@ namespace SceneRenderer
 			growthAdoptedFrame = ~0u;
 		}
 		// On the CPU pipeline an epoch needs its shape, the view batches, a live site and, with CPU pipeline passes, a current recording.
-		if (current && Draws::AttachedGraphConditions().cpuPipeline) {
+		if (current && Draws::CpuFrame()) {
 			const bool batches = Direct::FrameBatches() != nullptr;
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 				const auto& traits = EpochTraitsOf(e);

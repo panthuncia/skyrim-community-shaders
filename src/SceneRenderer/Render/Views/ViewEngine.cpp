@@ -448,7 +448,7 @@ namespace SceneRenderer
 		if (EpochTraitsOf(epoch).hostedBy != kNoEpoch) {
 			const auto submitted = impl->CommitHostedView(a_view, epoch, a_listed, a_faces, a_drawn, a_nullTextures);
 			// A GPU-driven frame posts only first person, whose forward part the CPU draws.
-			const bool posted = Direct::CpuFrame() || TraitsOf(a_view).OverMainView();
+			const bool posted = Draws::CpuFrame() || TraitsOf(a_view).OverMainView();
 			if (!posted || submitted != ViewSubmit::Submitted || a_faces.empty())
 				return submitted;
 			impl->PostHostedView(a_view, epoch, a_faces);
@@ -462,7 +462,7 @@ namespace SceneRenderer
 			return ViewSubmit::Failed;
 		}
 		// Only first person's colour, which draws what its depth pass culled.
-		if (Direct::CpuFrame())
+		if (Draws::CpuFrame())
 			return impl->SubmitDirectViewEpoch(a_view, epoch, epochs.segments[a_epoch], a_listed, a_faces);
 		// Coverage was decided before the engine drew.
 		const auto revision = impl->RevisionOf(epoch);

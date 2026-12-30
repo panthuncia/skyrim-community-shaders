@@ -98,7 +98,7 @@ namespace SceneRenderer
 		}
 		bool drawn = true;
 		// The CPU draws the GPU-driven graph's forward family. Its run is handed to the epoch's late pass ahead of its execution.
-		const bool cpuForwardHandOff = a_submit.forwardSite && !revision.direct;
+		const bool cpuForwardHandOff = a_submit.forwardSite && !Draws::CpuFrame();
 		if (cpuForwardHandOff && ![&] {
 				DCLF_ZONE("CS.DCLF.Shared.ForwardReached");
 				return Direct::ForwardReached(result.optional);
@@ -107,7 +107,7 @@ namespace SceneRenderer
 			return {};
 		}
 		const bool ok = Direct::ExecuteEpoch(traits.segment, [&] {
-			if (revision.direct && a_submit.forwardSite)
+			if (Draws::CpuFrame() && a_submit.forwardSite)
 				drawn = Direct::ForwardReached(result.optional);
 			if (revision.recordings && !revision.recordings->recordings.empty())
 				impl->SubmitRevisionRecording(a_epoch, *revision.recordings, 0);
@@ -133,7 +133,7 @@ namespace SceneRenderer
 		ColourCommit out;
 		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
 		const MainPayload* shared = impl->committedPayload[kAsyncColour];
-		if (!shared || impl->committedFrame[kAsyncColour] != frame || Scene::FrameView::Get().NotDrawingYet() || AttachedGraphConditions().cpuPipeline)
+		if (!shared || impl->committedFrame[kAsyncColour] != frame || Scene::FrameView::Get().NotDrawingYet() || Draws::CpuFrame())
 			return out;
 		// The one the colour epoch was submitted from, since a frame adopts only at its start.
 		using R = Impl::SceneRevisions;

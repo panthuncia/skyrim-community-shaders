@@ -154,7 +154,7 @@ namespace DCLF::Diagnostics
 	{
 		// The CPU-driven graph has no such pass: nothing on the GPU culls or builds draws there.
 		const auto& impl = DrawsView::Get();
-		if (Draws::AttachedGraphConditions().cpuPipeline || !impl.resources)
+		if (Draws::CpuFrame() || !impl.resources)
 			return std::nullopt;
 		auto set = SetFor(*impl.resources, impl.Adopted());
 		const std::uint32_t region = set ? set->readback->RegionOf(a_run) : org::RunReadback::kNoRegion;

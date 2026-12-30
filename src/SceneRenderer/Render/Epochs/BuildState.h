@@ -55,7 +55,7 @@ namespace SceneRenderer::Draws
 	{
 		// A snapshot is made only for the built value or an older one.
 		std::uint64_t serial = 0;
-		std::shared_ptr<const GraphConditions> conditions;
+		GraphConditions conditions;
 		std::shared_ptr<Resources> main;
 		// The views drawing from the main resources.
 		std::array<std::shared_ptr<ViewResources>, Api::kMaxViewSets> mainViews{};
@@ -68,8 +68,6 @@ namespace SceneRenderer::Draws
 		const ViewBuild& View(ViewKind a_kind) const { return views[a_kind.index]; }
 		/** @brief The part whose resources are a_view, or null. */
 		const ViewBuild* ViewOf(const ViewResources* a_view) const;
-		/** @brief Defaults when the state has none. */
-		const GraphConditions& Conditions() const;
 	};
 
 	/**

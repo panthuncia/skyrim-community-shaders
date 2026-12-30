@@ -358,8 +358,6 @@ namespace SceneRenderer
 		if (const auto& active = revisions.active) {
 			out.shape = active->Fragment(R::kShapeSlot + a_epoch);
 			out.recordings = active->Get<RevisionRecordings>(R::kRecordingSlot + a_epoch);
-			// Those of the attached graphs, which the selected revision was recorded on.
-			out.direct = Draws::AttachedGraphConditions().cpuPipeline;
 		}
 		if (!out) {
 			if (revisions.unrevised[a_epoch]++ == 0)

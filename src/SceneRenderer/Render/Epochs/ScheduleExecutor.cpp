@@ -507,8 +507,7 @@ namespace SceneRenderer::Draws
 			return;
 		}
 		// The CPU pipeline's sites draw at their epochs' points, so its graph keeps only CPU-pipeline passes, all on the graphics queue.
-		const auto& conditions = build->Conditions();
-		const bool cpu = conditions.cpuPipeline;
+		const bool cpu = build->conditions.cpuPipeline;
 		const auto cpuPass = [](const PassEntry& a_entry) { return a_entry.cpuPipeline && a_entry.make; };
 		for (const auto& epoch : state.epochs[static_cast<std::size_t>(a_shape)]) {
 			if (a_shape == Api::EpochShape::View && epoch.view != a_view)
@@ -581,7 +580,7 @@ namespace SceneRenderer::Api
 {
 	const Draws::GraphConditions& PassContext::Conditions() const
 	{
-		return Build().Conditions();
+		return Build().conditions;
 	}
 
 	bool PassContext::PhaseTwo() const
