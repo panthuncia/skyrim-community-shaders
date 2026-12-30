@@ -65,6 +65,7 @@ namespace RenderGraph::AnchorPasses
 			ConstantTable,
 			Step,
 			ConstantBuffer,
+			PerStep,
 		};
 
 		Kind kind = Kind::Handle;
@@ -78,6 +79,7 @@ namespace RenderGraph::AnchorPasses
 		std::shared_ptr<org::VersionedTexture> slot;
 		std::shared_ptr<org::VersionedBuffer> buffer;  // the same for a buffer
 		std::uint32_t stride = 0;                      // Latch and Constants: added to the offset for each of Dispatch::steps
+		std::vector<Bind> perStep;                     // PerStep: the entry of each step
 
 		bool operator==(const Bind&) const = default;
 
@@ -116,6 +118,13 @@ namespace RenderGraph::AnchorPasses
 		static Bind ConstantTable() { return { Kind::ConstantTable, nullptr, 0 }; }
 		/** @brief The dispatch's number among Dispatch::steps, as a PUSH entry. */
 		static Bind Step() { return { Kind::Step, nullptr, 0 }; }
+		/** @brief One Srv, Uav or Handle for each of Dispatch::steps, such as the views of a texture's mips. */
+		static Bind PerStep(std::vector<Bind> a_steps)
+		{
+			Bind bind{ Kind::PerStep };
+			bind.perStep = std::move(a_steps);
+			return bind;
+		}
 
 	private:
 		static Bind Of(Kind a_kind, const FrameAnchors::Texture& a_texture, std::uint32_t a_mip)
@@ -184,7 +193,7 @@ namespace RenderGraph::AnchorPasses
 		std::vector<Bind> table;
 	};
 
-	/** @brief Copies a texture's first mip into another of the same size and format. A gated copy is recorded at execution. */
+	/** @brief Copies a texture's first mips into another of the same size and format. A gated copy is recorded at execution. */
 	struct Copy
 	{
 		std::string name;
@@ -196,6 +205,7 @@ namespace RenderGraph::AnchorPasses
 		bool mayNotWrite = false;
 		std::uint32_t depth = 1;
 		std::uint32_t slices = 1;  // of an array or cube, each copied in turn
+		std::uint32_t mips = 1;    // from the first, whose size is width and height
 	};
 
 	/**
@@ -270,7 +280,7 @@ namespace RenderGraph::AnchorPasses
 
 	private:
 		bool Check(std::string_view a_name, const std::vector<Bind>& a_bindings, std::uint32_t a_programWords, std::optional<std::uint32_t> a_gate,
-			const std::vector<Bind>& a_table = {});
+			const std::vector<Bind>& a_table = {}, std::uint32_t a_steps = 1);
 		void Push(std::string_view a_step, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make, bool a_atExecution = false);
 
 		FrameAnchors::Anchor anchor;

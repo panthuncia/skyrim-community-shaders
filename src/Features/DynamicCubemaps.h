@@ -71,17 +71,14 @@ public:
 	bool cubemapValid[2] = {};
 	float previousHoursPassed = 0.0f;
 
-	enum class NextTask
+	/** @brief Where the update pipeline is: a cubemap, and which of its three frames is due. */
+	struct UpdatePosition
 	{
-		kCaptureInferAndIrradianceA,
-		kIrradianceBA,
-		kIrradianceBBAndBC6H,
-		kCaptureInferAndIrradianceA2,
-		kIrradianceBA2,
-		kIrradianceBBAndBC6H2,
+		bool reflections = false;
+		uint32_t frame = 0;
 	};
 
-	NextTask nextTask = NextTask::kCaptureInferAndIrradianceA;
+	UpdatePosition nextUpdate;
 
 	// The published id of the reflections cubemap the next frame's draws read, or empty for none.
 	std::string_view boundReflectionsId;
@@ -117,7 +114,7 @@ public:
 		uint32_t irradianceStart = 0;  // the specular irradiance mips [irradianceStart, irradianceEnd)
 		uint32_t irradianceEnd = 0;
 		bool publish = false;  // encode BC6H and publish
-		NextTask next = NextTask::kCaptureInferAndIrradianceA;
+		UpdatePosition next;
 		// The capture's, which its cubemap's next capture blends from.
 		float captureTime = 0.0f;
 		float3 captureEye;

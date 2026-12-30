@@ -8,10 +8,8 @@
 /**
 * @brief Dynamic Cubemaps' update pipeline on the render graph.
 *
-* The feature's state machine spreads each cubemap over three frames, but every frame records the same: each dispatch is indirect, and
-* the commit writes this frame's group counts into the latch, with zero for the rest.
-* It runs at DeferredPasses, not DeferredComposite. The composite reads the cubemaps through descriptors the graph does not
-* track, so writing them in its epoch would race the read. Render thread throughout.
+* The feature's state machine spreads each cubemap over three frames, but every frame has the same passes, and the commit opens the
+* gate entries of this frame's step. Render thread throughout.
 */
 class DynamicCubemapsPasses : public RenderGraph::Port<DynamicCubemapsPasses>
 {

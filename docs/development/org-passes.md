@@ -65,7 +65,8 @@ a_client.passes = builder.TakeOrFatal("New Feature");
 ```
 
 `Bind` has a kind for each entry a shader's list can hold: `Srv`, `Uav`, `Latch` (an offset in the client's latch), `Shared` (CS's shared constants),
-`Published` (another feature's resource) and more. The passes record on workers, and per-frame values reach them only through the latch and the gate.
+`Published` (another feature's resource) and more. A `Dispatch` with `steps` makes several dispatches in one pass, for example one for each mip:
+`Bind::Step` is the dispatch's number, and `Bind::PerStep` has a view or a constant for each. The passes record on workers, and per-frame values reach them only through the latch and the gate.
 
 ### One dispatch without a class
 
@@ -326,8 +327,8 @@ A client's resources are known only in its own stages. To let a pass elsewhere r
 
 A pass with several steps may synchronize them itself, on resources it declared. It must leave every resource in its declared state.
 
-- `a_recording.UavBarrier()` between a dispatch that writes a UAV and one that reads it. Dynamic Cubemaps does this between mips
-  (`src/Features/DynamicCubemaps/DynamicCubemapsPasses.cpp`).
+- `a_recording.UavBarrier()` between a dispatch that writes a UAV and one that reads it. Terrain Shadows does this
+  (`src/Features/TerrainShadows/TerrainShadowsPasses.cpp`).
 - `a_recording.BufferBarriers({ tokens }, before, after)` for declared buffers.
 - `Commands().Barriers(...)` with `InternalTransition` in the declaration when the pass moves a resource to another kind of access, as the Bink pass does
   between copying a chunk of a movie and drawing it (`src/EnginePorts/Bink/BinkGraph.cpp`).
