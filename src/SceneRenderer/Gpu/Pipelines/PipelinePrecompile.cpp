@@ -572,16 +572,16 @@ namespace SceneRenderer
 				} else if (a_built(found->second)) {
 					p.built.fetch_add(1, std::memory_order_relaxed);
 				} else {
-					continue;  // building, or admitted and not yet published
+					continue;  // building
 				}
 				settled.push_back(key);
 			}
 			for (const auto& key : settled)
 				a_keys.erase(key);
 		};
-		const auto published = [](const Entry& a_entry) { return a_entry.index != kNotReady; };
-		settle(l, p.main.keys, published);
-		settle(l.shadow, p.shadow.keys, published);
+		const auto admitted = [](const Entry& a_entry) { return a_entry.index != kNotReady; };
+		settle(l, p.main.keys, admitted);
+		settle(l.shadow, p.shadow.keys, admitted);
 		settle(l.forward, p.forward.keys, [](const ForwardEntry& a_entry) { return a_entry.built != nullptr; });
 		const auto* input = l.input.get();
 		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d) {

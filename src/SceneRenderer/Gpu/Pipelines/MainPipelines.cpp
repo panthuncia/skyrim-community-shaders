@@ -277,7 +277,7 @@ namespace SceneRenderer
 				return;
 			auto& entry = found->second;
 			// A key released while building and asked for again builds twice. The first build in is the one admitted.
-			if (entry.slot != kNotReady)
+			if (entry.index != kNotReady)
 				return;
 			if (!artifact) {
 				if (StartupOnly(key))
@@ -325,27 +325,21 @@ namespace SceneRenderer
 				l.setSlots.push_back(RegisterLive(a_done.live, artifact.payload));
 				l.reflections.push_back(built->reflection);
 			}
-			entry.slot = index;
+			entry.index = index;
 			IndexMainBuilt(index, *built);
-			++l.setSerial;
-		});
-		l.resident.store(static_cast<std::uint32_t>(l.setPipelines.size() - l.freeIndices.size()), std::memory_order_relaxed);
-		if (l.setSerial == 0)
-			return;
-		PublishAdmitted(l, l.versions, l.setSerial, [&](SetVersion& a_version) {
-			a_version.pipelines = l.setPipelines;
-			a_version.zGroupOf = l.zGroupOf;
-			a_version.zGroupOf.resize(l.setPipelines.size(), kNoZGroup);
-			a_version.zGroupFirst = l.zGroupFirst; }, [&](const PipelineKey& a_key) {
-			if (const auto family = KeyFamily(a_key.rasterFlags); family != Api::ProgramFamily::Count)
+			++l.versions.serial;
+			l.counters.NoteReady();
+			if (const auto family = KeyFamily(key.rasterFlags); family != Api::ProgramFamily::Count)
 				l.programFamilyCounters[static_cast<std::size_t>(family)].NoteReady();
-			if (const auto since = l.usedSince.find(a_key); since != l.usedSince.end()) {
+			if (const auto since = l.usedSince.find(key); since != l.usedSince.end()) {
 				const auto micros = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - since->second).count());
 				l.usedSince.erase(since);
 				l.waits.fetch_add(1, std::memory_order_relaxed);
 				if (micros > l.longestWaitMicros.load(std::memory_order_relaxed))
 					l.longestWaitMicros.store(micros, std::memory_order_relaxed);
-			} });
+			}
+		});
+		l.resident.store(static_cast<std::uint32_t>(l.setPipelines.size() - l.freeIndices.size()), std::memory_order_relaxed);
 	}
 
 	void DrawPipelines::Impl::TakeCodeRequests()
@@ -421,7 +415,7 @@ namespace SceneRenderer
 		// A failed key keeps its verdict. One still building is dropped when its build comes in, a parked one when retried.
 		if (found == l.entries.end() || found->second.failed)
 			return;
-		const std::uint32_t index = found->second.slot;
+		const std::uint32_t index = found->second.index;
 		l.entries.erase(found);
 		if (index != kNotReady)
 			ReleaseIndex(index);
@@ -446,7 +440,7 @@ namespace SceneRenderer
 		l.setSlots[a_index] = {};
 		l.reflections[a_index] = {};
 		l.freeIndices.push_back(a_index);
-		++l.setSerial;
+		++l.versions.serial;
 		l.dirty = true;
 	}
 
@@ -485,7 +479,7 @@ namespace SceneRenderer
 		for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(l.setPipelines.size()); ++i)
 			if (l.setPipelines[i])
 				IndexMainBuilt(i, *static_cast<const Built*>(l.setPipelines[i].get()));
-		++l.setSerial;
+		++l.versions.serial;
 	}
 
 	void DrawPipelines::Impl::BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, std::span<const std::byte> a_vertex,

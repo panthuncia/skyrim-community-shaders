@@ -34,7 +34,6 @@
 #include "ShaderCache.h"
 
 #include <ORGModuleServices/Async/LatestSlot.h>
-#include <ORGModuleServices/Async/PublishedValue.h>
 #include <ORGModuleServices/PipelineRegistry.h>
 #include <rhi_helpers.h>
 
@@ -265,8 +264,7 @@ namespace SceneRenderer
 	{
 		struct Entry
 		{
-			std::uint32_t index = kNotReady;  // handed out once a published set version holds the pipeline
-			std::uint32_t slot = kNotReady;
+			std::uint32_t index = kNotReady;  // in the set
 			bool failed = false;
 		};
 		static constexpr std::uint32_t kNoZGroup = ~0u;
@@ -283,7 +281,6 @@ namespace SceneRenderer
 			// Null at a free index.
 			std::vector<org::services::PipelinePayload> pipelines;
 			std::vector<std::uint32_t> zGroupOf, zGroupFirst;
-			std::uint32_t applied = 0;  // the lane's set serial it holds
 		};
 		struct ShadowSetVersion
 		{
@@ -291,53 +288,31 @@ namespace SceneRenderer
 			std::vector<rhi::PipelineHandle> handles;
 			std::vector<std::uint64_t> layouts;
 			std::vector<std::uint8_t> discards;
-			std::uint32_t applied = 0;
 		};
-		// A new version is made when recordings hold all others, so a new pipeline never waits for a recording.
+		/** @brief The lane's. A version never changes. The next catalog has a new one when the set moved. */
 		template <class Version>
 		struct Versions
 		{
-			std::vector<std::shared_ptr<Version>> owned;
-			org::async::PublishedValue<Version> published;
-			std::vector<std::shared_ptr<Version>> retired;
-			std::uint32_t handedOut = 0;  // the count or set serial at the last hand-out
+			std::shared_ptr<const Version> current;
+			// Catalogs and recordings may still hold these. The lane lets go last, so it is the thread that frees their pipelines.
+			std::vector<std::shared_ptr<const Version>> replaced;
+			std::uint32_t serial = 0;  // moves with the set
+			std::uint32_t published = 0;
 
-			void Retire()
+			template <class Make>
+			const std::shared_ptr<const Version>& Current(Make&& a_make)
 			{
-				for (auto& version : owned)
-					if (version)
-						retired.push_back(std::move(version));
-				owned.clear();
-				published.Publish(nullptr);
-				handedOut = 0;
+				if (published != serial) {
+					published = serial;
+					if (current)
+						replaced.push_back(std::move(current));
+					current = a_make();
+				}
+				return current;
 			}
-
-			/** @brief Brings a free or new version up to a_admitted and publishes it. */
-			template <class Apply>
-			void Publish(std::uint32_t a_admitted, Apply&& a_apply)
+			void FreeUnheld()
 			{
-				published.Collect();
-				std::erase_if(retired, [](const std::shared_ptr<Version>& a_version) { return a_version.use_count() == 1; });
-				const auto current = published.Load();
-				if (current && current->applied == a_admitted)
-					return;
-				auto free = std::ranges::find_if(owned, [&](const std::shared_ptr<Version>& a_version) {
-					return !a_version || (a_version != current && a_version.use_count() == 1);
-				});
-				if (free == owned.end())
-					free = owned.insert(owned.end(), nullptr);
-				auto& version = *free;
-				// Orders this after whatever the last holder's recording did with it.
-				std::atomic_thread_fence(std::memory_order_acquire);
-				if (!version)
-					version = std::make_shared<Version>();
-				a_apply(*version);
-				version->applied = a_admitted;
-				published.Publish(version);
-				// A version nobody holds drops its pipelines, or a released one would live until the version's next use.
-				for (auto& other : owned)
-					if (other && other != version && Util::SoleOwner(other))
-						other->pipelines = {};
+				std::erase_if(replaced, [](const std::shared_ptr<const Version>& a_version) { return Util::SoleOwner(a_version); });
 			}
 		};
 
@@ -721,12 +696,10 @@ namespace SceneRenderer
 			ankerl::unordered_dense::map<PipelineKey, std::function<org::services::PipelinePayload()>, PipelineKeyHash> codeBuilds;
 			ShaderPrograms::Finished finishedPrograms;
 			Versions<SetVersion> versions;
-			// By set index, null for a free one. Not necessarily published yet.
+			// By set index, null for a free one.
 			std::vector<org::services::PipelinePayload> setPipelines;
 			std::vector<std::shared_ptr<org::services::LivePipelineSlot>> setSlots;
 			std::vector<std::uint32_t> freeIndices;
-			// Moves with every admission and release.
-			std::uint32_t setSerial = 0;
 			std::uint64_t registryGeneration = 0;
 			// Z groups by set index, and each group's first member, member count and key. An empty group is free.
 			std::vector<std::uint32_t> zGroupOf, zGroupFirst, zGroupMembers;
@@ -931,23 +904,6 @@ namespace SceneRenderer
 		void AskStartup(StartupKeys<Key, Hash>& a_into, const std::vector<Key>& a_keys, Ask&& a_ask, Request&& a_request);
 		/** @brief Lane, at the end of a pass. */
 		void UpdatePrecompile();
-
-		/** @brief Publishes a family's admitted pipelines and hands out their indices. */
-		template <class Family, class Version, class Publish, class OnReady>
-		void PublishAdmitted(Family& a_family, Versions<Version>& a_versions, std::uint32_t a_admitted, Publish&& a_publish, OnReady&& a_onReady)
-		{
-			a_versions.Publish(a_admitted, a_publish);
-			if (a_versions.handedOut != a_admitted) {
-				a_versions.handedOut = a_admitted;
-				for (auto& [key, entry] : a_family.entries)
-					if (entry.index == kNotReady && entry.slot != kNotReady) {
-						entry.index = entry.slot;
-						a_family.counters.NoteReady();
-						a_onReady(key);
-					}
-				lane.dirtyUnasked = true;  // the admissions marked what a draw waits for
-			}
-		}
 
 		static void DrainLaneThunk();
 		void DrainLane();

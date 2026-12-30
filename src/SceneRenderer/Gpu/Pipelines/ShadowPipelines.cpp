@@ -171,22 +171,14 @@ namespace SceneRenderer
 				return;
 			}
 			const auto* built = static_cast<const Built*>(artifact.payload.get());
-			entry.slot = static_cast<std::uint32_t>(s.setPipelines.size());
+			entry.index = static_cast<std::uint32_t>(s.setPipelines.size());
 			s.setPipelines.push_back(artifact.payload);
 			s.setSlots.push_back(RegisterLive(a_done.live, artifact.payload));
 			s.layouts.push_back(key.vertexLayout);
 			s.discards.push_back(built->discards ? 1 : 0);
+			++s.versions.serial;
+			s.counters.NoteReady();
 		});
-		const auto admitted = static_cast<std::uint32_t>(s.setPipelines.size());
-		if (!admitted)
-			return;
-		PublishAdmitted(s, s.versions, admitted, [&](ShadowSetVersion& a_version) {
-			a_version.pipelines.assign(s.setPipelines.begin(), s.setPipelines.begin() + admitted);
-			a_version.handles.clear();
-			for (const auto& payload : a_version.pipelines)
-				a_version.handles.push_back(static_cast<const Built*>(payload.get())->pipelines[kColorVariant]->GetHandle());
-			a_version.layouts.assign(s.layouts.begin(), s.layouts.begin() + admitted);
-			a_version.discards.assign(s.discards.begin(), s.discards.begin() + admitted); }, [](const ShadowPipelineKey&) {});
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,

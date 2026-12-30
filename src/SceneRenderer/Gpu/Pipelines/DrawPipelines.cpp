@@ -351,6 +351,8 @@ namespace SceneRenderer
 		s.RetryRefused([&](const auto& a_key) { TryRequestShadow(a_key); });
 		UpdatePrecompile();
 		PublishMoved();
+		l.versions.FreeUnheld();
+		s.versions.FreeUnheld();
 	}
 
 	void DrawPipelines::Impl::PublishMoved()
@@ -420,11 +422,8 @@ namespace SceneRenderer
 			l.reflections[i] = built->reflection;
 			++main;
 		}
-		if (main) {
+		if (main)
 			ReindexMainSet();
-			// A version a recording still holds keeps its pipelines until it lets go.
-			l.versions.Retire();
-		}
 		auto& s = l.shadow;
 		for (std::size_t i = 0; i < s.setSlots.size(); ++i) {
 			if (!swapped(s.setSlots[i], s.setPipelines[i]))
@@ -434,7 +433,7 @@ namespace SceneRenderer
 			++shadow;
 		}
 		if (shadow)
-			s.versions.Retire();
+			++s.versions.serial;
 		// Pipelines in no set. Replaced ones are kept for the process.
 		const auto adopt = [&](std::shared_ptr<org::services::LivePipelineSlot>& a_slot, org::services::PipelinePayload& a_built,
 							   std::vector<org::services::PipelinePayload>& a_retired) {
@@ -474,10 +473,14 @@ namespace SceneRenderer
 			catalog->entries.emplace(key, out);
 		}
 		catalog->revision = ++l.revision;
-		// An index is handed out only once a published version holds its pipeline, and a released key leaves the entries, so this covers every index
-		// they name.
-		catalog->setVersion = l.versions.published.Load();
-		const auto& s = l.shadow;
+		catalog->setVersion = l.versions.Current([&] {
+			auto version = std::make_shared<SetVersion>();
+			version->pipelines = l.setPipelines;
+			version->zGroupOf = l.zGroupOf;
+			version->zGroupFirst = l.zGroupFirst;
+			return version;
+		});
+		auto& s = l.shadow;
 		catalog->shadowEntries.reserve(s.entries.size());
 		for (const auto& [key, entry] : s.entries) {
 			PipelineCatalog::ShadowEntry out;
@@ -487,7 +490,16 @@ namespace SceneRenderer
 		}
 		catalog->shadowFormat = l.input ? l.input->shadowFormat : DXGI_FORMAT_UNKNOWN;
 		catalog->occlusionFormat = l.input ? l.input->occlusionFormat : DXGI_FORMAT_UNKNOWN;
-		catalog->shadowSetVersion = s.versions.published.Load();
+		catalog->shadowSetVersion = s.versions.Current([&] {
+			auto version = std::make_shared<ShadowSetVersion>();
+			version->pipelines = s.setPipelines;
+			version->layouts = s.layouts;
+			version->discards = s.discards;
+			version->handles.reserve(s.setPipelines.size());
+			for (const auto& payload : s.setPipelines)
+				version->handles.push_back(static_cast<const Built*>(payload.get())->pipelines[kColorVariant]->GetHandle());
+			return version;
+		});
 		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d)
 			catalog->families[d] = { l.families[d].built, l.families[d].failed };
 		const auto refractionEntry = [](const Lane::Refraction& a_from) {
