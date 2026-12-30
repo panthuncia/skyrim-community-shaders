@@ -72,8 +72,8 @@ namespace DCLF::Features::Faces
 			std::uint32_t vertexCount = 0;    // 0: the shape's data tells
 		};
 		/**
-		 * @brief Makes or rebuilds the record of a_shape's head, under which it is listed. Empty, and the head is not drawn, while it has no snapshot. a_shapes is called only on
-		 * the head's first shape this walk.
+		 * @brief Makes or rebuilds the record of a_shape's head, under which it is listed. Empty, and the head is not drawn, while it has no
+		 * snapshot. a_shapes is called only on the head's first shape this walk.
 		 */
 		ShapeView Shape(const RE::BSGeometry* a_shape, RE::NiNode* a_head, const std::function<void(std::vector<ShapeInput>&)>& a_shapes);
 		/** @brief Freed records' engine references, to release where a last release is safe, never on the scene work. */
