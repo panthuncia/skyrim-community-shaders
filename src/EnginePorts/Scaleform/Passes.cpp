@@ -49,7 +49,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -74,8 +73,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		constexpr const char* kPixelShader = "Scaleform/FillPS.hlsl";
 		constexpr const char* kFilterVertexShader = "Scaleform/FilterVS.hlsl";
 		constexpr const char* kFilterPixelShader = "Scaleform/FilterPS.hlsl";
-		// One run gate entry per command. A longer segment is drawn in several runs.
-		constexpr std::uint32_t kGateEntries = 1024;
 		// The UI stage's fixed instances, all declared every frame. Interface runs before a menu's scene use 16 to 31 and runs after it 0 to
 		// 15. Runs after a second and a third scene, which only plugins draw, use 32 to 39 and 40 to 47. Runs past a step's own
 		// instances use the next step's. Each open menu draws at least one segment, and UI mods keep menus open over the HUD.
@@ -128,6 +125,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		{
 			Command::Kind kind = Command::Kind::Draw;
 			const RasterProgram* program = nullptr;
+			std::uint32_t vertexCount = 0;
 			std::uint32_t stencilRef = 0;
 			bool lines = false;
 			bool filter = false;  // the block is a FilterBlock
@@ -285,17 +283,13 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			RenderGraph::Frame::Observed<ClientKey> clientKey{ "Scaleform.Client" };
 			std::uint64_t commits = 0;
 			std::uint32_t registrations = 0;
-			std::uint32_t largestSegment = 0;
 			std::uint64_t surfacesGeneration = 0;
 			std::unique_ptr<::RenderGraph::Frame::ProgramSet<ProgramKey, RasterProgram>> programs;
-			std::shared_ptr<RunGate> gate;
 			// Entry i is open in a run whose commit stored a display for instance i.
 			std::shared_ptr<RunGate> instances;
 			std::vector<std::shared_ptr<const org::PassSkipGroup>> instanceSkips;
-			// The run in progress, from Submit to the end of its anchor run.
+			// The display in progress, from Submit to the end of its anchor run.
 			Display* pending = nullptr;
-			std::uint32_t pendingFirst = 0;
-			std::uint32_t pendingCount = 0;
 			Surface* pendingSurface = nullptr;
 			bool pendingDepth = false;
 			std::vector<std::shared_ptr<const RasterProgram>> pendingPrograms;  // null for a clear
@@ -450,22 +444,16 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		struct PassFrame
 		{
 			std::shared_ptr<const Slots> slots;
-			std::shared_ptr<const RunGate> gate;
-			std::uint32_t gateBase = 0;
 			std::shared_ptr<const org::PassSkipGroup> group;
 		};
 
-		/**
-		 * @brief One pass of a surface, drawing the display a commit stored for this run. The draws take their vertex counts from the run
-		 * gate, so a run without that commit draws nothing.
-		 */
+		/** @brief One pass of a surface, drawing the display a commit stored for this run. A run without that commit draws nothing. */
 		class DisplayPass final : public org::TypedRenderGraphPass<DisplayPass, PassFrame, PassBindings>
 		{
 		public:
-			DisplayPass(std::shared_ptr<const Surface> a_surface, std::shared_ptr<const Slots> a_slots, std::shared_ptr<const RunGate> a_gate, bool a_withDepth,
-				std::shared_ptr<const Reads> a_reads, std::uint32_t a_instance, std::shared_ptr<const org::PassSkipGroup> a_group) :
-				surface(std::move(a_surface)), slots(std::move(a_slots)), gate(std::move(a_gate)), withDepth(a_withDepth), reads(std::move(a_reads)),
-				gateBase(a_instance * kGateEntries), group(std::move(a_group)) {}
+			DisplayPass(std::shared_ptr<const Surface> a_surface, std::shared_ptr<const Slots> a_slots, bool a_withDepth, std::shared_ptr<const Reads> a_reads,
+				std::shared_ptr<const org::PassSkipGroup> a_group) :
+				surface(std::move(a_surface)), slots(std::move(a_slots)), withDepth(a_withDepth), reads(std::move(a_reads)), group(std::move(a_group)) {}
 
 			PassBindings Declare(org::PassBuilder& a_builder)
 			{
@@ -488,7 +476,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			// Record reads only what the run's commit stored.
 			static constexpr bool kRecordOnWorker = true;
 
-			PassFrame Prepare(const PassBindings&, const org::PassPrepareContext&) const { return { slots, gate, gateBase, group }; }
+			PassFrame Prepare(const PassBindings&, const org::PassPrepareContext&) const { return { slots, group }; }
 
 			static std::shared_ptr<const org::PassSkipGroup> SkipGroup(const PassFrame& a_pass) { return a_pass.group; }
 
@@ -502,12 +490,10 @@ namespace RenderGraph::Engine::Scaleform::Passes
 
 			static void Record(const PassBindings& a_bindings, const PassFrame& a_pass, org::PassRecordContext& a_recording)
 			{
-				const org::RunRef run = a_recording.Run();
-				const auto frame = a_pass.slots->Take(run);
+				const auto frame = a_pass.slots->Take(a_recording.Run());
 				if (!frame || !frame->staging || (frame->commands.empty() && !frame->clear))
 					return;
 				a_recording.Retain(frame);
-				a_recording.Retain(a_pass.gate);
 				auto& commands = a_recording.Commands();
 
 				rhi::ColorAttachment colour{};
@@ -540,22 +526,18 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 				commands.SetViewports({ &frame->viewport, 1 });
 				commands.SetScissors({ &frame->scissor, 1 });
-				const auto region = a_pass.gate->Latch().At(run);
-				const auto latchBuffer = region.buffer->GetAPIResource().GetHandle();
-				const std::uint64_t latchOffset = region.offset;
 				const RasterProgram* bound = nullptr;
 				// None sent yet: the list keeps the value an earlier pass set.
 				std::uint32_t reference = ~0u;
 				bool lines = false;
-				for (std::uint32_t i = 0; i < frame->commands.size(); ++i) {
-					const auto& command = frame->commands[i];
+				for (const auto& command : frame->commands) {
 					if (command.kind == Command::Kind::ClearStencil) {
 						if (a_bindings.hasDepth)
 							commands.ClearDepthStencilView(depth.dsv, false, true, 0.0f, 0);
 						continue;
 					}
-					if (!command.program || !command.program->drawSignature)
-						continue;
+					if (!command.program)
+						continue;  // it reads a texture that is still loading
 					if (command.program != bound) {
 						commands.BindLayout(command.program->Layout(a_recording));
 						commands.BindPipeline(command.program->Pipeline(a_recording));
@@ -581,7 +563,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 							words[first + stage] = a_recording.Index(declared->second);
 					}
 					commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, 0, 0, kConstantWords, words);
-					commands.ExecuteIndirect(command.program->drawSignature->GetHandle(), latchBuffer, latchOffset + a_pass.gate->Offset(a_pass.gateBase + i), {}, 0, 1);
+					commands.Draw(command.vertexCount, 1, 0, 0);
 				}
 				commands.EndPass();
 			}
@@ -589,10 +571,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		private:
 			std::shared_ptr<const Surface> surface;
 			std::shared_ptr<const Slots> slots;
-			std::shared_ptr<const RunGate> gate;
 			bool withDepth = false;
 			std::shared_ptr<const Reads> reads;
-			std::uint32_t gateBase = 0;
 			std::shared_ptr<const org::PassSkipGroup> group;
 		};
 
@@ -690,7 +670,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				used.store(a_instance + 1, std::memory_order_relaxed);
 		}
 
-		/** @brief Stores the pending display's frame for this run and opens its gate entries. */
+		/** @brief Stores the pending display's frame for this run. */
 		void Commit()
 		{
 			auto& state = Path();
@@ -806,19 +786,18 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			}
 			frame->staging = kept.staging;
 
-			const std::size_t first = state.pendingFirst;
-			const std::size_t last = std::min<std::size_t>(first + state.pendingCount, display.commands.size());
-			frame->commands.reserve(last - first);
+			frame->commands.reserve(display.commands.size());
 			const auto waits = [&](const Command& a_command) {
 				return std::ranges::any_of(a_command.textures, [&](std::int32_t a_texture) { return a_texture >= 0 && waiting[static_cast<std::size_t>(a_texture)]; });
 			};
-			for (std::size_t i = first; i < last; ++i) {
+			for (std::size_t i = 0; i < display.commands.size(); ++i) {
 				const Command& command = display.commands[i];
 				FrameCommand& out = frame->commands.emplace_back();
 				out.kind = command.kind;
 				if (command.kind != Command::Kind::Draw)
 					continue;
 				out.program = waits(command) ? nullptr : state.pendingPrograms[i].get();
+				out.vertexCount = command.vertexCount;
 				out.stencilRef = command.stencilRef;
 				out.lines = command.state.lines != 0;
 				const auto textureOf = [&](std::uint32_t a_stage) {
@@ -848,10 +827,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 					.textures = { textureOf(0), textureOf(1) },
 					.sampler = state.samplers[command.samplers[0] & 3].Index() };
 			}
-			if (tracing)
-				for (std::size_t i = first; i < last; ++i)
-					if (display.commands[i].kind == Command::Kind::Draw && state.pendingPrograms[i] && !state.pendingPrograms[i]->drawSignature)
-						UiTrace::NoProgram(i);
 			for (const auto& program : state.pendingPrograms)
 				if (program)
 					frame->owners.push_back(program);
@@ -861,7 +836,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			const auto width = surface.Width(), height = surface.Height();
 			frame->width = width;
 			frame->height = height;
-			frame->clear = display.clearTarget && state.pendingFirst == 0;
+			frame->clear = display.clearTarget;
 			frame->format = surface.colourFormat;
 			// GFx lays a movie out for the screen size it was loaded at. After a window resize it is stretched onto the new size.
 			float viewport[4] = { display.viewport[0], display.viewport[1], display.viewport[2], display.viewport[3] };
@@ -885,9 +860,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			slots->Store(run, std::move(frame));
 			state.instances->OpenDraw(run, instance, 1);
 			state.filled[instance].push_back(slots);
-			for (std::size_t i = first; i < last; ++i)
-				if (display.commands[i].kind == Command::Kind::Draw && state.pendingPrograms[i] && !waits(display.commands[i]))
-					state.gate->OpenDraw(instance * kGateEntries + static_cast<std::uint32_t>(i - first), display.commands[i].vertexCount);
 			state.committed = true;
 		}
 
@@ -895,7 +867,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		{
 			FrameAnchors::ClientDesc client{};
 			client.id = kClientId;
-			std::shared_ptr<const RunGate> gate = a_state.gate;
 			const auto groups = a_state.instanceSkips;
 			auto declared = std::make_shared<Reads>();
 			for (const auto& read : a_state.reads)
@@ -918,11 +889,11 @@ namespace RenderGraph::Engine::Scaleform::Passes
 						.order = a_order,
 						.kind = FrameAnchors::PassKind::Render,
 						.atExecution = true };
-					pass.makeInstance = [surface, a_slots, gate, a_withDepth, reads, firstReads, firstInstance, groups](std::uint32_t a_instance) -> std::shared_ptr<org::RenderPass> {
+					pass.makeInstance = [surface, a_slots, a_withDepth, reads, firstReads, firstInstance, groups](std::uint32_t a_instance) -> std::shared_ptr<org::RenderPass> {
 						if (a_instance >= a_slots.size())
 							return nullptr;
-						return std::make_shared<DisplayPass>(surface, a_slots[a_instance], gate, a_withDepth, firstInstance == a_instance ? firstReads : reads,
-							a_instance, a_instance < groups.size() ? groups[a_instance] : nullptr);
+						return std::make_shared<DisplayPass>(surface, a_slots[a_instance], a_withDepth, firstInstance == a_instance ? firstReads : reads,
+							a_instance < groups.size() ? groups[a_instance] : nullptr);
 					};
 					client.passes.push_back(std::move(pass));
 				};
@@ -1309,17 +1280,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			return nullptr;
 		}
 
-		/** @brief Logs each new power of two of the largest segment. */
-		void NoteSegment(PathState& a_state, std::uint32_t a_commands)
-		{
-			if (a_commands <= a_state.largestSegment)
-				return;
-			const bool log = a_commands >= 64 && std::bit_floor(a_commands) > std::bit_floor(std::max(a_state.largestSegment, 1u));
-			a_state.largestSegment = a_commands;
-			if (log)
-				logger::info("[ORG] Scaleform: the largest segment so far has {} commands (drawn in runs of at most {})", a_commands, kGateEntries);
-		}
-
 		/** @brief Logs a draw state that was not queued ahead, once. */
 		void NoteLateProgram(const ProgramKey& a_key)
 		{
@@ -1422,9 +1382,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			if (!state.samplers[i])
 				RenderGraph::Fatal("Scaleform", "the samplers could not be made (no descriptor service)");
 		}
-		state.gate = RunGate::Create("cs.scaleform.gate", kGateEntries * kInstances);
-		if (!state.gate)
-			RenderGraph::Fatal("Scaleform", "the run gate could not be made");
 		state.instances = RunGate::Create("cs.scaleform.instances", kInstances);
 		for (std::uint32_t i = 0; i < kInstances; ++i)
 			state.instanceSkips.push_back(std::make_shared<InstanceSkip>(state.instances, i));
@@ -1472,8 +1429,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		}
 		if (a_display.commands.empty() && !a_display.clearTarget)
 			return true;  // the engine's renderer would draw nothing too
-		const auto commandCount = static_cast<std::uint32_t>(a_display.commands.size());
-		NoteSegment(state, commandCount);
 		// Masks inside a pushed render target are not drawn, because scratch images have no stencil surface.
 		const bool needsDepth = a_display.scratch == -1 && a_display.depth && std::ranges::any_of(a_display.commands, [](const Command& a_command) {
 			return a_command.kind == Command::Kind::ClearStencil || a_command.state.stencil != Stencil::Off;
@@ -1522,30 +1477,21 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		if (held->surfaces != state.surfacesGeneration)
 			return holdBack("a surface made again (drawn once the UI stage's build with it switches in)");
 
-		// One run per kGateEntries commands, and one for a segment that only clears.
 		state.pending = &a_display;
 		state.pendingSurface = surface;
 		state.pendingDepth = needsDepth;
 		state.partialReason = nullptr;
+		state.commitReason = nullptr;
+		state.committed = false;
 		a_reason = nullptr;
-		std::uint32_t first = 0;
-		do {
-			state.pendingFirst = first;
-			state.pendingCount = std::min(kGateEntries, commandCount - first);
-			state.committed = false;
-			state.commitReason = nullptr;
-			const auto result = FrameAnchors::Tap(kClientId);
-			if (!result)
-				a_reason = ReasonOf(result.status);
-			else if (!state.committed)
-				a_reason = state.commitReason ? state.commitReason : "the commit did not run";
-			first += kGateEntries;
-		} while (first < commandCount && !a_reason);
+		const auto result = FrameAnchors::Tap(kClientId);
+		if (!result)
+			a_reason = ReasonOf(result.status);
+		else if (!state.committed)
+			a_reason = state.commitReason ? state.commitReason : "the commit did not run";
 		state.pending = nullptr;
 		state.pendingSurface = nullptr;
-		state.pendingFirst = state.pendingCount = 0;
 		state.pendingPrograms.clear();
-		// Never between a display's runs.
 		if (state.readsChanged)
 			RegisterReads(state);
 		if (!a_reason) {

@@ -70,6 +70,4 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 		std::uint32_t a_height, bool a_masks);
 	/** @brief Display texture a_index resolved at the commit: how its read is declared, its descriptor index or why there is none. */
 	void Resolved(std::size_t a_index, const char* a_read, std::uint32_t a_binding, std::string a_failure);
-	/** @brief The pipeline of the segment's a_command has no draw signature, so it draws nothing. */
-	void NoProgram(std::size_t a_command);
 }

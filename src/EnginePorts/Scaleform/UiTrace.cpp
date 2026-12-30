@@ -84,7 +84,6 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			std::uint32_t segmentDraws = 0;
 			std::uint32_t segmentLeftOut = 0;
 			std::string surface;
-			std::vector<std::size_t> noProgram;
 			std::string streams, displays, draws, textureRows, segments;
 			std::size_t drawRows = 0, drawsDropped = 0;
 			// Totals for summary.txt.
@@ -157,7 +156,6 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 					row.binding == ~0u ? std::string() : std::to_string(row.binding), Util::CsvField(row.failure), facts);
 			}
 			a_rec.textures.clear();
-			a_rec.noProgram.clear();
 			a_rec.surface.clear();
 			a_rec.segmentDraws = a_rec.segmentLeftOut = 0;
 		}
@@ -253,7 +251,7 @@ Files
   failure (untracked is normal for a texture made with its data and never written since: it is read by its own index), and what native knows of the D3D11 texture behind it (native=0: native did not make it, a texture of
   another device; ownership 0 host-made, 1 tracked, 2 exempt; stored/view format and swizzle as the backend sees them).
 - segments.csv: each segment: draws, textures, the surface it drew onto, whether the graph drew it or why not (lagged=1
-  is schedule lag, drawn a later frame), and draws whose pipeline had no draw signature.
+  is schedule lag, drawn a later frame).
 - resources.csv: every live CS UI texture (GFx's textures are CS objects): how it was made, why its last
   init failed, size, format, usage, references, uploads, and native's facts.
 - textures/: PNGs of the textures the traced draws read, top level only (A8 written as grey from its alpha). Named
@@ -290,7 +288,7 @@ Tracing a missing element or a white box
 		rec.displays = "present,stream,display,command,result,target,target_format,depth,depth_format,viewport_x,viewport_y,viewport_w,viewport_h,layout_w,layout_h,video_mode\n";
 		rec.draws = "present,stream,display,segment,command,op,result,reason,vertex_kind,pixel_kind,blend,stencil,stencil_ref,filter,lines,no_colour,vertices,tex0,sampler0,tex1,sampler1\n";
 		rec.textureRows = kTextureHeader;
-		rec.segments = "present,stream,display,segment,draws,left_out,textures,target,scratch,surface,result,reason,lagged,no_signature_draws\n";
+		rec.segments = "present,stream,display,segment,draws,left_out,textures,target,scratch,surface,result,reason,lagged\n";
 		Detail::on.store(true, std::memory_order_relaxed);
 	}
 
@@ -448,12 +446,6 @@ Tracing a missing element or a white box
 			}
 	}
 
-	void NoProgram(std::size_t a_command)
-	{
-		std::scoped_lock lock(g_mutex);
-		Rec().noProgram.push_back(a_command);
-	}
-
 	void Segment(const Display& a_display, bool a_drawn, const char* a_reason, bool a_lagged)
 	{
 		std::scoped_lock lock(g_mutex);
@@ -466,12 +458,9 @@ Tracing a missing element or a white box
 				++rec.segmentsLagged;
 			++rec.refusedReasons[a_reason ? a_reason : "?"];
 		}
-		std::string noProgram;
-		for (const auto command : rec.noProgram)
-			noProgram += (noProgram.empty() ? "" : " ") + std::to_string(command);
-		rec.segments += fmt::format("{},{},{},{},{},{},{},{:#x},{},{},{},{},{},{}\n", rec.present, rec.stream, rec.display, rec.segment, rec.segmentDraws,
+		rec.segments += fmt::format("{},{},{},{},{},{},{},{:#x},{},{},{},{},{}\n", rec.present, rec.stream, rec.display, rec.segment, rec.segmentDraws,
 			rec.segmentLeftOut, a_display.textures.size(), reinterpret_cast<std::uintptr_t>(a_display.target), a_display.scratch, Util::CsvField(rec.surface),
-			a_drawn ? "drawn" : "refused", Util::CsvField(a_reason ? a_reason : ""), a_lagged ? 1 : 0, Util::CsvField(noProgram));
+			a_drawn ? "drawn" : "refused", Util::CsvField(a_reason ? a_reason : ""), a_lagged ? 1 : 0);
 		if (!a_drawn)
 			for (const auto& row : rec.textures)
 				if (auto found = rec.viewed.find(row.info.view.get()); found != rec.viewed.end())
