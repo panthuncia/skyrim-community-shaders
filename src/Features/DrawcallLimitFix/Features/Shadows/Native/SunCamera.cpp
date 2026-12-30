@@ -68,32 +68,25 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	};
 
 	template <class T>
-	T Resolve(std::uint64_t a_se, std::uint64_t a_ae)
+	T Resolve(REL::RelocationID a_id)
 	{
-		return reinterpret_cast<T>(REL::RelocationID(a_se, a_ae).address());
-	}
-
-	/** @brief For an id that AE 1.7.99 and later renumbered: (SE, AE 1.6, AE 1.7). */
-	template <class T>
-	T Resolve(std::uint64_t a_se, std::uint64_t a_ae, std::uint64_t a_ae1799)
-	{
-		return reinterpret_cast<T>(Util::VersionedRelocation::ResolveID(a_se, a_ae, a_ae1799));
+		return reinterpret_cast<T>(a_id.address());
 	}
 
 	const EngineData& Data()
 	{
 		static const EngineData data{
-			Resolve<const float*>(528314, 415263),
-			Resolve<const std::uint8_t*>(513807, 391866),
-			Resolve<const float*>(513801, 391857),
-			Resolve<const RE::NiPoint3*>(511963, 388555),
-			Resolve<const std::uint32_t*>(524993, 411474, 564435),
-			Resolve<const float*>(513793, 391845),
-			Resolve<const float*>(513795, 391848),
-			Resolve<const float*>(513805, 391863),
-			Resolve<const std::uint8_t*>(513803, 391860),
-			Resolve<const float*>(513810, 391871),
-			Resolve<const float*>(513799, 391854),
+			Resolve<const float*>(REL::RelocationID(528314, 415263)),
+			Resolve<const std::uint8_t*>(REL::RelocationID(513807, 391866)),
+			Resolve<const float*>(REL::RelocationID(513801, 391857)),
+			Resolve<const RE::NiPoint3*>(REL::RelocationID(511963, 388555)),
+			reinterpret_cast<const std::uint32_t*>(Util::VersionedRelocation::ResolveID(524993, 411474, 564435)),
+			Resolve<const float*>(REL::RelocationID(513793, 391845)),
+			Resolve<const float*>(REL::RelocationID(513795, 391848)),
+			Resolve<const float*>(REL::RelocationID(513805, 391863)),
+			Resolve<const std::uint8_t*>(REL::RelocationID(513803, 391860)),
+			Resolve<const float*>(REL::RelocationID(513810, 391871)),
+			Resolve<const float*>(REL::RelocationID(513799, 391854)),
 		};
 		return data;
 	}

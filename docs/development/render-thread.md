@@ -159,7 +159,7 @@ For every value a feature reads, ask what happens when this render repeats, and 
 
 | Check                             | How to turn it on        | What it says                                                                                                                      |
 | --------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Misplaced engine read             | on in development builds | `[Snapshot] misplaced engine read:`, once per site. Only marked reads are seen. `tools/check-engine-reads.py` counts the raw ones |
+| Misplaced engine read             | on in development builds | `[Snapshot] misplaced engine read:`, once per site. Only marked reads are seen. `tools/check-engine-access.py` counts the raw ones |
 | Engine render calls               | `CS_SNAPSHOT_DETECT=1`   | `[EngineZones]` tables: calls of the engine's render functions per frame                                                          |
 | `ThreadSide`                      | always                   | one line per site that touches state from the wrong thread                                                                        |
 | A revision that is never adopted  | always                   | what it waits for                                                                                                                 |

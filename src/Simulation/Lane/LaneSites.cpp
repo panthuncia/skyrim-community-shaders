@@ -69,9 +69,9 @@ namespace Simulation::Lane
 		static_assert(kCallNames.size() == static_cast<std::size_t>(Call::Count) && kDeltaCallNames.size() == static_cast<std::size_t>(DeltaCall::Count));
 
 		/** @brief A call or jump site by its function's id and offset, for sites whose AE offset is the same on 1.6.1170 and 1.7.104. */
-		std::uintptr_t At(int a_seFn, std::ptrdiff_t a_seOff, int a_aeFn, std::ptrdiff_t a_aeOff)
+		std::uintptr_t At(REL::RelocationID a_function, std::ptrdiff_t a_se, std::ptrdiff_t a_ae)
 		{
-			return REL::Module::IsAE() ? REL::ID(a_aeFn).address() + a_aeOff : REL::ID(a_seFn).address() + a_seOff;
+			return a_function.address() + (REL::Module::IsAE() ? a_ae : a_se);
 		}
 
 		/** @brief a_ae17 is AE 1.7.104's offset. */
@@ -88,7 +88,7 @@ namespace Simulation::Lane
 		{
 			if (CameraLatency::UpdateChain::Installed())
 				return;
-			static const auto poll = Fn<void (*)(RE::BSInputDeviceManager*, float)>(67315, 68617);
+			static const auto poll = Fn<void (*)(RE::BSInputDeviceManager*, float)>(REL::RelocationID(67315, 68617));
 			if (auto* manager = RE::BSInputDeviceManager::GetSingleton())
 				poll(manager, *g_realDelta);
 		}
@@ -341,12 +341,12 @@ namespace Simulation::Lane
 			{ ae ? InMainUpdate(0, 0x7E2, 0x7F4) : 0, "the anim position queue" },
 			{ ae ? InMainUpdate(0, 0x7EE, 0x800) : 0, "the sync position queue" },
 		} };
-		const Site playerAnim{ At(38099, 0x1B, 39055, 0x1B), "the Player animation job's tail call" };
-		const Site footIkClear{ At(38099, 0xB, 39055, 0xB), "the Player animation job's foot IK clear" };
-		const Site playerMove{ At(40296, 0x185, 41306, 0x189), "the player's movement job queue" };
-		const Site player3D{ At(38133, 0x183, 39089, 0x19B), "Non render-safe AI's player 3D update" };
-		const Site playerEquips{ At(38133, 0x196, 39089, 0x1AE), "Non render-safe AI's player equips" };
-		const Site player3DWait{ At(39446, 0xA1, 40522, 0xA1), "the player 3D update's stage wait" };
+		const Site playerAnim{ At(REL::RelocationID(38099, 39055), 0x1B, 0x1B), "the Player animation job's tail call" };
+		const Site footIkClear{ At(REL::RelocationID(38099, 39055), 0xB, 0xB), "the Player animation job's foot IK clear" };
+		const Site playerMove{ At(REL::RelocationID(40296, 41306), 0x185, 0x189), "the player's movement job queue" };
+		const Site player3D{ At(REL::RelocationID(38133, 39089), 0x183, 0x19B), "Non render-safe AI's player 3D update" };
+		const Site playerEquips{ At(REL::RelocationID(38133, 39089), 0x196, 0x1AE), "Non render-safe AI's player equips" };
+		const Site player3DWait{ At(REL::RelocationID(39446, 40522), 0xA1, 0xA1), "the player 3D update's stage wait" };
 
 		// A call may go to another plugin's hook, which the thunk calls through. The jump's thunk takes whatever target it holds.
 		namespace Check = RenderGraph::Engine::CodeCheck;

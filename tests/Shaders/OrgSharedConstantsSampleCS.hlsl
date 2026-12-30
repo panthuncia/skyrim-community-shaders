@@ -1,5 +1,5 @@
 // Compile check for the shared constant buffers in ORG passes: a member of each, an array alias, bools and an EXTERN texture
-// (tools/check-dual-target-shaders.py). It never runs.
+// (tools/validate-shaders.py). It never runs.
 
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"

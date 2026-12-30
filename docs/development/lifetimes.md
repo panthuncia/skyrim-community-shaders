@@ -40,7 +40,7 @@ holds, the end queues the release behind that job, and the row keeps counting th
 ## The rules
 
 1. Every holder is a row. A stored `NiPointer` or `BSTSmartPointer` member or static ends its line with
-   `// holder: <row name>`; `tools/check-holders.py` (pre-commit) fails on a new unannotated one.
+   `// holder: <row name>`; `tools/check-engine-access.py` (pre-commit) fails on a new unannotated one.
 2. A hold is let go only through a release lane. Engine references go through `Snapshot::Retire`
    (`Release`, `ReleaseAll`, `PushOwner`), from any thread: the last release of an engine object runs on the main thread.
    An owner of something the GPU reads that is no Tripwire handle, such as a geometry import, goes on the frame lane.

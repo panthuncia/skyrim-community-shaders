@@ -15,8 +15,8 @@
 
 namespace RenderGraph::Engine::Native::Access
 {
-	/** @brief The address of an Address Library id (SE, AE), looked up once: the library's lookup is a binary search over every id. Any thread. */
-	inline std::uintptr_t GlobalAddress(std::uint64_t a_se, std::uint64_t a_ae)
+	/** @brief The address of an Address Library id, looked up once: the library's lookup is a binary search over every id. Any thread. */
+	inline std::uintptr_t GlobalAddress(REL::RelocationID a_id)
 	{
 		struct Slot
 		{
@@ -26,7 +26,7 @@ namespace RenderGraph::Engine::Native::Access
 		static constexpr std::size_t kSlots = 256;
 		static Slot slots[kSlots];
 		static std::mutex insert;
-		const std::uint64_t key = (a_se << 32) | (a_ae & 0xFFFFFFFFu);
+		const std::uint64_t key = a_id.id();
 		const std::size_t first = static_cast<std::size_t>(Util::FibonacciHash(key, 8));
 		for (std::size_t i = 0; i < kSlots; ++i) {
 			auto& slot = slots[(first + i) % kSlots];
@@ -36,7 +36,7 @@ namespace RenderGraph::Engine::Native::Access
 			if (found == 0)
 				break;
 		}
-		const std::uintptr_t address = REL::RelocationID(a_se, a_ae).address();
+		const std::uintptr_t address = a_id.address();
 		// Writers take the lock, so a slot's address is written before its key. Readers take none.
 		std::lock_guard lock(insert);
 		for (std::size_t i = 0; i < kSlots; ++i) {
@@ -54,9 +54,9 @@ namespace RenderGraph::Engine::Native::Access
 	}
 
 	template <class T>
-	T& Global(std::uint64_t a_se, std::uint64_t a_ae)
+	T& Global(REL::RelocationID a_id)
 	{
-		return *reinterpret_cast<T*>(GlobalAddress(a_se, a_ae));
+		return *reinterpret_cast<T*>(GlobalAddress(a_id));
 	}
 
 	template <class T>

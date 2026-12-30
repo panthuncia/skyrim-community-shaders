@@ -1,13 +1,12 @@
 """What the anchor frame's passes wrote (frame/contents.*), and what each of them read, texel by texel."""
 
 import bisect
-import csv
 import functools
-import io
 import math
 import struct
 from dataclasses import dataclass, field
 
+import mesh as meshes
 from checks import nan_words_of, words_of
 from frame import WORK, CaptureError, matches, shape
 
@@ -47,14 +46,10 @@ def _r11g11b10(data):
     return small_float(word & 2047, 6), small_float(word >> 11 & 2047, 6), small_float(word >> 22, 5)
 
 
-def texel_format(name):
-    """(bytes, decoder) of a format's texel in a copy, or None. A depth-stencil format's copy has its depth alone."""
+def uniform_layout(name):
+    """(struct's code of a channel, channels, the value of one) of a format whose channels are alike, or None."""
     name = name.replace("_sRGB", "").replace("_Typeless", "_UInt")
-    special = {
-        "R11G11B10_Float": (4, _r11g11b10), "R10G10B10A2_UNorm": (4, _packed((10, 10, 10, 2), (1023, 1023, 1023, 3))),
-        "D24_UNorm_S8_UInt": (4, _packed((24,), (0xFFFFFF,))), "D32_Float": (4, _uniform("f", 1)), "D32_Float_S8X24_UInt": (4, _uniform("f", 1)),
-        "D16_UNorm": (2, _uniform("H", 1, 65535)), "A8_UNorm": (1, _uniform("B", 1, 255)),
-    }
+    special = {"D32_Float": ("f", 1, 1), "D32_Float_S8X24_UInt": ("f", 1, 1), "D16_UNorm": ("H", 1, 65535), "A8_UNorm": ("B", 1, 255)}
     if name in special:
         return special[name]
     layout, _, kind = name.rpartition("_")
@@ -64,8 +59,21 @@ def texel_format(name):
         for count, channels in ((1, "R"), (2, "RG"), (3, "RGB"), (4, "RGBA"), (4, "BGRA")):
             if layout == "".join(f"{c}{bits}" for c in channels) and (kind, bits) in codes:
                 code, scale = codes[kind, bits]
-                return count * bits // 8, _uniform(code, count, scale)
+                return code, count, scale
     return None
+
+
+def texel_format(name):
+    """(bytes, decoder) of a format's texel in a copy, or None. A depth-stencil format's copy has its depth alone."""
+    name = name.replace("_sRGB", "").replace("_Typeless", "_UInt")
+    special = {
+        "R11G11B10_Float": (4, _r11g11b10), "R10G10B10A2_UNorm": (4, _packed((10, 10, 10, 2), (1023, 1023, 1023, 3))),
+        "D24_UNorm_S8_UInt": (4, _packed((24,), (0xFFFFFF,))),
+    }
+    if name in special:
+        return special[name]
+    layout = uniform_layout(name)
+    return (struct.calcsize(f"<{layout[1]}{layout[0]}"), _uniform(*layout)) if layout else None
 
 
 def non_finite(row, data):
@@ -479,77 +487,13 @@ def final_image(contents):
     raise CaptureError("the anchor frame has no copy of its final image: the capture took no screenshot of it")
 
 
-@dataclass
-class Drawn:
-    """What the object picture has at a pixel."""
-
-    x: int  # the pixel in the drawn frame, which upscaling makes smaller than the screenshot
-    y: int
-    size: tuple  # the screenshot's
-    draw: int | None = None
-    triangle: int | None = None
-    depth: float | None = None
-    row: dict = field(default_factory=dict)  # of draws.csv
-    object: dict = field(default_factory=dict)  # of objects.tsv
-    mesh: dict = field(default_factory=dict)  # of meshes.tsv
-
-
-NO_DRAW = 0xFFFFFFFF
-
-
-def need_mesh(capture):
-    """mesh/frame.json, or a failure with the manifest's reason."""
-    frame = capture.json("mesh/frame.json", {})
-    if not frame:
-        raise CaptureError(f"{capture.path} has no mesh/ ({capture.section('mesh/meshes.tsv', 'the capture is from a version without it')})")
-    return frame
-
-
-def drawn_at(capture, x, y):
-    """The object, mesh and draw at a pixel of the screenshot, from the object picture (mesh/README.txt describes it)."""
-    frame = need_mesh(capture)
-    if "mesh/object-picture.bin" not in capture:
-        raise CaptureError(f"there is no object picture ({frame.get('picture')})")
-    picture = frame["picture"]
-    shot = struct.unpack(">II", capture.bytes("mesh/" + frame["screenshot"]["file"])[16:24])
-    if not (0 <= x < shot[0] and 0 <= y < shot[1]):
-        raise CaptureError(f"the screenshot is {shot[0]}x{shot[1]}")
-    out = Drawn(x * picture["drawnWidth"] // shot[0], y * picture["drawnHeight"] // shot[1], shot)
-    data, plane = capture.bytes("mesh/object-picture.bin"), picture["width"] * picture["height"] * 4
-    at = (out.y * picture["width"] + out.x) * 4
-    draw, triangle = (struct.unpack_from("<I", data, plane * i + at)[0] for i in range(2))
-    if draw == NO_DRAW:
-        return out
-    out.draw, out.triangle, out.depth = draw, triangle, struct.unpack_from("<f", data, 2 * plane + at)[0]
-
-    def row(name, delimiter, key, value):
-        rows = csv.DictReader(io.StringIO(capture.bytes(f"mesh/{name}").decode("utf-8", "replace")), delimiter=delimiter, quoting=csv.QUOTE_NONE)
-        return next((r for r in rows if r[key] == str(value)), {})
-
-    out.row = row("draws.csv", ",", "draw", draw)
-    out.object = row("objects.tsv", "\t", "object", out.row.get("object"))
-    out.mesh = row("meshes.tsv", "\t", "mesh", out.row.get("mesh"))
-    return out
-
-
 def pixel(capture, x, y, most=200):
     """What is drawn at a pixel of the screenshot, and the trace of its colour, as a Trace with the lines of both."""
     contents = Contents(capture)
-    lines = []
     try:
-        found = drawn_at(capture, x, y)
+        lines = meshes.at_pixel(capture, x, y)
     except CaptureError as error:
-        lines.append(f"object: not known, {error}")
-    else:
-        lines.append(f"pixel {x},{y} of the screenshot ({found.size[0]}x{found.size[1]}), {found.x},{found.y} of the drawn frame")
-        if found.draw is None:
-            lines.append("object: none of the Z-prepass is there. It is the sky, or what the object picture leaves out (mesh/README.txt).")
-        else:
-            thing, mesh, row = found.object, found.mesh, found.row
-            lines.append(f"object {row.get('object')}: {thing.get('name < parents', 'not in objects.tsv')}, {thing.get('owner', '?')}, depth {found.depth:.6g}")
-            lines.append(f"mesh {row.get('mesh')}: {mesh.get('result', 'not checked')}" + (f", {mesh.get('step')}: {mesh.get('detail')}" if mesh.get("result") == "FAILED" else ""))
-            lines.append(f"draw {found.draw}: {row.get('index count')} indices from {row.get('first index')}, triangle {found.triangle}")
-            lines.append(f"material {thing.get('material') or 'not known'}")
+        lines = [f"object: not known, {error}"]
     image = final_image(contents)
     lines += ["", f"The colour, back from {contents.frame.name(image)}:"]
     traced = trace(contents, image, x, y, most)

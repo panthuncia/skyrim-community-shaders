@@ -1,4 +1,4 @@
-"""Replays the skinning a DCLF capture recorded: python tools/dclf-capture-poses.py <capture.zip | capture folder | poses.bin> [options]
+"""poses: replays the skinning a capture recorded. Needs numpy.
 
 A capture's poses/poses.bin (PoseCapture.h; the format is in docs/development/diagnostic-capture.md) holds, for every character near
 the player during the window:
@@ -22,11 +22,11 @@ import argparse
 import collections
 import functools
 import itertools
-import os
 import struct
-import zipfile
 
 import numpy as np
+
+from frame import CaptureError
 
 STAGES = ("actor-job", "player-3d", "republish", "foreign", "capture")
 FLAGS = {
@@ -60,12 +60,12 @@ class Reader:
         return v
 
 
-class Capture:
+class Poses:
     """Everything poses.bin holds, decoded."""
 
     def __init__(self, data):
         if data[:8] != b"CSPOSES\0":
-            raise SystemExit("not a poses.bin")
+            raise CaptureError("poses/poses.bin is not of a format this tool reads")
         self.version = struct.unpack_from("<I", data, 8)[0]
         self.actors = {}
         self.bones = collections.defaultdict(dict)   # actor -> bone id -> dict
@@ -394,8 +394,8 @@ class Replay:
                 "lasting": not sudden.any(), "bones": [b for b, _ in tally.most_common(4)]}
 
     def pivots_of(self, sid, flags):
-        """The pivots the blend turned a block's bones about: when the capture says it did, or --pivots asks what it would have drawn."""
-        if not (flags & FLAGS["pivots"] or self.args.pivots):
+        """The pivots the blend turned a block's bones about, when the capture says it did."""
+        if not flags & FLAGS["pivots"]:
             return None
         return bone_pivots(self.cap.meshes[self.cap.skins[sid]["mesh"]]["skinToBone"])
 
@@ -621,31 +621,33 @@ class Replay:
                           render["update"])
 
     def report(self):
+        """The lines of what was found."""
+        lines = []
         if self.blended:
             growth, ratio, at = self.worst_growth
-            print(f"blended skins: {self.blended}; the most an edge grew past both its poses: {growth:.2f} units ({ratio:.2f}x, render {at}); "
-                  f"the widest gap between skins' copies of a bone in a blended render: {self.worst_seam[0]:.2f} units (render {self.worst_seam[1]})")
+            lines.append(f"blended skins: {self.blended}; the most an edge grew past both its poses: {growth:.2f} units ({ratio:.2f}x, render {at}); "
+                         f"the widest gap between skins' copies of a bone in a blended render: {self.worst_seam[0]:.2f} units (render {self.worst_seam[1]})")
         if not self.findings:
-            print("no stretch, seam, mismatched upload or mixed pose found")
-            return
+            return [*lines, "no stretch, seam, mismatched upload or mixed pose found"]
         by_kind = collections.Counter(f["kind"] for f in self.findings)
-        print("findings: " + ", ".join(f"{k} {n}" for k, n in by_kind.items()))
-        for shown, f in enumerate(self.findings):
-            if shown >= self.args.limit:
-                print(f"... {len(self.findings) - shown} more (--limit)")
-                break
-            print(f"{f['kind']}: {f['text']}")
+        lines.append("findings: " + ", ".join(f"{k} {n}" for k, n in by_kind.items()))
+        for f in self.findings[:self.args.limit]:
+            lines.append(f"{f['kind']}: {f['text']}")
             if f["bones"] and f["actor"] is not None and f["update"] is not None:
-                for line in self.writers(f["actor"], f["bones"], f["update"]):
-                    print(line)
+                lines += self.writers(f["actor"], f["bones"], f["update"])
+        if len(self.findings) > self.args.limit:
+            lines.append(f"... {len(self.findings) - self.args.limit} more (--limit)")
+        return lines
 
 
 def write_obj(cap, replay, args):
-    aid = args.actor if args.actor is not None else next(a for a, v in cap.actors.items() if v["player"])
+    aid = args.actor if args.actor is not None else next((a for a, v in cap.actors.items() if v["player"]), None)
     out = []
     count = 0
     if args.render is not None:
-        r = next(x for x in cap.renders if x["seq"] == args.render)
+        r = next((x for x in cap.renders if x["seq"] == args.render), None)
+        if not r:
+            raise CaptureError(f"no render {args.render}")
         parts = []
         for b in r["blocks"]:
             skin = cap.skins.get(b["skin"])
@@ -668,7 +670,7 @@ def write_obj(cap, replay, args):
     else:
         samples = [s for s in cap.samples if s["actor"] == aid and s["update"] == args.update and (args.stage is None or STAGES[s["stage"]] == args.stage)]
         if not samples:
-            raise SystemExit(f"no pose of actor {aid} in update {args.update}")
+            raise CaptureError(f"no pose of actor {aid} in update {args.update}")
         s = samples[-1]
         parts = [(sid, replay.skin_palette(s, sid)) for sid, flags, h in s["skins"] if not flags & 1]
         title = f"update {args.update} {STAGES[s['stage']]}"
@@ -687,57 +689,29 @@ def write_obj(cap, replay, args):
         count += len(verts)
     with open(args.obj, "w") as f:
         f.write("\n".join(out) + "\n")
-    print(f"wrote {args.obj}: {count} vertices")
+    return f"wrote {args.obj}: {count} vertices"
 
 
-def load(path):
-    if os.path.isdir(path):
-        path = os.path.join(path, "poses", "poses.bin")
-    if path.lower().endswith(".zip"):
-        with zipfile.ZipFile(path) as z:
-            name = next((n for n in z.namelist() if n.replace("\\", "/").endswith("poses/poses.bin")), None)
-            if not name:
-                raise SystemExit("the zip has no poses/poses.bin")
-            return z.read(name)
-    with open(path, "rb") as f:
-        return f.read()
+def held(cap):
+    """What the file holds."""
+    lines = []
+    for aid in cap.actors:
+        skins = [s for s in cap.skins.values() if s["actor"] == aid]
+        lines.append(f"actor {aid}: {cap.actor_name(aid)}, {len(cap.bones[aid])} bones, skins: "
+                     + ", ".join(f"{s['id']} '{s['name']}' ({len(s['bones'])} bones)" for s in skins))
+    updates, renders = [min(cap.updates), max(cap.updates)] if cap.updates else [0, 0], [cap.renders[0]["seq"], cap.renders[-1]["seq"]] if cap.renders else [0, 0]
+    return [*lines, f"updates {updates[0]}..{updates[1]}, samples {len(cap.samples)}, renders {renders[0]}..{renders[1]}"]
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("path")
-    ap.add_argument("--list", action="store_true", help="print what the file holds")
-    ap.add_argument("--actor", type=int, help="only this actor id (see --list)")
-    ap.add_argument("--ratio", type=float, default=2.0, help="stretch: edge length over the previous pose's (default 2)")
-    ap.add_argument("--units", type=float, default=3.0, help="stretch: and longer than the previous pose's by this many units (default 3)")
-    ap.add_argument("--persist", type=float, default=3.0, help="stretch: or this many times its usual length, and 4 --units longer (default 3)")
-    ap.add_argument("--seam", type=float, default=2.0, help="seam: units between two skins' copies of a bone (default 2)")
-    ap.add_argument("--no-renders", dest="renders", action="store_false", help="skip rebuilding each render (faster)")
-    ap.add_argument("--pivots", action="store_true", help="replay every blend about the bones, as builds with bone pivots draw, even for a capture whose build blended about the skin")
-    ap.add_argument("--limit", type=int, default=40, help="findings to print")
-    ap.add_argument("--obj", help="write an OBJ of one actor's skins")
-    ap.add_argument("--update", type=int, help="--obj: the update")
-    ap.add_argument("--stage", choices=STAGES, help="--obj: the update's pose from this stage (default its last)")
-    ap.add_argument("--render", type=int, help="--obj: the render's sequence number instead of an update")
-    args = ap.parse_args()
-    cap = Capture(load(args.path))
-    print(cap.summary)
-    if args.list:
-        for aid, a in cap.actors.items():
-            skins = [s for s in cap.skins.values() if s["actor"] == aid]
-            print(f"actor {aid}: {cap.actor_name(aid)}, {len(cap.bones[aid])} bones, skins: "
-                  + ", ".join(f"{s['id']} '{s['name']}' ({len(s['bones'])} bones)" for s in skins))
-        first = min(cap.updates) if cap.updates else 0
-        print(f"updates {first}..{max(cap.updates) if cap.updates else 0}, samples {len(cap.samples)}, renders "
-              f"{cap.renders[0]['seq'] if cap.renders else 0}..{cap.renders[-1]['seq'] if cap.renders else 0}")
+def run(capture, args):
+    """(whether there are findings, the lines)."""
+    if "poses/poses.bin" not in capture:
+        raise CaptureError(f"{capture.path} has no poses/poses.bin ({capture.section('poses/poses.bin', 'CS_CAPTURE_POSES turned them off, or the version is without them')})")
+    cap = Poses(capture.bytes("poses/poses.bin"))
+    lines = [*filter(None, [cap.summary]), *(held(cap) if args.list else [])]
     replay = Replay(cap, args)
     if args.obj:
-        write_obj(cap, replay, args)
-        return
+        return False, [*lines, write_obj(cap, replay, args)]
     replay.check_samples()
     replay.check_renders()
-    replay.report()
-
-
-if __name__ == "__main__":
-    main()
+    return bool(replay.findings), lines + replay.report()

@@ -43,11 +43,10 @@ namespace Diagnostics::Capture
 		kOrderRings = -1000,  // before anything else runs: a ring goes on while the worker writes
 		kOrderFrame = -10,    // before every section that disturbs the frames
 		// Contents.
-		kOrderFrameContents = -5,   // takes the anchor frame, which the screen and mesh sections need
-		kOrderScreen = 0,           // after frame/contents
-		kOrderMesh = 10,            // after frame/contents
-		kOrderEngineWaits = 100,    // after every section that holds the window's start for seconds
-		kOrderGpuTiming = 1000,     // last: the window's frames are timed without the other sections' passes
+		kOrderFrameContents = -5,  // takes the anchor frame, which the mesh section needs
+		kOrderMesh = 10,           // after frame/contents
+		kOrderEngineWaits = 100,   // after every section that holds the window's start for seconds
+		kOrderGpuTiming = 1000,    // last: the window's frames are timed without the other sections' passes
 		// Window.
 		kOrderReports = -100,   // first: puts the reports so far into the log, before the others look
 		kOrderTelemetry = -90,  // after the reports

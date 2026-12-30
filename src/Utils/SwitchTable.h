@@ -154,7 +154,7 @@ namespace SwitchRegistry
 		{ .name = "CS_TEST_CRASH", .kind = Kind::Test, .description = "<seconds>: a worker thread faults that long after load, to test the crash dump path" },
 		{ .name = "CS_TEST_LIST_SWITCHES", .kind = Kind::Diagnostic, .description = "1: the game writes CommunityShaders-Switches.json (every switch) at kPostPostLoad and exits" },
 		{ .name = "CS_TEST_MENU_UNDERLAY", .kind = Kind::Test, .description = "1: a stand-in for a plugin that draws under a menu's movie: it hooks the main menu's PostDisplay through a stub in no module and draws full-screen magenta before the movie, which must show over it (not in Release)" },
-		{ .name = "CS_TEST_PIN_COMPOSITE_SIZE", .kind = Kind::Test, .description = "1: the deferred composite keeps the smallest size it ever had, the fault the capture's screen/ folder must name (not in Release)" },
+		{ .name = "CS_TEST_PIN_COMPOSITE_SIZE", .kind = Kind::Test, .description = "1: the deferred composite keeps the smallest size it ever had, the fault capture.py screen must name (not in Release)" },
 		{ .name = "CS_TEST_RAY_PROBE_SKIP_ANCHOR", .kind = Kind::Test, .description = "1: the ray scene's probe gives rays in the world's coordinates, so its check must fail" },
 		{ .name = "CS_TEST_UNFOCUSED", .kind = Kind::Test, .description = "1: the game window counts as unfocused whatever has the foreground, as when the player tabbed out (the tabout config)" },
 		{ .name = "CS_TEST_UPDATE_JITTER", .kind = Kind::Test, .description = "<min ms>,<max ms>[,<spike %>,<spike ms>]: each game update waits a random time in [min, max] after the update-rate cap's wait, or with the given chance the spike's time: uneven update intervals for presentation blend tests" },

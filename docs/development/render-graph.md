@@ -311,13 +311,12 @@ lines name code that still expects a real D3D11 device.
 - The last release can come from any thread. The ORG resource goes through `RenderGraphRuntime::ReleaseAtFrameEnd`, so the memory outlives the GPU's use.
 - Never give a handle to another D3D11 device, such as the one for other plugins' overlays. It takes the object for one of its own class and crashes.
 
-`tools/generate-tripwire-interfaces.py` makes the method lists (`TripwireInterfaces.inl`) from the Windows SDK's headers. A list that does not match
-the SDK does not compile.
+`TripwireInterfaces.inl` lists the methods of each D3D11 and DXGI interface. A list that does not match the Windows SDK does not compile.
 
 ## Switches
 
 `src/Utils/SwitchTable.h` lists every switch with its description; the graph's start with `CS_ORG_`, `ORG_` and `BASICRHI_`.
-[How switches are read](./dclf-validation.md#how-switches-are-read) says where to set one. Code reads one only through `src/Utils/Switches.h`, which keeps
+[How switches are read](./debugging.md#how-switches-are-read) says where to set one. Code reads one only through `src/Utils/Switches.h`, which keeps
 its value for the session.
 
 ## Building

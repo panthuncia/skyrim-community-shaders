@@ -88,6 +88,7 @@ bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, ID3D11Shade
 			desc.Usage = D3D11_USAGE_DEFAULT;
 			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 			pendingShape = CloudMaps::MakeTexture3D(desc, "PhysicalSky::GeneratedCloudNoise");
+			++shapesMade;
 		}
 		if (!pendingAdjustment || pendingAdjustment->Desc().Width != width || pendingAdjustment->Desc().Height != height || pendingAdjustment->Desc().MipLevels != mipCount) {
 			D3D11_TEXTURE2D_DESC desc{};
@@ -100,6 +101,7 @@ bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, ID3D11Shade
 			desc.Usage = D3D11_USAGE_DEFAULT;
 			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 			pendingAdjustment = CloudMaps::MakeTexture2D(desc, "PhysicalSky::GeneratedCloudAdjustment");
+			++adjustmentsMade;
 		}
 	}
 
@@ -119,10 +121,8 @@ bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, ID3D11Shade
 
 	using Input = CloudMaps::Input;
 	using Program = CloudMaps::Program;
-	// Each tile has maps of its own, and so steps of its own.
-	const auto shapeId = reinterpret_cast<uintptr_t>(pendingShape.get());
-	const auto adjustmentId = reinterpret_cast<uintptr_t>(pendingAdjustment.get());
 	CloudMaps::Work work;
+	// Each tile has maps of its own, and so steps of its own. Their numbers are the same in each session, as a pass's name must be.
 	// Inputs: SourceAdjustment, PreviousAdjustment, PreviousShape, ShapeOutput, AdjustmentOutput, Parameters.
 	const auto dispatch = [&](std::string a_step, std::int32_t a_order, Program a_program, std::vector<Input> a_inputs, std::array<uint32_t, 3> a_groups) {
 		CloudMaps::Dispatch step{ .step = std::move(a_step), .order = a_order, .program = a_program, .inputs = std::move(a_inputs), .groups = a_groups };
@@ -130,23 +130,23 @@ bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, ID3D11Shade
 		work.dispatches.push_back(std::move(step));
 	};
 	data.firstSlice = nextSlice;
-	dispatch(std::format("noise.shape.{:x}", shapeId), CloudMaps::kNoiseOrder, Program::Shape,
+	dispatch(std::format("noise.shape.{}", shapesMade), CloudMaps::kNoiseOrder, Program::Shape,
 		{ Input::Srv(nullptr), Input::Srv(nullptr), Input::Srv(nullptr), Input::Uav(pendingShape, 0), Input::Srv(nullptr), Input::Latch() },
 		{ kShapeSize / 4u, kShapeSize / 4u, kSlicesPerFrame / 4u });
 	if (nextSlice + kSlicesPerFrame == kShapeSize) {
 		// The graph has no 3D GenerateMips.
 		for (uint32_t mip = 1; mip < pendingShape->Desc().MipLevels; ++mip) {
 			const uint32_t size = std::max(kShapeSize >> mip, 1u);
-			dispatch(std::format("noise.shape.{:x}.mip{}", shapeId, mip), CloudMaps::kNoiseOrder + static_cast<std::int32_t>(mip), Program::ShapeMip,
+			dispatch(std::format("noise.shape.{}.mip{}", shapesMade, mip), CloudMaps::kNoiseOrder + static_cast<std::int32_t>(mip), Program::ShapeMip,
 				{ Input::Srv(nullptr), Input::Srv(nullptr), Input::SrvMip(pendingShape, mip - 1u), Input::Uav(pendingShape, mip), Input::Srv(nullptr), Input::Latch() },
 				{ (size + 3u) / 4u, (size + 3u) / 4u, (size + 3u) / 4u });
 		}
-		dispatch(std::format("noise.adjustment.{:x}", adjustmentId), CloudMaps::kNoiseOrder + 20, Program::Adjustment,
+		dispatch(std::format("noise.adjustment.{}", adjustmentsMade), CloudMaps::kNoiseOrder + 20, Program::Adjustment,
 			{ Input::Srv(source), Input::Srv(nullptr), Input::Srv(nullptr), Input::Srv(nullptr), Input::Uav(pendingAdjustment, 0), Input::Latch() },
 			{ (width + 7u) / 8u, (height + 7u) / 8u, 1 });
 		for (uint32_t mip = 1; mip < mipCount; ++mip) {
 			data.mip = mip;
-			dispatch(std::format("noise.adjustment.{:x}.mip{}", adjustmentId, mip), CloudMaps::kNoiseOrder + 20 + static_cast<std::int32_t>(mip), Program::AdjustmentMip,
+			dispatch(std::format("noise.adjustment.{}.mip{}", adjustmentsMade, mip), CloudMaps::kNoiseOrder + 20 + static_cast<std::int32_t>(mip), Program::AdjustmentMip,
 				{ Input::Srv(source), Input::SrvMip(pendingAdjustment, mip - 1u), Input::Srv(nullptr), Input::Srv(nullptr), Input::Uav(pendingAdjustment, mip), Input::Latch() },
 				{ (std::max(width >> mip, 1u) + 7u) / 8u, (std::max(height >> mip, 1u) + 7u) / 8u, 1 });
 		}

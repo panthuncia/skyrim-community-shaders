@@ -1,4 +1,4 @@
-// Compile check for Common/OrgResources.hlsli: one entry of every kind and resource type (tools/check-dual-target-shaders.py). It never runs.
+// Compile check for Common/OrgResources.hlsli: one entry of every kind and resource type (tools/validate-shaders.py). It never runs.
 
 #include "Common/OrgResources.hlsli"
 

@@ -224,15 +224,15 @@ namespace
 	using Block = VolumetricLightingPasses::Block;
 
 	template <class T>
-	T& Global(std::uint64_t a_se, std::uint64_t a_ae)
+	T& Global(REL::RelocationID a_id)
 	{
-		return *reinterpret_cast<T*>(REL::RelocationID(a_se, a_ae).address());
+		return *reinterpret_cast<T*>(a_id.address());
 	}
 
 	/** @brief The sun shadow light's NiLight, from BSShaderManager::State::shadowSceneNode[0]. Null without a sun. */
 	const RE::NiLight* SunShadowLight()
 	{
-		const auto* node = Global<const RE::ShadowSceneNode*>(513211, 390951);
+		const auto* node = Global<const RE::ShadowSceneNode*>(REL::RelocationID(513211, 390951));
 		const auto* sun = node ? node->GetRuntimeData().sunShadowDirLight : nullptr;
 		return sun ? sun->light.get() : nullptr;
 	}
@@ -288,7 +288,7 @@ namespace
 		auto& game = Game();
 		Block block;
 		// CS never gives the engine its settings, so with the feature on its own switch counts.
-		block.enabled = Global<bool>(527940, 414913);
+		block.enabled = Global<bool>(REL::RelocationID(527940, 414913));
 		if (auto& feature = globals::features::volumetricLighting; feature.loaded) {
 			const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 			const auto* cell = tes ? tes->interiorCell : nullptr;
@@ -297,13 +297,13 @@ namespace
 		// The VL render's test.
 		static REL::Relocation<const std::uint8_t* (*)()> drawWorld{ REL::RelocationID(100403, 107121) };
 		const auto* world = drawWorld();
-		block.active = !((world && world[kDrawWorldNoVL] && Global<bool>(513414, 391215)) || Global<bool>(528107, 415052));
+		block.active = !((world && world[kDrawWorldNoVL] && Global<bool>(REL::RelocationID(513414, 391215))) || Global<bool>(REL::RelocationID(528107, 415052)));
 		if (!std::exchange(game.descriptorRead, true))
 			std::memcpy(game.descriptor.data(), Descriptor(), sizeof(game.descriptor));
 		const bool renders = block.enabled && block.active;
 		// The VL render copies the weather's render data into its descriptor while the copy switch is on.
-		if (renders && Global<bool>(527941, 414914))
-			std::memcpy(game.descriptor.data(), &Global<float>(527717, 414627), sizeof(game.descriptor));
+		if (renders && Global<bool>(REL::RelocationID(527941, 414914)))
+			std::memcpy(game.descriptor.data(), &Global<float>(REL::RelocationID(527717, 414627)), sizeof(game.descriptor));
 		block.descriptor = game.descriptor;
 		if (const auto* niLight = SunShadowLight()) {
 			// A light shines along its world X axis, the rotation's first column.
@@ -344,11 +344,11 @@ namespace
 		auto& linear = globals::features::linearLighting;
 		block.linearLighting = linear.loaded && linear.IsLinearLightingActive();
 		block.acescg = block.linearLighting && linear.IsACEScgActive();
-		block.cascadeFlag = Global<std::int32_t>(513334, 391108) == 1;
+		block.cascadeFlag = Global<std::int32_t>(REL::RelocationID(513334, 391108)) == 1;
 		block.temporal = TemporalFactor();
 		block.noiseGradient = NoiseGradientView();
 		// The apply effect's no-temporal request, taken here.
-		if (const auto* manager = Global<const RE::ImageSpaceManager*>(527731, 414660); renders && manager)
+		if (const auto* manager = Global<const RE::ImageSpaceManager*>(REL::RelocationID(527731, 414660)); renders && manager)
 			if (auto* apply = reinterpret_cast<std::byte*>(manager->GetRuntimeData().BSImagespaceShaderISApplyVolumetricLighting.get()); apply && *reinterpret_cast<const bool*>(apply + kApplyNoTemporal)) {
 				*reinterpret_cast<bool*>(apply + kApplyNoTemporal) = false;
 				++game.noTemporal;
@@ -358,8 +358,8 @@ namespace
 		if (renders) {
 			const auto& density = DataOf(game.descriptor).density;
 			const float step = Simulation::FrameSeconds() * density.size;
-			const float scale = Global<float>(513203, 390935);
-			const float angle = Global<float>(527660, 414577);
+			const float scale = Global<float>(REL::RelocationID(513203, 390935));
+			const float angle = Global<float>(REL::RelocationID(527660, 414577));
 			std::uniform_real_distribution<float> unit(0.0f, 1.0f);
 			const float r0 = unit(game.random), r1 = unit(game.random), r2 = unit(game.random);
 			game.noiseOffset[1] += step * (std::cos(angle) * density.windSpeed * scale * r1);

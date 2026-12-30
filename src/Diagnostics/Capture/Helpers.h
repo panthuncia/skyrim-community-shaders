@@ -91,10 +91,7 @@ namespace Diagnostics::Capture
 		std::uint64_t Dropped() const { return dropped; }
 		/** @brief Rows whose source threw, by the source's first column. Those cells are empty. */
 		const std::map<std::string, std::uint64_t>& Failed() const { return failed; }
-		static std::optional<std::size_t> Column(std::string_view a_name);
-		double Value(std::size_t a_row, std::size_t a_column) const { return cells[a_row * width + a_column].value; }
-		/** @brief a_more adds columns after the registered ones: a row's values with a comma before each. */
-		std::string Csv(std::string_view a_moreNames, const std::function<void(std::string& a_out, std::size_t a_row)>& a_more) const;
+		std::string Csv() const;
 
 	private:
 		std::size_t width = 0, capacity = 0;

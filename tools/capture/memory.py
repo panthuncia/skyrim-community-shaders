@@ -6,8 +6,6 @@ It also reads what a test run's memory-json steps leave: CommunityShaders-Memory
 """
 
 import argparse
-import csv
-import io
 import json
 import pathlib
 import sys
@@ -39,9 +37,8 @@ def owners(files):
     return lines
 
 
-def history(text):
+def history(rows):
     """history/memory.csv in short: the start, each load's end, and now."""
-    rows = list(csv.DictReader(io.StringIO(text)))
     if not rows:
         return []
     picked, loads = [rows[0]], 0
@@ -66,7 +63,7 @@ def summary(capture):
     else:
         lines.append("The capture has no end/memory-owners.json: it is from a version without one, or the walk failed (see the manifest).")
     if "history/memory.csv" in capture:
-        lines += ["", "Over the session (history/memory.csv, MB; seconds from the window's start):", *("  " + line for line in history(capture.bytes("history/memory.csv").decode("utf-8", "replace")))]
+        lines += ["", "Over the session (history/memory.csv, MB; seconds from the window's start):", *("  " + line for line in history(capture.table("history/memory.csv")))]
     return lines
 
 

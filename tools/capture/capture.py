@@ -2,24 +2,29 @@
 """Reads a diagnostic capture (CS-Capture-*.zip, or its folder).
 
     python tools/capture/capture.py summary <zip>           what is wrong or missing. Start here.
+    python tools/capture/capture.py timing <zip>            the frame times, what the threads waited for, and the GPU's time per epoch and pass
     python tools/capture/capture.py passes <zip>            every pass of the frame, in the GPU's order
     python tools/capture/capture.py pass <zip> <name>       one pass: its commands and what it reads and writes
     python tools/capture/capture.py resource <zip> <name>   one resource: its memory, its views and who uses it
     python tools/capture/capture.py contents <zip> [name]   what passes wrote: ranges and NaN counts, with --pictures DIR as images too
     python tools/capture/capture.py pixel <zip> <x> <y>     the object, mesh, draw and material at a pixel of the screenshot, and its trace
-    python tools/capture/capture.py mesh <zip> [<x> <y>]    the meshes whose data is wrong, or all that is known of the one at a pixel
+    python tools/capture/capture.py mesh <zip>              the meshes whose data is wrong
     python tools/capture/capture.py trace <zip> <name> <x> <y>
                                                             the passes that wrote a texel, back to what they read, with the values
+    python tools/capture/capture.py screen <zip>            which pass or buffer kept an earlier render size, with --pictures DIR what was
+                                                            copied whole of the screen's buffers as images
     python tools/capture/capture.py diff <zip> <zip>        the passes and work commands two frames do not share
     python tools/capture/capture.py diff <zip>              the same for the capture's own two frames: as played, and the anchor
     python tools/capture/capture.py engine <zip> [zip2]     what the game's updates took and waited for, or two captures side by side
     python tools/capture/capture.py memory <zip>            who holds the game's system memory, and how it grew over the session
+    python tools/capture/capture.py poses <zip>             the characters' skins, rebuilt at each pose and render: stretched edges, gaps
 
-A name is a whole name, a pattern with * or ?, or a part of one. summary and diff end with 1 when they have findings, trace and pixel
-when they find where a NaN starts, and any command with 2 when it cannot read the capture. Needs Python 3.10 or later and nothing else.
+A name is a whole name, a pattern with * or ?, or a part of one. summary, screen, diff and poses end with 1 when they have findings, trace and pixel
+when they find where a NaN starts, and any command with 2 when it cannot read the capture. Needs Python 3.10 or later, and screen and poses need numpy.
 """
 
 import argparse
+import importlib
 import sys
 
 import checks
@@ -28,6 +33,7 @@ import enginewaits
 import memory as system_memory
 import mesh as meshes
 import report
+import timing as times
 from frame import Capture, CaptureError
 
 
@@ -42,6 +48,7 @@ def main(argv=None):
         return sub
 
     command("summary", "what is wrong or missing", summary)
+    command("timing", "the frame times, and the GPU's per epoch and pass", timing)
     sub = command("passes", "every pass, in the GPU's order", passes)
     sub.add_argument("name", nargs="?", help="only passes of this name")
     sub.add_argument("--skipped", action="store_true", help="also those that skipped this frame")
@@ -63,17 +70,30 @@ def main(argv=None):
     sub.add_argument("x", type=int)
     sub.add_argument("y", type=int)
     sub.add_argument("--most", type=int, default=200, metavar="N", help="writes shown (default 200)")
-    sub = command("mesh", "the meshes whose data is wrong, or the one at a pixel of the screenshot", mesh)
-    sub.add_argument("x", type=int, nargs="?")
-    sub.add_argument("y", type=int, nargs="?")
-    sub.add_argument("--mesh", metavar="N", help="a mesh by its number in mesh/meshes.tsv")
+    sub.add_argument("--no-trace", action="store_true", help="only what is drawn there")
+    sub = command("screen", "which pass or buffer kept an earlier render size", screen)
+    sub.add_argument("--pictures", metavar="DIR", help="also write what was copied whole of the screen's buffers there, as PNG files")
+    sub = command("mesh", "the meshes whose data is wrong", mesh)
+    sub.add_argument("--mesh", metavar="N", help="all that is known of one, by its number in mesh/meshes.tsv")
     sub = command("diff", "what two frames do not share", diff)
     sub.add_argument("other", metavar="zip2", nargs="?", help="without it: the capture's frame as played against its anchor frame")
     sub.add_argument("--state", action="store_true", help="also compare areas, viewports, scissors and pipelines")
-    sub.add_argument("--known", metavar="FILE", help="patterns of passes to leave out, one a line, # for comments")
     sub = command("engine", "what the game's updates took and waited for", engine)
     sub.add_argument("other", metavar="zip2", nargs="?", help="compare the first capture with this one")
     command("memory", "who holds the system memory, and how it grew", memory)
+    sub = command("poses", "the characters' skins, rebuilt at each pose and render", poses)
+    sub.add_argument("--list", action="store_true", help="also what the file holds")
+    sub.add_argument("--actor", type=int, help="only this actor id (see --list)")
+    sub.add_argument("--ratio", type=float, default=2.0, help="stretch: edge length over the previous pose's (default 2)")
+    sub.add_argument("--units", type=float, default=3.0, help="stretch: and longer than the previous pose's by this many units (default 3)")
+    sub.add_argument("--persist", type=float, default=3.0, help="stretch: or this many times its usual length, and 4 --units longer (default 3)")
+    sub.add_argument("--seam", type=float, default=2.0, help="seam: units between two skins' copies of a bone (default 2)")
+    sub.add_argument("--no-renders", dest="renders", action="store_false", help="don't rebuild each render (faster)")
+    sub.add_argument("--limit", type=int, default=40, help="findings to print")
+    sub.add_argument("--obj", help="write an OBJ of one actor's skins instead")
+    sub.add_argument("--update", type=int, help="--obj: the update")
+    sub.add_argument("--stage", help="--obj: the update's pose from this stage (default its last)")
+    sub.add_argument("--render", type=int, help="--obj: the render's sequence number instead of an update")
     args = parser.parse_args(argv)
     try:
         found, lines = args.run(args)
@@ -89,6 +109,10 @@ def main(argv=None):
 
 def summary(args):
     return checks.summary(Capture.open(args.capture))
+
+
+def timing(args):
+    return False, times.summary(Capture.open(args.capture))
 
 
 def passes(args):
@@ -121,26 +145,36 @@ def trace(args):
 
 
 def pixel(args):
-    return traced(texels.pixel(Capture.open(args.capture), args.x, args.y, args.most))
+    capture = Capture.open(args.capture)
+    if args.no_trace:
+        return False, meshes.at_pixel(capture, args.x, args.y)
+    return traced(texels.pixel(capture, args.x, args.y, args.most))
+
+
+def needs_numpy(module):
+    try:
+        return importlib.import_module(module)
+    except ImportError as error:
+        raise CaptureError(f"{module} needs numpy ({error})") from error
+
+
+def screen(args):
+    capture, buffers = Capture.open(args.capture), needs_numpy("screen")
+    found, lines = buffers.summary(capture)
+    if args.pictures:
+        lines += ["", "PICTURES", *buffers.pictures(capture, args.pictures)]
+    return found, lines
 
 
 def mesh(args):
-    if args.x is not None and args.y is None:
-        raise CaptureError("give x and y, or neither")
     capture = Capture.open(args.capture)
-    if args.mesh:
-        return False, meshes.by_number(capture, args.mesh)
-    return False, meshes.suspects(capture) if args.y is None else meshes.at_pixel(capture, args.x, args.y)
+    return False, meshes.by_number(capture, args.mesh) if args.mesh else meshes.suspects(capture)
 
 
 def diff(args):
-    known = []
-    if args.known:
-        with open(args.known, encoding="utf-8") as file:
-            known = [line.split("#", 1)[0].strip() for line in file]
     first = Capture.open(args.capture)
     second = Capture.open(args.other).need_frame() if args.other else first.need_frame(anchor=True)
-    return report.diff(first.need_frame(), second, args.state, [k for k in known if k])
+    return report.diff(first.need_frame(), second, args.state)
 
 
 def engine(args):
@@ -150,6 +184,10 @@ def engine(args):
 
 def memory(args):
     return False, system_memory.summary(Capture.open(args.capture))
+
+
+def poses(args):
+    return needs_numpy("poses").run(Capture.open(args.capture), args)
 
 
 if __name__ == "__main__":

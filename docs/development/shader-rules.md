@@ -72,11 +72,11 @@ card, and look for objects that are culled in view. `CS_DCLF_PORTAL_UNIFORM_SCAN
 **Check.** `shader-check` (`tools/shader-check`) finds the known failing form in SPIR-V, and stores through a non-uniform descriptor in
 pixel stages (below). A finding means the code is risky for the driver's compiler. It does not prove a wrong result.
 
-- `tools/validate-shaders.py` and `tools/check-dual-target-shaders.py` run it on every shader they compile when it is built, and say so
+- `tools/validate-shaders.py` runs it on every shader it compiles when it is built, and says so
   when it is not. CI builds it. `tools/shader-check/CMakeLists.txt` has the build commands.
 - The variants a game run compiled are in the shader store. `shader-check --store <Data/ShaderCacheORG/v3>` checks them all.
-- To allow a line, write the reason on it or on the line above: `// shader-check: allow equality-guard: <reason>`, or
-  `// shader-check: allow nonuniform-store: <reason>`.
+- There is no way to allow a line: rewrite the guard or the store.
+- It reads optimized modules only, as the scripts and the game build them.
 - It reads only SPIR-V, so a store filled on D3D12 has nothing to check. The rule holds on D3D12 too.
 
 Rewrite any guard of the rule's shape you find when you edit a shader, also where the tool says nothing. To confirm a suspected case, run on an RDNA2 card with
@@ -334,7 +334,7 @@ const uint2 readCoord = min(pixCoord, max(uint2(OUT_FRAME_DIM), 2) - 2);
 
 **Check.** Compare dispatch sizes and read footprints at the real internal resolution, with upscaling on (the `[Upscaling]`
 internal resolution line). `ORG_RELOCATION_POISON=1` and `BASICRHI_VK_VIEW_REF_POISON=1` turn late reads of freed memory into
-visible faults ([debugging.md](./debugging.md#crashes-hangs-and-lost-devices)).
+visible faults ([crashes.md](./crashes.md#memory-used-after-it-was-freed)).
 
 ## Waves
 
@@ -492,7 +492,7 @@ The log names the adapter. What each generation finds:
 | AMD RDNA3 iGPU (780M class) | Scratch spills and bandwidth costs, which a small GPU magnifies.                                 |
 | AMD GCN (Vega and older)    | The endless helper-lane store loop.                                                              |
 
-Run on Vulkan and on D3D12, with the [validation layer](./dclf-validation.md#the-vulkan-validation-layer), GPU-assisted validation included, and once in a
+Run on Vulkan and on D3D12, with the [validation layer](./crashes.md#the-validation-layers), GPU-assisted validation included, and once in a
 development build, which stops at an undeclared bindless access. `CS_DCLF_PARITY=1` checks the GPU's culling against the CPU.
 
 Tools for reading what the driver made of a shader:
@@ -505,4 +505,4 @@ Tools for reading what the driver made of a shader:
 - RGP (Radeon GPU Profiler): AMD timing per pass and per wave.
 - [Nsight Perf](./nsight-perf.md) on NVIDIA from Turing on. Pascal and Maxwell have no range profiler; time those by removing a
   pass or feature live.
-- RGD (Radeon GPU Detective) for AMD crashes: see [debugging.md](./debugging.md#crashes-hangs-and-lost-devices).
+- RGD (Radeon GPU Detective) for AMD crashes: see [crashes.md](./crashes.md#gpu-crashes).

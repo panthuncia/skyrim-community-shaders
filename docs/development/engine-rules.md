@@ -85,7 +85,7 @@ Development builds stop at a wait that breaks this (`org::runtime::NoteLateWait`
 6. **Read engine memory only in the hook that sees it written, or in a snapshot capture.** Everything downstream reads CS's records.
    Don't walk the scene each frame to look for changes. See [engine-mirror.md](./engine-mirror.md). The hidden bits have
    [an exception](#the-one-exception-to-rule-6). Don't add another.
-   `tools/check-engine-reads.py` counts the reads that don't say where they run. Such a read is not a race by itself: much of the older code that
+   `tools/check-engine-access.py` counts the reads that don't say where they run. Such a read is not a race by itself: much of the older code that
    runs in the game half has no mark. The number may only fall, so mark yours (`CS_ENGINE_READ`, `CaptureScope`, `ThreadSide::ExpectGame`).
 7. **Write engine state only through `GameThread::Write`.** The menu runs on the render thread, so a settings callback must not
    write engine state directly.
@@ -209,7 +209,7 @@ The rules are in [shader-rules.md](./shader-rules.md). Read its short list befor
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Everything that needs no build  | `pre-commit run --all-files`: include layers, hooks on the engine, engine addresses, holders and lifetimes, reads and writes of game state, translations, formatting |
 | It compiles                     | `./BuildDevFast.bat`                                                                                                                                                 |
-| Shaders build for both backends | `python tools/check-dual-target-shaders.py <file>`                                                                                                                   |
+| Shaders build for both backends | `python tools/validate-shaders.py <file>`                                                                                                                            |
 | All variants of a shader build  | `python tools/validate-shaders.py --from-source --filter <file>`                                                                                                     |
 | Constants C++ and shaders share | `python tools/check-shader-constants.py` (`--verbose` lists the pairs): scalars with a `Mirrors` comment. It doesn't read struct layouts, vectors or arrays |
 | Shaders of separate downloads   | `python tools/check-separate-shaders.py`                                                                                                                             |

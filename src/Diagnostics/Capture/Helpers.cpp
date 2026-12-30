@@ -112,19 +112,7 @@ namespace Diagnostics::Capture
 		}
 	}
 
-	std::optional<std::size_t> FrameTable::Column(std::string_view a_name)
-	{
-		std::size_t at = 0;
-		for (const auto& columns : AllColumns())
-			for (const auto& name : columns.names) {
-				if (name == a_name)
-					return at;
-				++at;
-			}
-		return std::nullopt;
-	}
-
-	std::string FrameTable::Csv(std::string_view a_moreNames, const std::function<void(std::string& a_out, std::size_t a_row)>& a_more) const
+	std::string FrameTable::Csv() const
 	{
 		std::string out;
 		for (const auto& columns : AllColumns())
@@ -133,7 +121,7 @@ namespace Diagnostics::Capture
 					out += ',';
 				out += name;
 			}
-		out.append(a_moreNames).append("\n");
+		out += '\n';
 		for (std::size_t row = 0; row < Rows(); ++row) {
 			for (std::size_t column = 0; column < width; ++column) {
 				if (column)
@@ -141,8 +129,6 @@ namespace Diagnostics::Capture
 				if (const auto& cell = cells[row * width + column]; cell.decimals >= 0)
 					std::format_to(std::back_inserter(out), "{:.{}f}", cell.value, static_cast<int>(cell.decimals));
 			}
-			if (a_more)
-				a_more(out, row);
 			out += '\n';
 		}
 		return out;

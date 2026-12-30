@@ -39,7 +39,7 @@ def uses_in(tree: dict) -> tuple:
         for rel, text in tree.items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_text(text, encoding="utf-8")
-        uses, unread, _ = AUDIT.collect(root)
+        uses, unread = AUDIT.collect(root)
     return uses, [u for u in unread if "table " not in u[2]]
 
 
@@ -98,20 +98,21 @@ class FormTests(unittest.TestCase):
                                          ("ae17", 380450), ("se", 519394), ("ae", 504099), ("ae17", 504099)}))
         self.assertEqual([u[1] for u in unread], [5])
 
-    def test_helpers(self):
+    def test_an_id_that_ae17_renumbered(self):
         uses, unread = uses_in({
-            "src/H.h": "template <class T> T Resolve(std::uint64_t a_se, std::uint64_t a_ae) { return T(REL::RelocationID(a_se, a_ae).address()); }\n"
-                       "inline std::uintptr_t Three(std::uint64_t a_se, std::uint64_t a_ae, std::uint64_t a_ae1799) { return Util::VersionedRelocation::ResolveID(a_se, a_ae, a_ae1799); }\n"
-                       "inline int Point(int a_se, int a_ae, int a_ae17) { return a_se + a_ae + a_ae17; }\n",
-            "src/A.cpp": "auto x = Resolve<int*>(528314, 415263);\n"
-                         "auto y = Three(524993, 411474, 564435);\n"
-                         "auto z = Point(0x10, 0x20, 0x30);\n"
-                         "for (std::uint64_t i = 0; i < 2; ++i) v[i] = Resolve<float*>(100 + i, 200 + i);\n",
+            "src/A.cpp": "inline std::uintptr_t ResolveID(std::uint64_t a_se, std::uint64_t a_ae, std::uint64_t a_ae1799) { return 0; }\n"
+                         "auto y = Util::VersionedRelocation::ResolveID(524993, 411474, 564435);\n",
         })
         self.assertEqual(unread, [])
-        self.assertEqual(lookups(uses), with_gog({("se", 528314), ("ae", 415263), ("ae17", 415263), ("se", 524993), ("ae", 411474),
-                                         ("ae17", 564435), ("se", 100), ("se", 101), ("ae", 200), ("ae", 201), ("ae17", 200),
-                                         ("ae17", 201)}))
+        self.assertEqual(lookups(uses), with_gog({("se", 524993), ("ae", 411474), ("ae17", 564435)}))
+
+    def test_a_helper_with_integer_ids_is_unread(self):
+        """A helper takes a REL::RelocationID, so its callers name their ids in a form this tool reads."""
+        _, unread = uses_in({
+            "src/H.h": "inline std::uintptr_t Find(std::uint64_t a_se, std::uint64_t a_ae) { return REL::RelocationID(a_se, a_ae).address(); }\n",
+            "src/A.cpp": "auto x = Find(528314, 415263);\n",
+        })
+        self.assertEqual([u[0] for u in unread], ["src/H.h"])
 
     def test_bare_ids_need_their_runtimes(self):
         uses, unread = uses_in({"src/A.cpp": "auto a = REL::ID(12345).address();\n"})
@@ -128,7 +129,7 @@ class FormTests(unittest.TestCase):
 class TreeTests(unittest.TestCase):
     def test_every_id_use_is_read(self):
         """Needs no library: a new id form, or a table or bare id the tool does not list, fails here."""
-        uses, unread, _ = AUDIT.collect(ROOT)
+        uses, unread = AUDIT.collect(ROOT)
         self.assertGreater(len(uses), 1000)
         self.assertEqual(unread, [], "\n".join(f"{f}:{line}: {what}" for f, line, what in unread))
 

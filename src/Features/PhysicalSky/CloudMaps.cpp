@@ -52,7 +52,7 @@ namespace
 		std::uint32_t words;  // of the push block
 	};
 
-	// In Program order (check-dual-target-shaders.py reports the push blocks' words).
+	// In Program order (validate-shaders.py reports the push blocks' words).
 	constexpr std::array<ProgramDesc, static_cast<std::size_t>(Program::Count)> kPrograms{ {
 		{ "PhysicalSky/NdfNoise.cs.hlsl", L"main", 3 },
 		{ "PhysicalSky/NdfGenerate.cs.hlsl", L"main", 13 },

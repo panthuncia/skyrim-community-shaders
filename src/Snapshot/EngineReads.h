@@ -7,7 +7,7 @@
 /**
  * @brief CS_ENGINE_READ marks a read of engine memory at its call site. A read inside a CaptureScope is a capture. In development builds any other read of
  * memory the game update writes, made on the render side while the render thread runs, is a race: it is logged once per site and listed in the test
- * report. tools/check-engine-reads.py counts the reads without a mark.
+ * report. tools/check-engine-access.py counts the reads without a mark.
  */
 namespace Snapshot::EngineReads
 {

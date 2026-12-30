@@ -88,8 +88,8 @@ namespace RenderGraph::Engine::Native::Scene
 		*/
 		void SetListProcessCameras(RE::NiCamera* a_camera)
 		{
-			const auto count = Global<std::uint32_t>(528071, 415016);
-			auto** processes = Global<std::byte**>(528077, 415022);
+			const auto count = Global<std::uint32_t>(REL::RelocationID(528071, 415016));
+			auto** processes = Global<std::byte**>(REL::RelocationID(528077, 415022));
 			static REL::Relocation<void (*)(void*, const void*)> setFrustum{ REL::RelocationID(69699, 71081) };
 			for (std::uint32_t i = 0; processes && i < count; ++i) {
 				Field<RE::NiCamera*>(processes[i], 0x18) = a_camera;
@@ -100,7 +100,7 @@ namespace RenderGraph::Engine::Native::Scene
 		/** @brief With the first-person root shown, as RenderPlayerView does. */
 		void ProcessQueuedLights(RE::NiAVObject* a_firstPersonRoot)
 		{
-			auto** processes = Global<void**>(528077, 415022);
+			auto** processes = Global<void**>(REL::RelocationID(528077, 415022));
 			static REL::Relocation<void (*)(void*)> processAll{ REL::RelocationID(99703, 106337) };
 			if (a_firstPersonRoot)
 				Flags(a_firstPersonRoot) &= ~kHidden;
@@ -135,8 +135,8 @@ namespace RenderGraph::Engine::Native::Scene
 		{
 			auto* tes = RE::TES::GetSingleton();
 			auto* sky = tes ? Field<std::byte*>(tes, 0x100) : nullptr;
-			auto* lighting = Global<std::byte*>(528150, 415094);
-			auto* manager = Global<std::byte*>(527731, 414660);
+			auto* lighting = Global<std::byte*>(REL::RelocationID(528150, 415094));
+			auto* manager = Global<std::byte*>(REL::RelocationID(527731, 414660));
 			if (!sky || !lighting || !manager)
 				return;
 			const auto& first = Field<const std::array<float, 3>>(sky, 0xA8);
@@ -174,7 +174,7 @@ namespace RenderGraph::Engine::Native::Scene
 		Prepared::FirstPersonCamera TakeFirstPersonCamera()
 		{
 			Prepared::FirstPersonCamera taken;
-			auto* camera = Global<RE::NiCamera*>(528062, 415007);
+			auto* camera = Global<RE::NiCamera*>(REL::RelocationID(528062, 415007));
 			if (!camera)
 				return taken;
 			taken.valid = true;
@@ -182,7 +182,7 @@ namespace RenderGraph::Engine::Native::Scene
 			const auto& data = camera->GetRuntimeData2();
 			taken.frustum = data.viewFrustum;
 			std::memcpy(taken.port.data(), &data.port, sizeof(taken.port));  // NiRect<float>'s members are protected
-			taken.eye = Global<const std::array<float, 3>>(528082, 415027);
+			taken.eye = Global<const std::array<float, 3>>(REL::RelocationID(528082, 415027));
 			return taken;
 		}
 
@@ -205,7 +205,7 @@ namespace RenderGraph::Engine::Native::Scene
 			Prepared p;
 			p.valid = true;
 			// The radial blur modifier's projection reads it on the game side (AE 107753).
-			Global<RE::NiCamera*>(528353, 415299) = a_camera;
+			Global<RE::NiCamera*>(REL::RelocationID(528353, 415299)) = a_camera;
 			auto* const firstPersonRoot = ReadBranches(a_player, a_snapshot, p);
 			SetListProcessCameras(a_camera);
 			// +0xD3. Its result holds the node the shadow casters skip in first person.
@@ -257,39 +257,39 @@ namespace RenderGraph::Engine::Native::Scene
 			}
 			CopySkyColours();
 			// The first-person camera's port, when 411491 is set.
-			if (Global<const bool>(525010, 411491))
-				Field<std::array<float, 4>>(Global<RE::NiCamera*>(528062, 415007), 0x174) = Global<const std::array<float, 4>>(259744, 207173);
-			p.normalsClear = Global<const float>(230690, 187405);
+			if (Global<const bool>(REL::RelocationID(525010, 411491)))
+				Field<std::array<float, 4>>(Global<RE::NiCamera*>(REL::RelocationID(528062, 415007)), 0x174) = Global<const std::array<float, 4>>(REL::RelocationID(259744, 207173));
+			p.normalsClear = Global<const float>(REL::RelocationID(230690, 187405));
 			// Every native reader of the normals target uses the snapshot's SSR switch and frame counter.
 			if (const auto* imageSpace = a_snapshot.Block<ImageSpace::Block>(); imageSpace && imageSpace->inputs.read)
 				p.normalsTarget = WorldPass::NormalsTargetOf(imageSpace->world.ssrOn, imageSpace->inputs.frameCounter);
 			else
 				p.normalsTarget = WorldPass::EngineNormalsTarget();
-			p.mainClear = Global<const std::array<float, 3>>(527696, 414618);
+			p.mainClear = Global<const std::array<float, 3>>(REL::RelocationID(527696, 414618));
 			if (p.firstPerson) {
 				Flags(firstPersonRoot) &= ~kHidden;
 				ShiftFirstPerson(a_player, true);
 			}
 			// The end-of-frame ImageSpace, and gEnableEOFImageSpace.
-			p.endOfFrame = Global<const bool>(527654, 414573) && Global<const bool>(513299, 391055);
+			p.endOfFrame = Global<const bool>(REL::RelocationID(527654, 414573)) && Global<const bool>(REL::RelocationID(513299, 391055));
 			// The screen splatter draws when its root has children.
 			auto* splatter = RE::ScreenSplatter::GetSingleton();
 			auto* splatterRoot = splatter ? Field<std::byte*>(splatter, 0x8) : nullptr;
 			p.splatter = splatterRoot && Field<std::uint16_t>(splatterRoot, 0x124) != 0;
-			p.sceneShadows = Global<const bool>(513204, 390933);
-			p.keptCasters = Global<const std::int32_t>(528090, 415035);
-			p.sunShadowsOff = Global<const bool>(528095, 415040);
+			p.sceneShadows = Global<const bool>(REL::RelocationID(513204, 390933));
+			p.keptCasters = Global<const std::int32_t>(REL::RelocationID(528090, 415035));
+			p.sunShadowsOff = Global<const bool>(REL::RelocationID(528095, 415040));
 			if (auto* manager = RE::ImageSpaceManager::GetSingleton())
 				if (auto* taa = Field<std::byte*>(manager, 0x1f0))
 					p.taaWaterHistory = Field<bool>(taa, 0x38);
 			if (auto* water = RE::TESWaterSystem::GetSingleton())
 				p.waterHeight = Field<float>(water, 0xc0);
-			p.localMapPasses = Global<const bool>(527793, 414746);
-			if (auto* accumulator = Global<RE::BSShaderAccumulator*>(528064, 415009))
+			p.localMapPasses = Global<const bool>(REL::RelocationID(527793, 414746));
+			if (auto* accumulator = Global<RE::BSShaderAccumulator*>(REL::RelocationID(528064, 415009)))
 				if (const auto* batchRenderer = accumulator->GetRuntimeData().batchRenderer)
 					if (const auto* group = batchRenderer->geometryGroups[10])
 						p.wadingBatch = !(group->flags & 1);
-			if (auto* dofCamera = Global<RE::NiCamera*>(528062, 415007)) {
+			if (auto* dofCamera = Global<RE::NiCamera*>(REL::RelocationID(528062, 415007))) {
 				const auto& frustum = dofCamera->GetRuntimeData2().viewFrustum;
 				p.dofCamera = true;
 				p.dofNear = frustum.fNear;

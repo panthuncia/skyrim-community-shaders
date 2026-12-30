@@ -53,7 +53,7 @@ namespace
 		Handle linearSampler;
 		std::array<Handle, 9> inputs;  // the others
 	};
-	static_assert(sizeof(CompositeBlock) == 100, "matches the shader's push block (check-dual-target-shaders reports 100 bytes)");
+	static_assert(sizeof(CompositeBlock) == 100, "matches the shader's push block (validate-shaders.py reports 100 bytes)");
 
 	using Null = org::runtime::NullViewKind;
 

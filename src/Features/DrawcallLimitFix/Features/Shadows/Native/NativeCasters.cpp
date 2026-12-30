@@ -38,12 +38,12 @@ namespace DCLF::Features::Shadows::Native
 		using ::RenderGraph::Engine::Native::Access::Global;
 
 		std::uint32_t& LightCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowLightCount); }
-		std::uint32_t& MaskCounter() { return Global<std::uint32_t>(528092, 415037); }  // the next mask index
+		std::uint32_t& MaskCounter() { return Global<std::uint32_t>(REL::RelocationID(528092, 415037)); }  // the next mask index
 		std::uint32_t& InsideMask() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowInsideMask); }
-		std::uint8_t& FocusFound() { return Global<std::uint8_t>(528096, 415041); }
-		std::uint32_t& KeptLights() { return Global<std::uint32_t>(528090, 415035); }  // gLastFrameEnabledShadowCasterLightCount
-		RE::BSShadowLight*& LastFocusHost() { return Global<RE::BSShadowLight*>(528315, 415267); }
-		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(513349, 391128); }
+		std::uint8_t& FocusFound() { return Global<std::uint8_t>(REL::RelocationID(528096, 415041)); }
+		std::uint32_t& KeptLights() { return Global<std::uint32_t>(REL::RelocationID(528090, 415035)); }  // gLastFrameEnabledShadowCasterLightCount
+		RE::BSShadowLight*& LastFocusHost() { return Global<RE::BSShadowLight*>(REL::RelocationID(528315, 415267)); }
+		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(REL::RelocationID(513349, 391128)); }
 		RE::ShadowSceneNode* SceneNode() { return SceneRenderer::Engine::Global<RE::ShadowSceneNode*>(SceneRenderer::Engine::Address::kShadowSceneNode); }
 
 		/** @brief AE 106367: every shadowLightsAccum slot emptied, its light's mask index reset. */

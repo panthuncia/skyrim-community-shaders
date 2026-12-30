@@ -61,6 +61,7 @@ private:
 	bool pending = false;
 	bool valid = false;
 	uint32_t nextSlice = 0;
+	uint32_t shapesMade = 0, adjustmentsMade = 0;
 	CloudMap3D shape, pendingShape;
 	CloudMap2D adjustment, pendingAdjustment;
 	winrt::com_ptr<ID3D11ShaderResourceView> generatedSource, pendingSource;

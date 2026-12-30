@@ -6,7 +6,7 @@
 
 /**
  * @brief The capture's poses/ section: enough to rebuild every nearby character's skinned geometry for each game update and each
- * render, offline (tools/dclf-capture-poses.py).
+ * render, offline (capture.py poses).
  *
  * It keeps each skin's mesh and named bones once. It keeps the bones' world transforms for each actor record that WriterPublish
  * publishes, and at the snapshot's capture, which comes after every writer of the update. For each render and each of the skins'
