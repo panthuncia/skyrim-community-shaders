@@ -664,8 +664,8 @@ namespace SceneRenderer::ScenePublish
 		 */
 		bool StandsStill()
 		{
-			auto* ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
-			auto* main = CS_ENGINE_READ(Timer, Other, RE::Main::GetSingleton());
+			auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
+			auto* main = CS_ENGINE_READ(Timer, RE::Main::GetSingleton());
 			return ui && main && !Util::MenuState::Open(Util::MenuState::Menu::Loading) && (ui->GameIsPaused() || main->GetRuntimeData().freezeTime) && !Simulation::Lane::StepUnsealed();
 		}
 

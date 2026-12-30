@@ -51,7 +51,7 @@ namespace Util::MenuState
 			return true;
 		if (!::FrameAnchors::IsMainThread())
 			return false;
-		auto* ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
+		auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 		if (!ui)
 			return false;
 		ui->AddEventSink<RE::MenuOpenCloseEvent>(&sink);

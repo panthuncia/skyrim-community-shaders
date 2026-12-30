@@ -66,7 +66,7 @@ namespace CameraLatency::InputTap
 				auto* ini = RE::INISettingCollection::GetSingleton();
 				return ini ? ini->GetSetting("bBackgroundMouse:Controls") : nullptr;
 			}();
-			Input::CursorGate::AllowClip(!CS_ENGINE_READ(Ini, Other, backgroundMouse && backgroundMouse->GetBool()));
+			Input::CursorGate::AllowClip(!CS_ENGINE_READ(Ini, backgroundMouse && backgroundMouse->GetBool()));
 			Input::Thread::SetRawInput(globals::features::cameraLatencyFix.settings.RawInput.Adopted());
 		}
 

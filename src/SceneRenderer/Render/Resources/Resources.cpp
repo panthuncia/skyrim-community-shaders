@@ -254,7 +254,7 @@ namespace SceneRenderer::Draws
 		/** @brief kREFRACTION_NORMALS, bound as RT0 for group 5 by AE 106599. Without them DCLF draws no refraction. */
 		void ImportRefractionNormals(Resources& a_state)
 		{
-			if (auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)) {
+			if (auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer)) {
 				const auto& normals = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kREFRACTION_NORMALS];
 				NativeResourceInfo normalsInfo{};
 				if (normals.texture && normals.RTV && ::RenderGraph::Engine::Native::DescribeResource(REX::W32::AsReal(normals.texture), normalsInfo) && normalsInfo.kind == NativeResourceKind::Image) {
@@ -280,7 +280,7 @@ namespace SceneRenderer::Draws
 		/** @brief kSHADOW_MASK, which the colour draws read as t14. */
 		void ImportShadowMask(Resources& a_state)
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			if (!renderer)
 				return;
 			const auto& mask = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kSHADOW_MASK];
@@ -991,7 +991,7 @@ namespace SceneRenderer
 
 	bool ShadowEngine::ImportShadowDepth(std::uint32_t a_index, std::uint32_t a_target)
 	{
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+		auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 		if (!renderer)
 			return false;
 		const auto& data = renderer->GetDepthStencilData().depthStencils[a_target];
@@ -1014,7 +1014,7 @@ namespace SceneRenderer
 			a_dsv = request.view;
 			return ImportDepthTexture(OcclusionDepthTarget(a_view), request.texture, request.view, target, std::move(request.graph));
 		}
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+		auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 		if (!renderer)
 			return false;
 		const auto& data = renderer->GetDepthStencilData().depthStencils[target];

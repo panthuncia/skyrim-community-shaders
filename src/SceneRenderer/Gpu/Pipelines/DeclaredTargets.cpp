@@ -82,7 +82,7 @@ namespace SceneRenderer::DeclaredTargets
 	void InitShadows()
 	{
 		// The engine makes its Utility shader when the game's data loads, after CS's setup.
-		auto* utility = CS_ENGINE_READ(Shaders, Other, globals::game::utilityShader);
+		auto* utility = CS_ENGINE_READ(Shaders, globals::game::utilityShader);
 		if (!utility)
 			::RenderGraph::Fatal("Drawcall Limit Fix", "the Utility shader is not loaded when the game's data has loaded");
 		DrawPipelines::Get().InitShadowInputs(ShadowMap(), OcclusionMap(), *utility);

@@ -174,7 +174,7 @@ namespace SceneRenderer::Engine
 	/** @brief The particle shader's ScaleAdjust.xy (SetupTechnique, AE 108346): the screen's shape over a BSShaderManager::State scale. Game side. */
 	inline std::array<float, 2> ParticleScaleAdjust()
 	{
-		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
+		CS_ENGINE_READ_MARK(ShaderManagerState);
 		constexpr Offset kScreenWidth{ { 411453 }, { 524972 } }, kScreenHeight{ { 411454 }, { 524973 } };  // the render target manager's
 		constexpr Offset kParticleScale{ { 391777 }, { 513786 } };
 		const auto width = Global<std::uint32_t>(kScreenWidth), height = Global<std::uint32_t>(kScreenHeight);

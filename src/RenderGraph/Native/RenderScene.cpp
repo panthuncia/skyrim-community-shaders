@@ -422,11 +422,11 @@ namespace RenderGraph::Engine::Native::Scene
 		if (!a_player.Get3D1(true) || !a_snapshot.firstPersonShown)
 			return false;
 		// RenderScene's test (AE 82074).
-		auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+		auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 		const auto* strings = RE::InterfaceStrings::GetSingleton();
 		if (ui && strings && ui->IsMenuOpen(strings->mainMenu.c_str()))
 			return false;
-		const auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::PlayerCamera::GetSingleton());
+		const auto* camera = CS_ENGINE_READ(Camera, RE::PlayerCamera::GetSingleton());
 		return !camera || camera->currentState.get() != camera->GetRuntimeData().cameraStates[RE::CameraStates::kFree].get();
 	}
 

@@ -269,7 +269,7 @@ namespace SceneRenderer
 			impl->PostInput(*this);
 		Impl::FrameInput input = impl->renderInput;
 		input.targets = Targets();
-		const auto* utility = CS_ENGINE_READ(Shaders, RecordTime, globals::game::utilityShader);
+		const auto* utility = CS_ENGINE_READ(Shaders, globals::game::utilityShader);
 		std::array<const RE::BSShader*, kDrawFamilyLanes> familySource{};
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
 			familySource[f] = static_cast<const RE::BSShader*>(Extensions::DrawFamilies()[f].frame.programSource());

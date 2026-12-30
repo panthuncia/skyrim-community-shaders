@@ -396,7 +396,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto light = Field<std::uintptr_t>(sunLight, 0x48);
 				s.sunColour = { Field<float>(light, 0x11c), Field<float>(light, 0x120), Field<float>(light, 0x124) };
 			}
-			if (const auto base = reinterpret_cast<std::uintptr_t>(CS_ENGINE_READ(ImageSpace, CapturePoint, RE::ImageSpaceManager::GetSingleton()))) {
+			if (const auto base = reinterpret_cast<std::uintptr_t>(CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton()))) {
 				const auto reflections = Field<std::uintptr_t>(base, 0x1c0);
 				s.ssrOn = reflections && Field<bool>(reflections, 0x10);
 				const auto sao = Field<std::uintptr_t>(base, 0x1c8);

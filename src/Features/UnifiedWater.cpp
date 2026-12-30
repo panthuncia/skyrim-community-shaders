@@ -25,12 +25,12 @@ namespace
 {
 	bool IsInteriorCellActive()
 	{
-		const auto tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
+		const auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 		if (tes && tes->interiorCell)
 			return true;
 
 		// TES::interiorCell can lag behind during load transitions
-		const auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+		const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 		const auto cell = player ? player->GetParentCell() : nullptr;
 		return cell && cell->IsInteriorCell();
 	}
@@ -354,7 +354,7 @@ void UnifiedWater::FormsReloaded()
 uint64_t UnifiedWater::CacheIdentity()
 {
 	Util::Fnv1a hash;
-	auto* dataHandler = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
+	auto* dataHandler = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 	const auto add = [&](auto* mods, uint32_t count) {
 		for (uint32_t i = 0; mods && i < count; ++i)
 			if (mods[i])
@@ -517,7 +517,7 @@ void UnifiedWater::BGSTerrainNode_UpdateWaterMeshSubVisibility::thunk(const RE::
 	if (node->GetLODLevel() != 4)
 		return;
 
-	const auto tes = CS_ENGINE_READ(TES, Other, globals::game::tes);
+	const auto tes = CS_ENGINE_READ(TES, globals::game::tes);
 	if (!tes || !tes->gridCells)
 		return;
 
@@ -562,7 +562,7 @@ void UnifiedWater::BGSTerrainNode_UpdateWaterMeshSubVisibility::thunk(const RE::
 
 void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 {
-	const auto waterSystem = CS_ENGINE_READ(Water, Other, RE::TESWaterSystem::GetSingleton());
+	const auto waterSystem = CS_ENGINE_READ(Water, RE::TESWaterSystem::GetSingleton());
 	const auto& singleton = globals::features::unifiedWater;
 
 	std::vector<std::pair<RE::BSTriShape*, const WaterCache::Instruction*>> built;

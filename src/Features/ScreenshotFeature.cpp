@@ -369,7 +369,7 @@ void ScreenshotFeature::ApplyVanillaScreenshotSetting()
 {
 	// Toggles the in-memory value only; Skyrim.ini on disk is never rewritten.
 	GameThread::Write(GameWrite::kScreenshotIni, [this, disable = disableVanillaScreenshot] {
-		auto* setting = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bAllowScreenShot:Display"));
+		auto* setting = CS_ENGINE_READ(Ini, RE::GetINISetting("bAllowScreenShot:Display"));
 		if (!setting || setting->GetType() != RE::Setting::Type::kBool)
 			return;
 		if (!vanillaScreenshotDefault)
@@ -387,7 +387,7 @@ void ScreenshotFeature::SuppressVanillaMultiScreenshot() const
 	// The engine's Multi-Screenshot toggle ignores bAllowScreenShot, so the queued request is cleared directly.
 	if (!disableVanillaScreenshot)
 		return;
-	if (auto* controls = CS_ENGINE_READ(UI, RecordTime, RE::MenuControls::GetSingleton()); controls && controls->screenshotHandler)
+	if (auto* controls = CS_ENGINE_READ(UI, RE::MenuControls::GetSingleton()); controls && controls->screenshotHandler)
 		controls->screenshotHandler->multiScreenshotQueued = false;
 }
 

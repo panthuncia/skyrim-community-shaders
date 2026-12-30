@@ -72,7 +72,7 @@ namespace SceneRenderer::Scene
 		if (!CoverageStrict() || ++calls % kCallsPerWalk != 0)
 			return;
 		DCLF_ZONE("CS.DCLF.Ingest.CoverageCheck");
-		const auto* state = CS_ENGINE_READ(ShaderManagerState, RecordTime, globals::game::smState);
+		const auto* state = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 		auto* sceneNode = state ? state->shadowSceneNode[0] : nullptr;
 		if (!sceneNode)
 			return;

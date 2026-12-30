@@ -14,7 +14,7 @@ namespace
 	bool InGrid(const RE::TESObjectLAND* a_land)
 	{
 		const auto* cell = a_land ? a_land->parentCell : nullptr;
-		const auto* tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
+		const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 		const auto* grid = tes ? tes->gridCells : nullptr;
 		if (!cell || !grid || !grid->cells)
 			return false;

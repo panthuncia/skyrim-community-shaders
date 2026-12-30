@@ -217,7 +217,7 @@ namespace DCLF::Features::Shadows::Native
 			std::uint32_t index = 0;
 			while (index < slots.size() && slots[index]) {
 				auto* light = const_cast<RE::BSShadowLight*>(slots[index]);
-				CS_ENGINE_READ_MARK(ShadowLights, CapturePoint);
+				CS_ENGINE_READ_MARK(ShadowLights);
 				const std::uint32_t before = index;
 				auto& captured = set->lights.emplace_back(Engine::PrepareLightMaps(*light, index));
 				if (lensFlares && light->lensFlareData)

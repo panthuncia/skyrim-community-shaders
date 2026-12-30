@@ -107,7 +107,7 @@ namespace Testing
 		std::filesystem::path SaveFile(const std::string& a_name)
 		{
 			std::string folder = "Saves\\";
-			if (auto* setting = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("sLocalSavePath:General")); setting && setting->GetType() == RE::Setting::Type::kString && setting->data.s && *setting->data.s)
+			if (auto* setting = CS_ENGINE_READ(Ini, RE::GetINISetting("sLocalSavePath:General")); setting && setting->GetType() == RE::Setting::Type::kString && setting->data.s && *setting->data.s)
 				folder = setting->data.s;
 			auto file = ::Switches::Directory().parent_path() / folder / a_name;
 			if (file.extension() != ".ess")

@@ -605,7 +605,7 @@ namespace SceneRenderer
 		/** @brief Main thread, each frame, as DrawWorld_BuildSceneLists does (AE 36643). */
 		void CellRoots()
 		{
-			const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+			const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 			const auto* sceneNode = shaderState ? shaderState->shadowSceneNode[0] : nullptr;
 			if (!sceneNode)
 				return;

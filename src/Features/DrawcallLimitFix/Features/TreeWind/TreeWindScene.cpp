@@ -57,7 +57,7 @@ namespace DCLF::Features::TreeWind
 		{
 			TreeWindFrame frame;
 			frame.deltaTime = GlobalFloat(frameSeconds);
-			if (auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::Main::WorldRootCamera())) {
+			if (auto* camera = CS_ENGINE_READ(Camera, RE::Main::WorldRootCamera())) {
 				frame.camera[0] = camera->world.translate.x;
 				frame.camera[1] = camera->world.translate.y;
 				frame.camera[2] = camera->world.translate.z;

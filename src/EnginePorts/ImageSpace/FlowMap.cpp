@@ -56,7 +56,7 @@ namespace RenderGraph::Engine::ImageSpace
 			static REL::Relocation<CreateTexture2D*> createTexture{ REL::RelocationID(75511, 77303) };
 			static REL::Relocation<CreateUav*> createUav{ REL::RelocationID(75533, 77330) };
 			static REL::Relocation<MakeSourceTexture*> makeSourceTexture{ REL::RelocationID(69335, 70717) };
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			if (!renderer)
 				RenderGraph::Fatal("ImageSpace", "the engine's renderer is not there at setup, so the flow map cannot be made");
 			const std::vector<std::uint8_t> zeros(static_cast<std::size_t>(size) * size * 4, 0);

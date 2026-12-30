@@ -768,7 +768,7 @@ namespace RenderGraph::Engine::ImageSpace
 		void ReadGameA(GameInputs& a_in)
 		{
 			const auto& g = G();
-			const auto base = reinterpret_cast<std::uintptr_t>(CS_ENGINE_READ(ImageSpace, CapturePoint, RE::ImageSpaceManager::GetSingleton()));
+			const auto base = reinterpret_cast<std::uintptr_t>(CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton()));
 			if (!base)
 				return;
 			const auto* data = reinterpret_cast<const RE::ImageSpaceData*>(base + kData);
@@ -777,7 +777,7 @@ namespace RenderGraph::Engine::ImageSpace
 			a_in.filmic = *g.filmic;
 			a_in.worldMap = *g.worldMap;
 			a_in.adaptOff = *g.adaptOff;
-			auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+			auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 			a_in.menu = ui && ui->numPausesGame != 0;
 			a_in.reinhardWhite = *g.reinhardWhite;
 			a_in.filmicWhite = *g.filmicWhite;
@@ -813,7 +813,7 @@ namespace RenderGraph::Engine::ImageSpace
 		void ReadGameB(GameInputs& a_in)
 		{
 			const auto& g = G();
-			const auto base = reinterpret_cast<std::uintptr_t>(CS_ENGINE_READ(ImageSpace, CapturePoint, RE::ImageSpaceManager::GetSingleton()));
+			const auto base = reinterpret_cast<std::uintptr_t>(CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton()));
 			if (!base)
 				return;
 			// The slots' IsActive read only game state (the ImageSpace data, the effects' enabled flags, the underwater state), except

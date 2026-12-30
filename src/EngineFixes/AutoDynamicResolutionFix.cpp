@@ -55,7 +55,7 @@ EngineFix::Result AutoDynamicResolutionIniFix::Install()
 {
 	// The setting's storage is the global Main::DrawFrame tests (SE 508794 / AE 380760).
 	auto* global = reinterpret_cast<bool*>(REL::RelocationID(508794, 380760).address());
-	auto* setting = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bEnableAutoDynamicResolution:Display"));
+	auto* setting = CS_ENGINE_READ(Ini, RE::GetINISetting("bEnableAutoDynamicResolution:Display"));
 	if (!setting)
 		logger::warn("[Engine Fixes] {}: bEnableAutoDynamicResolution:Display not found; clearing its global directly", GetName());
 	else if (reinterpret_cast<bool*>(&setting->data.b) != global)
@@ -67,7 +67,7 @@ EngineFix::Result AutoDynamicResolutionIniFix::Install()
 	}
 	*global = false;
 
-	auto& data = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
+	auto& data = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData();
 	if (data.dynamicResolutionWidthRatio != 1.0f || data.dynamicResolutionHeightRatio != 1.0f ||
 		data.dynamicResolutionPreviousWidthRatio != 1.0f || data.dynamicResolutionPreviousHeightRatio != 1.0f) {
 		logger::warn("[Engine Fixes] {}: the engine's dynamic resolution ratios are not 1; setting them to 1", GetName());

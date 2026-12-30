@@ -16,7 +16,7 @@ namespace Snapshot
 	{
 		void CaptureLight(CoreFrame& a_core, bool a_loading)
 		{
-			const auto* shaderManager = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+			const auto* shaderManager = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 			const auto& transform = shaderManager->directionalAmbientTransform;
 			for (int row = 0; row < 3; ++row)
 				for (int column = 0; column < 3; ++column)
@@ -42,7 +42,7 @@ namespace Snapshot
 
 		void CaptureSky(CoreFrame& a_core)
 		{
-			const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
+			const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 			if (!sky)
 				return;
 			a_core.hideSky = sky->flags.any(RE::Sky::Flags::kHideSky);
@@ -95,13 +95,13 @@ namespace Snapshot
 		// Finding a setting by name scans every INI setting, and they live as long as the game.
 		static const RE::Setting* clampSetting = RE::GetINISetting("fDRClampOffset:Display");
 		static const RE::Setting* gammaSetting = RE::GetINISetting("fGamma:Display");
-		if (const auto* clamp = CS_ENGINE_READ(Ini, CapturePoint, clampSetting))
+		if (const auto* clamp = CS_ENGINE_READ(Ini, clampSetting))
 			core.drClampOffset = clamp->data.f;
-		if (const auto* gamma = CS_ENGINE_READ(Ini, CapturePoint, gammaSetting); gamma && gamma->data.f > 0.0f)
+		if (const auto* gamma = CS_ENGINE_READ(Ini, gammaSetting); gamma && gamma->data.f > 0.0f)
 			core.inverseGamma = 1.0f / gamma->data.f;
 		core.fovDegrees = Util::GetWorldFOVDegrees();
 		core.noSky = Util::IsInterior();
-		if (const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
+		if (const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 			core.worldspace = player->GetWorldspace();
 		CaptureLight(core, a_builder.Built().menus.loading);
 		CaptureSky(core);

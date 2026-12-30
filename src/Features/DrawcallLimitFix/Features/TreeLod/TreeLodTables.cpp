@@ -180,7 +180,7 @@ namespace DCLF::Features::TreeLod
 		/** @brief The game half (TicketPart::TreeLodAtlas). A worldspace change frees the texture on the game thread, so the render half cannot follow the engine's pointer. */
 		std::shared_ptr<const void> TakeAtlas()
 		{
-			CS_ENGINE_READ_MARK(Data, CapturePoint);
+			CS_ENGINE_READ_MARK(Data);
 			const auto* texture = Engine::Global<RE::NiSourceTexture*>(Address::kTreeLodAtlas);
 			auto* view = texture && texture->rendererTexture ? texture->rendererTexture->resourceView : nullptr;
 			atlasTaken = view != nullptr;

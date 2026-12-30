@@ -70,7 +70,7 @@ namespace SceneRenderer
 
 	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup)
 	{
-		return DecalDepthBiasMode(a_decalGroup, CS_ENGINE_READ(Camera, CapturePoint, RE::DrawWorld::GetSingleton()).disableSunShadows);
+		return DecalDepthBiasMode(a_decalGroup, CS_ENGINE_READ(Camera, RE::DrawWorld::GetSingleton()).disableSunShadows);
 	}
 
 	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup, bool a_variant)

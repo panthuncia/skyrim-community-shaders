@@ -62,7 +62,7 @@ namespace DCLF::Features::Actors
 
 		void UpdateActorRate()
 		{
-			auto* lists = CS_ENGINE_READ(Data, CapturePoint, RE::ProcessLists::GetSingleton());
+			auto* lists = CS_ENGINE_READ(Data, RE::ProcessLists::GetSingleton());
 			if (!lists)
 				return;
 			const std::uint32_t counter = Engine::Global<std::uint32_t>(Engine::Address::kFrameCounter);

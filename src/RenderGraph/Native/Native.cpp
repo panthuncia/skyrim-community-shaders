@@ -41,7 +41,7 @@ namespace RenderGraph::Engine::Native
 
 		EngineFields ReadFields()
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, Other, RE::BSGraphics::Renderer::GetSingleton());
+			auto* renderer = CS_ENGINE_READ(Renderer, RE::BSGraphics::Renderer::GetSingleton());
 			if (!renderer)
 				Fail("the engine's renderer", "it does not exist at InitD3D");
 			auto& data = renderer->GetRuntimeData();

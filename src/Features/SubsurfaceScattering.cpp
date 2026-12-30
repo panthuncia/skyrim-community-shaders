@@ -283,7 +283,7 @@ SubsurfaceScattering::SkinRects SubsurfaceScattering::FrameSkinRects(int a_mode)
 
 void SubsurfaceScattering::SetupResources()
 {
-	auto main = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
+	auto main = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
 	D3D11_TEXTURE2D_DESC texDesc{};
 	REX::W32::AsReal(main.texture)->GetDesc(&texDesc);
 	texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
@@ -297,7 +297,7 @@ void SubsurfaceScattering::AfterDeferredPasses()
 
 void SubsurfaceScattering::ApplyCharacterLight(bool a_enabled, float a_strength)
 {
-	auto shaderManager = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+	auto shaderManager = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 	shaderManager->characterLightEnabled = a_enabled;
 	if (shaderManager->characterLightEnabled) {
 		if (CharacterLightingStrengthOriginal == -1.0f) {

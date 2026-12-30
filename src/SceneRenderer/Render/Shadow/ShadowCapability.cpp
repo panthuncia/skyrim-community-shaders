@@ -20,7 +20,7 @@ namespace SceneRenderer
 
 	bool ShadowEngine::BuildShadowPlacements()
 	{
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+		auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 		auto* plain = renderer ? EngineRasterStates()[0][1][0][0] : nullptr;
 		if (!plain)
 			return false;
@@ -142,7 +142,7 @@ namespace SceneRenderer
 		if (DrawPipelines::Get().Enabled() && TicketUtilityShader() && i.SetupShadow()) {
 			// The depth-stencil view's, not the typeless texture's.
 			if (i.shadowTargetFormat == DXGI_FORMAT_UNKNOWN)
-				if (auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer))
+				if (auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer))
 					if (auto* view = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM].views[0]) {
 						D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
 						REX::W32::AsReal(view)->GetDesc(&desc);

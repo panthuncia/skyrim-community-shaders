@@ -132,7 +132,7 @@ namespace
 	{
 		auto& kept = SceneLightsKept();
 		auto copy = std::make_shared<SceneLights>();
-		const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		const auto* state = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 		if (auto* sceneNode = state ? state->shadowSceneNode[0] : nullptr) {
 			const auto& runtime = sceneNode->GetRuntimeData();
 			copy->lights.reserve(runtime.activeLights.size() + runtime.activeShadowLights.size());
@@ -465,7 +465,7 @@ void LightEditor::EnsureEmittanceFormListBuilt()
 {
 	if (!s_emittanceFormList.empty())
 		return;
-	auto* dh = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
+	auto* dh = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 	if (!dh)
 		return;
 	auto containsCaseInsensitive = [](const std::string& str, std::string_view needle) {
@@ -583,7 +583,7 @@ RE::FormID LightEditor::ResolveFormEntry(const std::string& entry)
 	} catch (...) {
 		return 0;
 	}
-	auto* dh = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
+	auto* dh = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 	auto* form = dh ? dh->LookupForm(relativeID, entry.substr(tildePos + 1)) : nullptr;
 	return form ? form->GetFormID() : 0;
 }
@@ -613,7 +613,7 @@ void LightEditor::EnsureLighFormListBuilt()
 {
 	if (!s_lighFormList.empty())
 		return;
-	if (auto* dh = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton())) {
+	if (auto* dh = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton())) {
 		for (auto* form : dh->GetFormArray<RE::TESObjectLIGH>()) {
 			if (!form || form->formID == 0)
 				continue;
@@ -847,7 +847,7 @@ void LightEditor::DrawLightTable(const ImVec2& size)
 				ImGui::SetScrollY(0.0f);
 			}
 
-			const auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			const RE::NiPoint3 playerPos = player ? player->GetPosition() : RE::NiPoint3{};
 			ImGuiListClipper clipper;
 			clipper.Begin(static_cast<int>(visible.size()), rowHeight);
@@ -3128,7 +3128,7 @@ void LightEditor::SortLights()
 	switch (sortOption) {
 	case SortOption::Distance:
 		{
-			const auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			const RE::NiPoint3 playerPos = player ? player->GetPosition() : RE::NiPoint3{};
 			sortBy([&](const LightInfo& a, const LightInfo& b) {
 				// Lights without a position always go last.

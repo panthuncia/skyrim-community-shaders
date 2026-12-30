@@ -224,7 +224,7 @@ bool ScreenSpaceShadows::HasShaderDefine(RE::BSShader::Type)
 
 void ScreenSpaceShadows::SetupResources()
 {
-	auto& shadowMask = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kSHADOW_MASK];
+	auto& shadowMask = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kSHADOW_MASK];
 	D3D11_TEXTURE2D_DESC desc{};
 	REX::W32::AsReal(shadowMask.texture)->GetDesc(&desc);
 	// Normal front-facing visibility and the reversed depth-offset visibility used by back-facing SSS/transmission receivers.

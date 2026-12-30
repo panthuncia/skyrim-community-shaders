@@ -509,8 +509,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	bool ReadEngineTargets(DisplayTargets& a_out, bool a_atReplay, RE::RENDER_TARGET a_target)
 	{
-		auto* renderer = a_atReplay ? CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) : CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
-		auto* shadow = a_atReplay ? CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState) : CS_ENGINE_READ(ShadowState, CapturePoint, globals::game::shadowState);
+		auto* renderer = a_atReplay ? CS_ENGINE_READ(Renderer, globals::game::renderer) : CS_ENGINE_READ(Renderer, globals::game::renderer);
+		auto* shadow = a_atReplay ? CS_ENGINE_READ(ShadowState, globals::game::shadowState) : CS_ENGINE_READ(ShadowState, globals::game::shadowState);
 		if (!renderer || !shadow)
 			return false;
 		const auto& rss = shadow->GetRuntimeData();

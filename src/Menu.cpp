@@ -1452,7 +1452,7 @@ void Menu::SyncVanityCamera()
 	const bool wantDisabled = SwallowsGameInput();
 	static RE::Setting* setting = nullptr;
 	if (!setting)
-		setting = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("fAutoVanityModeDelay:Camera"));
+		setting = CS_ENGINE_READ(Ini, RE::GetINISetting("fAutoVanityModeDelay:Camera"));
 	if (!setting)
 		return;
 

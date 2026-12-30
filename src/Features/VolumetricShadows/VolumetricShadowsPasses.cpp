@@ -88,7 +88,7 @@ namespace
 	/** @brief Null unless it exists with a depth SRV. */
 	FrameAnchors::Texture ImportShadowMap(std::uint32_t a_depthStencil)
 	{
-		if (!CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[a_depthStencil].depthSRV)
+		if (!CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils[a_depthStencil].depthSRV)
 			return nullptr;
 		return FrameAnchors::EngineTexture(FrameAnchors::Depth(a_depthStencil));
 	}

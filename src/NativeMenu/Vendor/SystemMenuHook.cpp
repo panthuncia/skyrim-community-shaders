@@ -137,7 +137,7 @@ namespace NativeMenu::Vendor::SystemMenuHook
 		installed = true;
 
 		stl::write_vfunc<0x5, JournalMenu_AdvanceMovie>(RE::JournalMenu::VTABLE[0]);
-		if (auto* ui = CS_ENGINE_READ(UI, CapturePoint, globals::game::ui))
+		if (auto* ui = CS_ENGINE_READ(UI, globals::game::ui))
 			ui->GetEventSource<RE::MenuOpenCloseEvent>()->AddEventSink(JournalSink::GetSingleton());
 		logger::info("NativeMenu: System menu hooks installed");
 	}

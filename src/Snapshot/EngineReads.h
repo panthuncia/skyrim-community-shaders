@@ -72,9 +72,9 @@ namespace Snapshot::EngineReads
 
 /**
 * @brief Reads an engine object with a check and returns the expression exactly as written.
-* @code auto* sky = CS_ENGINE_READ(Sky, RecordTime, globals::game::sky);
+* @code auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 */
-#define CS_ENGINE_READ(a_object, a_category, ...)                                                                                                      \
+#define CS_ENGINE_READ(a_object, ...)                                                                                                                  \
 	([&]() -> decltype(auto) {                                                                                                                         \
 		static constinit ::Snapshot::EngineReads::Site csEngineReadSite{ ::Snapshot::EngineReads::Object::a_object, std::source_location::current() }; \
 		csEngineReadSite.Check();                                                                                                                      \
@@ -82,7 +82,7 @@ namespace Snapshot::EngineReads
 	}())
 
 /** @brief For a read with no single expression to wrap. A statement. */
-#define CS_ENGINE_READ_MARK(a_object, a_category)                                                                                                      \
+#define CS_ENGINE_READ_MARK(a_object)                                                                                                                  \
 	do {                                                                                                                                               \
 		static constinit ::Snapshot::EngineReads::Site csEngineReadSite{ ::Snapshot::EngineReads::Object::a_object, std::source_location::current() }; \
 		csEngineReadSite.Check();                                                                                                                      \

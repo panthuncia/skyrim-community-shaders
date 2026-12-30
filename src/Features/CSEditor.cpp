@@ -292,7 +292,7 @@ void CSEditor::RenderWeatherDetailsWindow(bool* open, bool showSectionHeaders)
 	if (!open || !*open)
 		return;
 
-	auto player = CS_ENGINE_READ(Player, RecordTime, RE::PlayerCharacter::GetSingleton());
+	auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	if (!player || !player->parentCell)
 		return;
 
@@ -532,7 +532,7 @@ void CSEditor::DisplayWindInfo(RE::TESWeather* weather)
 	float weatherWindRangeDegrees = Util::Units::DirectionRangeToDegrees(weather->data.windDirectionRange);
 	ImGui::BulletText(T(TKEY("wind_direction_range"), "Wind Direction Range: %.1f\xc2\xb0 (raw %d)"), weatherWindRangeDegrees, weather->data.windDirectionRange);
 
-	if (auto player = CS_ENGINE_READ(Player, RecordTime, RE::PlayerCharacter::GetSingleton())) {
+	if (auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton())) {
 		float playerAngleZ = player->GetAngleZ();
 		float playerAngleDegrees = Util::Units::NormalizeDegrees0To360(Util::Units::RadiansToDegrees(playerAngleZ));
 		ImGui::BulletText(T(TKEY("player_direction"), "Player Direction: %.1f\xc2\xb0"), playerAngleDegrees);
@@ -597,7 +597,7 @@ void CSEditor::SelectWeather(int filteredIdx)
 	auto selectedWeather = s_filteredWeathers[filteredIdx];
 
 	GameThread::Write(GameWrite::kEditorChangeWeather, [selectedWeather, accelerate = s_accelerateWeatherChange] {
-		auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
+		auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 		if (!sky)
 			return;
 		if (accelerate)
@@ -622,7 +622,7 @@ void CSEditor::ResetWeatherToDefault()
 		editorWindow->UnlockWeather();
 
 	GameThread::Write(GameWrite::kEditorResetWeather, [] {
-		auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
+		auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 		if (!sky)
 			return;
 		sky->ResetWeather();
@@ -809,7 +809,7 @@ void CSEditor::LoadAllWeathers()
 	if (s_weathersLoaded)
 		return;
 
-	auto dataHandler = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
+	auto dataHandler = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 	if (dataHandler) {
 		auto& weatherArray = dataHandler->GetFormArray<RE::TESWeather>();
 		s_allWeathers.clear();
@@ -1104,7 +1104,7 @@ std::string CSEditor::GetDisplayName(const RE::TESWeather* weather)
 
 void CSEditor::DrawOverlay()
 {
-	auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+	auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	if (!player || !player->parentCell)
 		return;
 

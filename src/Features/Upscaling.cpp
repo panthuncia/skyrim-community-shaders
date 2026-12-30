@@ -349,7 +349,7 @@ void Upscaling::DrawSettings()
 void Upscaling::SaveSettings(json& o_json)
 {
 	o_json = settings;
-	auto iniSettingCollection = CS_ENGINE_READ(Ini, Other, globals::game::iniPrefSettingCollection);
+	auto iniSettingCollection = CS_ENGINE_READ(Ini, globals::game::iniPrefSettingCollection);
 	if (iniSettingCollection) {
 		auto setting = iniSettingCollection->GetSetting("bUseTAA:Display");
 		if (setting) {
@@ -405,7 +405,7 @@ void Upscaling::LoadSettings(json& o_json)
 		logger::warn("[Upscaling] Loaded presetDLSS {} out of range, using the default", settings.presetDLSS);
 		settings.presetDLSS = 0;
 	}
-	auto iniSettingCollection = CS_ENGINE_READ(Ini, Other, globals::game::iniPrefSettingCollection);
+	auto iniSettingCollection = CS_ENGINE_READ(Ini, globals::game::iniPrefSettingCollection);
 	if (iniSettingCollection) {
 		auto setting = iniSettingCollection->GetSetting("bUseTAA:Display");
 		if (setting) {
@@ -426,11 +426,11 @@ void Upscaling::DataLoaded()
 	Util::DisableVanillaTAA();
 
 	// VS_PerFrame's c44.zw subtract it from the ratios for the edge clamp.
-	static auto fDRClampOffset = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("fDRClampOffset:Display"));
+	static auto fDRClampOffset = CS_ENGINE_READ(Ini, RE::GetINISetting("fDRClampOffset:Display"));
 	fDRClampOffset->data.f = 0.0f;
 
 	// unk88 keeps the dynamic-resolution viewport, which rounds the 16x1 lens flare visibility target to nothing.
-	const auto& effects = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton())->effects;
+	const auto& effects = CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton())->effects;
 	const auto visibilityIndex = RE::ImageSpaceManager::GetCurrentIndex(RE::ImageSpaceManager::ISLensFlareVisibility);
 	if (visibilityIndex < effects.size() && effects[visibilityIndex])
 		effects[visibilityIndex]->unk88 = false;
@@ -738,7 +738,7 @@ void UpdateCameraData()
 
 void Upscaling::PostDisplay()
 {
-	CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->UpdateViewPort(0, 0, 1);
+	CS_ENGINE_READ(Renderer, globals::game::renderer)->UpdateViewPort(0, 0, 1);
 	UpdateCameraData();
 	Snapshot::FrameCamera::OnPastUpscale();
 	globals::state->RefreshBufferDim();

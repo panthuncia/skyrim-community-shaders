@@ -190,7 +190,7 @@ namespace SceneRenderer::LoadHold
 		{
 			using Commit = void (*)(RE::BSPortalGraph*);
 			static REL::Relocation<Commit> commit{ REL::RelocationID(74417, 76141) };
-			auto* sceneNode = CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode[0];
+			auto* sceneNode = CS_ENGINE_READ(ShaderManagerState, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode[0];
 			if (auto* graph = sceneNode ? sceneNode->GetRuntimeData().portalGraph : nullptr)
 				commit(graph);
 		}
@@ -416,7 +416,7 @@ namespace SceneRenderer::LoadHold
 		 */
 		void WatchMapStart()
 		{
-			auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+			auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 			const bool now = ui && ui->IsMenuOpen(RE::MapMenu::MENU_NAME);
 			if (now && !mapOpen)
 				StartReentry("the map menu opened (a camera cut: the map's LOD is not in the set culled with the world camera)", Snapshot::Building().get());
@@ -741,7 +741,7 @@ namespace SceneRenderer::LoadHold
 		 */
 		bool LoadedWorld()
 		{
-			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			if (!player || !player->GetParentCell())
 				return false;
 			if (player->Get3D2())

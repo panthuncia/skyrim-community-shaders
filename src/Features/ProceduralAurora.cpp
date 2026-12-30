@@ -647,7 +647,7 @@ void ProceduralAurora::Capture(Snapshot::Builder& a_builder)
 void ProceduralAurora::OnSkyUpdate(RE::Sky* a_sky)
 {
 	ZoneScoped;
-	const auto player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+	const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	const auto worldspace = player ? player->GetWorldspace() : nullptr;
 	if (worldspace != lastWorldspace || std::exchange(realmListChanged, false)) {
 		lastWorldspace = worldspace;

@@ -389,11 +389,11 @@ namespace
 void SceneSettingsManager::Capture(Snapshot::Builder& a_builder)
 {
 	ContextBlock block{};
-	block.dataReady = CS_ENGINE_READ(Data, CapturePoint, RE::TESDataHandler::GetSingleton()) != nullptr;
-	const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
+	block.dataReady = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton()) != nullptr;
+	const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 	block.skyReady = sky != nullptr;
 	// The calendar first: the sky's hour lags while time is paused.
-	if (const auto* calendar = CS_ENGINE_READ(Calendar, CapturePoint, RE::Calendar::GetSingleton()); calendar && calendar->gameHour)
+	if (const auto* calendar = CS_ENGINE_READ(Calendar, RE::Calendar::GetSingleton()); calendar && calendar->gameHour)
 		block.gameHour = NormalizedHour(calendar->gameHour->value);
 	else if (sky)
 		block.gameHour = NormalizedHour(sky->currentGameHour);

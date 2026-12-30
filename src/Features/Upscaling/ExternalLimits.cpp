@@ -66,7 +66,7 @@ namespace ExternalLimits
 				limits.rendered = DisplayTweaksLimit();
 				limits.displayTweaks = true;
 				logger::info("[Pacing] SSE Display Tweaks' FramerateLimit: {:.1f} fps", limits.rendered);
-			} else if (auto* lock = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bLockFramerate:Display")); lock && lock->GetBool()) {
+			} else if (auto* lock = CS_ENGINE_READ(Ini, RE::GetINISetting("bLockFramerate:Display")); lock && lock->GetBool()) {
 				limits.rendered = kEngineLockFps;
 				limits.lock = lock;
 				logger::info("[Pacing] bLockFramerate is on: {:.1f} fps", limits.rendered);

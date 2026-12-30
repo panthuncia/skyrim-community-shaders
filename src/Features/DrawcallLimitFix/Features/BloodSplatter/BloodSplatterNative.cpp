@@ -116,7 +116,7 @@ namespace DCLF::Features::BloodSplatter
 			a_builder.Set(Block{});
 			return;
 		}
-		auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::Main::WorldRootCamera());
+		auto* camera = CS_ENGINE_READ(Camera, RE::Main::WorldRootCamera());
 		if (!camera)
 			return;
 		Block block;

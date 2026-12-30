@@ -219,11 +219,11 @@ void SkySync::PostPostLoad()
 
 void SkySync::DataLoaded()
 {
-	const auto data = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
+	const auto data = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 	if (data && (data->LookupLoadedModByName("DVLaSS.esp"sv) || data->LookupLoadedLightModByName("DVLaSS.esp"sv)))
 		DisableOnConflict("DVLaSS");
 
-	if (const auto collection = CS_ENGINE_READ(Ini, Other, globals::game::gameSettingCollection)) {
+	if (const auto collection = CS_ENGINE_READ(Ini, globals::game::gameSettingCollection)) {
 		gSunAlphaTransTime = collection->GetSetting("fSunAlphaTransTime");
 		gWeatherFlashDirectional = collection->GetSetting("fWeatherFlashDirectional");
 	}
@@ -234,7 +234,7 @@ void SkySync::DataLoaded()
 		"fVolumetricLightingWindFallingSpeed:Display", "fVolumetricLightingPhaseContribution:Display", "fVolumetricLightingPhaseScattering:Display",
 		"fVolumetricLightingRangeFactor:Display" };
 	for (std::size_t i = 0; i < names.size(); ++i)
-		gDefaultVolumetricLighting[i] = CS_ENGINE_READ(Ini, Other, RE::GetINISetting(names[i]));
+		gDefaultVolumetricLighting[i] = CS_ENGINE_READ(Ini, RE::GetINISetting(names[i]));
 }
 
 std::string SkySync::DescribeState() const
@@ -285,7 +285,7 @@ void SkySync::Capture(Snapshot::Builder& a_builder)
 	auto& skySync = globals::features::skySync;
 	if (!skySync.loaded)
 		return;
-	const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
+	const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 	Block block{};
 	for (std::size_t i = 0; i < BodyCount; ++i) {
 		block.rawDirections[i] = skySync.GetComputedDirection(sky, static_cast<Caster>(i));
@@ -480,7 +480,7 @@ bool SkySync::Update(const RE::Sky* sky)
 
 	const auto sun = sky->sun;
 	const auto climate = sky->currentClimate;
-	const auto player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+	const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	if (!sun || !climate || !player)
 		return false;
 
@@ -507,7 +507,7 @@ bool SkySync::Update(const RE::Sky* sky)
 	if (cell)
 		SetSkyRotation(sky, cell);
 	if (mapFromInterior) {
-		const auto* tes = CS_ENGINE_READ(TES, CapturePoint, globals::game::tes);
+		const auto* tes = CS_ENGINE_READ(TES, globals::game::tes);
 		currentCellWorldspace = tes ? tes->GetRuntimeData2().worldSpace : nullptr;
 		cellNorthRotation = currentCellWorldspace ? currentCellWorldspace->northRotation : 0.0f;
 		ApplySkyRotation(sky);
@@ -544,9 +544,9 @@ bool SkySync::Update(const RE::Sky* sky)
 	if (!sunBelowHorizon)
 		HoldLowSunDirection(climate->timing, hour, sunDir, directions[static_cast<int>(Caster::Sun)]);
 
-	const auto calendar = CS_ENGINE_READ(Calendar, CapturePoint, globals::game::calendar);
+	const auto calendar = CS_ENGINE_READ(Calendar, globals::game::calendar);
 	// The main iteration's seconds, as the simulation lane's step holds the global delta.
-	const float deltaTime = CS_ENGINE_READ(Timer, CapturePoint, Simulation::FrameSeconds());
+	const float deltaTime = CS_ENGINE_READ(Timer, Simulation::FrameSeconds());
 	float fadeAdvance = calendar ? std::max(deltaTime * calendar->GetTimescale(), 0.0f) : 0.0f;
 
 	// The clock can outrun real time (waiting, fast travel) or move while frames are paused
@@ -581,7 +581,7 @@ void SkySync::PublishWorkingLightColors(const std::optional<std::array<RE::NiCol
 		return;
 	workingLightColors.Publish(a_colors ? std::make_shared<const std::array<RE::NiColor, 3>>(*a_colors) : nullptr);
 	GameThread::Write(GameWrite::kSkySyncLightColors, [this] {
-		const auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
+		const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 		if (!active || !sky || !sky->sun)
 			return;
 		globals::features::linearLighting.ClearSunlightColor(sky->sun->light.get());

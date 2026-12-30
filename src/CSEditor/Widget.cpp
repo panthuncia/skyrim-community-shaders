@@ -330,7 +330,7 @@ bool Widget::BeginWidgetWindow(bool showApply, bool showSaveLoadRevert, bool sho
 void Widget::ForceWeatherReinit(RE::TESWeather* weather)
 {
 	GameThread::Write(GameWrite::kEditorReinitWeather, [weather] {
-		auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
+		auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 		if (weather && sky && sky->currentWeather == weather) {
 			Util::ForceWeather(sky, weather, true);
 			// An engaged lock owns the override slot; releasing it flickers the sky until the lock reasserts.
@@ -345,7 +345,7 @@ void Widget::ForceWeatherReinit(RE::TESWeather* weather)
 void Widget::ForceCurrentWeatherReinit()
 {
 	GameThread::Write(GameWrite::kEditorReinitCurrentWeather, [] {
-		if (auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky))
+		if (auto* sky = CS_ENGINE_READ(Sky, globals::game::sky))
 			ForceWeatherReinit(sky->currentWeather);
 	});
 }

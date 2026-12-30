@@ -142,7 +142,7 @@ namespace
 	/** @brief The sky's noise gradient, as the apply binds it (SE 100475, AE 107193). Null before it loads. */
 	ID3D11ShaderResourceView* NoiseGradientView()
 	{
-		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
+		CS_ENGINE_READ_MARK(ShaderManagerState);
 		const auto* holder = *reinterpret_cast<const std::byte* const*>(REL::RelocationID(525022, 411504).address());
 		if (!holder)
 			return nullptr;
@@ -154,10 +154,10 @@ namespace
 	VolumeSize NoiseSize()
 	{
 		const auto setting = [](const char* a_name) -> std::uint32_t {
-			auto* iniSettings = CS_ENGINE_READ(Ini, RecordTime, globals::game::iniSettingCollection);
+			auto* iniSettings = CS_ENGINE_READ(Ini, globals::game::iniSettingCollection);
 			RE::Setting* found = iniSettings ? iniSettings->GetSetting(a_name) : nullptr;
 			if (!found)
-				if (auto* iniPrefSettings = CS_ENGINE_READ(Ini, RecordTime, globals::game::iniPrefSettingCollection))
+				if (auto* iniPrefSettings = CS_ENGINE_READ(Ini, globals::game::iniPrefSettingCollection))
 					found = iniPrefSettings->GetSetting(a_name);
 			return found ? static_cast<std::uint32_t>((std::max)(found->GetInteger(), 0)) : 0u;
 		};
@@ -290,7 +290,7 @@ namespace
 		// CS never gives the engine its settings, so with the feature on its own switch counts.
 		block.enabled = Global<bool>(527940, 414913);
 		if (auto& feature = globals::features::volumetricLighting; feature.loaded) {
-			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+			const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 			const auto* cell = tes ? tes->interiorCell : nullptr;
 			block.enabled = feature.NativeEnabled(cell != nullptr, cell && InteriorSun::CellHasSun(cell));
 		}
@@ -747,7 +747,7 @@ void VolumetricLightingPasses::Setup()
 try {
 	if (!BeginSetup())
 		return;
-	auto* renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
+	auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 	if (!renderer)
 		Fatal("there is no renderer");
 	auto fixed = std::make_shared<VLFixed>();

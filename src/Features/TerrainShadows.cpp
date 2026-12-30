@@ -117,7 +117,7 @@ namespace
 	{
 		static void thunk(RE::BSScript::IVirtualMachine* a_vm, RE::VMStackID a_stackID, RE::TESGlobal* a_global, float a_value)
 		{
-			const auto calendar = CS_ENGINE_READ(Calendar, CapturePoint, globals::game::calendar);
+			const auto calendar = CS_ENGINE_READ(Calendar, globals::game::calendar);
 			const bool changesGameHour = calendar && a_global == calendar->gameHour;
 			const float previousValue = changesGameHour ? a_global->value : 0.0f;
 
@@ -151,11 +151,11 @@ void TerrainShadows::Capture(Snapshot::Builder& a_builder)
 		return;
 	Block block{};
 	block.timeJumps = Util::GetCompletedCelestialTransitionGeneration();
-	const auto* tes = CS_ENGINE_READ(TES, CapturePoint, globals::game::tes);
+	const auto* tes = CS_ENGINE_READ(TES, globals::game::tes);
 	// Heightmaps are keyed by the worldspace that provides the land data.
 	if (const auto* worldspace = Util::GetLandDataWorldspace(tes ? tes->GetRuntimeData2().worldSpace : nullptr))
 		block.landWorldspace = worldspace->GetFormEditorID();
-	if (const auto* shaderManager = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState))
+	if (const auto* shaderManager = CS_ENGINE_READ(ShaderManagerState, globals::game::smState))
 		if (auto* shadowSceneNode = shaderManager->shadowSceneNode[0])
 			if (const auto& sunLight = shadowSceneNode->GetRuntimeData().sunLight; sunLight && sunLight->light)
 				if (auto* dirLight = skyrim_cast<RE::NiDirectionalLight*>(sunLight->light.get())) {
@@ -211,7 +211,7 @@ void TerrainShadows::DataLoaded()
 	if (const auto fastTravelEvents = eventSourceHolder->GetEventSource<RE::TESFastTravelEndEvent>())
 		fastTravelEvents->AddEventSink(&eventHandler);
 
-	if (const auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+	if (const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 		player->AsBGSActorCellEventSource()->AddEventSink(&eventHandler);
 	else
 		logger::warn("[Terrain Shadows] Player singleton not found");

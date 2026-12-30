@@ -208,7 +208,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			if (texture && Describe(texture.get()).name == TerrainBlendingPasses::kBlendedDepthId) {
 				static std::once_flag s_logged;
 				std::call_once(s_logged, [] { logger::info("[ORG] foreign draws: a plugin took the main depth's view while it was the blended depth's; it gets the main depth"); });
-				auto* const renderer = CS_ENGINE_READ(Renderer, CapturePoint, RE::BSGraphics::Renderer::GetSingleton());
+				auto* const renderer = CS_ENGINE_READ(Renderer, RE::BSGraphics::Renderer::GetSingleton());
 				texture.copy_from(REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].texture));
 			}
 			return texture;

@@ -798,7 +798,7 @@ namespace FlickerScope::Graph
 	/** @brief The engine target's D3D11 description, or the back buffer's for the clean scene. */
 	bool SourceDesc(std::int32_t a_target, D3D11_TEXTURE2D_DESC& a_desc)
 	{
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+		auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 		if (!renderer)
 			return false;
 		const auto index = a_target < 0 ? static_cast<std::size_t>(RE::RENDER_TARGETS::kFRAMEBUFFER) : static_cast<std::size_t>(a_target);

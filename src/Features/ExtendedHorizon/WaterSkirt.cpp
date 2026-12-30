@@ -610,7 +610,7 @@ namespace
 
 void ExtendedHorizon::DataLoaded()
 {
-	if (auto ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton()))
+	if (auto ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton()))
 		ui->AddEventSink<RE::MenuOpenCloseEvent>(&skirt);
 }
 
@@ -648,7 +648,7 @@ void ExtendedHorizon::OnSkyUpdate()
 	if (skirt.mapOpen)
 		return;
 	const auto& control = skirt.control;
-	const auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+	const auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 	const auto world = control.enabled && !skirt.mainMenuOpen && !skirt.loading && tes && !tes->interiorCell && tes->objLODWaterRoot ?
 	                       tes->GetRuntimeData2().worldSpace :
 	                       nullptr;
@@ -661,7 +661,7 @@ void ExtendedHorizon::OnSkyUpdate()
 		skirt.world = world;
 	}
 	const float height = control.heightOverride ? *control.heightOverride : GetLODWaterHeight(world);
-	const auto player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+	const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	if (!player || !std::isfinite(height) || std::abs(height) > kMaxHeight) {
 		skirt.Clear();
 		return;
@@ -680,7 +680,7 @@ void ExtendedHorizon::Capture(Snapshot::Builder& a_builder)
 	if (!globals::features::extendedHorizon.loaded)
 		return;
 	Block block{ .farWaterDistance = skirt.farWaterDistance };
-	const auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+	const auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 	if (const auto world = tes && !tes->interiorCell ? tes->GetRuntimeData2().worldSpace : nullptr) {
 		block.automaticHeight = GetLODWaterHeight(world);
 		block.hasHeight = std::isfinite(block.automaticHeight) && std::abs(block.automaticHeight) <= kMaxHeight;

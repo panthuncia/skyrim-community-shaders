@@ -227,7 +227,7 @@ namespace DCLF::Features::Water::Native
 			a_slots = {};
 			if (a_frame.inputs.view != View::Surface)
 				return true;
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			const auto& targets = renderer->GetRuntimeData().renderTargets;
 			const auto bind = [&](std::uint32_t a_slot, ID3D11ShaderResourceView* a_view, std::uint32_t a_address, std::uint32_t a_filter) {
 				a_slots[a_slot] = { Unwrap(a_view), a_address, a_filter };
@@ -525,8 +525,8 @@ namespace DCLF::Features::Water::Native
 				return std::make_shared<ScenePart>(ScenePart{ std::make_shared<SceneShapes>(), {} });
 			static TrackedByClaim byClaim;
 			byClaim.Update(std::move(claims));
-			CS_ENGINE_READ_MARK(Scene, CapturePoint);
-			const auto* worldRoot = static_cast<const RE::NiAVObject*>(CS_ENGINE_READ(Data, CapturePoint, RE::Main::WorldRootNode()));
+			CS_ENGINE_READ_MARK(Scene);
+			const auto* worldRoot = static_cast<const RE::NiAVObject*>(CS_ENGINE_READ(Data, RE::Main::WorldRootNode()));
 			static ReachedMemo reached;
 			reached.Clear(worldRoot, byClaim.claims);
 			// Refilled once no render holds them, so an update allocates nothing.

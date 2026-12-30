@@ -67,8 +67,8 @@ namespace RenderGraph::Engine::DrawCensus
 		/** @brief The bound shaders' technique ids, which name the material or effect. */
 		std::string DescribeShaders()
 		{
-			auto* const* vertex = CS_ENGINE_READ(Shaders, RecordTime, globals::game::currentVertexShader);
-			auto* const* pixel = CS_ENGINE_READ(Shaders, RecordTime, globals::game::currentPixelShader);
+			auto* const* vertex = CS_ENGINE_READ(Shaders, globals::game::currentVertexShader);
+			auto* const* pixel = CS_ENGINE_READ(Shaders, globals::game::currentPixelShader);
 			return fmt::format("vertex shader {:#x}, pixel shader {:#x}", vertex && *vertex ? (*vertex)->id : 0u, pixel && *pixel ? (*pixel)->id : 0u);
 		}
 

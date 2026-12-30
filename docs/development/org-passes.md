@@ -258,7 +258,7 @@ copies the values into a block once per update, and every render of that snapsho
     void MyFeature::Capture(Snapshot::Builder& a_builder)
     {
     	Block block{};
-    	if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky))
+    	if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky))
     		block.cloudiness = GetCloudiness(*sky);
     	a_builder.Set(std::move(block));
     }

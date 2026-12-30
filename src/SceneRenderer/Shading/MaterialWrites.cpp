@@ -316,7 +316,7 @@ namespace SceneRenderer::MaterialWrites
 			return;
 		// The callers may run on the loading loop's thread or under the tint queue's lock.
 		tasks->AddTask([heads = std::move(a_heads)] {
-			auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			const std::uint32_t found = player ? NoteTexturesReplaced(player->Get3D1(false), heads) + NoteTexturesReplaced(player->Get3D1(true), heads) : 0;
 			logger::info("[DCLF] face tint: {} heads got new textures; {} of the player's materials captured again", heads.size(), found);
 		});

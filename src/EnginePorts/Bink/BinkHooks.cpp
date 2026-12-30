@@ -52,7 +52,7 @@ namespace RenderGraph::Engine::Bink
 		/** @brief Renderer::Lock, at Renderer +0x2790 SE or +0x27F0 AE. The startup logo's thread holds it for the whole sequence. */
 		bool HoldsRendererLock()
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, RE::BSGraphics::Renderer::GetSingleton());
+			auto* renderer = CS_ENGINE_READ(Renderer, RE::BSGraphics::Renderer::GetSingleton());
 			if (!renderer)
 				return false;
 			const auto* lock = reinterpret_cast<const CRITICAL_SECTION*>(reinterpret_cast<const std::byte*>(renderer) + REL::Relocate(0x2790, 0x27F0));

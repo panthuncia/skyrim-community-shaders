@@ -122,7 +122,7 @@ namespace Diagnostics::History::Memory
 		Mark mark{ .at = Util::ClockNs(), .loaded = !a_opening && a_menu == RE::LoadingMenu::MENU_NAME };
 		std::string what = fmt::format("{} {}", a_menu, a_opening ? "opened" : "closed");
 		if (mark.loaded)
-			if (const auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+			if (const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 				if (const auto* cell = player->GetParentCell()) {
 					const char* name = cell->GetFormEditorID();
 					what = name && *name ? name : cell->IsExteriorCell() ? "exterior" :

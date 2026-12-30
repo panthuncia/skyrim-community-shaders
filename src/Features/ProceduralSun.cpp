@@ -177,7 +177,7 @@ void ProceduralSun::Capture(Snapshot::Builder& a_builder)
 	if (!globals::features::proceduralSun.loaded)
 		return;
 	Block block{};
-	if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky); sky && sky->sun && sky->sun->sunBase)
+	if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky); sky && sky->sun && sky->sun->sunBase)
 		block.sunModelRadius = sky->sun->sunBase->GetModelData().modelBound.radius;
 	a_builder.Set(block);
 }

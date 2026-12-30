@@ -28,7 +28,7 @@ namespace SceneRenderer
 
 		void CaptureViewFormat(PendingView& a_view, std::uint32_t a_target)
 		{
-			if (auto* dsv = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)->GetDepthStencilData().depthStencils[a_target].views[0]) {
+			if (auto* dsv = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils[a_target].views[0]) {
 				D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
 				REX::W32::AsReal(dsv)->GetDesc(&dsvDesc);
 				a_view.dsvFormat = dsvDesc.Format;
@@ -38,7 +38,7 @@ namespace SceneRenderer
 		/** @brief False if the target has no texture. */
 		bool ApplyOwnViewport(PendingView& a_view, const DCLF::ShadowCameras::Camera& a_cascade, std::uint32_t a_target)
 		{
-			auto* texture = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)->GetDepthStencilData().depthStencils[a_target].texture;
+			auto* texture = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils[a_target].texture;
 			if (!texture)
 				return false;
 			D3D11_TEXTURE2D_DESC desc{};
@@ -74,7 +74,7 @@ namespace SceneRenderer
 		 * takes the sub-rectangle, which puts casters on the same pixels. */
 		void FocusToSlice(PendingView& a_view, const DCLF::ShadowCameras::Camera& a_cascade, std::uint32_t a_target)
 		{
-			auto* texture = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)->GetDepthStencilData().depthStencils[a_target].texture;
+			auto* texture = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils[a_target].texture;
 			if (!texture)
 				return;
 			D3D11_TEXTURE2D_DESC desc{};
@@ -200,7 +200,7 @@ namespace SceneRenderer
 			return fmt::format("the {} view has no camera", ShadowView::KindName(a_view.kind));
 		view.sunEntry = view.sunView && !camera.wholeBox;
 		if (a_view.focus)
-			if (auto* texture = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)->GetDepthStencilData().depthStencils[target].texture) {
+			if (auto* texture = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils[target].texture) {
 				D3D11_TEXTURE2D_DESC desc{};
 				REX::W32::AsReal(texture)->GetDesc(&desc);
 				view.x = 0;

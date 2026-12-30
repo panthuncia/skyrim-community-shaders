@@ -36,8 +36,8 @@ namespace DCLF::Features::Shadows::Engine
 		struct Draw
 		{
 			Descriptor* descriptor = nullptr;
-			bool copy = false;    // the sun's volumetric lighting copy (flags 0x100), which does not advance the light index
-			bool counts = false;  // advances the light index RenderShadowMaps walks with
+			bool copy = false;                // the sun's volumetric lighting copy (flags 0x100), which does not advance the light index
+			bool counts = false;              // advances the light index RenderShadowMaps walks with
 			std::array<float, 2> parabola{};  // a paraboloid's radius and side, as its Render sets the globals
 		};
 
@@ -94,7 +94,7 @@ namespace DCLF::Features::Shadows::Engine
 		{
 			std::uint32_t width = 0, height = 0;
 			const auto target = static_cast<std::uint32_t>(a_descriptor.renderTarget);
-			if (auto* texture = target < DepthTarget::kTOTAL ? REX::W32::AsReal(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[target].texture) : nullptr) {
+			if (auto* texture = target < DepthTarget::kTOTAL ? REX::W32::AsReal(CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils[target].texture) : nullptr) {
 				D3D11_TEXTURE2D_DESC desc{};
 				texture->GetDesc(&desc);
 				width = desc.Width;

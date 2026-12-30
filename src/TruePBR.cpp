@@ -839,7 +839,7 @@ struct BSLightingShaderProperty_PostLinkObject
 static bool HasDisplacementTexture(const BSLightingShaderMaterialPBR* material)
 {
 	return material->displacementTexture != nullptr &&
-	       material->displacementTexture != CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
+	       material->displacementTexture != CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
 }
 
 void SetupPBRLandscapeTextureParameters(BSLightingShaderMaterialPBRLandscape& material, const TruePBR::PBRTextureSetData& textureSetData, uint32_t textureIndex)
@@ -938,7 +938,7 @@ bool TruePBR::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* land)
 			}
 
 			auto material = static_cast<BSLightingShaderMaterialPBRLandscape*>(shaderProperty->material);
-			const auto& stateData = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)->GetRuntimeData();
+			const auto& stateData = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData();
 
 			for (uint32_t textureIndex = 0; textureIndex < BSLightingShaderMaterialPBRLandscape::NumTiles; ++textureIndex) {
 				material->landscapeBaseColorTextures[textureIndex] = stateData.defaultTextureBlack;
@@ -962,12 +962,12 @@ bool TruePBR::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* land)
 			// Written in place after SetMaterial's copy: DCLF's material records follow the material's writes.
 			DrawcallLimitFix::NoteMaterialWritten(material);
 
-			if (CS_ENGINE_READ(Ini, CapturePoint, globals::game::bEnableLandFade)->GetBool()) {
+			if (CS_ENGINE_READ(Ini, globals::game::bEnableLandFade)->GetBool()) {
 				shaderProperty->unk108 = false;
 			}
 
 			bool noLODLandBlend = false;
-			auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+			auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 			auto worldSpace = tes->GetRuntimeData2().worldSpace;
 			if (worldSpace != nullptr) {
 				if (auto terrainManager = worldSpace->GetTerrainManager()) {
@@ -987,7 +987,7 @@ bool TruePBR::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* land)
 			// The quad is in the scene already (the land's attach ran before this hook's call returned): a scene write.
 			DrawcallLimitFix::WriteShaderProperty(geometry, shaderProperty);
 
-			CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)->shadowSceneNode[0]->AttachObject(geometry);
+			CS_ENGINE_READ(ShaderManagerState, globals::game::smState)->shadowSceneNode[0]->AttachObject(geometry);
 		}
 
 		return true;
@@ -1016,7 +1016,7 @@ void TruePBR::SetupGrassMaterial(RE::BSLightingShaderProperty* sourceProperty, R
 		grassMaterial.diffuseTexture = generatedMaterial->diffuseTexture;
 		grassMaterial.textureClampMode = generatedMaterial->textureClampMode;
 	}
-	const auto& stateData = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
+	const auto& stateData = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData();
 	if (grassMaterial.diffuseTexture == nullptr) {
 		grassMaterial.diffuseTexture = stateData.defaultTextureWhite;
 	}
@@ -1034,19 +1034,19 @@ void TruePBR::SetupGrassMaterial(RE::BSLightingShaderProperty* sourceProperty, R
 static bool HasGrassFeaturesTexture0(const BSLightingShaderMaterialPBR* material)
 {
 	return material->featuresTexture0 != nullptr &&
-	       material->featuresTexture0 != CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState)->GetRuntimeData().defaultTextureWhite;
+	       material->featuresTexture0 != CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData().defaultTextureWhite;
 }
 
 static bool HasGrassFeaturesTexture1(const BSLightingShaderMaterialPBR* material)
 {
 	return material->featuresTexture1 != nullptr &&
-	       material->featuresTexture1 != CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState)->GetRuntimeData().defaultTextureWhite;
+	       material->featuresTexture1 != CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData().defaultTextureWhite;
 }
 
 static bool HasGrassEmissive(const BSLightingShaderMaterialPBR* material)
 {
 	return material->emissiveTexture != nullptr &&
-	       material->emissiveTexture != CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
+	       material->emissiveTexture != CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
 }
 
 TruePBR::GrassPBRConstants TruePBR::GetGrassPBRConstants(const BSLightingShaderMaterialPBR* material)
@@ -1120,7 +1120,7 @@ struct BSTempEffectSimpleDecal_SetupGeometry
 
 			constexpr static RE::NiColor whiteColor(1.f, 1.f, 1.f);
 			*shaderProperty->emissiveColor = whiteColor;
-			const bool hasEmissive = pbrMaterial->emissiveTexture != nullptr && pbrMaterial->emissiveTexture != CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
+			const bool hasEmissive = pbrMaterial->emissiveTexture != nullptr && pbrMaterial->emissiveTexture != CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
 			shaderProperty->emissiveMult = hasEmissive ? 1.f : 0.f;
 
 			{
@@ -1159,7 +1159,7 @@ struct BSTempEffectGeometryDecal_Initialize
 
 			constexpr static RE::NiColor whiteColor(1.f, 1.f, 1.f);
 			*shaderProperty->emissiveColor = whiteColor;
-			const bool hasEmissive = pbrMaterial->emissiveTexture != nullptr && pbrMaterial->emissiveTexture != CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
+			const bool hasEmissive = pbrMaterial->emissiveTexture != nullptr && pbrMaterial->emissiveTexture != CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
 			shaderProperty->emissiveMult = hasEmissive ? 1.f : 0.f;
 
 			{

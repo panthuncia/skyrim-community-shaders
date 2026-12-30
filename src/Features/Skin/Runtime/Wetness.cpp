@@ -17,7 +17,7 @@ float Skin::GetWaterHeight(float a_own, const RE::NiPoint3& a_pos)
 {
 	float waterHeight = -RE::NI_INFINITY;
 
-	if (const auto waterManager = CS_ENGINE_READ(Water, CapturePoint, RE::TESWaterSystem::GetSingleton())) {
+	if (const auto waterManager = CS_ENGINE_READ(Water, RE::TESWaterSystem::GetSingleton())) {
 		waterHeight = a_own;
 
 		if (waterHeight != -RE::NI_INFINITY) {
@@ -160,7 +160,7 @@ void Skin::CaptureWetness(Snapshot::Builder& a_builder)
 	};
 	constexpr RE::FormID kPlayer = 0x14;
 	if (records) {
-		const RE::TESObjectREFR* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+		const RE::TESObjectREFR* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 		if (const auto* record = records->Record(player)) {
 			auto vitals = record->vitals;
 			// The player's position is the main thread's own state (its movement runs after its 3D update).

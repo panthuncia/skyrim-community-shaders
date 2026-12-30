@@ -133,7 +133,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	std::optional<MenuOverride> ReadMenuOverride()
 	{
-		const auto* manager = CS_ENGINE_READ(ImageSpace, CapturePoint, RE::ImageSpaceManager::GetSingleton());
+		const auto* manager = CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton());
 		const RE::ImageSpaceBaseData* const data = manager ? manager->GetOverrideBaseData() : nullptr;
 		if (!data)
 			return std::nullopt;

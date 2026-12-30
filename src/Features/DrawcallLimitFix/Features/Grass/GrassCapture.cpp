@@ -82,7 +82,7 @@ namespace DCLF::Features::Grass
 		/** @brief SetupGrassMaterial interned the material when it set kMenuScreen. */
 		void ReadPbr(BucketSource& a_out, const BSLightingShaderMaterialPBR& a_material)
 		{
-			const auto& defaults = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)->GetRuntimeData();
+			const auto& defaults = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData();
 			const auto unless = [](const RE::NiPointer<RE::NiSourceTexture>& a_texture, const RE::NiPointer<RE::NiSourceTexture>& a_placeholder) {
 				return a_texture == a_placeholder ? RE::NiPointer<RE::NiSourceTexture>{} : a_texture;
 			};

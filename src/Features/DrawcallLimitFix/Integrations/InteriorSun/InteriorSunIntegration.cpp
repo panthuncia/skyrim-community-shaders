@@ -92,7 +92,7 @@ namespace DCLF::Integrations::InteriorSun
 
 		bool SunlitInterior()
 		{
-			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+			const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 			return tes && ::InteriorSun::CellHasSun(tes->interiorCell);
 		}
 

@@ -620,7 +620,7 @@ void PostProcessing::UpdateVanillaEffects(bool active)
 	const bool replaceLensFlare = replaces(FeaturePipelineIndex::LensFlare);
 	if (std::exchange(lensFlareReplaced, replaceLensFlare) != replaceLensFlare)
 		GameThread::Write(GameWrite::kLensFlareIni, [replaceLensFlare] {
-			static auto* lensFlare = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bLensFlare:ImageSpace"));
+			static auto* lensFlare = CS_ENGINE_READ(Ini, RE::GetINISetting("bLensFlare:ImageSpace"));
 			if (!lensFlare)
 				return;
 			if (replaceLensFlare) {
@@ -663,7 +663,7 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 		return;
 	Block block{};
 
-	if (const auto* imageSpace = CS_ENGINE_READ(ImageSpace, CapturePoint, RE::ImageSpaceManager::GetSingleton())) {
+	if (const auto* imageSpace = CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton())) {
 		const auto& runtime = imageSpace->GetRuntimeData();
 		block.imageSpace = runtime.data;
 		if (runtime.overrideBaseData)
@@ -673,7 +673,7 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 	}
 
 	{
-		const auto* graphicsState = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState);
+		const auto* graphicsState = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState);
 		const float aspect = graphicsState && graphicsState->screenHeight > 0 ?
 		                         (float)graphicsState->screenWidth / (float)graphicsState->screenHeight :
 		                         16.0f / 9.0f;
@@ -704,8 +704,8 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 		if (auto* target = resolver.FindTarget(console, block.consoleRef))
 			block.dofTarget = resolve(target);
 	}
-	if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
-		auto* ui = CS_ENGINE_READ(UI, CapturePoint, globals::game::ui);
+	if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton())) {
+		auto* ui = CS_ENGINE_READ(UI, globals::game::ui);
 		block.raceMenu = ui && ui->IsMenuOpen(RE::RaceSexMenu::MENU_NAME);
 		if (block.raceMenu)
 			block.player = resolve(player);

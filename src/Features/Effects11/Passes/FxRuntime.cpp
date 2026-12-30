@@ -204,7 +204,7 @@ namespace
 	{
 		auto display = a_in.Get(RF::Vars::DisplaySize());
 		if (!display.width || !display.height) {
-			const auto* graphics = CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState);
+			const auto* graphics = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState);
 			display = { static_cast<std::uint32_t>(graphics->screenWidth), static_cast<std::uint32_t>(graphics->screenHeight) };
 		}
 		return display;
@@ -389,7 +389,7 @@ namespace
 		std::vector<PushWord> push;
 		std::uint32_t vertexCount = 3;
 		std::vector<org::OwnedDescriptorBinding> samplers;
-		std::optional<std::array<float, 4>> blendFactor;    // set before the draw when the blend reads it
+		std::optional<std::array<float, 4>> blendFactor;  // set before the draw when the blend reads it
 
 		std::uint32_t Input(const Res& a_resource)
 		{
@@ -438,7 +438,6 @@ namespace
 		std::array<const GraphResources::Resource*, 2> adapted{};
 		std::uint32_t fxPasses = 0;
 	};
-
 
 	struct DrawBindings
 	{
@@ -522,7 +521,6 @@ namespace
 		std::shared_ptr<const DrawSpec> spec;
 		std::shared_ptr<const org::LatchBlock> latch;
 	};
-
 
 	// The parser's state enums are D3D11's, counted from 0.
 	static_assert(static_cast<int>(FxServices::AddressMode::MirrorOnce) + 1 == D3D11_TEXTURE_ADDRESS_MIRROR_ONCE &&

@@ -313,9 +313,9 @@ void AdvancedSettingsRenderer::RenderDeveloperSection()
 	// Engine object addresses, for attaching a debugger; each button copies its address
 	Util::SeparatorTextWithFont(T("menu.advanced.addresses", "Addresses"), Menu::FontRole::Subheading);
 	{
-		auto Renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
-		auto BSShaderAccumulator = *CS_ENGINE_READ(Accumulator, Other, globals::game::currentAccumulator).get();
-		auto RendererShadowState = CS_ENGINE_READ(ShadowState, Other, globals::game::shadowState);
+		auto Renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
+		auto BSShaderAccumulator = *CS_ENGINE_READ(Accumulator, globals::game::currentAccumulator).get();
+		auto RendererShadowState = CS_ENGINE_READ(ShadowState, globals::game::shadowState);
 		ADDRESS_NODE(Renderer);
 		ADDRESS_NODE(BSShaderAccumulator);
 		ADDRESS_NODE(RendererShadowState);
@@ -332,8 +332,8 @@ void AdvancedSettingsRenderer::RenderDeveloperSection()
 /** @brief The console needs a loaded game with a menu open. This may run off the main thread, so it reads the menu event flags. */
 static bool CanRunConsoleCommands()
 {
-	auto ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
-	auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+	auto ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
+	auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	return ui && !ui->menuStack.empty() && !Util::MenuState::Open(Util::MenuState::Menu::Main) && player && player->GetParentCell();
 }
 
@@ -381,7 +381,7 @@ void AdvancedSettingsRenderer::RunDevelopmentConditions()
 {
 	// On the game thread, which also owns freezeTogglesApplied.
 	GameThread::Write(GameWrite::kDevelopmentConditions, [] {
-		auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+		auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 		if (!player || !player->GetParentCell())
 			freezeTogglesApplied = false;
 		if (!CanRunConsoleCommands())
@@ -398,7 +398,7 @@ void AdvancedSettingsRenderer::RunDevelopmentConditions()
 		RE::Console::ExecuteCommand("set gamehour to 12");
 		RE::Console::ExecuteCommand("fw 81a");
 		// Stops the idle auto-vanity camera from orbiting the player
-		if (auto* vanityDelay = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("fAutoVanityModeDelay:Camera")))
+		if (auto* vanityDelay = CS_ENGINE_READ(Ini, RE::GetINISetting("fAutoVanityModeDelay:Camera")))
 			vanityDelay->data.f = 99999.0f;
 	});
 }

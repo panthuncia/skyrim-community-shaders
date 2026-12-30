@@ -229,10 +229,10 @@ namespace
 	// For the capture. Others read PhysicalSky::Block.
 	RE::TESWorldSpace* GetCurrentWorldspace()
 	{
-		auto* tes = CS_ENGINE_READ(TES, Other, globals::game::tes);
+		auto* tes = CS_ENGINE_READ(TES, globals::game::tes);
 		if (!tes)
-			tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
-		auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
+		auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 		auto* cell = player ? player->GetParentCell() : nullptr;
 
 		auto* worldspace = tes ? tes->GetRuntimeData2().worldSpace : nullptr;
@@ -1781,7 +1781,7 @@ void PhysicalSky::DrawDebugSection()
 void PhysicalSky::SetupResources()
 {
 	D3D11_TEXTURE2D_DESC mainDesc;
-	REX::W32::AsReal(CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].texture)->GetDesc(&mainDesc);
+	REX::W32::AsReal(CS_ENGINE_READ(Renderer, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].texture)->GetDesc(&mainDesc);
 	PhysicalSkyPasses::MakeTextures(mainDesc);
 	atmosphereLutCache.Invalidate();
 	diskPhaseValid = false;
@@ -1829,13 +1829,13 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 	globals::features::physicalSky.ResolveSkyReplacement();
 	Block block{};
 	block.worldspace = GetCurrentWorldspaceEditorID();
-	const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+	const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	block.interior = Util::ShowsInterior(player ? player->GetParentCell() : nullptr);
-	if (const auto* graphicsState = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)) {
+	if (const auto* graphicsState = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)) {
 		block.screenWidth = graphicsState->screenWidth;
 		block.screenHeight = graphicsState->screenHeight;
 	}
-	if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky)) {
+	if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 		if (sky->root) {
 			const auto& viewer = sky->root->world.translate;
 			block.skyRoot = true;
@@ -1846,7 +1846,7 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 		std::tie(block.moonBoundTexture[0], block.moonFullTexture[0]) = MoonTextures(sky->masser);
 		std::tie(block.moonBoundTexture[1], block.moonFullTexture[1]) = MoonTextures(sky->secunda);
 	}
-	if (const auto* shaderManager = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState))
+	if (const auto* shaderManager = CS_ENGINE_READ(ShaderManagerState, globals::game::smState))
 		if (auto* shadowSceneNode = shaderManager->shadowSceneNode[0])
 			if (const auto& sunLight = shadowSceneNode->GetRuntimeData().sunLight; sunLight && sunLight->light)
 				if (auto* dirLight = skyrim_cast<RE::NiDirectionalLight*>(sunLight->light.get())) {

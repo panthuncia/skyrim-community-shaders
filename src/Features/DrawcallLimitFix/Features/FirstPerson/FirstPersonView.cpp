@@ -44,7 +44,7 @@ namespace DCLF::Features::FirstPerson
 		bool FirstPersonLatch()
 		{
 			const auto& snapshot = Snapshot::Building();
-			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			if (!player || !snapshot || !RenderGraph::Engine::Native::Scene::ShowsFirstPerson(*player, *snapshot))
 				return false;
 			auto* root = player->Get3D(true);
@@ -196,7 +196,7 @@ namespace DCLF::Features::FirstPerson
 	void CaptureRoot(Api::ViewRootCapture& a_capture)
 	{
 		// The skeleton (PlayerCharacter +0x8F8) has no parent. Both roots are inputs so the category signature notices a swap.
-		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
+		if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton())) {
 			auto* firstPerson = player->Get3D(true);
 			const auto* thirdPerson = player->Get3D(false);
 			a_capture.inputs = { firstPerson, thirdPerson };
@@ -210,14 +210,14 @@ namespace DCLF::Features::FirstPerson
 	{
 		// As the first-person cull saw them, for the next frame's member chains.
 		if (Extensions::ViewRegistered(gView))
-			if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
+			if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 				FrameGlobals::NoteFirstPersonCulled(player->Get3D(true));
 	}
 
 	void CullHiddenSkeleton(Api::CullHiddenNodes& a_nodes)
 	{
 		// Main::Draw (AE 36559) keeps the skeleton hidden but for its own first-person draw.
-		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
+		if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton())) {
 			const RE::NiAVObject* thirdPerson = player->Get3D(false);
 			const RE::NiAVObject* firstPerson = player->Get3D(true);
 			if (firstPerson && firstPerson != thirdPerson)

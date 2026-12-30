@@ -46,7 +46,7 @@ namespace DCLF::Features::Effects
 		/** @brief While Terrain Blending blends, the engine's field holds its blended depth, which is read instead. By id, as the colour passes declare it. */
 		std::string_view SoftDepthId()
 		{
-			auto* const renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* const renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			const auto* const view = renderer ? REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV) : nullptr;
 			return PublishedResources::IsExportOf(view, TerrainBlendingPasses::kBlendedDepthId) ? TerrainBlendingPasses::kBlendedDepthId : kDepthCopyId;
 		}

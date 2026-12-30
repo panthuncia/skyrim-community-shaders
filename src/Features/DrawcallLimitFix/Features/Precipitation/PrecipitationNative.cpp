@@ -156,11 +156,11 @@ namespace DCLF::Features::Precipitation
 
 		std::shared_ptr<const void> Capture()
 		{
-			auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
+			auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 			auto* precip = sky ? sky->precip : nullptr;
 			if (!precip)
 				return nullptr;
-			CS_ENGINE_READ_MARK(Scene, CapturePoint);
+			CS_ENGINE_READ_MARK(Scene);
 			auto out = std::make_shared<Captured>();
 			// Both blend additively, so their order shows only in the TAA mask.
 			for (const auto* geometry : { Snapshot::PrecipitationOcclusion::FadingFall(*precip), precip->currentPrecip.get() }) {
@@ -172,7 +172,7 @@ namespace DCLF::Features::Precipitation
 			}
 			if (out->falls.empty())
 				return nullptr;
-			CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
+			CS_ENGINE_READ_MARK(ShaderManagerState);
 			out->scaleAdjust = Engine::ParticleScaleAdjust();
 			out->shader = Engine::Global<const RE::BSShader*>(Address::kParticleShader);
 			static bool logged = false;
@@ -188,8 +188,8 @@ namespace DCLF::Features::Precipitation
 		{
 			std::array<std::uint32_t, kTargets.size()> colourFormats{};
 			std::uint32_t depthFormat = 0;
-			float viewProj[16]{};               // unjittered, as the engine's constant rows
-			std::array<float, 16> occlusion{};  // the occlusion projection from the drawn eye
+			float viewProj[16]{};                             // unjittered, as the engine's constant rows
+			std::array<float, 16> occlusion{};                // the occlusion projection from the drawn eye
 			float inverseWidth = 0.0f, inverseHeight = 0.0f;  // kMAIN's
 			bool underwater = false;
 			ID3D11ShaderResourceView* occlusionMap = nullptr;
@@ -198,7 +198,7 @@ namespace DCLF::Features::Precipitation
 			Deferred::DirectionalShadowLightData directionalShadow{};
 			Integrations::PhysicalSky::LatchedHandles physSky;
 			RainConstants rain{};
-			double behind = 0.0;   // game seconds the drawn frame is behind the ticket
+			double behind = 0.0;  // game seconds the drawn frame is behind the ticket
 		};
 
 		/** @brief Moves the volume as Precipitation::Update does, but for the presented time and the drawn eye: half a cube ahead of it. */
@@ -296,7 +296,7 @@ namespace DCLF::Features::Precipitation
 		/** @brief Null when read, else why the draws stay undrawn. Render owner. */
 		const char* ReadFrame(Frame& a_frame)
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			if (!renderer)
 				return "no renderer";
 			for (std::size_t i = 0; i < kTargets.size(); ++i)

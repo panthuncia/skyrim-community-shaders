@@ -416,7 +416,7 @@ namespace Testing
 			}
 			AddTask([points = std::move(points), signal = std::string(signal), startSignal = std::move(startSignal), marks = std::move(marks), speed, height, random, seed, legs, from, length,
 						settle]() mutable {
-				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 				if (!player)
 					return;
 				const auto position = player->GetPosition();
@@ -468,7 +468,7 @@ namespace Testing
 			auto& route = Route();
 			route.posted.store(false, std::memory_order_release);
 			auto* controls = RE::PlayerControls::GetSingleton();
-			auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			if (!controls || !player || !route.active.load(std::memory_order_acquire))
 				return;
 			const auto position = player->GetPosition();
@@ -540,7 +540,7 @@ namespace Testing
 		if (moving.frames) {
 			--moving.frames;
 			AddTask([units = moving.amount] {
-				if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton())) {
+				if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton())) {
 					auto position = player->GetPosition();
 					const float heading = player->GetAngleZ();
 					position.x += std::sin(heading) * units;
@@ -552,7 +552,7 @@ namespace Testing
 		if (turning.frames) {
 			--turning.frames;
 			AddTask([radians = turning.amount * 0.017453292f] {
-				if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+				if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 					player->SetHeading(player->GetAngleZ() + radians);
 			});
 		}
@@ -594,7 +594,7 @@ namespace Testing
 		void StepFly(RE::PlayerCharacter* a_player, float a_delta)
 		{
 			auto& fly = Fly();
-			auto* tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
+			auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 			if (!tes || !fly.active.load(std::memory_order_acquire))
 				return;
 			const auto now = std::chrono::steady_clock::now();

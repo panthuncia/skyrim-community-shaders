@@ -128,7 +128,7 @@ namespace Util
 	float4 TryGetWaterData(const RE::NiPoint3& a_position)
 	{
 		{
-			if (auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton())) {
+			if (auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton())) {
 				if (auto cell = tes->GetCell(a_position)) {
 					float4 data = float4(1.0f, 1.0f, 1.0f, -FLT_MAX);
 
@@ -171,7 +171,7 @@ namespace Util
 						}
 					}
 
-					if (auto sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky)) {
+					if (auto sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 						const auto& color = sky->skyColor[RE::TESWeather::ColorTypes::kWaterMultiplier];
 						data.x *= color.red;
 						data.y *= color.green;
@@ -193,7 +193,7 @@ namespace Util
 		// last drew with on that thread: the load's camera on the render thread, or the main thread's last menu frame.
 		if (FrameAnchors::IsRenderOwner())
 			return Snapshot::FrameCamera::DrawnEye();
-		auto shadowState = CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState);
+		auto shadowState = CS_ENGINE_READ(ShadowState, globals::game::shadowState);
 		return shadowState->GetRuntimeData().posAdjust.getEye();
 	}
 
@@ -201,7 +201,7 @@ namespace Util
 	{
 		float cameraNear = 0.0f, cameraFar = 0.0f;
 		if (Snapshot::EngineReads::InCapture()) {
-			if (auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::Main::WorldRootCamera())) {
+			if (auto* camera = CS_ENGINE_READ(Camera, RE::Main::WorldRootCamera())) {
 				const auto& frustum = camera->GetRuntimeData2().viewFrustum;
 				cameraNear = frustum.fNear;
 				cameraFar = frustum.fFar;
@@ -244,7 +244,7 @@ namespace Util
 		{
 			static RE::ImageSpaceManager::UNK_BSImagespaceShaderISTemporalAA* shader = nullptr;
 			if (!shader)
-				if (auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton()))
+				if (auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton()))
 					shader = imageSpaceManager->GetRuntimeData().BSImagespaceShaderISTemporalAA;
 			return shader;
 		}
@@ -271,7 +271,7 @@ namespace Util
 
 	void DisableVanillaTAA()
 	{
-		if (auto* setting = CS_ENGINE_READ(Ini, RecordTime, RE::GetINISetting("bUseTAA:Display")))
+		if (auto* setting = CS_ENGINE_READ(Ini, RE::GetINISetting("bUseTAA:Display")))
 			setting->data.b = false;
 	}
 
@@ -285,7 +285,7 @@ namespace Util
 		// The FOV Main::SetWorldFOV last gave the world scene graph (+0x13C): PlayerCamera::worldFOV plus the camera node's
 		// fovOffset, the FOV the world camera's frustum was made from (SE 100409 / AE 107127).
 		static const auto worldSceneGraph = REL::RelocationID(528087, 415032).address();
-		if (const auto* graph = CS_ENGINE_READ(Camera, RecordTime, *reinterpret_cast<const std::byte* const*>(worldSceneGraph)))
+		if (const auto* graph = CS_ENGINE_READ(Camera, *reinterpret_cast<const std::byte* const*>(worldSceneGraph)))
 			return *reinterpret_cast<const float*>(graph + 0x13C);
 		static const auto* setting = RE::GetINISetting("fDefaultWorldFOV:Display");
 		return setting ? setting->GetFloat() : 80.0f;
@@ -547,7 +547,7 @@ namespace Util
 	{
 		if (!Snapshot::EngineReads::InCapture())
 			return Snapshot::Core().noSky;
-		auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+		auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 		if (tes && !ShowsInterior(tes->interiorCell)) {
 			if (auto worldSpace = tes->GetRuntimeData2().worldSpace) {
 				if (!worldSpace->flags.any(RE::TESWorldSpace::Flag::kNoSky, RE::TESWorldSpace::Flag::kFixedDimensions)) {
@@ -561,7 +561,7 @@ namespace Util
 	bool ShowsInterior(const RE::TESObjectCELL* a_cell)
 	{
 		// The world map opened in an interior draws a worldspace while the cell stays loaded. The engine clears its flag for that time.
-		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 		return a_cell && a_cell->IsInteriorCell() && (!shaderState || shaderState->interior);
 	}
 

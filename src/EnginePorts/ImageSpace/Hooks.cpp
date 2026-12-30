@@ -251,7 +251,7 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief The effects' Render and UpdateParams (vtable slots 1 and 7). */
 		void CheckEffectTables()
 		{
-			auto* manager = CS_ENGINE_READ(ImageSpace, RecordTime, RE::ImageSpaceManager::GetSingleton());
+			auto* manager = CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton());
 			if (!manager)
 				return;
 			std::vector<const std::uintptr_t*> seen;
@@ -299,7 +299,7 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief Main thread. Logs once each effect whose pixel shader a plugin replaced. */
 		void CheckReplacedShaders()
 		{
-			CS_ENGINE_READ_MARK(ImageSpace, CapturePoint);
+			CS_ENGINE_READ_MARK(ImageSpace);
 			static std::array<bool, kEffects.size()> s_logged{};
 			auto* manager = RE::ImageSpaceManager::GetSingleton();
 			if (!manager)
@@ -383,7 +383,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		if (Compat::IsLoaded(Compat::Mod::LocalMapUpgrade))
 			return Compat::LocalMapUpgrade::Read();
-		CS_ENGINE_READ_MARK(ImageSpace, CapturePoint);
+		CS_ENGINE_READ_MARK(ImageSpace);
 		static constexpr auto kLocalMap = static_cast<std::size_t>(std::ranges::find(kEffects, Effects::ISLocalMap, &EffectInfo::id) - kEffects.begin());
 		static_assert(kLocalMap < kEffects.size());
 		const auto* manager = RE::ImageSpaceManager::GetSingleton();

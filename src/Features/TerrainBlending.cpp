@@ -60,7 +60,7 @@ namespace
 	void RefreshDepthBackups(TerrainBlending& a_singleton)
 	{
 		using RenderGraph::Engine::Tripwire::Unwrap;
-		auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+		auto renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 		auto& mainDepth = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
 		auto& zPrepassCopy = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY];
 		if (mainDepth.depthSRV && Unwrap(mainDepth.depthSRV) == Unwrap(a_singleton.depthSRVBackup))
@@ -72,7 +72,7 @@ namespace
 
 void TerrainBlending::SetupResources()
 {
-	auto& depthStencils = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetDepthStencilData().depthStencils;
+	auto& depthStencils = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils;
 	auto& mainDepth = depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
 	auto& zPrepassCopy = depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY];
 
@@ -111,13 +111,13 @@ std::string TerrainBlending::DescribeState() const
 
 void TerrainBlending::DataLoaded()
 {
-	auto bEnableLandFade = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bEnableLandFade:Display"));
+	auto bEnableLandFade = CS_ENGINE_READ(Ini, RE::GetINISetting("bEnableLandFade:Display"));
 	bEnableLandFade->data.b = false;
 }
 
 void TerrainBlending::AroundDepthPass(void (*a_render)(bool, bool), bool a1, bool a2)
 {
-	auto& depthStencils = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)->GetDepthStencilData().depthStencils;
+	auto& depthStencils = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils;
 	auto& mainDepth = depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
 	auto& zPrepassCopy = depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY];
 	auto& graph = TerrainBlendingPasses::Get();
@@ -148,7 +148,7 @@ void TerrainBlending::AroundDepthPass(void (*a_render)(bool, bool), bool a1, boo
 void TerrainBlending::RestoreDepthTable()
 {
 	RefreshDepthBackups(*this);
-	auto& depthStencils = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils;
+	auto& depthStencils = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils;
 	depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV = REX::W32::AsW32(depthSRVBackup);
 	depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV = REX::W32::AsW32(prepassSRVBackup);
 }

@@ -80,7 +80,7 @@ namespace
 
 void TerrainVariation::DataLoaded()
 {
-	auto dataHandler = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
+	auto dataHandler = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 	if (dataHandler == nullptr) {
 		logger::warn("TerrainVariation: No data handler, landscape texture path list unavailable; mesh support will not match any meshes");
 		return;

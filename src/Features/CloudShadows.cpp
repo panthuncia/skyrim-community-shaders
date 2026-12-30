@@ -90,7 +90,7 @@ void CloudShadows::Capture(Snapshot::Builder& a_builder)
 	if (!globals::features::cloudShadows.loaded)
 		return;
 	Block block{};
-	if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky)) {
+	if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 		block.climate = sky->currentClimate != nullptr;
 		if (const auto* clouds = sky->clouds) {
 			// Slots past numLayers can still hold a previous weather's cloud geometry
@@ -169,6 +169,6 @@ void CloudShadows::PostPostLoad()
 void CloudShadows::SetupResources()
 {
 	D3D11_TEXTURE2D_DESC reflections{};
-	REX::W32::AsReal(CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS].texture)->GetDesc(&reflections);
+	REX::W32::AsReal(CS_ENGINE_READ(Renderer, globals::game::renderer)->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS].texture)->GetDesc(&reflections);
 	CloudShadowsPasses::Get().Setup(reflections);
 }

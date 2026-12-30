@@ -16,7 +16,7 @@ namespace RenderGraph::Engine::Targets
 		std::atomic<bool> g_handles{ false };
 		std::atomic<std::uint32_t> g_framebufferFormat{ DXGI_FORMAT_UNKNOWN };
 
-		RE::BSGraphics::Renderer* Renderer() { return CS_ENGINE_READ(Renderer, RecordTime, RE::BSGraphics::Renderer::GetSingleton()); }
+		RE::BSGraphics::Renderer* Renderer() { return CS_ENGINE_READ(Renderer, RE::BSGraphics::Renderer::GetSingleton()); }
 
 		// Indexed past CommonLib's array sizes: AE has 116 render targets where CommonLib declares 114.
 		RE::BSGraphics::RenderTargetData& ColourData(std::uint32_t a_index) { return (&Renderer()->GetRuntimeData().renderTargets[0])[a_index]; }

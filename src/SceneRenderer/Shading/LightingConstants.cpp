@@ -114,7 +114,7 @@ namespace SceneRenderer
 
 	void CaptureExtrasInputs(std::array<float, 2>& a_landBlend, std::array<float, 4>& a_projectedGlobals)
 	{
-		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
+		CS_ENGINE_READ_MARK(ShaderManagerState);
 		auto at = [](std::uintptr_t a_offset) { return *reinterpret_cast<const float*>(REL::Offset(a_offset).address()); };
 		// SetupGeometry for techniques 8 and 19 blends two positions by its clock. Each runtime's own arithmetic, to match bits: AE multiplies by 0.2
 		// (AE 470010) over the fade seconds, SE (SE 100583) divides by fade seconds times 5.

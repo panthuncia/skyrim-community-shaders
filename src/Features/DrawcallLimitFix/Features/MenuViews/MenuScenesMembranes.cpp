@@ -240,9 +240,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 						listed.insert(shape.get());
 				hosts = std::move(listed);
 			}
-			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			const auto* firstPerson = player ? player->Get3D(true) : nullptr;
-			CS_ENGINE_READ_MARK(Scene, CapturePoint);
+			CS_ENGINE_READ_MARK(Scene);
 			const std::shared_ptr<MembraneCapture> out(new MembraneCapture, [](MembraneCapture* a_capture) {
 				Snapshot::Retire::PushOwner(std::shared_ptr<MembraneCapture>(a_capture));
 			});

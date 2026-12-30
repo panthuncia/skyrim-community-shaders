@@ -145,8 +145,8 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 	std::array<float, 4> FaceClearColour()
 	{
 		// TESWaterReflections::Update (AE 32160 +0x2E8) sets it as the clear colour, but CS's water update skips that call.
-		const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
-		const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
+		const auto* state = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 		if (!sky || !state)
 			return {};
 		const auto& lower = sky->skyColor[RE::TESWeather::ColorTypes::kSkyLower];

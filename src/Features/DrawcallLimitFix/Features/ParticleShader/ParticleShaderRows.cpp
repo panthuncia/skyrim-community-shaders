@@ -56,7 +56,7 @@ namespace DCLF::Features::ParticleShader
 
 		void CaptureGlobals(float* a_out)
 		{
-			CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
+			CS_ENGINE_READ_MARK(ShaderManagerState);
 			const auto scaleAdjust = Engine::ParticleScaleAdjust();
 			a_out[0] = scaleAdjust[0];
 			a_out[1] = scaleAdjust[1];

@@ -195,7 +195,7 @@ namespace Testing
 		/** @brief Puts the texture on every hair shape of the player and reports the materials. */
 		std::uint32_t Dress()
 		{
-			auto* const player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			auto* const player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			auto* const root = player ? player->Get3D(false) : nullptr;
 			const auto* const api = SceneRenderer::SceneWriter::Api();
 			std::uint32_t dressed = 0;

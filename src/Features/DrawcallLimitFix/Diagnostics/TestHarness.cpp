@@ -48,8 +48,8 @@ namespace DCLF
 		void ForReferencesNearPlayer(std::uint32_t a_wanted, std::function<bool(RE::TESObjectREFR&)> a_act)
 		{
 			QueueOnMainThread([a_wanted, act = std::move(a_act)] {
-				auto* tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
-				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
+				auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 				if (!tes || !player)
 					return;
 				std::uint32_t done = 0;
@@ -196,8 +196,8 @@ namespace DCLF
 						faded.clear();
 						return;
 					}
-					auto* tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+					auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
+					auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 					if (!tes || !player)
 						return;
 					std::vector<std::pair<float, RE::TESObjectREFR*>> candidates;
@@ -219,7 +219,7 @@ namespace DCLF
 			// "dclf:player-dump=<label>" logs every geometry of the player's third-person 3D, with its material and its phases in the DCLF set.
 			if (const auto* name = ArgumentOf(command, "dclf:player-dump=")) {
 				QueueOnMainThread([label = std::string(name)] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+					auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 					auto* root = player ? player->Get3D(false) : nullptr;
 					if (!root)
 						return;

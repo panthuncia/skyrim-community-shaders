@@ -77,7 +77,7 @@ namespace CameraLatency::LateLook
 
 		InputOwners ReadOwners()
 		{
-			const auto* ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
+			const auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 			const auto* controlMap = RE::ControlMap::GetSingleton();
 			if (!ui || !controlMap)
 				return {};
@@ -130,7 +130,7 @@ namespace CameraLatency::LateLook
 		{
 			Corrected,
 			NoBlock,
-			Locked,        // the block's lock, or the frame's own menu state
+			Locked,  // the block's lock, or the frame's own menu state
 			NoView,
 			HistoryReset,  // a camera cut
 			NoInput,       // the snapshot camera stands at CS's angles and no input came since
@@ -289,10 +289,10 @@ namespace CameraLatency::LateLook
 		struct LookTarget
 		{
 			RE::PlayerCharacter* player = nullptr;
-			RE::NiPointer<RE::Actor> actor;             // the camera's target: the player, their mount, or whom a script or the console chose
-			RE::ThirdPersonState* third = nullptr;      // third person or mounted
+			RE::NiPointer<RE::Actor> actor;         // the camera's target: the player, their mount, or whom a script or the console chose
+			RE::ThirdPersonState* third = nullptr;  // third person or mounted
 			std::uint8_t cameraState = kNoCameraState;
-			bool mounted = false;                       // the target is the player's mount
+			bool mounted = false;  // the target is the player's mount
 
 			bool Free() const { return third && third->freeRotationEnabled; }
 		};
@@ -352,10 +352,10 @@ namespace CameraLatency::LateLook
 				why |= kWhyMenuOwnsLook;
 			if (UiTakesInput())
 				why |= kWhyUiTakesInput;
-			if (auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton()); ui && (ui->IsMenuOpen(RE::Console::MENU_NAME) || ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME)))
+			if (auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton()); ui && (ui->IsMenuOpen(RE::Console::MENU_NAME) || ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME)))
 				why |= kWhyConsoleOrDialogue;
-			auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::PlayerCamera::GetSingleton());
-			a_target.player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+			auto* camera = CS_ENGINE_READ(Camera, RE::PlayerCamera::GetSingleton());
+			a_target.player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			if (camera && a_target.player)
 				a_target.actor = camera->cameraTarget.get();
 			if (!camera || !a_target.player || !camera->currentState || !a_target.actor)
@@ -434,7 +434,7 @@ namespace CameraLatency::LateLook
 		/** @brief Ends the yaw unlock: turns the target to where the camera looks, so the picture stays, and free rotation off. Game thread. */
 		void ReleaseYaw(const LookTarget& a_target)
 		{
-			auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::PlayerCamera::GetSingleton());
+			auto* camera = CS_ENGINE_READ(Camera, RE::PlayerCamera::GetSingleton());
 			auto* third = camera ? static_cast<RE::ThirdPersonState*>(camera->GetRuntimeData().cameraStates[RE::CameraStates::kThirdPerson].get()) : nullptr;
 			if (!third || !third->freeRotationEnabled)
 				return;

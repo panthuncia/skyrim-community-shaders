@@ -361,7 +361,7 @@ RE::BSEventNotifyControl ScreenSpaceGI::MenuOpenCloseEventHandler::ProcessEvent(
 bool ScreenSpaceGI::MenuOpenCloseEventHandler::Register()
 {
 	static MenuOpenCloseEventHandler singleton;
-	auto ui = CS_ENGINE_READ(UI, Other, globals::game::ui);
+	auto ui = CS_ENGINE_READ(UI, globals::game::ui);
 
 	if (!ui) {
 		logger::error("UI event source not found");
@@ -473,7 +473,7 @@ void ScreenSpaceGI::ApplyVanillaSSAO()
 {
 	GameThread::Write(GameWrite::kVanillaSSAO, [on = settings.EnableVanillaSSAO] {
 		// The toggle is on the ImageSpace manager's SAO blur shader.
-		auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, Other, globals::game::imageSpaceManager);
+		auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, globals::game::imageSpaceManager);
 		if (auto* saoBlur = imageSpaceManager ? imageSpaceManager->GetRuntimeData().BSImagespaceShaderISSAOBlurH : nullptr)
 			saoBlur->enableSAO = on;
 	});

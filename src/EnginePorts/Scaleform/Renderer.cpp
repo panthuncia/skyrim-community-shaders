@@ -819,14 +819,14 @@ namespace RenderGraph::Engine::Scaleform
 			static void RunDue(bool a_repeat = false)
 			{
 				// The UI job is joined and this is the thread that would handle messages, so the stack stays as it is through the call.
-				auto* menu = due.Take(CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton())->menuStack);
+				auto* menu = due.Take(CS_ENGINE_READ(UI, RE::UI::GetSingleton())->menuStack);
 				if (!Frame::MemoryDemand::Held(Memory))
 					drawn.store(false, std::memory_order_relaxed);
 				// A repeat's stream has no displays of a call that was left out.
 				if (!menu || !Frame::MemoryDemand::Held(Memory) || (a_repeat && !drawn.load(std::memory_order_relaxed)))
 					return;
 				// DrawInterface keeps the bound target and depth when one is set, so the pages' targets must not stay bound.
-				auto& shadow = CS_ENGINE_READ(ShadowState, RecordTime, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData();
+				auto& shadow = CS_ENGINE_READ(ShadowState, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData();
 				const auto target = shadow.renderTargets[0];
 				const auto depth = shadow.depthStencil;
 				const auto slice = shadow.depthStencilSlice;
@@ -930,8 +930,8 @@ namespace RenderGraph::Engine::Scaleform
 		 */
 		std::uint64_t MenuScenesKey()
 		{
-			const auto* manager = CS_ENGINE_READ(UI, CapturePoint, RE::UI3DSceneManager::GetSingleton());
-			const auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+			const auto* manager = CS_ENGINE_READ(UI, RE::UI3DSceneManager::GetSingleton());
+			const auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 			if (!manager || !ui)
 				return 0;
 			const auto& schemes = manager->GetSchemeData();
@@ -968,7 +968,7 @@ namespace RenderGraph::Engine::Scaleform
 		 */
 		bool MenuSceneUp()
 		{
-			const auto* manager = CS_ENGINE_READ(UI, CapturePoint, RE::UI3DSceneManager::GetSingleton());
+			const auto* manager = CS_ENGINE_READ(UI, RE::UI3DSceneManager::GetSingleton());
 			if (!manager)
 				return false;
 			const auto scheme = manager->GetSchemeData().currentlightScheme;
@@ -1250,7 +1250,7 @@ namespace RenderGraph::Engine::Scaleform
 			return false;
 		// A menu the update's UI jobs opened after the capture draws in this DrawInterface already (its first frame), so the menus
 		// are asked again here. The UI is game state and DrawInterface's start is a capture point.
-		auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+		auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 		return ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::MapMenu::MENU_NAME) && !MenuSceneUp();
 	}
 

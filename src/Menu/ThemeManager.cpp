@@ -1006,7 +1006,7 @@ float ThemeManager::ResolveFontSize(const Menu& menu)
 
 	// Compute dynamic size from screen resolution
 	float dynamicSize;
-	const auto* graphicsState = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState);
+	const auto* graphicsState = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState);
 	if (graphicsState && graphicsState->screenHeight > 0) {
 		// Use current screen height
 		dynamicSize = (float)graphicsState->screenHeight * Constants::DEFAULT_FONT_RATIO;

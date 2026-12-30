@@ -204,7 +204,7 @@ namespace Snapshot
 		MenuStates CaptureMenus(bool a_mainThread)
 		{
 			MenuStates menus{};
-			auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+			auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 			if (!ui)
 				return menus;
 			if (a_mainThread)
@@ -243,7 +243,7 @@ namespace Snapshot
 		{
 			EngineValues values{};
 			values.taken = true;
-			if (const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton()))
+			if (const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton()))
 				values.interior = tes->interiorCell != nullptr;
 			static REL::Relocation<const std::byte* (*)()> descriptor{ REL::RelocationID(100297, 107014) };
 			if (const auto* vl = descriptor()) {
@@ -264,7 +264,7 @@ namespace Snapshot
 			// A paused update's camera stands elsewhere than the running game's, so it is not blended with.
 			const CameraSample* before = a_previous && a_previous->gameRan ? &GameCameraAccess::Sample(*a_previous) : nullptr;
 			GameCameraAccess::PreviousSampleForCapture(a_snapshot) = before && before->valid && before->id != a_snapshot.id ? *before : CameraSample{};
-			auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::PlayerCamera::GetSingleton());
+			auto* camera = CS_ENGINE_READ(Camera, RE::PlayerCamera::GetSingleton());
 			if (!sample.valid || !camera || !camera->currentState)
 				return;
 			if (camera->IsCurrentState(RE::CameraState::kFirstPerson, RE::CameraState::kFirstPerson)) {
@@ -300,11 +300,11 @@ namespace Snapshot
 			a_snapshot.menus = CaptureMenus(true);
 			const auto& menus = a_snapshot.menus;
 			a_snapshot.gameRan = !menus.paused && Simulation::InUnpausedPass();
-			a_snapshot.gameDelta = !a_snapshot.gameRan ? 0.0f : CS_ENGINE_READ(Timer, CapturePoint, Simulation::FrameSeconds());
+			a_snapshot.gameDelta = !a_snapshot.gameRan ? 0.0f : CS_ENGINE_READ(Timer, Simulation::FrameSeconds());
 			a_snapshot.gameTime = (a_previous ? a_previous->gameTime : 0.0) + a_snapshot.gameDelta;
-			if (const auto* calendar = CS_ENGINE_READ(Calendar, CapturePoint, RE::Calendar::GetSingleton()))
+			if (const auto* calendar = CS_ENGINE_READ(Calendar, RE::Calendar::GetSingleton()))
 				a_snapshot.gameDaysPassed = calendar->GetDaysPassed();
-			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			const bool has3D = player && player->Get3D2();
 			const auto* cell = player ? player->GetParentCell() : nullptr;
 			const RE::FormID cellId = cell ? cell->GetFormID() : 0;
@@ -632,7 +632,7 @@ namespace Snapshot
 		switch (a_source) {
 		case FrameSource::MainThread:
 			{
-				auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+				auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 				const bool has3D = player && player->Get3D2();
 				fresh->worldLoaded = has3D && player->GetParentCell();
 				fresh->kind = MainThreadKind(fresh->menus, has3D);

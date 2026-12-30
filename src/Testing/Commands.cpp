@@ -127,8 +127,8 @@ namespace Testing
 		template <class Filter>
 		std::pair<RE::Actor*, float> NearestActor(std::size_t a_index, Filter&& a_filter)
 		{
-			auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-			auto* lists = CS_ENGINE_READ(Data, Other, RE::ProcessLists::GetSingleton());
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
+			auto* lists = CS_ENGINE_READ(Data, RE::ProcessLists::GetSingleton());
 			if (!player || !lists)
 				return {};
 			std::vector<std::pair<float, RE::Actor*>> actors;
@@ -144,14 +144,14 @@ namespace Testing
 		/** @brief Whether the actor is in the player's cell. A NearestActor filter: that one only asks when there is a player. */
 		bool InPlayersCell(RE::Actor& a_actor)
 		{
-			return a_actor.GetParentCell() == CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton())->GetParentCell();
+			return a_actor.GetParentCell() == CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton())->GetParentCell();
 		}
 
 		/** @brief The reference nearest to the player, within a_range, that a_filter accepts, or null. Main thread. */
 		template <class Filter>
 		RE::TESObjectREFR* NearestReference(float a_range, Filter&& a_filter)
 		{
-			const auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			RE::TESObjectREFR* nearest = nullptr;
 			float best = 0.0f;
 			ForEachReferenceNear(a_range, [&](RE::TESObjectREFR& a_reference) {
@@ -202,7 +202,7 @@ namespace Testing
 		 */
 		void LogPlace(std::string_view a_why)
 		{
-			auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			if (!player)
 				return;
 			const auto position = player->GetPosition();
@@ -219,15 +219,15 @@ namespace Testing
 			}
 			std::string landText = "no land height";
 			float landHeight = 0.0f;
-			if (auto* tes = CS_ENGINE_READ(Data, Other, RE::TES::GetSingleton()); tes && tes->GetLandHeight(position, landHeight))
+			if (auto* tes = CS_ENGINE_READ(Data, RE::TES::GetSingleton()); tes && tes->GetLandHeight(position, landHeight))
 				landText = fmt::format("land height {:.0f} ({:+.0f} to the player)", landHeight, position.z - landHeight);
 			// Interiors choose a weather too, and its colour grading shows in the picture.
-			if (auto* sky = CS_ENGINE_READ(Sky, Other, RE::Sky::GetSingleton())) {
+			if (auto* sky = CS_ENGINE_READ(Sky, RE::Sky::GetSingleton())) {
 				const auto id = [](const RE::TESWeather* a_weather) { return a_weather ? a_weather->GetFormID() : 0; };
 				logger::info("[TEST] weather at {}: {:08X} at {:.2f}, before it {:08X}", a_why, id(sky->currentWeather), sky->currentWeatherPct, id(sky->lastWeather));
 			}
 			std::string cameraText;
-			if (auto* camera = CS_ENGINE_READ(Camera, Other, RE::PlayerCamera::GetSingleton()); camera && camera->cameraRoot) {
+			if (auto* camera = CS_ENGINE_READ(Camera, RE::PlayerCamera::GetSingleton()); camera && camera->cameraRoot) {
 				const auto& at = camera->cameraRoot->world.translate;
 				const auto& r = camera->cameraRoot->world.rotate.entry;
 				cameraText = fmt::format(", camera {:.0f} {:.0f} {:.0f} rotation ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f})", at.x, at.y, at.z,
@@ -329,7 +329,7 @@ namespace Testing
 		/** @brief Places the player a_distance in front of a_actor and a_side to its right, facing it. Main thread. */
 		RE::NiPoint3 PlaceInFront(RE::Actor* a_actor, float a_distance, float a_side)
 		{
-			auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			const float heading = a_actor->GetAngleZ();
 			auto position = a_actor->GetPosition();
 			position.x += std::sin(heading) * a_distance + std::cos(heading) * a_side;
@@ -376,7 +376,7 @@ namespace Testing
 				switch (state.phase) {
 				case Phase::Equip:
 					AddTask([formId = state.formId, left = state.left] {
-						auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+						auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 						if (formId == 0) {
 							if (player)
 								player->DrawWeaponMagicHands(true);
@@ -523,7 +523,7 @@ namespace Testing
 		/** @brief The open loading menu's load screen model, or empty. */
 		std::string ShownLoadScreenModel()
 		{
-			auto* ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
+			auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 			const auto menu = ui ? ui->GetMenu<RE::LoadingMenu>() : nullptr;
 			const auto* screen = menu ? menu->GetRuntimeData().loadScreen : nullptr;
 			return screen ? LoadScreenModel(screen->loadNIFData) : std::string{};
@@ -554,7 +554,7 @@ namespace Testing
 				const std::string count = a_arg.substr(0, comma);
 				const std::string filter = comma == std::string::npos ? std::string{} : Util::ToLower(a_arg.substr(comma + 1));
 				std::uint32_t frames = 0;
-				auto* data = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
+				auto* data = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 				if (!ReadNumber(count, frames) || !frames || !data)
 					return Refuse(a_error, "loadscreens '{}' needs the frames each model shows (and a model substring) and loaded data", a_arg);
 				// One entry per model path, in path order, so two runs show the same sequence.
@@ -625,7 +625,7 @@ namespace Testing
 		/** @brief "loadscreen": <model substring>. Every load screen shows the first model whose path holds it, whichever screen the game picks. */
 		bool ForceLoadScreen(const std::string& a_arg, std::string& a_error)
 		{
-			auto* data = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
+			auto* data = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 			if (!data || a_arg.empty())
 				return Refuse(a_error, "a load screen needs a model substring and loaded data");
 			auto& screens = data->GetFormArray<RE::TESLoadScreen>();
@@ -901,7 +901,7 @@ namespace Testing
 		{
 			RE::TESWeather* weather = nullptr;
 			std::string known;
-			if (auto* data = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton())) {
+			if (auto* data = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton())) {
 				for (auto* candidate : data->GetFormArray<RE::TESWeather>()) {
 					if (!candidate)
 						continue;
@@ -934,7 +934,9 @@ namespace Testing
 			// "now:<weather>": the sky has the weather at once, without the lock, which stands aside in interiors.
 			constexpr std::string_view kNow = "now:";
 			const bool blend = a_arg.starts_with(kBlend), now = a_arg.starts_with(kNow);
-			auto* weather = FindWeather(blend ? a_arg.substr(kBlend.size()) : now ? a_arg.substr(kNow.size()) : a_arg, a_error);
+			auto* weather = FindWeather(blend ? a_arg.substr(kBlend.size()) : now ? a_arg.substr(kNow.size()) :
+																					a_arg,
+				a_error);
 			if (!weather)
 				return false;
 			logger::info("[TEST] weather {:08X} {}", weather->GetFormID(), weather->GetFormEditorID() ? weather->GetFormEditorID() : "?");
@@ -1130,7 +1132,7 @@ namespace Testing
 				if (a_arg != "first" && a_arg != "third")
 					return Refuse(a_error, "not first or third");
 				AddTask([first = a_arg == "first"] {
-					if (auto* camera = CS_ENGINE_READ(Camera, Other, RE::PlayerCamera::GetSingleton()))
+					if (auto* camera = CS_ENGINE_READ(Camera, RE::PlayerCamera::GetSingleton()))
 						first ? camera->ForceFirstPerson() : camera->ForceThirdPerson();
 				});
 				return true;
@@ -1162,12 +1164,12 @@ namespace Testing
 			// "refraction": <power>, the player's refraction as invisibility sets it; 0 turns it off.
 			RegisterTask("refraction", [](const std::string& a_arg) {
 				const float power = std::strtof(a_arg.c_str(), nullptr);
-				if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+				if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 					player->SetRefraction(power > 0.0f, power);
 			});
 			// "draw": 1|0, the player's weapons or magic hands drawn or sheathed.
 			RegisterTask("draw", [](const std::string& a_arg) {
-				if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+				if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 					player->DrawWeaponMagicHands(a_arg != "0");
 			});
 			// "face-npc": <n>[,<distance>[,<side>]], the player placed in front of the n-th nearest actor in its cell, facing it.
@@ -1259,7 +1261,7 @@ namespace Testing
 			// "combat": logs whether the player is in combat, then each actor within 8192 units, nearest first, with its form id and state. A
 			// run checks with it that a save starts calm.
 			RegisterTask("combat", [](const std::string&) {
-				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 				if (!player)
 					return;
 				logger::info("[TEST] combat: player {}", player->IsInCombat() ? "in combat" : "not in combat");
@@ -1327,7 +1329,7 @@ namespace Testing
 				const auto bar2 = rest.find('|');
 				AddTask([plugin = a_arg.substr(0, bar), id = static_cast<RE::FormID>(std::strtoul(rest.c_str(), nullptr, 16)),
 							off = bar2 != std::string::npos && rest.substr(bar2 + 1) == "off"] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+					auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 					const RE::FormID formId = PluginForm(plugin, id);
 					auto* object = formId ? RE::TESForm::LookupByID<RE::TESBoundObject>(formId) : nullptr;
 					if (!player || !object) {
@@ -1352,7 +1354,7 @@ namespace Testing
 				if (bar == std::string::npos)
 					return Refuse(a_error, "'{}' is not <plugin>|<local id>", a_arg);
 				AddTask([plugin = a_arg.substr(0, bar), id = static_cast<RE::FormID>(std::strtoul(a_arg.c_str() + bar + 1, nullptr, 16))] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+					auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 					auto* base = player ? player->GetActorBase() : nullptr;
 					auto* handler = RE::TESDataHandler::GetSingleton();  // engine-read: a main thread task of the test runner
 					auto* part = handler ? handler->LookupForm<RE::BGSHeadPart>(id, plugin) : nullptr;
@@ -1373,7 +1375,7 @@ namespace Testing
 				if (std::sscanf(a_arg.c_str(), "%63[^,],%f", morph, &value) < 1)
 					return Refuse(a_error, "'{}' is not <morph>[,<value>]", a_arg);
 				AddTask([morphName = std::string(morph), value] {
-					if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+					if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 						logger::info("[TEST] morph-player: {} = {}: {}", morphName, value, SetBodyMorph(player, morphName, value));
 				});
 				return true;
@@ -1381,7 +1383,7 @@ namespace Testing
 			// "setter-store-player": the player's skin shapes given a face material as DCMF's skin sets do it: SetMaterial with a new one, its
 			// maps stored straight into it, SetFlags, then the tint map stored with no setter after. The skin's diffuse map stands in.
 			RegisterTask("setter-store-player", [](const std::string&) {
-				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 				auto* root = player ? player->Get3D(false) : nullptr;
 				if (!root)
 					return;
@@ -1430,7 +1432,7 @@ namespace Testing
 						using QueueTintJob = bool(RE::BSTArray<RE::TintMask*>*, RE::NiSourceTexture*);
 						static REL::Relocation<UpdateTints> updateTints{ REL::RelocationID(51521, 52396) };
 						static REL::Relocation<QueueTintJob> queueTintJob{ REL::RelocationID(26454, 27040) };
-						auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+						auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 						auto* root = player ? player->Get3D1(false) : nullptr;
 						RE::BSTArray<RE::TintMask*>* tints = nullptr;
 						RE::TintMask* mask = nullptr;
@@ -1479,7 +1481,7 @@ namespace Testing
 					return Refuse(a_error, "'{}' is not hair=<rrggbb>, skin=<aarrggbb>, head=<aarrggbb>, mask=<aarrggbb>,<file> or update", a_arg);
 				const auto argb = hair || skin ? static_cast<std::uint32_t>(std::strtoul(a_arg.c_str() + 5, nullptr, 16)) : 0u;
 				AddTask([hair, skin, argb] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+					auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 					auto* base = player ? player->GetActorBase() : nullptr;
 					if (!base)
 						return;
@@ -1516,7 +1518,7 @@ namespace Testing
 				if (std::sscanf(a_arg.c_str(), "%63[^,],%259[^,],%f", node, texture, &alpha) < 2)
 					return Refuse(a_error, "'{}' is not <node>,<texture>[,<alpha>]", a_arg);
 				AddTask([nodeName = std::string(node), texturePath = std::string(texture), alpha] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+					auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 					auto* base = player ? player->GetActorBase() : nullptr;
 					if (!base)
 						return;
@@ -1635,7 +1637,7 @@ namespace Testing
 			RegisterCommand("cs-ui-expect", [](const std::string& a_arg, std::string& a_error) {
 				auto* editor = EditorWindow::GetSingleton();
 				auto calendar = Util::Climate::GetCalendar();
-				auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
+				auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 				float value = 0.0f;
 				std::string seen;
 				bool holds = false;
@@ -1691,9 +1693,9 @@ namespace Testing
 			// "input-state": <label>, logs who gets the player's input: the camera, the input context stack (13 is the free camera's), the
 			// menus open and how many of PlayerControls' handlers take events.
 			RegisterTask("input-state", [](const std::string& a_arg) {
-				auto* camera = CS_ENGINE_READ(Camera, Other, RE::PlayerCamera::GetSingleton());
+				auto* camera = CS_ENGINE_READ(Camera, RE::PlayerCamera::GetSingleton());
 				const auto* map = RE::ControlMap::GetSingleton();
-				const auto* ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
+				const auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 				const auto* controls = RE::PlayerControls::GetSingleton();
 				if (!camera || !camera->currentState || !map || !ui || !controls)
 					return;
@@ -1754,7 +1756,7 @@ namespace Testing
 			// "lockpick": the nearest door or container gets a novice lock and the player a lockpick, then activates it, so the lockpicking
 			// menu opens with its 3D lock.
 			RegisterTask("lockpick", [](const std::string&) {
-				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 				auto* nearest = NearestReference(4096.0f, [](RE::TESObjectREFR& a_ref) {
 					return a_ref.GetBaseObject()->Is(RE::FormType::Door) || a_ref.GetBaseObject()->Is(RE::FormType::Container);
 				});
@@ -1775,7 +1777,7 @@ namespace Testing
 			// harvests it, and its picked stage must show.
 			RegisterTask("harvest", [](const std::string& a_arg) {
 				static RE::FormID s_plant = 0;
-				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 				if (!player)
 					return;
 				if (a_arg == "pick") {
@@ -1809,7 +1811,7 @@ namespace Testing
 			// have none.
 			RegisterTask("talk", [](const std::string& a_arg) {
 				const auto index = static_cast<std::size_t>(std::strtoul(a_arg.c_str(), nullptr, 10));
-				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 				const auto [actor, away] = NearestActor(index, [&](RE::Actor& a_actor) {
 					const auto* race = a_actor.GetRace();
 					const auto* base = a_actor.GetActorBase();
@@ -1824,7 +1826,7 @@ namespace Testing
 				if (away > 150.0f)
 					player->MoveTo(actor);
 				AddTask([handle = actor->GetHandle(), away] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+					auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 					const auto actor = handle.get();
 					if (!actor || !player)
 						return;
@@ -1835,7 +1837,7 @@ namespace Testing
 			// "fasttravel": [<name>], Game.FastTravel to the worldspace's first map marker whose name contains it, or without a name to the
 			// farthest one: the map's own path, with its fade and loading screen.
 			RegisterTask("fasttravel", [](const std::string& a_arg) {
-				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 				auto* world = player ? player->GetWorldspace() : nullptr;
 				auto* persistent = world ? world->persistentCell : nullptr;
 				if (!persistent) {
@@ -1881,7 +1883,7 @@ namespace Testing
 				const auto id = a_arg.empty() ? 0u : static_cast<RE::FormID>(std::strtoul(a_arg.c_str(), nullptr, 16));
 				RE::TESObjectBOOK* book = id ? RE::TESForm::LookupByID<RE::TESObjectBOOK>(id) : nullptr;
 				if (!id)
-					if (auto* data = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton()))
+					if (auto* data = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton()))
 						for (auto* candidate : data->GetFormArray<RE::TESObjectBOOK>())
 							if (candidate && !candidate->TeachesSpell() && !candidate->TeachesSkill() && !candidate->IsNoteScroll() &&
 								IsBookModel(candidate->GetModel())) {
@@ -2252,8 +2254,8 @@ namespace Testing
 
 	void ForEachReferenceNear(float a_radius, const std::function<void(RE::TESObjectREFR&)>& a_visit)
 	{
-		auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-		auto* tes = CS_ENGINE_READ(Scene, Other, RE::TES::GetSingleton());
+		auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
+		auto* tes = CS_ENGINE_READ(Scene, RE::TES::GetSingleton());
 		if (player && tes)
 			tes->ForEachReferenceInRange(player, a_radius, [&](RE::TESObjectREFR* a_reference) {
 				if (a_reference)

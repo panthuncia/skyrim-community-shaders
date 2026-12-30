@@ -510,7 +510,7 @@ std::vector<RE::TESWorldSpace*> WaterCache::GetValidWorldSpaces()
 {
 	auto validWorldSpaces = std::vector<RE::TESWorldSpace*>();
 
-	for (auto* child : CS_ENGINE_READ(Data, RecordTime, RE::TESDataHandler::GetSingleton())->GetFormArray<RE::TESWorldSpace>()) {
+	for (auto* child : CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton())->GetFormArray<RE::TESWorldSpace>()) {
 		auto* worldSpace = WaterParent(child);
 		if (!worldSpace->worldWater || std::ranges::find(validWorldSpaces, worldSpace) != validWorldSpaces.end())
 			continue;

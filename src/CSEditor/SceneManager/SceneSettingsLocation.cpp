@@ -98,7 +98,7 @@ const std::vector<SceneSettingsManager::LocationTarget>& SceneSettingsManager::G
 
 void SceneSettingsManager::CaptureLocation(ContextBlock& a_block)
 {
-	auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+	auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	auto* cell = player ? player->GetParentCell() : nullptr;
 	if (!player || !cell)
 		return;

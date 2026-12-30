@@ -421,7 +421,7 @@ namespace SceneRenderer::Scene
 			namespace Field = DCLF::Features::Fades::FadeNodeField;
 			const auto list = Extensions::RootListOf(a_context.tables);
 			const auto cullFrame = Direct::LatestCullFrame();
-			const auto* player = CS_ENGINE_READ(Player, RecordTime, RE::PlayerCharacter::GetSingleton());
+			const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			struct Candidate
 			{
 				std::uint32_t root = 0;

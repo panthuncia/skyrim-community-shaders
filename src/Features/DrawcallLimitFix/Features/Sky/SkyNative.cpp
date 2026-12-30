@@ -125,7 +125,7 @@ namespace DCLF::Features::Sky::Native
 			static SkyGlobals Take()
 			{
 				SkyGlobals out;
-				CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
+				CS_ENGINE_READ_MARK(ShaderManagerState);
 				out.vParams = Engine::Global<float>(Address::kVParams);
 				std::memcpy(out.cloudOffsets.data(), reinterpret_cast<const void*>(REL::Offset(Address::kCloudOffsets).address()), sizeof(out.cloudOffsets));
 				std::memcpy(out.skyColours.data(), reinterpret_cast<const void*>(REL::Offset(Address::kSkyColours).address()), sizeof(out.skyColours));
@@ -744,7 +744,7 @@ namespace DCLF::Features::Sky::Native
 				out->sourceAlpha = ::LinearLighting::DecodesSourceAlpha(a_property.flags.underlying(), alpha->alphaFlags);
 			}
 			// Procedural Aurora hides the weather's aurora model and Effects11 grades it through this bit.
-			if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky); sky && sky->auroraRoot)
+			if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky); sky && sky->auroraRoot)
 				for (const RE::NiAVObject* node = &a_geometry; node && !out->aurora; node = node->parent)  // lifetime-ok: the main thread, on an object of the sky
 					out->aurora = node == sky->auroraRoot.get();
 			return out;
@@ -939,10 +939,10 @@ namespace DCLF::Features::Sky::Native
 			if (const auto& building = Snapshot::Building())
 				out->globals.gameTime = building->gameTime;
 			TakeSun(*out);
-			auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
+			auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 			if (!sky || !sky->root)
 				return out;
-			CS_ENGINE_READ_MARK(Scene, CapturePoint);
+			CS_ENGINE_READ_MARK(Scene);
 			Flatten(sky->root.get(), *out, -1, RE::NiTransform(), false);
 			// The sun glare's node is not under the sky root (Main::RenderFirstPersonView culls it on its own).
 			if (auto* sun = sky->sun; sun && sun->sunGlareNode)

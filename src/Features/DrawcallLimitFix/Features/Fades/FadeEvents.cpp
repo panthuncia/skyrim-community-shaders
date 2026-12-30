@@ -173,7 +173,7 @@ namespace DCLF::Features::Fades
 			bool operator==(const Seen&) const = default;
 		};
 		static Seen seen[2];
-		auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+		auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 		for (const bool firstPerson : { false, true }) {
 			auto* root = player ? player->Get3D(firstPerson) : nullptr;
 			auto* node = root ? root->AsFadeNode() : nullptr;

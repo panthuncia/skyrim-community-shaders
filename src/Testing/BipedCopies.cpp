@@ -101,7 +101,7 @@ namespace Testing
 
 		void Run(const std::string& a_arg)
 		{
-			auto* const player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			auto* const player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			if (!player)
 				return;
 			const auto tables = DCLF::Scene::FrameView::Get().AcceptedTables();
@@ -114,7 +114,7 @@ namespace Testing
 			logger::info("[TEST] biped-copies {}: player female {} race {:08X}", a_arg, player->GetActorBase() && player->GetActorBase()->IsFemale(), player->GetRace() ? player->GetRace()->GetFormID() : 0);
 			Visit(*player, player->GetBiped(false), "third person", true, keep, tables.get(), slots);
 			Visit(*player, player->GetBiped(true), "first person", false, keep, tables.get(), slots);
-			if (auto* const lists = CS_ENGINE_READ(Data, Other, RE::ProcessLists::GetSingleton()))
+			if (auto* const lists = CS_ENGINE_READ(Data, RE::ProcessLists::GetSingleton()))
 				for (auto& handle : lists->highActorHandles)
 					if (const auto actor = handle.get(); actor && !actor->IsPlayerRef())
 						Visit(*actor, actor->GetBiped(), "loaded", false, -1, tables.get(), slots);

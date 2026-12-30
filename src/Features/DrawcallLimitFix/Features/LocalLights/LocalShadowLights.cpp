@@ -73,7 +73,7 @@ namespace DCLF
 			if (a_snapshot->sim)
 				out->times[static_cast<std::size_t>(Clock::Lane)] = ::Snapshot::PresentationClock::LaneTime(*a_snapshot->sim);
 		}
-		const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		const auto* state = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 		auto* sceneNode = state ? state->shadowSceneNode[0] : nullptr;
 		if (!sceneNode)
 			return out;

@@ -1,7 +1,7 @@
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
 
-#include "SceneRenderer/EngineAccess/SkinPalettes.h"
 #include "SceneRenderer/Api/LatePoses.h"
+#include "SceneRenderer/EngineAccess/SkinPalettes.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
@@ -53,7 +53,7 @@ namespace SceneRenderer::LatePoses
 
 		struct State
 		{
-			std::uint64_t frame = 0;      // PrepareFrame's count
+			std::uint64_t frame = 0;  // PrepareFrame's count
 			Search last;
 			std::uint64_t lastFrame = 0;  // when it was taken
 			Search inUse;                 // what the frame's plan came from. Its objects outlive the frame's producer
@@ -199,7 +199,7 @@ namespace SceneRenderer::LatePoses
 			if (Scene::FrameView::LoadPhaseNow() != Scene::LoadPhase::None)
 				return search;
 			if (const void* root = Api::LatePoseRoot()) {
-				CS_ENGINE_READ_MARK(Scene, CapturePoint);
+				CS_ENGINE_READ_MARK(Scene);
 				search.rooted = true;
 				SearchRoot(const_cast<RE::NiAVObject*>(static_cast<const RE::NiAVObject*>(root)), search);
 			}

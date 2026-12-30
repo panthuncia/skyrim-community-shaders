@@ -63,7 +63,7 @@ void ExtendedMaterials::GenerateShaderPermutations(RE::BSShader* shader)
 void ExtendedMaterials::DataLoaded()
 {
 	if (settings.EnableTerrain) {
-		if (auto bLandSpecular = CS_ENGINE_READ(Ini, Other, globals::game::iniSettingCollection)->GetSetting("bLandSpecular:Landscape"); bLandSpecular) {
+		if (auto bLandSpecular = CS_ENGINE_READ(Ini, globals::game::iniSettingCollection)->GetSetting("bLandSpecular:Landscape"); bLandSpecular) {
 			if (!bLandSpecular->data.b) {
 				logger::info("[CPM] Changing bLandSpecular from {} to {} to support Terrain Parallax", bLandSpecular->data.b, true);
 				bLandSpecular->data.b = true;

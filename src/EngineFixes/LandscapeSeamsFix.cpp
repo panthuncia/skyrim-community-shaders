@@ -431,7 +431,7 @@ std::shared_ptr<LandscapeSeamsFix::Resources> LandscapeSeamsFix::CreateResources
 	auto resources = std::shared_ptr<Resources>(new Resources(), [](Resources* a_resources) {
 		Snapshot::Retire::PushOwner(std::shared_ptr<Resources>(a_resources));
 	});
-	const auto& defaults = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
+	const auto& defaults = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData();
 	auto& truePBR = globals::features::truePBR;
 
 	QuadData data{};

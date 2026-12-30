@@ -31,7 +31,7 @@ namespace DCLF::Features::Lod
 		// Holds the terrain manager's LOD blocks, one BSMultiBoundNode each, attached and detached as the camera moves.
 		RE::NiNode* LodLandRoot()
 		{
-			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+			const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 			return tes ? tes->lodLandRoot : nullptr;
 		}
 

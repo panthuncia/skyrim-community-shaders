@@ -71,7 +71,7 @@ namespace CinematicCamera
 
 	bool FocusResolver::GetInDialogue()
 	{
-		const auto* topicManager = CS_ENGINE_READ(UI, CapturePoint, RE::MenuTopicManager::GetSingleton());
+		const auto* topicManager = CS_ENGINE_READ(UI, RE::MenuTopicManager::GetSingleton());
 		return topicManager->speaker || topicManager->lastSpeaker;
 	}
 
@@ -128,10 +128,10 @@ namespace CinematicCamera
 		}
 
 		if (GetInDialogue()) {
-			if (CS_ENGINE_READ(UI, CapturePoint, RE::MenuTopicManager::GetSingleton())->speaker) {
-				target = CS_ENGINE_READ(UI, CapturePoint, RE::MenuTopicManager::GetSingleton())->speaker.get().get();
+			if (CS_ENGINE_READ(UI, RE::MenuTopicManager::GetSingleton())->speaker) {
+				target = CS_ENGINE_READ(UI, RE::MenuTopicManager::GetSingleton())->speaker.get().get();
 			} else {
-				target = CS_ENGINE_READ(UI, CapturePoint, RE::MenuTopicManager::GetSingleton())->lastSpeaker.get().get();
+				target = CS_ENGINE_READ(UI, RE::MenuTopicManager::GetSingleton())->lastSpeaker.get().get();
 			}
 		}
 
@@ -318,7 +318,7 @@ namespace CinematicCamera
 			// Conditional restore: only when nothing else has taken the value
 			// since our last write.
 			if (fovState == FovState::Applied || fovState == FovState::ExternallyModified) {
-				if (auto playerCamera = CS_ENGINE_READ(Camera, CapturePoint, RE::PlayerCamera::GetSingleton())) {
+				if (auto playerCamera = CS_ENGINE_READ(Camera, RE::PlayerCamera::GetSingleton())) {
 					float& worldFOV = playerCamera->GetRuntimeData2().worldFOV;
 					if (std::abs(worldFOV - lastAppliedFOV) < kFovEpsilon)
 						worldFOV = restoreFOV;
@@ -350,7 +350,7 @@ namespace CinematicCamera
 
 	void Controller::ApplyFOV(float viewportAspect)
 	{
-		auto playerCamera = CS_ENGINE_READ(Camera, CapturePoint, RE::PlayerCamera::GetSingleton());
+		auto playerCamera = CS_ENGINE_READ(Camera, RE::PlayerCamera::GetSingleton());
 		if (!playerCamera) {
 			fovState = FovState::Unavailable;
 			fovWritePending = true;

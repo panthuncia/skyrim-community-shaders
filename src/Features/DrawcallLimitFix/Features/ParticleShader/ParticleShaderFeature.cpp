@@ -16,7 +16,7 @@ namespace DCLF::Features::ParticleShader
 		/** @brief Game thread, every update and at each category capture. */
 		RE::NiNode* EffectParticleRoot()
 		{
-			return CS_ENGINE_READ(Scene, CapturePoint, Engine::Global<RE::NiNode*>(kParticleShaderRoot));
+			return CS_ENGINE_READ(Scene, Engine::Global<RE::NiNode*>(kParticleShaderRoot));
 		}
 
 		void Install(Api::InstallContext& a_context)

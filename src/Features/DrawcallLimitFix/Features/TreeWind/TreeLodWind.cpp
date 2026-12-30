@@ -514,7 +514,7 @@ namespace DCLF::Features::TreeWind
 		if (stride < 16 || desc.GetAttributeOffset(RE::BSGraphics::Vertex::Attribute::VA_TEXCOORD0) != 16)
 			return nullptr;
 		// Only object LOD. The world is made from the locals, because the world update may not have run yet.
-		const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+		const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 		RE::NiTransform world;
 		if (!tes || !tes->lodLandRoot || !ChainTransform(geometry, tes->lodLandRoot, world))
 			return nullptr;

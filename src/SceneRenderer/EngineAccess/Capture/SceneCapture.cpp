@@ -589,7 +589,7 @@ namespace SceneRenderer::SceneCapture
 		static std::atomic<const RE::NiAVObject*> made{ nullptr };
 		if (const auto* root = made.load(std::memory_order_acquire))
 			return root;
-		const auto* root = static_cast<const RE::NiAVObject*>(CS_ENGINE_READ(Data, CapturePoint, RE::Main::WorldRootNode()));
+		const auto* root = static_cast<const RE::NiAVObject*>(CS_ENGINE_READ(Data, RE::Main::WorldRootNode()));
 		made.store(root, std::memory_order_release);
 		return root;
 	}

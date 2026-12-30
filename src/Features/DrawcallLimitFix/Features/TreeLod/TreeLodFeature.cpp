@@ -13,7 +13,7 @@ namespace DCLF::Features::TreeLod
 		 */
 		void CaptureSunAmbient(float* a_out)
 		{
-			const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+			const auto* state = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 			auto* sceneNode = state ? state->shadowSceneNode[0] : nullptr;
 			const auto* sun = sceneNode ? sceneNode->GetRuntimeData().sunLight : nullptr;
 			if (!sun || !sun->light)

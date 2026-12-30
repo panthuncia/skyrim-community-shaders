@@ -353,7 +353,7 @@ ExponentialHeightFog::GridSizes ExponentialHeightFog::GridSizesFor(float2 a_size
 
 bool ExponentialHeightFog::HasEngineLocalShadowMaps()
 {
-	auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+	auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 	return renderer && renderer->GetDepthStencilData().depthStencils[kEngineLocalShadowMaps].depthSRV;
 }
 

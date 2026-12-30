@@ -28,7 +28,7 @@ namespace
 
 bool WaterReflectionCubemapFix::SceneChanged()
 {
-	const auto tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
+	const auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 	if (!tes)
 		return false;
 
@@ -47,7 +47,7 @@ bool WaterReflectionCubemapFix::SceneChanged()
 
 void WaterReflectionCubemapFix::ClearCubemap()
 {
-	const auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
+	const auto renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 	const auto context = globals::d3d::context;
 	if (!renderer || !context)
 		return;
@@ -65,12 +65,12 @@ void WaterReflectionCubemapFix::ClearCubemap()
 void WaterReflectionCubemapFix::RenderExteriorCubemap(bool a_mapOpen)
 {
 	// Dynamic Cubemaps and IBL read the cubemap every frame outdoors, but the engine renders it only for dynamic-cubemap water
-	const auto sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
+	const auto sky = CS_ENGINE_READ(Sky, globals::game::sky);
 	if (!sky || sky->mode.get() != RE::Sky::Mode::kFull || a_mapOpen)
 		return;
 
-	const auto player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
-	const auto waterSystem = CS_ENGINE_READ(Water, CapturePoint, RE::TESWaterSystem::GetSingleton());
+	const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
+	const auto waterSystem = CS_ENGINE_READ(Water, RE::TESWaterSystem::GetSingleton());
 	if (!player || !player->GetParentCell() || !waterSystem)
 		return;
 

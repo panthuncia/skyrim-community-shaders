@@ -188,7 +188,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		std::shared_ptr<LocalMapRequest> CopyLocalMap(const void* a_renderer, const Compat::LocalMapLook& a_look)
 		{
 			ZoneScopedN("CS.LocalMap.Copy");
-			CS_ENGINE_READ_MARK(Scene, CapturePoint);
+			CS_ENGINE_READ_MARK(Scene);
 			const auto scene = CollectLocalMap(a_renderer);
 			if (!scene.camera)
 				return nullptr;

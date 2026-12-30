@@ -89,7 +89,7 @@ namespace DCLF::Features::Water::Port
 
 	void ReadGame(FrameInputs& f)
 	{
-		if (const auto* sm = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)) {
+		if (const auto* sm = CS_ENGINE_READ(ShaderManagerState, globals::game::smState)) {
 			f.invFrameBufferRange = sm->invFrameBufferRange;
 			// Not BSShaderManager::State's timerValues[0], which runs on a different clock.
 			if (const auto* timer = ReflectionTimer())
@@ -129,8 +129,8 @@ namespace DCLF::Features::Water::Port
 		f.cameraUnderwater = Read<bool>(Address::kCameraUnderwater);
 		f.waterEnabled = Read<bool>(Address::kWaterEnabled);
 		f.localMapPasses = Read<bool>(Address::kLocalMapPasses);
-		if (auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton())) {
-			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+		if (auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton())) {
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			auto* cell = player ? player->GetParentCell() : nullptr;
 			f.cubemapFixInterior = tes->interiorCell || (cell && cell->IsInteriorCell());
 		}

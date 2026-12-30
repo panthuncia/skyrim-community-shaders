@@ -81,7 +81,7 @@ void Skylighting::DrawSettings()
 
 void Skylighting::SetupResources()
 {
-	auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
+	auto renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 	auto& precipitationOcclusion = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPRECIPITATION_OCCLUSION_MAP];
 
 	// The sky map is drawn as the engine's precipitation mask is, into a target of the same shape.

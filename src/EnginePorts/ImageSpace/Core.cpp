@@ -89,7 +89,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		RE::BSGraphics::Texture* DefaultTextureOf(std::uint32_t a_index)
 		{
-			auto* state = CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState);
+			auto* state = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState);
 			if (!state)
 				return nullptr;
 			const auto& data = state->GetRuntimeData();
@@ -359,7 +359,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	const RE::BSImagespaceShader* ManagerShader(RE::ImageSpaceManager::ImageSpaceEffectEnum a_effect)
 	{
-		auto* manager = CS_ENGINE_READ(ImageSpace, RecordTime, RE::ImageSpaceManager::GetSingleton());
+		auto* manager = CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton());
 		const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(a_effect);
 		// NiTArray::size() counts non-null entries and would cut off the last effects. free_idx() is one past the highest set index.
 		if (!manager || index >= manager->effects.free_idx() || index >= manager->effects.capacity())
@@ -384,7 +384,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	std::int32_t InputOfView(ID3D11ShaderResourceView* a_view)
 	{
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+		auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 		if (!renderer || !a_view)
 			return -1;
 		if (const auto target = IdentifyField(a_view)) {
@@ -444,7 +444,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		if (a_name >= 0 && (a_name & (kHdrSceneOutput | kHdrUiOutput | kDisplayTarget)))
 			return a_import ? a_import.Format() : rhi::Format::Unknown;
-		const auto& targets = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets;
+		const auto& targets = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetRuntimeData().renderTargets;
 		if (auto* rtv = REX::W32::AsReal(targets[IndexOfName(a_name)].RTV)) {
 			D3D11_RENDER_TARGET_VIEW_DESC view{};
 			rtv->GetDesc(&view);

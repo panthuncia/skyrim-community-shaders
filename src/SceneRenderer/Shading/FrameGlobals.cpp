@@ -112,8 +112,8 @@ namespace SceneRenderer
 			bool edited = false;                                                 // an attach or detached key since the last walk
 			bool culled = false;                                                 // the culls were seen for this root
 			std::uint64_t changes = 0;                                           // of bits or membership
-			std::uint64_t capturedChanges = ~0ull;                             // changes as capturedBits was taken
-			std::vector<std::pair<const RE::NiAVObject*, bool>> capturedBits;  // as the last capture listed them, in node order
+			std::uint64_t capturedChanges = ~0ull;                               // changes as capturedBits was taken
+			std::vector<std::pair<const RE::NiAVObject*, bool>> capturedBits;    // as the last capture listed them, in node order
 		} subtree;
 		std::uint64_t rootBitsSerial = 0;  // FrameGlobals::viewRootBits, with subtree
 
@@ -299,7 +299,7 @@ namespace SceneRenderer
 		g->lodRadiusBase = Global<float>(kLodRadiusBase);
 		g->lodExponentScale = Global<float>(kLodExponentScale);
 		g->lodPowBase = Global<float>(kLodPowBase);
-		if (const auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::Main::WorldRootCamera())) {
+		if (const auto* camera = CS_ENGINE_READ(Camera, RE::Main::WorldRootCamera())) {
 			g->eye = { camera->world.translate.x, camera->world.translate.y, camera->world.translate.z };
 			g->lodAdjust = camera->GetRuntimeData2().lodAdjust;
 		}
@@ -310,7 +310,7 @@ namespace SceneRenderer
 			// Numbered before the reads with a locked add, so a store whose event is numbered earlier is in them.
 			g->cullHiddenSequence = SceneCapture::NextSequence();
 			g->cullHidden.reserve(sortedNodes.size() + subtree.nodes.size());
-			for (auto* sceneNode : CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode) {
+			for (auto* sceneNode : CS_ENGINE_READ(ShaderManagerState, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode) {
 				const auto* graph = sceneNode ? sceneNode->GetRuntimeData().portalGraph : nullptr;
 				if (!graph)
 					continue;
@@ -357,7 +357,7 @@ namespace SceneRenderer
 		g->mapSequence = SceneCapture::NextSequence();
 		g->mapHidesWorld = MapScene::HidesWorld();
 		// Taken before the water update hides the player's current root for its faces.
-		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
+		if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton())) {
 			g->thirdPersonRoot = player->Get3D1(false);
 			g->thirdPersonOwner = g->thirdPersonRoot ? g->thirdPersonRoot->GetUserData() : nullptr;
 			const auto& snapshot = ::Snapshot::Building();

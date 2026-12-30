@@ -439,7 +439,7 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 	Block block{};
 	const auto toFloat3 = [](const auto& a_v) { return float3{ a_v.x, a_v.y, a_v.z }; };
 
-	if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky)) {
+	if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 		block.hasSky = true;
 		block.skyMode = sky->mode.underlying();
 		block.skyHidden = sky->flags.any(RE::Sky::Flags::kHideSky);
@@ -499,11 +499,11 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 	block.volumetricContribution = volumetricLighting.customColor.contribution;
 	block.volumetricColor = float3{ volumetricLighting.color.red, volumetricLighting.color.green, volumetricLighting.color.blue };
 	block.worldFOV = Util::GetWorldFOVDegrees();
-	if (const auto* imageSpace = CS_ENGINE_READ(ImageSpace, CapturePoint, globals::game::imageSpaceManager))
+	if (const auto* imageSpace = CS_ENGINE_READ(ImageSpace, globals::game::imageSpaceManager))
 		block.imageSpace = imageSpace->GetRuntimeData().data;
-	static const auto* multipleReferences = CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("bUseMultipleLuminanceReferences:Display"));
+	static const auto* multipleReferences = CS_ENGINE_READ(Ini, RE::GetINISetting("bUseMultipleLuminanceReferences:Display"));
 	block.multipleLuminanceReferences = multipleReferences && multipleReferences->GetBool();
-	static const auto* reinhardWhiteScale = CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("fReinhardWhiteScale:Display"));
+	static const auto* reinhardWhiteScale = CS_ENGINE_READ(Ini, RE::GetINISetting("fReinhardWhiteScale:Display"));
 	block.reinhardWhiteScale = reinhardWhiteScale ? reinhardWhiteScale->GetFloat() : 1.0f;
 	a_builder.Set(block);
 }

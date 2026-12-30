@@ -925,7 +925,7 @@ void WetnessEffects::Capture(Snapshot::Builder& a_builder)
 	if (!wetness.loaded)
 		return;
 	Block block{};
-	const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
+	const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 	block.sky = sky != nullptr;
 	if (sky && sky->mode.get() == RE::Sky::Mode::kFull) {
 		block.fullSky = true;
@@ -969,7 +969,7 @@ void WetnessEffects::Capture(Snapshot::Builder& a_builder)
 		block.wetness = std::min(1.0f, currentWeatherResult.wetness + lastWeatherResult.wetness);
 		block.puddleWetness = std::min(1.0f, currentWeatherResult.puddleWetness + lastWeatherResult.puddleWetness);
 	}
-	if (const auto* tes = CS_ENGINE_READ(TES, CapturePoint, globals::game::tes); tes && !tes->interiorCell && tes->gridCells) {
+	if (const auto* tes = CS_ENGINE_READ(TES, globals::game::tes); tes && !tes->interiorCell && tes->gridCells) {
 		constexpr float kCell = 4096.0f;
 		const float length = static_cast<float>(tes->gridCells->length);
 		const float first = std::floor(length * 0.5f);

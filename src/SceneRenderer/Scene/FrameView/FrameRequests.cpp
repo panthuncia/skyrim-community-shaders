@@ -4,6 +4,7 @@
 #include "SceneRenderer/Scene/FrameView/CoverageCheck.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
@@ -22,7 +23,6 @@
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
-#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/EngineShaders.h"
@@ -140,7 +140,7 @@ namespace SceneRenderer::Scene
 			ForEachGatheredRoot([&hash](RE::NiNode* a_root) { hash.Mix(a_root); });
 			if (const auto& unheld = Extensions::RegisteredUnheldRoots(); unheld.owner)
 				hash.Mix(unheld.owner());
-			if (auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton())) {
+			if (auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton())) {
 				hash.Mix(tes->objRoot);
 				hash.Mix(tes->interiorCell);
 				if (const auto* graph = WorldspaceGraph(*tes)) {
@@ -204,7 +204,7 @@ namespace SceneRenderer::Scene
 				}
 				mixGraph(loaded ? loaded->portalGraph.get() : nullptr);
 			};
-			if (auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton())) {
+			if (auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton())) {
 				if (auto* objRoot = tes->objRoot)
 					hash.Mix(objRoot->GetChildren().size());
 				mix(tes->objRoot);
@@ -221,7 +221,7 @@ namespace SceneRenderer::Scene
 			if (const auto& unheld = Extensions::RegisteredUnheldRoots(); unheld.owner)
 				mix(unheld.owner());
 			// Also without a loaded cell.
-			for (auto* sceneNode : CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode)
+			for (auto* sceneNode : CS_ENGINE_READ(ShaderManagerState, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode)
 				watch(sceneNode);
 			return hash.value;
 		}
@@ -318,7 +318,7 @@ namespace SceneRenderer::Scene
 				addGraph(loaded->portalGraph.get());
 			};
 
-			if (auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton())) {
+			if (auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton())) {
 				if (auto* objRoot = tes->objRoot) {
 					for (auto& child : Engine::Children(*objRoot)) {
 						if (auto* multiBound = child ? netimmerse_cast<RE::BSMultiBoundNode*>(child.get()) : nullptr)

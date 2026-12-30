@@ -374,7 +374,7 @@ namespace SceneRenderer
 		const FrameGlobals::Scope globals(t->globals);
 		if (std::exchange(cutSeen, false))
 			draws.NoteCameraCut(t->sceneStep);
-		t->utilityShader = CS_ENGINE_READ(Shaders, CapturePoint, globals::game::utilityShader) != nullptr;
+		t->utilityShader = CS_ENGINE_READ(Shaders, globals::game::utilityShader) != nullptr;
 		{
 			// A routed update runs before its render's Begin, so it takes the newest posted fragment for it. Without one the publication the
 			// render side adopted last stays.

@@ -51,7 +51,7 @@ namespace SceneRenderer::Scene
 
 	void FrameView::CaptureProjectedTextures()
 	{
-		const auto seen = ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, CapturePoint, RE::BSGraphics::State::GetSingleton()));
+		const auto seen = ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, RE::BSGraphics::State::GetSingleton()));
 		if (!seen.valid)
 			return;
 		if (const auto posted = channels.projectedPosted.Read(); posted && std::ranges::equal(posted->views, seen.views, {}, [](const auto& a_view) { return a_view.get(); }))

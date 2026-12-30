@@ -60,7 +60,7 @@ namespace SceneRenderer
 		const auto range = MapScene::HighDetailRange();
 		in.highDetailRange = { range[0], range[1], range[2] - *margin.get(), range[3] - *margin.get() };
 		// The shadow mask in t14. Its filter is point unless iShadowMaskQuarter is 4.
-		if (auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)) {
+		if (auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer)) {
 			const auto& target = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK];
 			in.shadowMask = reinterpret_cast<ID3D11ShaderResourceView*>(target.SRV);
 			if (target.texture) {
@@ -71,18 +71,18 @@ namespace SceneRenderer
 					in.shadowMaskInverseSize = { 1.0f / static_cast<float>(shape.width), 1.0f / static_cast<float>(shape.height) };
 			}
 		}
-		static RE::Setting* quarter = CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("iShadowMaskQuarter:Display"));
+		static RE::Setting* quarter = CS_ENGINE_READ(Ini, RE::GetINISetting("iShadowMaskQuarter:Display"));
 		in.shadowMaskFilter = (quarter && quarter->GetInteger() != 4) ? 1u : 0u;
-		const auto& shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton());
+		const auto& shaderState = CS_ENGINE_READ(ShaderManagerState, RE::BSShaderManager::State::GetSingleton());
 		SampleFog(shaderState.shadowSceneNode[shaderState.sceneGraph], in);
 		in.invFrameBufferRange = shaderState.invFrameBufferRange;
 		static const REL::Relocation<const float*> filterX{ RELOCATION_ID(513745, 391710) }, filterY{ RELOCATION_ID(513747, 391713) };
 		in.effectFiltering = { *filterX.get(), *filterY.get() };
 		// Copied when the shader is created.
 		static RE::Setting* clampSettings[3] = {
-			CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("fLightingOutputColourClampPostLit:General")),
-			CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("fLightingOutputColourClampPostEnv:General")),
-			CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("fLightingOutputColourClampPostSpec:General")),
+			CS_ENGINE_READ(Ini, RE::GetINISetting("fLightingOutputColourClampPostLit:General")),
+			CS_ENGINE_READ(Ini, RE::GetINISetting("fLightingOutputColourClampPostEnv:General")),
+			CS_ENGINE_READ(Ini, RE::GetINISetting("fLightingOutputColourClampPostSpec:General")),
 		};
 		for (std::uint32_t i = 0; i < 3; ++i)
 			in.colourClamp[i] = clampSettings[i] ? clampSettings[i]->GetFloat() : 1.0f;

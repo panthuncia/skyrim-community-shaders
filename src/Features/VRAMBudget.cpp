@@ -194,7 +194,7 @@ void VRAMBudget::OnFrameJobsDone()
 {
 	const std::int64_t now = Now();
 	if (!unloadedCells.empty())
-		TrackReturns(CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton()), now);
+		TrackReturns(CS_ENGINE_READ(TES, RE::TES::GetSingleton()), now);
 	lastFrame = now;
 	if (now < nextTick)
 		return;
@@ -220,7 +220,7 @@ bool VRAMBudget::Sample()
 
 void VRAMBudget::TrackPlayer(std::int64_t a_now)
 {
-	const auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+	const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	if (!player)
 		return;
 	const auto position = player->GetPosition();
@@ -301,8 +301,8 @@ std::string VRAMBudget::Where(const RE::TESObjectCELL* a_cell) const
 
 void VRAMBudget::SetUnloadBeforeLoads(bool a_tight)
 {
-	auto* preempt = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bPreemptivelyUnloadCells:General"));
-	auto* references = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("iLargeIntRefCount:General"));
+	auto* preempt = CS_ENGINE_READ(Ini, RE::GetINISetting("bPreemptivelyUnloadCells:General"));
+	auto* references = CS_ENGINE_READ(Ini, RE::GetINISetting("iLargeIntRefCount:General"));
 	if (!preempt || !references) {
 		static bool s_logged = false;
 		if (!std::exchange(s_logged, true))
@@ -382,7 +382,7 @@ void VRAMBudget::Tick()
 		exhausted = false;
 		return;
 	}
-	const auto tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
+	const auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 	const RE::FormID space = tes && tes->interiorCell ? tes->interiorCell->GetFormID() : 0;
 	// What can be unloaded differs inside and outside.
 	if (space != stepSpace)
@@ -390,8 +390,8 @@ void VRAMBudget::Tick()
 	if (now < holdUntil)
 		return;
 
-	const auto ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
-	const auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+	const auto ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
+	const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	if (!tes || !tes->gridCells || !ui || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) || !player || !player->GetParentCell())
 		return;
 
@@ -426,7 +426,7 @@ void VRAMBudget::Tick()
 
 std::vector<RE::TESObjectCELL*> VRAMBudget::PickVictims(RE::TES* a_tes, size_t a_max) const
 {
-	const auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+	const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	const RE::TESObjectCELL* playerCell = player ? player->GetParentCell() : nullptr;
 	const auto grid = a_tes->gridCells;
 	const std::uint32_t gridSlots = grid->cells ? grid->length * grid->length : 0;

@@ -90,7 +90,7 @@ namespace DCLF::Features::Grass
 			a_out[kWindStrength] = std::min(Engine::Global<float>(Address::kWindSpeed), 60.0f) * Engine::Global<float>(Address::kWindGrassMultiplier);
 			a_out[kShadowClamp] = Engine::Global<float>(Address::kShadowClampValue);
 			a_out[kFogNearW] = Engine::Global<float>(Address::kFogNearColorW);
-			auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+			auto* state = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 			auto* scene = state ? state->shadowSceneNode[0] : nullptr;
 			auto* sun = scene ? scene->GetRuntimeData().sunLight : nullptr;
 			if (auto* light = sun ? static_cast<RE::NiDirectionalLight*>(sun->light.get()) : nullptr) {
@@ -101,7 +101,7 @@ namespace DCLF::Features::Grass
 					data.ambient.green, data.ambient.blue };
 				std::memcpy(a_out + kSunDirection, values, sizeof(values));
 			}
-			if (auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::Main::WorldRootCamera())) {
+			if (auto* camera = CS_ENGINE_READ(Camera, RE::Main::WorldRootCamera())) {
 				a_out[kCamera] = 1.0f;
 				a_out[kCameraTop] = std::abs(camera->GetRuntimeData2().viewFrustum.fTop);
 			}
@@ -169,7 +169,7 @@ namespace DCLF::Features::Grass
 		// Follows Grass Optimizations' CullParams. False without a camera.
 		bool SampleCull(DrawRow& a_row)
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			if (Taken(kCamera) == 0.0f || !renderer)
 				return false;
 			const auto published = globals::features::grassOptimizations.published.Read();
@@ -220,7 +220,7 @@ namespace DCLF::Features::Grass
 		// Stands in for a PBR tier's missing maps, and for the shadow mask without bShadowsOnGrass.
 		ID3D11ShaderResourceView* DefaultView(Placeholder a_kind)
 		{
-			auto* state = CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState);
+			auto* state = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState);
 			if (!state)
 				return nullptr;
 			auto& data = state->GetRuntimeData();
@@ -614,8 +614,8 @@ namespace DCLF::Features::Grass
 			if (!BindWrapSampler(a_row, a_tables))
 				return false;
 			BindCollisionMask(a_row);
-			static auto* shadowsOnGrass = CS_ENGINE_READ(Ini, RecordTime, RE::GetINISetting("bShadowsOnGrass:Display"));
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			static auto* shadowsOnGrass = CS_ENGINE_READ(Ini, RE::GetINISetting("bShadowsOnGrass:Display"));
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			const bool engineMask = renderer && (!shadowsOnGrass || shadowsOnGrass->GetBool());
 			auto* mask = engineMask ? reinterpret_cast<ID3D11ShaderResourceView*>(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK].SRV) : DefaultView(Placeholder::White);
 			std::uint32_t maskIndex = 0;

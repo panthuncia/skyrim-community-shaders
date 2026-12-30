@@ -245,7 +245,7 @@ namespace WeatherExtensions
 			const auto previous = *geometry;
 			func(geometry, data, cubeSize, density);
 			if (previous != *geometry) {
-				auto* sky = CS_ENGINE_READ(Sky, CapturePoint, RE::Sky::GetSingleton());
+				auto* sky = CS_ENGINE_READ(Sky, RE::Sky::GetSingleton());
 				DetachRetiredPrecipitation(previous, sky ? sky->precip : nullptr);
 			}
 		}
@@ -296,7 +296,7 @@ namespace WeatherExtensions
 					// compound on every call Sky has not recomputed colors for.
 					Effects11::DirectionalAmbientColors overridden = DirectionalAmbientColors;
 					globals::features::effects11.OverrideAmbientLighting(overridden);
-					if (auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky); sky && &DirectionalAmbientColors.directionalAmbientColors[0][0] == &sky->directionalAmbientColors[0][0])
+					if (auto* sky = CS_ENGINE_READ(Sky, globals::game::sky); sky && &DirectionalAmbientColors.directionalAmbientColors[0][0] == &sky->directionalAmbientColors[0][0])
 						globals::features::effects11.BlendGradedAmbient(sky, overridden);
 					func(overridden, AmbientSpecularTint, AmbientSpecularFresnel);
 					return;
@@ -503,7 +503,7 @@ decltype(&CreateDXGIFactory) ptrCreateDXGIFactory;
  */
 static void LeaveFullscreenWithoutOutput(IDXGIFactory* a_factory)
 {
-	auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, RE::BSGraphics::Renderer::GetSingleton());
+	auto* renderer = CS_ENGINE_READ(Renderer, RE::BSGraphics::Renderer::GetSingleton());
 	if (!renderer)
 		return;
 	auto& data = renderer->GetRuntimeData();
@@ -794,7 +794,7 @@ namespace Hooks
 			RenderGraph::Engine::Native::BeforeInitD3D(_ReturnAddress(), reinterpret_cast<const void*>(func.address()));
 
 			// Detour the pre-call Present so plugins hooking it during this call run before our HDR composite.
-			const auto swapChain = CS_ENGINE_READ(Renderer, CapturePoint, RE::BSGraphics::Renderer::GetSingleton())->GetRuntimeData().renderWindows->swapChain;
+			const auto swapChain = CS_ENGINE_READ(Renderer, RE::BSGraphics::Renderer::GetSingleton())->GetRuntimeData().renderWindows->swapChain;
 			const auto originalPresent = (*reinterpret_cast<std::uintptr_t**>(swapChain))[8];
 
 			logger::info("Calling original Init3D");
@@ -1075,7 +1075,7 @@ namespace Hooks
 			NativeHooks::Fired<TESWaterReflections_Update_Actor_GetLOSPosition>();
 			auto ret = func(a_player, a_target, unk1, unk2);
 
-			auto camera = CS_ENGINE_READ(Camera, CapturePoint, RE::PlayerCamera::GetSingleton());
+			auto camera = CS_ENGINE_READ(Camera, RE::PlayerCamera::GetSingleton());
 			ret->x = camera->cameraRoot->world.translate.x;
 			ret->y = camera->cameraRoot->world.translate.y;
 			ret->z = camera->cameraRoot->world.translate.z;

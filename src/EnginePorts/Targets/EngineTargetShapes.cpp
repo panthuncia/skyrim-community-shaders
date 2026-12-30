@@ -135,13 +135,13 @@ namespace RenderGraph::Engine::Targets
 
 		Extent2D ScreenSize()
 		{
-			const auto* state = CS_ENGINE_READ(GraphicsState, RecordTime, RE::BSGraphics::State::GetSingleton());
+			const auto* state = CS_ENGINE_READ(GraphicsState, RE::BSGraphics::State::GetSingleton());
 			return state ? Extent2D{ state->screenWidth, state->screenHeight } : Extent2D{};
 		}
 
 		EngineSize ReadEngineSize()
 		{
-			const auto* state = CS_ENGINE_READ(GraphicsState, RecordTime, RE::BSGraphics::State::GetSingleton());
+			const auto* state = CS_ENGINE_READ(GraphicsState, RE::BSGraphics::State::GetSingleton());
 			return state ? EngineSize{ state->screenWidth, state->screenHeight, { state->frameBufferViewport[0], state->frameBufferViewport[1] } } : EngineSize{};
 		}
 
@@ -152,7 +152,7 @@ namespace RenderGraph::Engine::Targets
 		void WriteGameScreenSize(const EngineSize& a_size)
 		{
 			GameThread::ExpectWritable("the engine's screen size after a resize");
-			if (auto* state = CS_ENGINE_READ(GraphicsState, Other, RE::BSGraphics::State::GetSingleton())) {
+			if (auto* state = CS_ENGINE_READ(GraphicsState, RE::BSGraphics::State::GetSingleton())) {
 				state->screenWidth = a_size.width;
 				state->screenHeight = a_size.height;
 				state->frameBufferViewport[0] = a_size.viewport[0];

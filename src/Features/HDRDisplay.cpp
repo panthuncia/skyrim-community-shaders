@@ -609,7 +609,7 @@ void HDRDisplay::RestoreDefaultSettings()
 void HDRDisplay::PreCreateRenderTargets()
 {
 	// Prefs ini is read after plugin load and may clear this. It follows HDR's setting, since a 64-bit main target costs GPU time.
-	auto setting = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bUse64bitsHDRRenderTarget:Display"));
+	auto setting = CS_ENGINE_READ(Ini, RE::GetINISetting("bUse64bitsHDRRenderTarget:Display"));
 	if (setting) {
 		bool enableHDR = false;
 		{
@@ -700,7 +700,7 @@ void HDRDisplay::SetupResources()
 
 	RefreshDisplayLuminance();
 
-	auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
+	auto renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 	auto& main = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
 
 	D3D11_TEXTURE2D_DESC texDesc{};

@@ -71,7 +71,7 @@ namespace DCLF::Diagnostics::PlayerParity
 		/** @brief By the form ID's load order index, so it works for a reference that is no longer loaded. */
 		std::string PluginOfId(std::uint32_t a_form)
 		{
-			auto* handler = CS_ENGINE_READ(Data, RecordTime, RE::TESDataHandler::GetSingleton());
+			auto* handler = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 			if (!handler || !a_form)
 				return {};
 			const auto index = a_form >> 24;
@@ -222,7 +222,7 @@ namespace DCLF::Diagnostics::PlayerParity
 				offender.references > 1 ? fmt::format(" and {} other references sharing it", offender.references - 1) : "", named.plugin,
 				named.lastPlugin.empty() ? "" : fmt::format(" (last edited by {})", named.lastPlugin), offender.count, offender.firstFrame, offender.lastFrame, offender.example);
 		}
-		if (auto* handler = CS_ENGINE_READ(Data, RecordTime, RE::TESDataHandler::GetSingleton())) {
+		if (auto* handler = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton())) {
 			out << "\nLoad order:\n";
 			for (const auto* file : handler->files)
 				if (file && file->compileIndex != 0xFF)

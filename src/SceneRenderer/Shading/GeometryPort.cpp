@@ -76,14 +76,14 @@ namespace SceneRenderer::GeometryPort
 	PipelineFrame SamplePipelineFrame()
 	{
 		// SetupGeometry reads it through BSLight+0x48.
-		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 		auto* sceneNode = shaderState ? shaderState->shadowSceneNode[0] : nullptr;
 		return SamplePipelineFrame(sceneNode ? sceneNode->GetRuntimeData().sunLight : nullptr);
 	}
 
 	PipelineFrame SamplePipelineFrame(const RE::BSLight* a_sun, const float* a_hdr, Units a_units)
 	{
-		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
+		CS_ENGINE_READ_MARK(ShaderManagerState);
 		PipelineFrame frame;
 		const RE::BSLight* sun = a_sun;
 		const auto* light = sun ? At<const std::byte* const>(sun, kBSLightNiLight) : nullptr;

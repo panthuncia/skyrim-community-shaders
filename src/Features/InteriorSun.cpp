@@ -171,7 +171,7 @@ void InteriorSun::Capture(Snapshot::Builder& a_builder)
 	if (!globals::features::interiorSun.loaded)
 		return;
 	Block block{};
-	if (const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton()); tes && tes->interiorCell) {
+	if (const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton()); tes && tes->interiorCell) {
 		block.cellHasSun = CellHasSun(tes->interiorCell);
 		block.cell = tes->interiorCell->GetFormID();
 	}
@@ -230,7 +230,7 @@ void InteriorSun::UpdateInteriorShadowDistance(bool a_sunlitInterior)
 	GameThread::Write(GameWrite::kInteriorShadowDistance, [this, distance] {
 		*gInteriorShadowDistance = distance;
 		// What the update that the write lands in shows, whose shadows the distance is for.
-		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, Other, globals::game::smState);
+		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 		RE::BSShaderManager::UpdateShadowDistanceAndInteriorFlag(shaderState && shaderState->interior);
 	});
 }

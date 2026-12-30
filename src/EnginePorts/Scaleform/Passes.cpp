@@ -197,7 +197,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			winrt::com_ptr<ID3D11Texture2D> depthTexture;
 			FrameAnchors::Texture colour;
 			FrameAnchors::Texture depth;  // none: the surface draws no masks
-			std::string ownId;  // set when this client registers colour itself, as for HDR's twin
+			std::string ownId;            // set when this client registers colour itself, as for HDR's twin
 			rhi::Format colourFormat = rhi::Format::Unknown;
 			rhi::Format depthFormat = rhi::Format::Unknown;
 			std::uint32_t width = 0, height = 0;
@@ -570,7 +570,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		/** @brief The engine render target whose texture a_texture is, or -1. */
 		std::int32_t EngineTargetOf(const ID3D11Resource* a_texture)
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			if (!renderer || !a_texture)
 				return -1;
 			const auto& targets = renderer->GetRuntimeData().renderTargets;
@@ -949,7 +949,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 
 		std::int32_t EngineDepthOf(ID3D11Texture2D* a_texture)
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			if (!renderer || !a_texture)
 				return -1;
 			const auto& targets = renderer->GetDepthStencilData().depthStencils;
@@ -961,7 +961,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 
 		ID3D11RenderTargetView* FramebufferRtv()
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			return renderer ? REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[static_cast<std::uint32_t>(RE::RENDER_TARGET::kFRAMEBUFFER)].RTV) : nullptr;
 		}
 
@@ -988,7 +988,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			if (a_role == Role::Framebuffer)
 				return TextureOf(FramebufferRtv(), a_format);
 			if (a_role == Role::Main || IsBook(a_role)) {
-				auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+				auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 				a_format = DXGI_FORMAT_UNKNOWN;
 				const auto target = a_role == Role::Main ? static_cast<std::uint32_t>(RE::RENDER_TARGET::kMAIN) :
 				                                           static_cast<std::uint32_t>(RE::RENDER_TARGET::kBOOK_TEXT_0) + (static_cast<std::uint32_t>(a_role) - static_cast<std::uint32_t>(Role::Book0));
@@ -1008,7 +1008,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 
 		ID3D11Texture2D* RoleDepth(Role a_role)
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			if (!renderer)
 				return nullptr;
 			const auto index = IsBook(a_role) ? RE::RENDER_TARGETS_DEPTHSTENCIL::kBOOK_TEXT : RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN;

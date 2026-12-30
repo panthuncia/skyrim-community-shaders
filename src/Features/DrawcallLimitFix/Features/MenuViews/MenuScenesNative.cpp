@@ -14,12 +14,12 @@
 #include "Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/SkinMesh.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
-#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
@@ -390,7 +390,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				projected.rows[kExtraRowLandBlend * 4] = WriteProjectedRows(leaf.view, *record, (a_out.pass >> 24) & 0x3f, projected.rows);
 				std::array<float, 2> landBlend;
 				CaptureExtrasInputs(landBlend, projected.globals);
-				projected.textures = Scene::FrameView::ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, CapturePoint, RE::BSGraphics::State::GetSingleton()));
+				projected.textures = Scene::FrameView::ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, RE::BSGraphics::State::GetSingleton()));
 				if (projected.textures.valid) {
 					D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
 					projected.textures.views[0]->GetDesc(&desc);
@@ -764,7 +764,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					std::copy_n(&rows[kExtraRowTextureProj * 4], a_out.projection.size(), a_out.projection.begin());
 				} else
 					a_out.projection = ProjectionRows(a_geometry.world, false);
-				a_out.projectedNoise = Scene::FrameView::ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, CapturePoint, RE::BSGraphics::State::GetSingleton()))
+				a_out.projectedNoise = Scene::FrameView::ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, RE::BSGraphics::State::GetSingleton()))
 				                           .views[Scene::FrameView::ProjectedTextures::kNoise];
 			}
 		}
@@ -917,7 +917,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				f.normalTexture = material->normalTexture.get();
 				f.diffuseTexture = material->diffuseTexture.get();
 				if (f.data && f.data->blockOutTexture) {
-					const auto* shaders = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+					const auto* shaders = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 					const std::uint32_t buffer = shaders ? shaders->textureTransformCurrentBuffer & 1u : 0u;
 					const auto &offset = material->texCoordOffset[buffer], &scale = material->texCoordScale[buffer];
 					f.textureTransform = { offset.x, offset.y, scale.x, scale.y };
@@ -2360,7 +2360,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			culler->SetFrustum(&camera->GetRuntimeData2().viewFrustum);
 		}
 		// The menu scenes' scene graph is the shader manager's second (State +0x8, AE 390952), whose queued lights become active here.
-		updateLights(CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode[1], a_manager->cullingProcess);
+		updateLights(CS_ENGINE_READ(ShaderManagerState, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode[1], a_manager->cullingProcess);
 
 		// The draw half: the colour pass from the scene graph into CS's frame.
 		// Scheme 4 with its depth pass renders the shadow lights' maps (RenderShadowsAndDepth); otherwise they are plain lights of their passes.

@@ -51,7 +51,7 @@ namespace RenderGraph::Engine::ImageSpace
 	void WaterShapeNow(Frame::Vars::ImageSpaceShape& a_shape)
 	{
 		a_shape.displacementSize = 0;
-		if (auto* displacement = REX::W32::AsReal(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kWATER_DISPLACEMENT].texture)) {
+		if (auto* displacement = REX::W32::AsReal(CS_ENGINE_READ(Renderer, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kWATER_DISPLACEMENT].texture)) {
 			D3D11_TEXTURE2D_DESC desc{};
 			displacement->GetDesc(&desc);
 			a_shape.displacementSize = desc.Width;
@@ -122,7 +122,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void NoPassDraw(const RE::BSImagespaceShader* a_shader, bool a_compute, std::string_view a_why)
 	{
-		const auto& shadow = CS_ENGINE_READ(ShadowState, RecordTime, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData();
+		const auto& shadow = CS_ENGINE_READ(ShadowState, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData();
 		std::string inputs;
 		for (std::uint32_t slot = 0; slot < kMaxSlots; ++slot) {
 			auto* view = REX::W32::AsReal(a_compute ? shadow.CSTexture[slot] : shadow.PSTexture[slot]);

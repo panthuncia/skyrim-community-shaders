@@ -603,7 +603,7 @@ namespace FrameAnchors
 			return Targets::Slot(a_target);
 		if (a_target.kind != Kind::Colour)
 			return {};
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+		auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 		if (!renderer)
 			return {};
 		const auto target = renderer->GetRuntimeData().renderTargets[index];

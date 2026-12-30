@@ -259,7 +259,7 @@ std::vector<SceneSettingsManager::CopySource> SceneSettingsManager::GetCopyDesti
 
 	// Weather has no "already authored" cache to lean on the way locations do, so every loaded
 	// weather form is a candidate destination, whether or not it holds any settings yet.
-	if (auto* dataHandler = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton())) {
+	if (auto* dataHandler = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton())) {
 		for (auto* weather : dataHandler->GetFormArray<RE::TESWeather>()) {
 			if (weather)
 				addActiveSetDestinations({ .type = SceneContextType::Weather, .weatherId = weather->GetFormID() });

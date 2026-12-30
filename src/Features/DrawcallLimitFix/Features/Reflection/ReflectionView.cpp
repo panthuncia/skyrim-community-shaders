@@ -24,7 +24,7 @@ namespace DCLF::Features::Reflection
 		ForwardTargets TakeCube(ReflectionFrame& a_reflection)
 		{
 			constexpr auto kCube = RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS;
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			a_reflection.cube.copy_from(renderer ? REX::W32::AsReal(renderer->GetRendererData().cubemapRenderTargets[kCube].texture) : nullptr);
 			return { ::RenderGraph::Engine::Targets::AdoptedShape(::RenderGraph::Engine::Targets::Cubemap(kCube)).format, DXGI_FORMAT_D24_UNORM_S8_UINT };
 		}
@@ -108,9 +108,9 @@ namespace DCLF::Features::Reflection
 	void CullHiddenByUpdate(Api::CullHiddenNodes& a_nodes)
 	{
 		// TESWaterReflections::Update (AE 32160) hides them while it renders the faces.
-		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
+		if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 			a_nodes.Add(player->Get3D(false));
-		if (auto* water = CS_ENGINE_READ(Water, CapturePoint, RE::TESWaterSystem::GetSingleton())) {
+		if (auto* water = CS_ENGINE_READ(Water, RE::TESWaterSystem::GetSingleton())) {
 			const RE::BSSpinLockGuard guard(water->lock);  // a cell's attach can add water from another thread
 			for (const auto& object : water->waterObjects)
 				if (object && object->shape)

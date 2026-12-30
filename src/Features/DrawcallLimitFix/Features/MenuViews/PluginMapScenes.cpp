@@ -78,7 +78,7 @@ namespace DCLF::Features::MenuViews::PluginMapScenes
 		/** @brief The renderer whose camera and accumulator a submit names, or null. */
 		const void* RendererOf(const void* a_camera, const void* a_accumulator)
 		{
-			CS_ENGINE_READ_MARK(Scene, CapturePoint);
+			CS_ENGINE_READ_MARK(Scene);
 			if (!a_camera || !a_accumulator)
 				return nullptr;
 			for (const auto& slot : g_renderers) {

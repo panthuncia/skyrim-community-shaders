@@ -39,8 +39,8 @@ const void* SceneRenderer::Api::LatePoseRoot()
 	if (!UsesLatePoses())
 		return nullptr;
 	// Which body the player sees, not where the camera is: a player's state.
-	const auto* camera = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCamera::GetSingleton());
-	auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+	const auto* camera = CS_ENGINE_READ(Player, RE::PlayerCamera::GetSingleton());
+	auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	if (!camera || !camera->IsInFirstPerson() || !player)
 		return nullptr;
 	return player->Get3D(false);

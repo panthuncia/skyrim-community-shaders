@@ -101,7 +101,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	/** @brief The frame's real delta time: BSShaderManager::State timerValues[3] (AE 390956, SE 513216). */
 	float RealDelta()
 	{
-		return CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).timerValues[RE::BSShaderManager::kRealDelta];
+		return CS_ENGINE_READ(ShaderManagerState, RE::BSShaderManager::State::GetSingleton()).timerValues[RE::BSShaderManager::kRealDelta];
 	}
 
 	/** @brief cvttss2si: truncation, 0x80000000 when out of range. */

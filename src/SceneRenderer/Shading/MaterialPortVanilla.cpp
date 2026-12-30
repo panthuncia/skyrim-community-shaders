@@ -406,7 +406,7 @@ namespace SceneRenderer::MaterialPort
 
 	VanillaFrame SampleVanillaFrame()
 	{
-		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
+		CS_ENGINE_READ_MARK(ShaderManagerState);
 		VanillaFrame frame;
 		auto raw = [](std::uintptr_t a_offset) { return reinterpret_cast<const std::byte*>(REL::Offset(a_offset).address()); };
 		auto readByte = [&](std::uintptr_t a_offset) { return *reinterpret_cast<const std::uint8_t*>(raw(a_offset)); };
@@ -419,7 +419,7 @@ namespace SceneRenderer::MaterialPort
 		readBytes(frame.characterLight.data(), kCharacterLightGlobal, sizeof(float) * 4);
 		frame.fullBright = readByte(kFullBright);
 
-		if (const auto* graphicsState = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)) {
+		if (const auto* graphicsState = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)) {
 			const auto& state = graphicsState->GetRuntimeData();
 			frame.defaultBlack = state.defaultTextureBlack.get();
 			frame.defaultWhite = state.defaultTextureWhite.get();

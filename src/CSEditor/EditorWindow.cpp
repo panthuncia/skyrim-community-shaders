@@ -174,8 +174,8 @@ namespace
 	// The editor can draw before globals are cached, so this falls back to the singleton.
 	RE::UI* GetUI()
 	{
-		auto* ui = CS_ENGINE_READ(UI, Other, globals::game::ui);
-		return ui ? ui : CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
+		auto* ui = CS_ENGINE_READ(UI, globals::game::ui);
+		return ui ? ui : CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 	}
 
 	/// Shared chrome for every editor surface: one corner radius, and denser vertical rhythm than
@@ -1872,7 +1872,7 @@ namespace
 	/** @brief Entering an interior, the engine sets the cell's own weather, and the lock stands aside until the player is outside again. */
 	bool PlayerInInterior()
 	{
-		const auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+		const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 		const auto* cell = player ? player->parentCell : nullptr;
 		return cell && cell->IsInteriorCell();
 	}
@@ -2022,7 +2022,7 @@ void EditorWindow::MaintainWeatherLock()
 {
 	GameThread::ExpectWritable("CS Editor: the weather lock's sky repair");
 	auto* locked = GetHeldLock();
-	auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
+	auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 	if (!locked || !sky)
 		return;
 
@@ -2055,7 +2055,7 @@ void EditorWindow::LockWeather(RE::TESWeather* weather)
 	g_weatherLockActive.store(true, std::memory_order_release);
 	GameThread::Write(GameWrite::kEditorLockWeather, [this, wasLocked] {
 		// ForceWeather clears the sky's region; UnlockWeather restores it so the engine doesn't reroll.
-		if (auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky); sky && !wasLocked)
+		if (auto* sky = CS_ENGINE_READ(Sky, globals::game::sky); sky && !wasLocked)
 			regionBeforeLock = sky->region;
 		MaintainWeatherLock();
 	});
@@ -2109,7 +2109,7 @@ void EditorWindow::ReleaseUserWeatherLock()
 void EditorWindow::LockWeatherForOverlay()
 {
 	// Weather drifting mid-session changes the scene under whatever is being edited.
-	auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
+	auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 	if (IsWeatherLocked()) {
 		overlayWeatherLockPending = false;
 		return;
@@ -2136,7 +2136,7 @@ void EditorWindow::UnlockWeather()
 	// ReleaseWeatherOverride makes the next sky update pick a random region weather; hand the
 	// current weather back as the natural one instead so progression resumes from it.
 	GameThread::Write(GameWrite::kEditorUnlockWeather, [this] {
-		if (auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky)) {
+		if (auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 			sky->overrideWeather = nullptr;
 			sky->defaultWeather = sky->currentWeather;
 			sky->region = regionBeforeLock;
@@ -2208,7 +2208,7 @@ void EditorWindow::InstallGameTick()
 				if (editor->timePaused && view.timeScale > 0.0f)
 					editor->timePaused = false;
 			}
-			if (const auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky)) {
+			if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 				view.hasSky = true;
 				view.fullSky = sky->mode.get() == RE::Sky::Mode::kFull;
 				view.skyGameHour = sky->currentGameHour;
@@ -2219,7 +2219,7 @@ void EditorWindow::InstallGameTick()
 				view.currentWeatherPct = sky->currentWeatherPct;
 				view.climate = sky->currentClimate;
 			}
-			const auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			if (auto* cell = player ? player->parentCell : nullptr) {
 				view.hasCell = true;
 				view.interior = cell->IsInteriorCell() ? cell : nullptr;
@@ -2286,7 +2286,7 @@ void EditorWindow::SetGameHour(float a_hour)
 			return;
 		calendar->gameHour->value = std::clamp(a_hour, 0.0f, kGameHourMax);
 		// Backward clock edits otherwise look like a midnight wrap and expire the weather override.
-		if (auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky); sky && GetActiveLock())
+		if (auto* sky = CS_ENGINE_READ(Sky, globals::game::sky); sky && GetActiveLock())
 			sky->lastWeatherUpdate = calendar->gameHour->value;
 	});
 }
@@ -2588,7 +2588,7 @@ void EditorWindow::DrawTimeControls()
 
 bool EditorWindow::CanBeOpen()
 {
-	auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+	auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	auto* state = globals::state;
 	// The live UI check catches a loading screen the cached menu flags have not caught up with yet.
 	return player && player->parentCell && state && !state->IsMainOrLoadingMenuOpen(GetUI());
@@ -2626,7 +2626,7 @@ void EditorWindow::HideGameMenus()
 
 	gameMenusHidden = true;
 	GameThread::Write(GameWrite::kEditorHideMenus, [] {
-		if (auto ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton())) {
+		if (auto ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton())) {
 			ui->ShowMenus(false);
 			logger::info("Game menus hidden for CS editor");
 		}
@@ -2640,7 +2640,7 @@ void EditorWindow::ShowGameMenus()
 
 	gameMenusHidden = false;
 	GameThread::Write(GameWrite::kEditorShowMenus, [] {
-		if (auto ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton())) {
+		if (auto ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton())) {
 			ui->ShowMenus(true);
 			logger::info("Game menus restored after CS editor");
 		}

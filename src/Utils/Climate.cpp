@@ -18,7 +18,7 @@ namespace
 	/** @brief A game setting by name, or null before the collection exists. */
 	RE::Setting* FindSetting(const char* name)
 	{
-		const auto collection = CS_ENGINE_READ(Ini, RecordTime, globals::game::gameSettingCollection);
+		const auto collection = CS_ENGINE_READ(Ini, globals::game::gameSettingCollection);
 		return collection ? collection->GetSetting(name) : nullptr;
 	}
 }
@@ -73,7 +73,7 @@ namespace Util::Climate
 
 	RE::Calendar* GetCalendar()
 	{
-		auto* const calendar = CS_ENGINE_READ(Calendar, Other, globals::game::calendar);
-		return calendar ? calendar : CS_ENGINE_READ(Calendar, Other, RE::Calendar::GetSingleton());
+		auto* const calendar = CS_ENGINE_READ(Calendar, globals::game::calendar);
+		return calendar ? calendar : CS_ENGINE_READ(Calendar, RE::Calendar::GetSingleton());
 	}
 }

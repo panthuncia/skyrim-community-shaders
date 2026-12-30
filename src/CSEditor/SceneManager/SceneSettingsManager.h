@@ -139,7 +139,7 @@ public:
 				return true;
 
 			static MenuOpenCloseEventHandler singleton;
-			auto ui = CS_ENGINE_READ(UI, Other, globals::game::ui);
+			auto ui = CS_ENGINE_READ(UI, globals::game::ui);
 			if (!ui) {
 				logger::error("[SceneSettings] UI event source not found");
 				return false;

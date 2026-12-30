@@ -212,7 +212,7 @@ namespace Wind
 	{
 		DCLF_ZONE("CS.Wind.Capture");
 		Block block{};
-		if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky)) {
+		if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 			const auto weather = [](const RE::TESWeather* a_weather) {
 				Block::Weather data{};
 				if (!a_weather)

@@ -152,7 +152,7 @@ GrassMeshLibrary::LODMaterial GrassMeshLibrary::ReadMaterial(RE::BSTriShape* sha
 
 	// The engine gives a material without a diffuse the flat normal map.
 	const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material);
-	const auto& defaults = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
+	const auto& defaults = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData();
 	const auto unless = [](const RE::NiPointer<RE::NiSourceTexture>& texture, const RE::NiPointer<RE::NiSourceTexture>& placeholder) {
 		return texture == placeholder ? RE::NiPointer<RE::NiSourceTexture>{} : texture;
 	};

@@ -184,11 +184,11 @@ namespace DCLF::Features::ShadowMask::Native
 			{
 				view = a_view;
 				state = globals::state;
-				shader = CS_ENGINE_READ(Shaders, RecordTime, RE::BSUtilityShader::GetSingleton());
+				shader = CS_ENGINE_READ(Shaders, RE::BSUtilityShader::GetSingleton());
 				// The ImageSpace manager's screen quad (+0x48), which never changes.
 				static RE::BSGeometry* screenQuad = nullptr;
 				if (!screenQuad)
-					if (auto* ism = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton()))
+					if (auto* ism = CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton()))
 						screenQuad = Engine::At<RE::BSGeometry*>(ism, 0x48);
 				if (!state || !shader || !screenQuad || screenQuad->GetType().get() != RE::BSGeometry::Type::kTriShape) {
 					a_why = "no CS state, utility shader or screen quad";
@@ -220,7 +220,7 @@ namespace DCLF::Features::ShadowMask::Native
 				}
 				vposX = 1.0f / static_cast<float>(mask.width);
 				vposY = 1.0f / static_cast<float>(mask.height);
-				colourFormat = FormatOf(REX::W32::AsReal(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[kShadowMaskTarget].RTV));
+				colourFormat = FormatOf(REX::W32::AsReal(CS_ENGINE_READ(Renderer, globals::game::renderer)->GetRuntimeData().renderTargets[kShadowMaskTarget].RTV));
 				if (!colourFormat) {
 					a_why = "no shadow mask target";
 					return false;
@@ -381,7 +381,7 @@ namespace DCLF::Features::ShadowMask::Native
 
 			// t2 the main depth (WRAP, POINT), the light's map in t4 (t3 when the filter has no bits) and its sampler. The ORG build
 			// reads the map through t4's index either way. Other slots get a null view and the first sampler.
-			auto& depths = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils;
+			auto& depths = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils;
 			const auto target = static_cast<std::uint32_t>(a_light.descriptors[0].target);
 			if (target >= RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL)
 				return fail(std::format("a shadow map in depth target {}", target));
@@ -506,12 +506,12 @@ namespace DCLF::Features::ShadowMask::Native
 
 	const RE::ShadowSceneNode* MenuSceneNode()
 	{
-		return CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode[1];
+		return CS_ENGINE_READ(ShaderManagerState, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode[1];
 	}
 
 	Shadows::Native::SunSplits ReadSun()
 	{
-		auto* node0 = CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode[0];
+		auto* node0 = CS_ENGINE_READ(ShaderManagerState, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode[0];
 		return Shadows::Native::ReadSun(node0 ? reinterpret_cast<const RE::BSShadowLight*>(node0->GetRuntimeData().sunShadowDirLight) : nullptr);
 	}
 

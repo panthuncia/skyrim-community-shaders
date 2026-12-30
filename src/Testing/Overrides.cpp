@@ -73,7 +73,7 @@ namespace Testing
 	void TakeAdapter(IDXGIFactory* a_factory)
 	{
 		const auto wanted = Switches::Value("CS_TEST_ADAPTER");
-		auto* renderer = wanted.empty() ? nullptr : CS_ENGINE_READ(Renderer, CapturePoint, RE::BSGraphics::Renderer::GetSingleton());
+		auto* renderer = wanted.empty() ? nullptr : CS_ENGINE_READ(Renderer, RE::BSGraphics::Renderer::GetSingleton());
 		if (!renderer)
 			return;
 		winrt::com_ptr<IDXGIAdapter> adapter;

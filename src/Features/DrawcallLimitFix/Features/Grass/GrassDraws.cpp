@@ -11,7 +11,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 
-
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "ShaderCache.h"
@@ -41,7 +40,7 @@ namespace DCLF::Features::Grass
 		/** @brief The tg console command hides BGSGrassManager's grass node (+0xF4 bit 0). Game half. */
 		bool GrassShown()
 		{
-			CS_ENGINE_READ_MARK(Scene, CapturePoint);
+			CS_ENGINE_READ_MARK(Scene);
 			const auto* manager = Engine::Global<const std::byte*>(Address::kGrassManager);
 			const auto* node = manager ? *reinterpret_cast<const std::byte* const*>(manager + Address::kGrassManagerNode) : nullptr;
 			return node && (*reinterpret_cast<const std::uint32_t*>(node + 0xF4) & 1u) == 0;

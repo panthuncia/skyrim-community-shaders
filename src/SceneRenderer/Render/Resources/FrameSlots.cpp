@@ -162,7 +162,7 @@ namespace SceneRenderer::Draws
 		// Never from what is bound.
 		if (RenderGraph::Engine::Native::WorldPass::InRenderWorld()) {
 			// The deferred pass's set and the main depth.
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			const auto& set = Deferred::kTargets;
 			for (std::uint32_t i = 0; i < set.size() && i < kColorTargets; ++i) {
 				capture.targets[i] = TextureOf(renderer->GetRuntimeData().renderTargets[set[i]].RTV);
@@ -171,7 +171,7 @@ namespace SceneRenderer::Draws
 			}
 			capture.depth = TextureOf(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].views[0]);
 		} else if (RenderGraph::Engine::Native::WorldPass::InRenderDepth()) {
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			capture.depth = TextureOf(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].views[0]);
 		} else {
 			RenderGraph::Fatal("DCLF capture", "the targets were read outside the depth pass and the world pass");

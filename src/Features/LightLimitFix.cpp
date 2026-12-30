@@ -253,7 +253,7 @@ LightLimitFix::PerFrame LightLimitFix::GetCommonBufferData()
 
 void LightLimitFix::SetupResources()
 {
-	const auto* graphicsState = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState);
+	const auto* graphicsState = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState);
 	LightCulling::Get().Setup({ ((uint)graphicsState->screenWidth + 63) / 64, ((uint)graphicsState->screenHeight + 63) / 64, 32 }, MAX_LIGHTS, sizeof(LightData), CLUSTER_MAX_LIGHTS);
 
 	if (localShadowsAtStartup)
@@ -448,7 +448,7 @@ float LightLimitFix::BSLight_GetLuminance::thunk(RE::BSLight* bsLight, RE::NiPoi
 
 void LightLimitFix::DataLoaded()
 {
-	auto iMagicLightMaxCount = CS_ENGINE_READ(Ini, Other, globals::game::gameSettingCollection)->GetSetting("iMagicLightMaxCount");
+	auto iMagicLightMaxCount = CS_ENGINE_READ(Ini, globals::game::gameSettingCollection)->GetSetting("iMagicLightMaxCount");
 	iMagicLightMaxCount->data.i = MAXINT32;
 	logger::info("[LLF] Unlocked magic light limit");
 }
@@ -461,7 +461,7 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 	const bool contactShadows = shadows.loaded && shadows.localContact.LocalContactEnable;
 	// A held torch's light hangs under the player's third- or first-person 3D. Only the local contact shadows ask.
 	const RE::NiAVObject* playerRoots[2]{};
-	if (auto* player = CS_ENGINE_READ(Player, RecordTime, RE::PlayerCharacter::GetSingleton())) {
+	if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton())) {
 		playerRoots[0] = player->Get3D(false);
 		playerRoots[1] = player->Get3D(true);
 	}
@@ -560,10 +560,10 @@ namespace
 	const RE::Setting* PoissonRadiusScale()
 	{
 		static constexpr const char* kName = "fPoissonRadiusScale:Display";
-		auto* ini = CS_ENGINE_READ(Ini, CapturePoint, globals::game::iniSettingCollection);
+		auto* ini = CS_ENGINE_READ(Ini, globals::game::iniSettingCollection);
 		if (auto* setting = ini ? ini->GetSetting(kName) : nullptr)
 			return setting;
-		auto* prefs = CS_ENGINE_READ(Ini, CapturePoint, globals::game::iniPrefSettingCollection);
+		auto* prefs = CS_ENGINE_READ(Ini, globals::game::iniPrefSettingCollection);
 		return prefs ? prefs->GetSetting(kName) : nullptr;
 	}
 }
@@ -578,12 +578,12 @@ std::shared_ptr<const LightLimitFixLights> LightLimitFix::CaptureLights(const Sn
 		captured->times[static_cast<std::size_t>(Simulation::Publication::Clock::Lane)] = Snapshot::PresentationClock::LaneTime(*a_snapshot.sim);
 	static const auto* fadeStart = reinterpret_cast<const float*>(REL::RelocationID(527668, 414582).address());
 	static const auto* fadeEnd = reinterpret_cast<const float*>(REL::RelocationID(527669, 414583).address());
-	captured->lightFadeStart = *CS_ENGINE_READ(Data, CapturePoint, fadeStart);
-	captured->lightFadeEnd = *CS_ENGINE_READ(Data, CapturePoint, fadeEnd);
+	captured->lightFadeStart = *CS_ENGINE_READ(Data, fadeStart);
+	captured->lightFadeEnd = *CS_ENGINE_READ(Data, fadeEnd);
 	static const auto* poissonRadiusScale = PoissonRadiusScale();
 	if (poissonRadiusScale)
 		captured->poissonRadiusScale = poissonRadiusScale->data.f;
-	if (auto* smState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)) {
+	if (auto* smState = CS_ENGINE_READ(ShaderManagerState, globals::game::smState)) {
 		ReadLights(smState->shadowSceneNode[0], captured->lights);
 		if (localShadowsAtStartup) {
 			captured->casterInputs = true;
@@ -599,8 +599,8 @@ void LightLimitFix::ReadCasterInputs(RE::ShadowSceneNode* a_node, std::vector<Ca
 		if (a_actor && a_actor->Get3D())
 			a_actors.push_back({ a_actor->GetPosition(), a_actor->GetFormID(), a_actor->IsDead(), a_actor->IsPlayerRef() });
 	};
-	addActor(CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()));
-	if (auto processLists = CS_ENGINE_READ(Data, CapturePoint, RE::ProcessLists::GetSingleton())) {
+	addActor(CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()));
+	if (auto processLists = CS_ENGINE_READ(Data, RE::ProcessLists::GetSingleton())) {
 		for (auto& handle : processLists->highActorHandles) {
 			if (auto actor = handle.get())
 				addActor(actor.get());
@@ -1521,7 +1521,7 @@ float LightLimitFix::GetFlickerRestScale(const RE::NiLight* a_niLight, float a_f
 	if (isNew || !(a_fade > 0.5f * average.fade && a_fade < 2.0f * average.fade))
 		average.fade = a_fade;
 	else
-		average.fade += (a_fade - average.fade) * std::clamp(CS_ENGINE_READ(Timer, RecordTime, Simulation::FrameSeconds()) / kSeconds, 0.0f, 1.0f);
+		average.fade += (a_fade - average.fade) * std::clamp(CS_ENGINE_READ(Timer, Simulation::FrameSeconds()) / kSeconds, 0.0f, 1.0f);
 	return a_fade > 0.0f ? average.fade / a_fade : 1.0f;
 }
 

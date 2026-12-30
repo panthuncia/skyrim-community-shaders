@@ -330,7 +330,7 @@ float LinearLighting::GetSunlightScale(const RE::NiLight* light) const
 {
 	if (IsSunlightOverridden(light))
 		return 1.0f;
-	const auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, RecordTime, globals::game::imageSpaceManager);
+	const auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, globals::game::imageSpaceManager);
 	return imageSpaceManager ? imageSpaceManager->GetRuntimeData().data.baseData.hdr.sunlightScale : 1.0f;
 }
 
@@ -365,7 +365,7 @@ namespace
 {
 	LinearLighting::EngineAmbient ReadShaderManagerAmbient()
 	{
-		const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		const auto* state = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 		return { state->directionalAmbientTransform };
 	}
 }

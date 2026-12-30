@@ -141,7 +141,7 @@ RE::BSEventNotifyControl MenuOpenCloseEventHandler::ProcessEvent(const RE::MenuO
 bool MenuOpenCloseEventHandler::Register()
 {
 	static MenuOpenCloseEventHandler singleton;
-	auto ui = CS_ENGINE_READ(UI, Other, globals::game::ui);
+	auto ui = CS_ENGINE_READ(UI, globals::game::ui);
 
 	if (!ui) {
 		logger::error("UI event source not found");

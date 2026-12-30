@@ -9,10 +9,10 @@ namespace RenderGraph::Engine::Targets
 	{
 		std::uint32_t IniInteger(const char* a_name)
 		{
-			auto* const settings = CS_ENGINE_READ(Ini, RecordTime, globals::game::iniSettingCollection);
+			auto* const settings = CS_ENGINE_READ(Ini, globals::game::iniSettingCollection);
 			RE::Setting* found = settings ? settings->GetSetting(a_name) : nullptr;
 			if (!found) {
-				if (auto* const prefs = CS_ENGINE_READ(Ini, RecordTime, globals::game::iniPrefSettingCollection))
+				if (auto* const prefs = CS_ENGINE_READ(Ini, globals::game::iniPrefSettingCollection))
 					found = prefs->GetSetting(a_name);
 			}
 			return found ? static_cast<std::uint32_t>((std::max)(found->GetInteger(), 0)) : 0u;
@@ -227,7 +227,7 @@ namespace RenderGraph::Engine::Targets
 				if (state.depths[i].known)
 					first.depths[i] = { state.depths[i].props.width, state.depths[i].props.height };
 			std::vector<Sample> samples{ { a_first, first } };
-			auto* graphics = CS_ENGINE_READ(GraphicsState, RecordTime, RE::BSGraphics::State::GetSingleton());
+			auto* graphics = CS_ENGINE_READ(GraphicsState, RE::BSGraphics::State::GetSingleton());
 			auto& levels = *REL::Relocation<std::uint32_t*>{ REL::RelocationID(528105, 415050) }.get();  // the engine's SAO level count
 			const std::uint32_t savedWidth = graphics->screenWidth, savedHeight = graphics->screenHeight, savedLevels = levels;
 			// The render target manager keeps each target's properties as its create wrapper got them, which the engine's image-space effects size their
