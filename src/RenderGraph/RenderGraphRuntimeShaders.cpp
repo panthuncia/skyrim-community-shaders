@@ -77,7 +77,7 @@ void RenderGraphRuntime::ServicePipelineReload()
 		pipelineGenerationPublished = (std::max)(pipelineGenerationPublished, registry.Generation());
 	// Every graph is built again off the render thread, and the revision with the new ShaderGeneration adopts the versions once all are at it.
 	// Render owner only: a loading screen's thread presents too.
-	if (pipelineGenerationPublished > pipelineGenerationRaised && impl && impl->builds && FrameAnchors::IsRenderOwner()) {
+	if (pipelineGenerationPublished > pipelineGenerationRaised && impl && FrameAnchors::IsRenderOwner()) {
 		pipelineGenerationRaised = pipelineGenerationPublished;
 		const auto why = fmt::format("shader reload {}: pipeline generation {}", registry.LastReload().serial, pipelineGenerationRaised);
 		RenderGraph::Builds::Wanted wanted;
@@ -87,7 +87,7 @@ void RenderGraphRuntime::ServicePipelineReload()
 		logger::info("[ORG] {}: every graph is built again off the render thread; the revision that carries it adopts them", why);
 	}
 	// Versions nothing pins go once the GPU is past what was submitted so far.
-	if (impl && impl->host) {
+	if (impl) {
 		registry.Release(RenderGraph::Frame::Retirement::SubmittedPoint());
 		registry.Retire(RenderGraph::Frame::Retirement::Clock()->Completed());
 	} else {

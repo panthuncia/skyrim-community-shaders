@@ -37,7 +37,7 @@ namespace RenderGraph::ImageRegistry
 		if (!a_d3d11)
 			return std::nullopt;
 		NativeResourceInfo info{};
-		if (!RenderGraphRuntime::Get().DescribeResource(const_cast<IUnknown*>(a_d3d11), info) || info.kind != NativeResourceKind::Image)
+		if (!Engine::Native::DescribeResource(a_d3d11, info) || info.kind != NativeResourceKind::Image)
 			return std::nullopt;
 		return Find(reinterpret_cast<std::uint64_t>(info.image.image));
 	}

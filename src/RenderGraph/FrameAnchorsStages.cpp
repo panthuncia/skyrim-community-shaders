@@ -428,7 +428,7 @@ namespace FrameAnchors
 			}
 #endif
 			const auto expected = host.EpochCopyRun(epoch, frame.slot);
-			RenderGraphRuntime::EpochResult result = RenderGraphRuntime::EpochResult::Stopped;
+			bool submitted = false;
 			try {
 				struct SubmittingScope
 				{
@@ -438,7 +438,7 @@ namespace FrameAnchors
 					~SubmittingScope() { flag.store(false, std::memory_order_release); }
 				} submitting{ a_state.submittingStage };
 				host.SetEpochCopy(epoch, frame.slot);
-				result = runtime.TryExecuteEpoch(declaredInfo[a_declared].segment, [&](org::RenderGraph&) {
+				submitted = runtime.ExecuteEpoch(declaredInfo[a_declared].segment, [&](org::RenderGraph&) {
 					// The ticket is taken, so the copy's last run is done.
 					const auto run = host.CurrentRun();
 					if (!(run == expected))
@@ -464,14 +464,12 @@ namespace FrameAnchors
 			a_state.stagedFrame[a_declared] = 0;
 			CloseStagingWindow(a_state, a_declared);
 			UpdateStagesOpen(a_state);
-			if (result == RenderGraphRuntime::EpochResult::Skipped) {
+			if (!submitted) {
 				// Sealed at present, so a busy copy is a pacing defect.
 				RenderGraph::Fatal("frame segments", fmt::format("the {} found its frame slot's published copy busy at frame {} (slot {}) and would have "
 																 "skipped the frame's work. A stage never skips: the copy's last run was neither sealed by a present nor done.",
 														 declaredInfo[a_declared].names.label, frame.frame, frame.slot));
 			}
-			if (result != RenderGraphRuntime::EpochResult::Submitted)
-				RenderGraph::Fatal("frame segments", fmt::format("the {} could not be submitted: the render graph is not active", declaredInfo[a_declared].names.label));
 			// Last, since these may register or refresh.
 			for (const auto& completed : done)
 				completed();

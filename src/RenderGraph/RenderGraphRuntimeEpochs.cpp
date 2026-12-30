@@ -1,4 +1,4 @@
-// RenderGraphRuntime's epoch execution, epoch hooks and failures, the build points, and commands outside the epochs.
+// RenderGraphRuntime's epoch execution, epoch hooks and failures, and the build points.
 
 #include <OpenRenderGraph/Host/EpochBuilds.h>
 #include <OpenRenderGraph/Host/HostStatistics.h>
@@ -101,11 +101,6 @@ bool RenderGraphRuntime::BuildIfRequested(std::string_view a_caller)
 	return IsActive() && GuardedBuild([&] { return impl->builds->Poll(a_caller); });
 }
 
-bool RenderGraphRuntime::BuildsSettled() const
-{
-	return !impl || impl->builds->Settled();
-}
-
 bool RenderGraphRuntime::BuildSetupGraphs(std::string_view a_caller)
 {
 	return IsActive() && GuardedBuild([&] { return impl->builds->BuildSetupGraphs(a_caller); });
@@ -118,32 +113,14 @@ void RenderGraphRuntime::OnEpochFailed(std::uint32_t a_epoch, const std::string&
 	FaultIsFatal(fmt::format("{} failed ({})", Impl::SegmentLabel(static_cast<Segment>(a_epoch)), a_error));
 }
 
-namespace
-{
-	std::atomic<void (*)(RenderGraphRuntime::Segment)> epochStartingHook{ nullptr };  // SetEpochHooks
-	std::atomic<void (*)(RenderGraphRuntime::Segment)> epochCommitHook{ nullptr };
-}
-
 bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<void(org::RenderGraph&)>& a_beforePrepare,
-	std::shared_ptr<const void> a_resourceOwner)
-{
-	return TryExecuteEpoch(a_segment, a_beforePrepare, std::move(a_resourceOwner)) == EpochResult::Submitted;
-}
-
-void RenderGraphRuntime::SetEpochHooks(EpochHooks a_hooks)
-{
-	epochStartingHook.store(a_hooks.starting, std::memory_order_release);
-	epochCommitHook.store(a_hooks.commit, std::memory_order_release);
-}
-
-RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_segment, const std::function<void(org::RenderGraph&)>& a_beforePrepare,
 	std::shared_ptr<const void> a_resourceOwner)
 {
 	ZoneScopedN("CS.ORG.ExecuteEpoch");
 	if (!IsActive())
-		return EpochResult::Stopped;
-	if (const auto starting = epochStartingHook.load(std::memory_order_acquire))
-		starting(a_segment);
+		return false;
+	if (epochHooks.starting)
+		epochHooks.starting(a_segment);
 	// The stages that commit first and this epoch go to the submission thread as one group, so they can share a vkQueueSubmit.
 	std::optional<org::GraphHost::SubmissionGroup> submissionGroup;
 	if (QueuesSubmissions())
@@ -160,8 +137,8 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		std::function<void(org::RenderGraph&)> beforePrepare;
 		if (a_beforePrepare) {
 			beforePrepare = [&](org::RenderGraph& a_graph) {
-				if (const auto commit = epochCommitHook.load(std::memory_order_acquire))  // other modules' work in this epoch's graph goes first
-					commit(a_segment);
+				if (epochHooks.commit)  // other modules' work in this epoch's graph goes first
+					epochHooks.commit(a_segment);
 				a_beforePrepare(a_graph);
 			};
 		}
@@ -181,7 +158,7 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 			epochTotals.overheadUs += (std::max)(0.0, totalUs - inputsUs - submitUs);
 			++epochTotals.epochs;
 		}
-		return EpochResult::Submitted;
+		return true;
 	} catch (const org::EpochCopiesBusyError& e) {
 		// A revision-driven epoch ran more often since Present than it has published copies. A stage's caller makes it fatal, a DCLF site leaves its
 		// draws out.
@@ -191,7 +168,7 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 			logger::info("[ORG] {} ran more than its {} published copies in one frame; runs past them are skipped until the next Present", Impl::SegmentLabel(a_segment),
 				e.copies);
 		}
-		return EpochResult::Skipped;
+		return false;
 	} catch (const std::exception& e) {
 		logger::error("[ORG] host state at the failure: {}", impl->host->DescribeAsyncState());
 		FaultIsFatal(fmt::format("{} failed ({})", Impl::SegmentLabel(a_segment), e.what()));

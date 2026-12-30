@@ -43,7 +43,7 @@ void RenderGraphRuntime::OnRendererBegin()
 {
 	auto& runtime = Get();
 	const bool owner = FrameAnchors::IsRenderOwner();
-	if (owner && runtime.impl && runtime.impl->host)
+	if (owner && runtime.impl)
 		runtime.impl->NoteFrameEnded(RenderGraph::FrameClock::BeginFrame());
 	RenderGraph::FrameClock::clock.Begin();
 	if (owner)
@@ -123,8 +123,7 @@ void RenderGraphRuntime::NoteFrameBegin()
 	if (!impl)
 		return;
 	auto& state = *impl;
-	if (state.graphRuntime)
-		state.graphRuntime->WakeDeleter();
+	state.graphRuntime->WakeDeleter();
 	RenderGraph::PipelineCache::Tick(state.device);
 	FollowProfilerTimestamps(state);
 }
@@ -189,21 +188,21 @@ void RenderGraphRuntime::SealPresented()
 {
 	FrameAnchors::BeforeGpuWork("the frame's end");
 	RenderGraph::FrameClock::clock.SealPresent();  // what a site latches from here on goes to the next present
-	if (impl && impl->host) {
-		SealHost(*impl->host);
-		// Holders of moved buffers' addresses follow before anything is made for the next frame.
-		RenderGraph::Relocation::FollowBufferMoves();
-	}
-	if (impl && impl->host && FrameAnchors::IsRenderOwner()) {
+	if (!impl)
+		return;
+	SealHost(*impl->host);
+	// Holders of moved buffers' addresses follow before anything is made for the next frame.
+	RenderGraph::Relocation::FollowBufferMoves();
+	// A loading screen's thread presents too.
+	const bool owner = FrameAnchors::IsRenderOwner();
+	if (owner) {
 		RenderGraph::Engine::Native::FollowRelocations();
 		FrameAnchors::DropSupersededRecordings();
 		StartMover();
 		// Short of memory, the frame placement closes its gaps without waiting for quiet.
 		impl->host->SetFramePlacementMemoryShort(Vram::Target().Over());
 		Vram::BlockTrim::AtFrameEnd();
-	}
-	// Outside every stage's window. The list is the render owner's.
-	if (impl && FrameAnchors::IsRenderOwner()) {
+		// Outside every stage's window.
 		auto released = std::make_shared<std::vector<std::shared_ptr<const void>>>();
 		{
 			const std::lock_guard lock(impl->frameEndLock);
@@ -212,10 +211,9 @@ void RenderGraphRuntime::SealPresented()
 		if (!released->empty())
 			ReleaseAfterGpu(std::move(released));
 	}
-	if (impl)
-		impl->CheckUploadQueue();
-	// Builds are polled here for frames DCLF does not run. Render owner only: a loading screen's thread presents too.
-	if (impl && impl->builds && IsActive() && FrameAnchors::IsRenderOwner()) {
+	impl->CheckUploadQueue();
+	// Builds are polled here for frames DCLF does not run.
+	if (owner) {
 		(void)GuardedBuild([&] { return impl->builds->Poll("frame end"); });
 		impl->builds->NoteFrameEnd();
 	}
@@ -223,18 +221,18 @@ void RenderGraphRuntime::SealPresented()
 
 void RenderGraphRuntime::DrainSubmissions(const char* a_why, bool a_anyThread)
 {
-	if (impl && impl->host && impl->host->SubmissionThreadOn() && (a_anyThread || FrameAnchors::IsRenderOwner()))
+	if (impl && (a_anyThread || FrameAnchors::IsRenderOwner()))
 		impl->host->DrainSubmissions(a_why);
 }
 
 bool RenderGraphRuntime::QueuesSubmissions() const
 {
-	return impl && impl->host && impl->host->SubmissionThreadOn() && FrameAnchors::IsRenderOwner();
+	return impl && FrameAnchors::IsRenderOwner();
 }
 
 void RenderGraphRuntime::QueueOnSubmitThread(std::function<void()> a_closure)
 {
-	if (!impl || !impl->host) {
+	if (!impl) {
 		a_closure();
 		return;
 	}
@@ -257,7 +255,7 @@ std::vector<std::function<void()>> RenderGraphRuntime::TakePresentWaits()
 
 void RenderGraphRuntime::MoveOwnerThread()
 {
-	if (impl && impl->host) {
+	if (impl) {
 		impl->host->SetOwnerThread();
 		if (auto* uploads = impl->host->Uploads())
 			uploads->SetOwnerThread();

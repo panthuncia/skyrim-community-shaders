@@ -647,7 +647,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				a_view->GetResource(resource.put());
 				const auto texture2D = resource.try_as<ID3D11Texture2D>();
 				NativeResourceInfo info{};
-				if (!texture2D || !RenderGraphRuntime::Get().DescribeResource(texture2D.get(), info) || info.kind != NativeResourceKind::Image)
+				if (!texture2D || !Engine::Native::DescribeResource(texture2D.get(), info) || info.kind != NativeResourceKind::Image)
 					return nullptr;
 				D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
 				a_view->GetDesc(&viewDesc);

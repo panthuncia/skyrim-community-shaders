@@ -401,20 +401,17 @@ void RenderGraphRuntime::StartShaderCompiler()
 RenderGraphRuntime::~RenderGraphRuntime()
 {
 	// At process exit the driver may already be gone, so no Vulkan call is safe: the graph state is leaked.
-	if (impl) {
-		(void)impl->host.release();
-		(void)impl.release();
-	}
+	(void)impl.release();
 }
 
 bool RenderGraphRuntime::IsActive() const
 {
-	return impl && impl->host;
+	return impl != nullptr;
 }
 
 org::GraphHost* RenderGraphRuntime::Host()
 {
-	return IsActive() ? impl->host.get() : nullptr;
+	return impl ? impl->host.get() : nullptr;
 }
 
 void RenderGraphRuntime::JoinLateRecording()
@@ -425,7 +422,7 @@ void RenderGraphRuntime::JoinLateRecording()
 
 org::RangePool* RenderGraphRuntime::GeometryPool()
 {
-	return IsActive() ? impl->geometry.get() : nullptr;
+	return impl ? impl->geometry.get() : nullptr;
 }
 
 RenderGraph::BuildManager* RenderGraphRuntime::Builds()

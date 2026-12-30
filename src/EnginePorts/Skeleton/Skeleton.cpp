@@ -1721,7 +1721,7 @@ namespace RenderGraph::Engine::Skeleton
 		if (!globals::features::upscaling.loaded)
 			state.displayFill = DeclareDisplayFill();
 		state.setUp = true;
-		RenderGraphRuntime::SetEpochHooks({ .starting = &EpochStarting, .commit = &EpochCommit });
+		RenderGraphRuntime::Get().SetEpochHooks({ .starting = &EpochStarting, .commit = &EpochCommit });
 		logger::info("[ORG] engine skeleton: on; the engine's clears and its main depth copy are declared and register with the first revision");
 	}
 

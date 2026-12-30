@@ -236,7 +236,7 @@ namespace TextureStreaming::GraphWindows
 			window->image = std::move(a_image);
 			// A wrap without data would zero the image, and the copy fills it instead.
 			const auto flags = !a_mips ? RenderGraph::Engine::Native::WrapFlags::DeferInitialize : RenderGraph::Engine::Native::WrapFlags::ReadyLater;
-			window->d3d11 = runtime.WrapTexture(window->image->Resource(), wrap, info, a_path.c_str(), a_mips ? a_mips->data() : nullptr, flags);
+			window->d3d11 = RenderGraph::Engine::Native::WrapTexture(window->image->Resource(), wrap, info, a_path.c_str(), a_mips ? a_mips->data() : nullptr, flags);
 			if (!window->d3d11)
 				return nullptr;
 			if (FAILED(globals::d3d::device->CreateShaderResourceView(window->d3d11.get(), nullptr, window->view.put())))

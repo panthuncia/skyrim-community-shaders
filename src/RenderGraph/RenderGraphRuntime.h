@@ -94,7 +94,8 @@ public:
 		void (*starting)(Segment) = nullptr;
 		void (*commit)(Segment) = nullptr;
 	};
-	static void SetEpochHooks(EpochHooks a_hooks);
+	/** @brief At setup, before the first epoch. */
+	void SetEpochHooks(EpochHooks a_hooks) { epochHooks = a_hooks; }
 
 	/** @brief The scene renderer's epochs as Segment values, in frame order. Once before Initialize, which stops the game without it. */
 	static void ConfigureFrame(std::vector<std::uint32_t> a_epochOrder);
@@ -128,18 +129,11 @@ public:
 	/** @brief Keeps the BasicRHI device alive for external bindings. */
 	std::shared_ptr<const void> DeviceOwner() const;
 
-	/** @brief Runs one epoch now. Queue the frame's uploads in a_beforePrepare. False when inactive or skipped. A failure stops the game. */
+	/**
+	 * @brief Runs one epoch now. Queue the frame's uploads in a_beforePrepare. A failure stops the game. False before setup, or when a
+	 * revision-driven epoch ran more often since Present than it has copies.
+	 */
 	bool ExecuteEpoch(Segment a_segment, const std::function<void(org::RenderGraph&)>& a_beforePrepare = {},
-		std::shared_ptr<const void> a_resourceOwner = {});
-
-	enum class EpochResult : std::uint8_t
-	{
-		Submitted,
-		Skipped,  // a revision-driven epoch ran more often since Present than it has copies
-		Stopped,  // inactive
-	};
-
-	EpochResult TryExecuteEpoch(Segment a_segment, const std::function<void(org::RenderGraph&)>& a_beforePrepare = {},
 		std::shared_ptr<const void> a_resourceOwner = {});
 
 	/** @brief Render owner, inside the frame's adoption point only. An epoch whose graph failed since the last call is fatal. */
@@ -147,9 +141,6 @@ public:
 
 	/** @brief Owner thread, at a frame boundary: attaches finished builds and starts requested ones. Use this, not the host's BuildIfRequested. */
 	bool BuildIfRequested(std::string_view a_caller = "build point");
-
-	/** @brief Owner thread. Whether no DCLF epoch is requested or building, and each has a graph once builds have an input. True while inactive. */
-	bool BuildsSettled() const;
 
 	/** @brief Owner thread. Before the first present, builds every requested graph now; later it is a build point. */
 	bool BuildSetupGraphs(std::string_view a_caller);
@@ -179,10 +170,10 @@ public:
 	/** @brief Whether the render owner's present is queued on the submission thread, so that it needs no drain. */
 	bool QueuesPresent() const { return QueuesSubmissions(); }
 
-	/** @brief Whether the caller owns rendering and a submission thread runs, so its queue work can follow the queued epochs. */
+	/** @brief Whether the caller owns rendering, so its queue work can follow the epochs queued on the submission thread. */
 	bool QueuesSubmissions() const;
 
-	/** @brief Render owner. Runs a_closure after the epochs queued so far, or at once without a submission thread. */
+	/** @brief Render owner. Runs a_closure after the epochs queued so far, or at once before setup. */
 	void QueueOnSubmitThread(std::function<void()> a_closure);
 
 	/** @brief Render owner. Runs just before the next present, which can block on GPU work that needs this wait to go first. */
@@ -192,9 +183,6 @@ public:
 
 	/** @brief Render thread: the segments submitted since the last call, a bit each. */
 	std::uint64_t TakeSubmittedSegments();
-
-	/** @brief Fails for mappable buffers. Keep the D3D11 object referenced while using it. */
-	bool DescribeResource(IUnknown* a_object, NativeResourceInfo& a_info);
 
 	/** @brief Null without DXC in CS's runtime folder. */
 	org::services::ShaderCompiler* ShaderCompiler();
@@ -209,11 +197,6 @@ public:
 	static void RequestShaderReload(std::string_view a_changedFile = {}, bool a_force = false);
 	/** @brief Any thread. No shader reload is pending or running, and frames bind the newest pipeline versions. */
 	static bool DefinesReloadSettled();
-
-	/** @brief The caller owns the image, and a_info.image.layout is its layout between uses. Any thread. Null when inactive or rejected. */
-	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_info,
-		const char* a_name, const D3D11_SUBRESOURCE_DATA* a_initialData = nullptr,
-		RenderGraph::Engine::Native::WrapFlags a_flags = RenderGraph::Engine::Native::WrapFlags::None);
 
 	/** @brief Render thread. Holds a_owner until the GPU finishes every submission made so far, on every queue. */
 	void ReleaseAfterGpu(std::shared_ptr<const void> a_owner);
@@ -269,6 +252,7 @@ private:
 	void StartShaderCompiler();
 
 	std::unique_ptr<Impl> impl;
+	EpochHooks epochHooks;
 	EpochCpuTotals epochTotals;
 	std::uint64_t pipelineGenerationPublished = 0;  // the newest generation the registry's Service published
 	std::uint64_t pipelineGenerationRaised = 0;     // the last ShaderGeneration written
