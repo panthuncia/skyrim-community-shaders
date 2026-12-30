@@ -65,9 +65,8 @@ namespace SceneRenderer::Draws
 		const MainPayload* main = nullptr;             // or null
 		const ShadowPayload* shadow = nullptr;         // or null
 		const KeptView<DrawInput>* region = nullptr;   // the main payload's resident, else the shadow payload's regionInputs
-		const std::vector<DrawInput>* shadowList = nullptr;
+		const std::vector<DrawInput>* shadowList = nullptr;  // after the region's inputs, or null
 		std::array<std::uint64_t, kPayloadParts> units{};  // PayloadBuffer::units
-		std::uint64_t regionCount = 0;                     // in DrawInputs, before the shadow payload's inputList
 		Extensions::PayloadProducts products;
 		std::uint64_t serial = 0;  // process-unique per source
 
