@@ -60,6 +60,13 @@ repos:
             language: python
             pass_filenames: false
             files: ^(src/.*\.(cpp|h|hpp|inl)|(package|features)/.*\.hlsli?|tools/(check-shader-constants|cpp_code)\.py)$
+          # No shader needs a file of a feature that is a separate download.
+          - id: separate-shaders
+            name: separate shader downloads
+            entry: python tools/check-separate-shaders.py
+            language: python
+            pass_filenames: false
+            files: ^(src/.*\.cpp|(package|features)/.*\.hlsli?|features/[^/]+/CORE|tools/check-separate-shaders\.py)$
           # The include layers of src/ (tools/layer-rules.txt): no include goes the wrong way.
           - id: layer-check
             name: include layer check

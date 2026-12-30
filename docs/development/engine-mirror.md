@@ -74,7 +74,7 @@ The log's `[DCLF] loaded capture:` line has the totals.
 
 ## The ratchet
 
-`python tools/check-engine-lifetimes.py` (CI) counts, per file, raw reads of unowned engine pointers: fade nodes, user data,
+`python tools/check-engine-lifetimes.py` (pre-commit) counts, per file, raw reads of unowned engine pointers: fade nodes, user data,
 skin bones, emissive colours, key casts and parent chain walks. A line that only tests, compares or looks up the pointer isn't
 counted. A count may not grow past
 `tools/engine-lifetimes-baseline.json`. A safe line ends with `// lifetime-ok: <why the object is alive>`, for example a read

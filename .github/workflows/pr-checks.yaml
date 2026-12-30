@@ -98,8 +98,6 @@ jobs:
                         - 'tools/build-dxvk.ps1'
                         - 'tools/build-streamline.ps1'
                         - 'tools/stage-dxvk-dlls.ps1'
-                        # CMake builds it into the plugin.
-                        - 'tools/shader-check/**'
                       cmake:
                         - 'CMakeLists.txt'
                         - 'CMakePresets.json'

@@ -19,8 +19,9 @@ layer capture Diagnostics/Capture/*
 layer anchor-host RenderGraph/FrameAnchorsHost.h
 # The render graph, the frame, the engine state ports, the native device and render thread, and the frame snapshots. This is the game's
 # frame driver and not a library: it calls the upscaler, the post-processing and the lights at their points of the frame, as the engine
-# did, and a port reads its feature's settings. So it may include features. What the check holds is that nothing here includes the scene
-# renderer or DCLF's ports: they fill RenderGraph/Native/SceneClient.h. The library parts are in OpenRenderGraph, ORGModuleServices and BasicRHI.
+# did, and a port reads its feature's settings. An exception below names each such include, so a new one is a decision. Nothing here
+# includes the scene renderer or DCLF's ports: they fill RenderGraph/Native/SceneClient.h. The library parts are in OpenRenderGraph,
+# ORGModuleServices and BasicRHI.
 layer platform RenderGraph/* EnginePorts/* Snapshot/* Simulation/* Scheduling/*
 # The scene renderer's public contract, which the ports and the rest of CS call.
 layer renderer-api SceneRenderer/Api/*
