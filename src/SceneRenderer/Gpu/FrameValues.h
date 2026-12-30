@@ -142,7 +142,6 @@ namespace SceneRenderer
 		{
 			ViewLists,
 			Streaming,  // without what moves
-			RayScene,   // only the sphere column
 			Count
 		};
 		/** @brief Any thread. Asks the next producer for every slot's bound, which is costly. Latest wins. a_answered runs on the producer's thread

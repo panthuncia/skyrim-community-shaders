@@ -102,6 +102,20 @@ namespace DCLF::Features::RayScene
 			std::vector<Item> compactions;
 		};
 
+		/** @brief How near a scene's geometries were to the eye. The job that makes the frame's placements fills it. */
+		struct Measurement
+		{
+			std::shared_ptr<const Scene> scene;
+			RE::NiPoint3 eye;
+			struct Nearest
+			{
+				float distance = FLT_MAX;
+				std::uint32_t slot = 0;
+			};
+			std::vector<Nearest> nearest;     // by geometry index
+			std::atomic<bool> done{ false };  // nothing changes after this
+		};
+
 		/** @brief One world's structures. Runs keep it, so it goes once the GPU is done with the last of them. */
 		struct World
 		{
@@ -145,12 +159,14 @@ namespace DCLF::Features::RayScene
 			};
 			std::deque<Release> releases;
 			Leaving leaving;                               // what this commit takes away
-			std::uint64_t measureAsked = 0, measured = 0;  // questions for the objects' bounds
-			std::uint64_t measuring = 0;                   // the question whose answer is on its way, or 0
+			bool measureWanted = false;                    // something came or moved since the last question
+			std::shared_ptr<const Measurement> measuring;  // on its way
 			RE::NiPoint3 measuredFrom;                     // the eye, at the last answer
 			std::shared_ptr<const Scene> measuredScene;    // the scene, then
-			std::uint32_t evicted = 0;                     // the last run that took structures away to make room
-			std::uint32_t bodiesEvicted = 0;               // likewise, of deformed objects
+			/** @brief The distances are those of the scene. */
+			bool Measured() const { return !measureWanted && !measuring; }
+			std::uint32_t evicted = 0;        // the last run that took structures away to make room
+			std::uint32_t bodiesEvicted = 0;  // likewise, of deformed objects
 			bool overBudget = false;
 			bool started = false;  // the last commit started a batch
 		};
@@ -346,20 +362,6 @@ namespace DCLF::Features::RayScene
 			logger::error("[RayScene] refused build: {} ({} indices, {} vertices of {} bytes)", a_why, key.indexCount, key.vertexCount, key.vertexStride);
 		}
 
-		/**
-		 * @brief Asks for the objects' bounds, unless a question is out already. While a scene changes with every run, dropping its answer would
-		 * leave the new geometries waiting until the changes end.
-		 */
-		void AskMeasure(World& a_world)
-		{
-			++a_world.measureAsked;
-			if (a_world.measuring)
-				return;
-			(void)FrameValues::Get().TakeSpheres(FrameValues::SphereReader::RayScene);  // an answer to an ended world's question
-			FrameValues::Get().RequestSpheres(FrameValues::SphereReader::RayScene);
-			a_world.measuring = a_world.measureAsked;
-		}
-
 		/** @brief Sends each address once, because the order of two copies is open. */
 		void SendAddresses(const Api::CommitContext& a_commit, const Resources& a_resources, World& a_world)
 		{
@@ -462,7 +464,7 @@ namespace DCLF::Features::RayScene
 			SortPending(a_world);
 			// Objects that came or went change how near a mesh is, even one that was there before.
 			if (came || !a_world.pending.empty())
-				AskMeasure(a_world);
+				a_world.measureWanted = true;
 		}
 
 		void FreeStructure(Structure& a_structure)
@@ -533,7 +535,7 @@ namespace DCLF::Features::RayScene
 					entry->state = State::Ready;
 				}
 				if (again)
-					AskMeasure(a_world);
+					a_world.measureWanted = true;
 				batch.reset();
 			}
 			while (!a_world.releases.empty() && Completed(a_world.releases.front().stamp)) {
@@ -546,46 +548,65 @@ namespace DCLF::Features::RayScene
 			}
 		}
 
-		void Measure(World& a_world, const RE::NiPoint3& a_eye)
+		/** @brief Finds the nearest object with each geometry. On the job that makes the placements. */
+		void FindNearest(const DrawnChanges& a_changes, Measurement& a_out)
 		{
-			if (!a_world.measuring) {
-				if ((a_world.overBudget || a_world.bodies.FollowDistances()) && a_eye.GetDistance(a_world.measuredFrom) > kMeasureStep)
-					AskMeasure(a_world);
+			DCLF_ZONE("CS.DCLF.RayScene.FindNearest");
+			// Without placements there is no answer, and Measure asks again.
+			if (!a_changes.Placement(0))
 				return;
-			}
-			const auto spheres = FrameValues::Get().TakeSpheres(FrameValues::SphereReader::RayScene);
-			if (!spheres)
-				return;
-			a_world.measured = std::exchange(a_world.measuring, 0);
-			if (a_world.measured != a_world.measureAsked) {
-				FrameValues::Get().RequestSpheres(FrameValues::SphereReader::RayScene);
-				a_world.measuring = a_world.measureAsked;
-			}
-			a_world.measuredFrom = a_eye;
-			a_world.measuredScene = a_world.scene;
-			for (std::size_t i = kFirstGeometry; i < a_world.entries.size(); ++i)
-				a_world.entries[i].distance = FLT_MAX;
-			const auto& rows = a_world.scene->rows;
-			for (std::size_t slot = 0; slot < rows.size(); ++slot) {
+			a_out.nearest.resize(a_out.scene->geometries.size());
+			const auto& rows = a_out.scene->rows;
+			for (std::uint32_t slot = 0; slot < rows.size(); ++slot) {
 				const std::uint32_t held = rows[slot].geometry & kRowGeometryMask;
 				if (!held)
 					continue;
 				float distance = FLT_MAX;
-				if (slot < spheres->sphere.size()) {
-					const auto& sphere = spheres->sphere[slot];
-					const float dx = sphere[0] - a_eye.x, dy = sphere[1] - a_eye.y, dz = sphere[2] - a_eye.z;
-					distance = std::max(0.0f, std::sqrt(dx * dx + dy * dy + dz * dz) - std::fabs(sphere[3]));
+				if (const auto* placement = a_changes.Placement(slot)) {
+					const auto& sphere = placement->bound;
+					distance = std::max(0.0f, a_out.eye.GetDistance({ sphere[0], sphere[1], sphere[2] }) - std::fabs(sphere[3]));
 				}
 				if (rows[slot].swaying)
-					a_world.entries[rows[slot].swaying - 1].distance = distance;
-				auto& entry = a_world.entries[held - 1];
-				if (distance <= entry.distance) {
-					entry.distance = distance;
-					entry.slot = static_cast<std::uint32_t>(slot);
-				}
+					a_out.nearest[rows[slot].swaying - 1].distance = distance;
+				if (auto& nearest = a_out.nearest[held - 1]; distance <= nearest.distance)
+					nearest = { distance, slot };
 			}
-			SortPending(a_world);
-			a_world.bodies.SetDistances([&](std::uint32_t a_index) { return a_world.entries[a_index].distance; });
+			a_out.done.store(true, std::memory_order_release);
+		}
+
+		/** @brief Takes the distances that came, and asks for new ones when they are wanted. One question is out at a time. */
+		void Measure(World& a_world, const RE::NiPoint3& a_eye)
+		{
+			if (const auto answer = a_world.measuring; answer && answer->done.load(std::memory_order_acquire)) {
+				a_world.measuring.reset();
+				a_world.measuredFrom = answer->eye;
+				a_world.measuredScene = answer->scene;
+				for (std::size_t i = kFirstGeometry; i < a_world.entries.size(); ++i) {
+					auto& entry = a_world.entries[i];
+					// The scene may have moved on since. What came with it has no distance until the next answer.
+					const bool known = entry.geometry && i < answer->nearest.size() && answer->scene->geometries[i] == entry.geometry;
+					const auto nearest = known ? answer->nearest[i] : Measurement::Nearest{};
+					entry.distance = nearest.distance;
+					entry.slot = nearest.slot;
+				}
+				SortPending(a_world);
+				a_world.bodies.SetDistances([&](std::uint32_t a_index) { return a_world.entries[a_index].distance; });
+			} else if (answer && answer.use_count() == 2) {
+				// The job let go of the question without an answer.
+				a_world.measuring.reset();
+				a_world.measureWanted = true;
+			}
+			if (a_world.measuring)
+				return;
+			if ((a_world.overBudget || a_world.bodies.FollowDistances()) && a_eye.GetDistance(a_world.measuredFrom) > kMeasureStep)
+				a_world.measureWanted = true;
+			if (!std::exchange(a_world.measureWanted, false))
+				return;
+			auto question = std::make_shared<Measurement>();
+			question->scene = a_world.scene;
+			question->eye = a_eye;
+			a_world.measuring = question;
+			FrameValues::Get().AfterValues([question = std::move(question)](const DrawnChanges& a_changes) { FindNearest(a_changes, *question); });
 		}
 
 		/**
@@ -595,10 +616,10 @@ namespace DCLF::Features::RayScene
 		 */
 		void MakeRoom(World& a_world, const std::vector<std::uint32_t>& a_unfit, bool a_noBuildPlace)
 		{
-			if (a_unfit.empty() || a_world.measured != a_world.measureAsked || !Completed(a_world.evicted))
+			if (a_unfit.empty() || !a_world.Measured() || !Completed(a_world.evicted))
 				return;
 			if (a_world.measuredScene != a_world.scene) {
-				AskMeasure(a_world);
+				a_world.measureWanted = true;
 				return;
 			}
 			std::vector<std::uint32_t> evicted;
@@ -710,7 +731,7 @@ namespace DCLF::Features::RayScene
 			std::size_t taken = 0;
 			bool demoted = false;
 			// Those without a distance wait for the newest answer, unless they replace a stand-in.
-			const bool measured = a_world.measured == a_world.measureAsked;
+			const bool measured = a_world.Measured();
 			for (; taken < a_world.pending.size() && batch.builds.size() < kMaxBuilds; ++taken) {
 				const std::uint32_t index = a_world.pending[taken];
 				auto& entry = a_world.entries[index];
@@ -1183,7 +1204,7 @@ namespace DCLF::Features::RayScene
 		for (const auto& release : world.releases)
 			census.releasing += static_cast<std::uint32_t>(release.what.structures.size() + release.what.positions.size());
 		const bool out = std::any_of(world.batches.begin(), world.batches.end(), [](const auto& a_batch) { return a_batch.has_value(); });
-		census.settled = world.scene == g.adopted && world.scene && !out && !world.started && world.measured == world.measureAsked && !census.releasing &&
+		census.settled = world.scene == g.adopted && world.scene && !out && !world.started && world.Measured() && !census.releasing &&
 		                 g.ended.expired() && census.bodies.proven + census.bodies.noRoom == census.bodies.objects &&
 		                 (census.overBudget || (!census.pending && !census.built));
 		return census;
