@@ -12,7 +12,6 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Render/Internal.h"
-#include "Snapshot/EngineReads.h"
 
 #include <Render/PassBuilders.h>
 #include <Render/PreparedPass.h>
