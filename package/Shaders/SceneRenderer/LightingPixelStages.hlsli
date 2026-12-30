@@ -15,9 +15,6 @@ void DCLFRowStatics()
 	DCLFPerMaterialStatics();
 	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
-#if defined(EMAT) && defined(LANDSCAPE)
-	DCLFTerrainHelperFlags = DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialFeatureFlags);
-#endif
 	// A reflection face's draws share the main view's pipeline row.
 	if (DCLFViewBits.x & kDCLFViewReflection)
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
@@ -52,18 +49,6 @@ void main(DCLF_DEPTH_ALPHA_VS_OUTPUT input)
 #	endif
 }
 #else
-void DCLFPixelObjectStatics()
-{
-	const DCLFPixelObjectRow row = DCLF_PIXEL_ROW;
-	MaterialData = DCLFPixelMaterialData(row);
-	EmitColor = row.EmitColorSSR.xyz;
-	DCLFSSRSpecular = row.EmitColorSSR.w;
-	ProjectedUVParams = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 4];
-	ProjectedUVParams2 = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 5];
-	ProjectedUVParams3 = DCLFExtrasProjectedGlobals;
-	AlphaTestRefRS = row.AlphaTestRef;
-}
-
 // A wave can hold quads of several draws, so each lane reads the rows of its own instance and the descriptor indices are non-uniform
 // (DCLF_ROW_INDEX). A quad's four lanes are one draw's, so their derivatives hold.
 // DCLF_KEYED_DRAWS shades one draw of the wave at a time, with uniform rows and indices: AMD's and Intel's Vulkan drivers wrap every

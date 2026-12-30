@@ -155,6 +155,7 @@ VS_OUTPUT main(uint index : SV_VertexID)
 #	if defined(TREE_WIND_VS)
 	DCLFVertexIndex = index;
 #	endif
+	DCLFVertexObjectStatics();
 	return DCLFShade(DCLFPulledInput(index, first, second));
 }
 #elif defined(LIGHTING_ORG)

@@ -252,15 +252,6 @@ cbuffer VS_PerFrame : register(b12)
 #	endif  // LIGHTING_ORG
 
 #	if defined(DCLF_BINDLESS)
-// The placement holds both worlds absolute. `precise` keeps the depth and colour epochs and the native draws the same to the bit.
-#		define DCLF_VS_WORLD float3x4(                                               \
-			DCLFPlacements[DCLFObjectIndex].World[0] - float4(0, 0, 0, BonesPivot.x), \
-			DCLFPlacements[DCLFObjectIndex].World[1] - float4(0, 0, 0, BonesPivot.y), \
-			DCLFPlacements[DCLFObjectIndex].World[2] - float4(0, 0, 0, BonesPivot.z))
-#		define DCLF_VS_PREVIOUS_WORLD float3x4(                                                      \
-			DCLFPlacements[DCLFObjectIndex].PreviousWorld[0] - float4(0, 0, 0, PreviousBonesPivot.x), \
-			DCLFPlacements[DCLFObjectIndex].PreviousWorld[1] - float4(0, 0, 0, PreviousBonesPivot.y), \
-			DCLFPlacements[DCLFObjectIndex].PreviousWorld[2] - float4(0, 0, 0, PreviousBonesPivot.z))
 // Per object: the landscape blend parameters (MTLand) and the ProjectedUV matrix come from the object's extras rows, completed from the
 // frame's inputs as the engine's SetupGeometry makes them. An object without extras points at row 0, which nothing reads for it.
 float4 DCLFLandBlendParamsOf(uint a_object)
@@ -284,30 +275,26 @@ float3x4 DCLFTextureProjOf(uint a_object)
 	const float4x4 columns = transpose(product);
 	return float3x4(columns[0], columns[1], columns[2]);
 }
-#		if defined(DCLF_PULLED)
+// `precise` keeps the depth and colour epochs and the native draws the same to the bit.
 static precise float3x4 World;
 static precise float3x4 PreviousWorld;
 static float4 TreeParams;
 static float2 WindTimers;
 static float4 LandBlendParams;
 static row_major float3x4 TextureProj;
+// Called by each main once it knows its object. The placement holds both worlds absolute.
 void DCLFVertexObjectStatics()
 {
-	World = DCLF_VS_WORLD;
-	PreviousWorld = DCLF_VS_PREVIOUS_WORLD;
+	const DCLFPlacement placement = DCLFPlacements[DCLFObjectIndex];
+	World = float3x4(placement.World[0] - float4(0, 0, 0, BonesPivot.x), placement.World[1] - float4(0, 0, 0, BonesPivot.y),
+		placement.World[2] - float4(0, 0, 0, BonesPivot.z));
+	PreviousWorld = float3x4(placement.PreviousWorld[0] - float4(0, 0, 0, PreviousBonesPivot.x),
+		placement.PreviousWorld[1] - float4(0, 0, 0, PreviousBonesPivot.y), placement.PreviousWorld[2] - float4(0, 0, 0, PreviousBonesPivot.z));
 	TreeParams = DCLFTreeParamsOf(DCLFObjectIndex);
 	WindTimers = DCLFWindTimersOf(DCLFObjectIndex);
 	LandBlendParams = DCLFLandBlendParamsOf(DCLFObjectIndex);
 	TextureProj = DCLFTextureProjOf(DCLFObjectIndex);
 }
-#		else
-static precise float3x4 World = DCLF_VS_WORLD;
-static precise float3x4 PreviousWorld = DCLF_VS_PREVIOUS_WORLD;
-static float4 TreeParams = DCLFTreeParamsOf(DCLFObjectIndex);
-static float2 WindTimers = DCLFWindTimersOf(DCLFObjectIndex);
-static float4 LandBlendParams = DCLFLandBlendParamsOf(DCLFObjectIndex);
-static row_major float3x4 TextureProj = DCLFTextureProjOf(DCLFObjectIndex);
-#		endif
 #	endif  // DCLF_BINDLESS
 
 #	if defined(TREE_ANIM)
@@ -1004,24 +991,14 @@ float4 DCLFPixelMaterialData(DCLFPixelObjectRow a_row)
 {
 	return float4(a_row.MaterialData.xy, DCLF_PS_CROSSFADE_COPY ? a_row.CopyAlpha : a_row.MaterialData.z, a_row.MaterialData.w);
 }
-#		if defined(DCLF_PULLED)
+// DCLFPixelObjectStatics.
 static float4 MaterialData;
 static float3 EmitColor;
 static float DCLFSSRSpecular;
 static float4 ProjectedUVParams;
 static float4 ProjectedUVParams2;
 static float4 ProjectedUVParams3;
-static float AlphaTestRefRS;  // DCLFPixelObjectStatics
-#		else
-static const DCLFPixelObjectRow DCLFPixelRow = DCLF_PIXEL_ROW;
-static float4 MaterialData = DCLFPixelMaterialData(DCLFPixelRow);
-static float3 EmitColor = DCLFPixelRow.EmitColorSSR.xyz;
-static float DCLFSSRSpecular = DCLFPixelRow.EmitColorSSR.w;
-static float4 ProjectedUVParams = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 4];
-static float4 ProjectedUVParams2 = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 5];
-static float4 ProjectedUVParams3 = DCLFExtrasProjectedGlobals;
-static const float AlphaTestRefRS = DCLFPixelRow.AlphaTestRef;
-#		endif
+static float AlphaTestRefRS;
 #		define DCLF_SSR_SPECULAR DCLFSSRSpecular
 #	else
 #		define DCLF_SSR_SPECULAR SSRParams.w
@@ -1262,7 +1239,7 @@ float3 GetWorldMapBaseColor(float3 sampledBaseColor, float3 workingBaseColor, fl
 
 #	if defined(EMAT)
 #		if defined(LANDSCAPE) && defined(DCLF_BINDLESS)
-// Terrain Helper's height map flags, per material. Set before anything reads them.
+// Terrain Helper's height map flags, per material (DCLFPixelObjectStatics).
 static uint DCLFTerrainHelperFlags;
 static const uint kDCLFMaterialFeatureFlags = 984;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, featureFlags)
 #			define TERRAIN_HELPER_FLAGS DCLFTerrainHelperFlags
@@ -1871,6 +1848,28 @@ uint4 DCLFTerrainBakePS(PS_INPUT input)
 #		endif
 #	endif
 
+#	if defined(DCLF_BINDLESS)
+// The per-object values, and the per-material ones outside PerMaterial. Called by each main once it knows its object and rows.
+void DCLFPixelObjectStatics()
+{
+	const DCLFPixelObjectRow row = DCLF_PIXEL_ROW;
+	MaterialData = DCLFPixelMaterialData(row);
+	EmitColor = row.EmitColorSSR.xyz;
+	DCLFSSRSpecular = row.EmitColorSSR.w;
+	ProjectedUVParams = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 4];
+	ProjectedUVParams2 = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 5];
+	ProjectedUVParams3 = DCLFExtrasProjectedGlobals;
+	AlphaTestRefRS = row.AlphaTestRef;
+#		if defined(EMAT) && defined(LANDSCAPE)
+#			if defined(DCLF_PULLED)
+	DCLFTerrainHelperFlags = DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialFeatureFlags);
+#			else
+	DCLFTerrainHelperFlags = DeviceLoad(uint, DeviceRefAdd(DCLFMaterialRowRef(DCLFMaterialRowAddress), kDCLFMaterialFeatureFlags), 4);
+#			endif
+#		endif
+}
+#	endif
+
 #	if defined(DCLF_PULLED)
 PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	else
@@ -1882,8 +1881,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 {
 	PS_OUTPUT psout;
 
-#	if defined(EMAT) && defined(LANDSCAPE) && defined(DCLF_BINDLESS) && !defined(DCLF_PULLED)
-	DCLFTerrainHelperFlags = DeviceLoad(uint, DeviceRefAdd(DCLFMaterialRowRef(DCLFMaterialRowAddress), kDCLFMaterialFeatureFlags), 4);
+#	if defined(DCLF_BINDLESS) && !defined(DCLF_PULLED)
+	DCLFPixelObjectStatics();
 #	endif
 
 #	if defined(DEFERRED)
