@@ -507,7 +507,7 @@ namespace SceneRenderer
 			MaterialEvaluation& a_out) const;
 		/** @brief a_body must be pure. */
 		void PrepareMaterials(std::string_view a_zone, std::size_t a_count, const std::function<void(std::size_t, std::size_t)>& a_body);
-		void PrepareJoinMaterials(std::size_t a_count);
+		void PrepareJoinMaterials();
 
 		void UpdateMaterialBindings();
 		void ResolveMaterialBinding(std::uint32_t a_slot, bool a_force = false);
@@ -582,7 +582,7 @@ namespace SceneRenderer
 		/** @brief Releases the slot without a_member or a layer. */
 		void WriteLayer(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, Tracked& a_tracked, std::uint32_t a_base, bool a_member, bool a_keepMember);
 		std::uint32_t MoverTraitsOf(bool a_entryClassTrait, bool a_actorOwned, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
-		void Schedule(RE::BSGeometry* a_geometry, Tracked& a_tracked);
+		void Schedule(Tracked& a_tracked);
 		void Reclassify(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		void MoveBucket(Tracked& a_tracked, Ineligible a_bucket);
 		void FinishDeltaWalk();
@@ -624,20 +624,17 @@ namespace SceneRenderer
 		void InvalidateVerdicts();
 
 		void BindObjects();
-		struct JoinFrame;
-		struct JoinBinding;
-		void RunJoins(JoinFrame& a_frame);
-		void MergeJoin(const OrderEntry& a_entry, JoinResult& a_result, JoinFrame& a_frame);
-		std::uint32_t BindJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer);
-		std::uint32_t MakeJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer);
-		Placement BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_objectId, const JoinResult& a_result, const LightingDescriptors& a_descriptors,
-			Tracked::Derived& a_derived, std::uint32_t& a_materialSlot);
+		void RunJoins();
+		void CountJoins();
+		void MergeJoin(JoinEntry& a_entry, JoinResult& a_result);
+		std::uint32_t BindJoinPipeline(const JoinResult& a_result, bool a_layer);
+		std::uint32_t MakeJoinPipeline(const JoinResult& a_result, bool a_layer);
+		/** @brief Fills in a_result's material slot. */
+		Placement BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_slot, JoinResult& a_result);
 		/** @brief For the log line of a join that found no capture of its material. */
 		std::string DescribeUncaptured(const RE::BSGeometry* a_geometry, const JoinResult& a_result) const;
-		void RecordJoinDerivation(const OrderEntry& a_entry, const JoinResult& a_result, const JoinFrame& a_frame,
-			const LightingDescriptors& a_descriptors, const JoinBinding& a_binding, Tracked::Derived& a_derived);
 		/** @brief Writes the binding into the slot's record, which becomes a resident. */
-		void PatchJoin(const OrderEntry& a_entry, std::uint32_t a_slot, const LightingDescriptors& a_descriptors, const JoinBinding& a_binding);
+		void PatchJoin(const JoinEntry& a_entry, const Tracked::Derived& a_derived);
 		void SettleJoinResidency();
 		void LeaveMainForRebind(std::uint32_t a_slot);
 		bool RebindKeepsDrawing(std::uint32_t a_slot) const;
@@ -646,15 +643,16 @@ namespace SceneRenderer
 		bool StagedWaitSettles(std::uint32_t a_slot, std::uint32_t a_pipeline, WaitReason a_why) const;
 		void StageBinding(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material);
 		void UnstageBinding(std::uint32_t a_slot);
-		void RequestSettledPipeline(const OrderEntry& a_entry, const JoinResult& a_result);
+		void RequestSettledPipeline(const JoinEntry& a_entry, const JoinResult& a_result);
 		/** @brief Binds the queued records as residents until they are rewritten. */
 		void BindByMembership();
 		void EvaluateJoinPre(std::uint32_t a_slot, JoinPre& a_out) const;
-		void EvaluateJoin(const OrderEntry& a_entry, bool a_classify, JoinResult& a_out) const;
-		void KeyJoin(bool a_layer, const SceneCapture::PropertyRecord& a_property, bool a_interior, JoinResult& a_out) const;
+		void EvaluateJoin(const JoinEntry& a_entry, bool a_classify, JoinResult& a_out) const;
+		void KeyJoin(bool a_layer, const SceneCapture::PropertyRecord& a_property, JoinResult& a_out) const;
 		template <class Result, class Evaluate>
-		void EvaluateJoins(std::size_t a_count, bool a_pool, std::vector<Result>& a_results, Evaluate&& a_evaluate);
-
+		void EvaluateJoins(std::size_t a_count, std::vector<Result>& a_results, Evaluate&& a_evaluate);
+		/** @brief The witness but for its pass, which the caller fills in. */
+		Tracked::JoinWitness WitnessOf(const SceneCapture::LeafView& a_leaf, bool a_layer, std::uint32_t a_geometrySlot) const;
 		bool MemberBindingStands(std::uint32_t a_slot, const Tracked& a_entry) const;
 		bool IsResidentSlot(std::uint32_t a_slot) const { return a_slot < residentPos.size() && residentPos[a_slot] != kNotResident; }
 		void MarkResidentSlot(std::uint32_t a_slot, bool a_fading);

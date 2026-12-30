@@ -41,7 +41,6 @@ namespace SceneRenderer::Scene
 		// A (material, pass) that joins key and no slot holds, evaluated once before the merges.
 		struct JoinMaterialItem
 		{
-			const RE::BSShaderMaterial* material = nullptr;
 			const MaterialPort::MaterialSnapshot* snapshot = nullptr;
 			std::uint32_t pass = 0;
 		};

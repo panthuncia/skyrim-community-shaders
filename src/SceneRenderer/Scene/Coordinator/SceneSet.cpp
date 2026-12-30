@@ -775,7 +775,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::EndWorldTables()
 	{
 		ResetSlotTables();
-		accumulatedPasses.clear();
 		ReleaseWorldTables();
 		DropLeftWorldPlans();
 		DropLeftWorldNames(true);

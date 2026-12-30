@@ -64,7 +64,6 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::map<std::uint32_t, StagedBinding> stagedBindings;
 		std::vector<ResidentCounted> stagedCounted;
 		SlotMembers stagedPipelineMembers;
-		ankerl::unordered_dense::set<std::uint32_t> rebindingMembers;
 		// A fading object is keyed to its blended forward pipeline, and otherwise to its opaque one. Once it has switched it holds both until it
 		// leaves, so a switch never waits for a pipeline it just gave up.
 		std::vector<SlotReference> fadeCompanions;
@@ -72,9 +71,7 @@ namespace SceneRenderer::Scene
 		// A resident the engine hides, such as a shield's symbol or a water LOD tile, leaves the set but may be shown again without a scene
 		// change, so its pipeline stays used until it is shown or detached.
 		ankerl::unordered_dense::map<const RE::BSGeometry*, SlotReference> hiddenHolds;
-		std::vector<std::uint32_t> hiddenHoldCount;                           // by pipeline
-		std::vector<std::uint32_t> hiddenHoldTouched;                         // pipelines to recount
-		ankerl::unordered_dense::set<const RE::BSGeometry*> residentJoining;  // this pass's, until patched
-		ankerl::unordered_dense::set<const RE::BSGeometry*> residentLayerJoining;
+		std::vector<std::uint32_t> hiddenHoldCount;    // by pipeline
+		std::vector<std::uint32_t> hiddenHoldTouched;  // pipelines to recount
 	};
 }

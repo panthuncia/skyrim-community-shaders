@@ -71,7 +71,6 @@ namespace SceneRenderer::Scene
 		const auto& globals = FrameGlobals::Current();
 		if (globals.loading) {
 			ResetSlotTables();
-			accumulatedPasses.clear();
 			stats.objects = 0;
 			stats.geometries = 0;
 			stats.pipelines = 0;
@@ -768,12 +767,12 @@ namespace SceneRenderer::Scene
 		SortUnique(a_out);
 	}
 
-	void Coordinator::Schedule(RE::BSGeometry* a_geometry, Tracked& a_tracked)
+	void Coordinator::Schedule(Tracked& a_tracked)
 	{
 		if (a_tracked.scheduledWalk == walkSerial)
 			return;
 		a_tracked.scheduledWalk = walkSerial;
-		order.push_back({ a_geometry, &a_tracked, nullptr });
+		order.push_back(&a_tracked);
 	}
 
 	Coordinator::ShadowInputs Coordinator::ShadowInputsOf(std::uint32_t a_slot) const
@@ -942,7 +941,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::Reclassify(RE::BSGeometry* a_geometry, Tracked& a_tracked)
 	{
 		a_tracked.candidateFrame = 0;
-		Schedule(a_geometry, a_tracked);
+		Schedule(a_tracked);
 	}
 
 	bool Coordinator::PlacementMatters(const Tracked& a_tracked)
@@ -1024,8 +1023,8 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::EvaluateEntry(std::size_t a_index, RootMotion& a_rootMotion, EvalResult& a_out) const
 	{
-		RE::BSGeometry* geometry = order[a_index].geometry;
-		const Tracked& entry = *order[a_index].tracked;
+		const Tracked& entry = *order[a_index];
+		RE::BSGeometry* geometry = entry.geometry.get();
 		EvaluateWrite(geometry, entry, a_out);
 		EvaluateClassified(geometry, entry, a_rootMotion, a_out);
 	}
@@ -1060,8 +1059,8 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::MergeEntry(std::size_t a_index, EvalResult& a_result)
 	{
-		RE::BSGeometry* geometry = order[a_index].geometry;
-		Tracked& entry = *order[a_index].tracked;
+		Tracked& entry = *order[a_index];
+		RE::BSGeometry* geometry = entry.geometry.get();
 		auto& r = a_result;
 		const std::uint32_t slotBefore = entry.slot;
 		const bool hadSlot = slotBefore != kNoObjectSlot;
@@ -1266,7 +1265,7 @@ namespace SceneRenderer::Scene
 			// Only a classification lists the hidden chain and finds the moving root again, both cleared above.
 			entry.candidateFrame = 0;
 			entry.scheduledWalk = walkSerial;
-			order.push_back({ geometry, &entry, nullptr });
+			order.push_back(&entry);
 		}
 	}
 
@@ -1277,11 +1276,11 @@ namespace SceneRenderer::Scene
 			std::exchange(pluginFirstWrites, writes) != writes && buckets[static_cast<std::size_t>(Ineligible::UnstableBuffer)]) {
 			for (auto& [geometry, entry] : tracked)
 				if (entry.bucket == static_cast<std::uint8_t>(Ineligible::UnstableBuffer))
-					Schedule(geometry, entry);
+					Schedule(entry);
 		}
 		for (auto* geometry : pendingEvaluation)
 			if (const auto it = tracked.find(geometry); it != tracked.end())
-				Schedule(it->first, it->second);
+				Schedule(it->second);
 		pendingEvaluation.clear();
 		ComponentsScheduling(false);
 		for (const void* key : propertyChanged) {
@@ -1358,7 +1357,7 @@ namespace SceneRenderer::Scene
 			if (!drawsStale(s))
 				continue;
 			if (const auto it = tracked.find(tables.objectGeometry[s]); it != tracked.end())
-				Schedule(it->first, it->second);
+				Schedule(it->second);
 			else
 				FreeObjectSlot(s);
 		}
@@ -1396,7 +1395,7 @@ namespace SceneRenderer::Scene
 				!std::binary_search(refreshedGeometry.begin(), refreshedGeometry.end(), object.geometryIndex))
 				continue;
 			if (const auto it = tracked.find(tables.objectGeometry[s]); it != tracked.end())
-				Schedule(it->first, it->second);
+				Schedule(it->second);
 		}
 		EvaluateRound(third);
 		refreshedGeometry.clear();
