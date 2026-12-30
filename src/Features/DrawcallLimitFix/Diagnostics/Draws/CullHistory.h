@@ -20,12 +20,11 @@ namespace DCLF::Diagnostics::CullHistory
 		std::uint32_t sceneStep = 0;
 		std::uint32_t stamp = 0;   // the latch's visibility stamp
 		std::uint32_t inputs = 0;  // the latch's draw count
-		bool read = false;         // false when the readback no longer held this execution's words
-		bool rebuilt = false;      // the first row after a graph build replaced the readback; executions before it are missing
+		bool read = false;         // false when this execution copied nothing, or the CPU pipeline drew since
 		std::array<std::uint32_t, Draws::kCountWords> words{};
 	};
 
-	/** @brief Render thread, once per colour execution whose words were read back. */
+	/** @brief Render thread, once per colour execution of the GPU pipeline. */
 	void NoteCounters(const CounterRow& a_row);
 	/**
 	 * @brief The capture's files, from the rows held now. Rows from scene step a_startStep to a_endStep are marked as in the window.

@@ -6,11 +6,6 @@
 #include "SceneRenderer/Render/Payload/KeptStores.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 
-namespace SceneRenderer::Draws
-{
-	struct CounterReadback;
-}
-
 namespace DCLF::Diagnostics
 {
 	struct MainEpochDone;

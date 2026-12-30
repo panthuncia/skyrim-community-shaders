@@ -15,6 +15,7 @@
 #include "SceneRenderer/Extensions/VertexStreams.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
+#include "SceneRenderer/Render/Readback/CountReadback.h"
 #include "SceneRenderer/Render/Resources/DepthPyramids.h"
 
 #include "SceneRenderer/Gpu/BuildExecutor.h"
@@ -520,6 +521,7 @@ namespace SceneRenderer
 											  true, "cs.dclf.sequences"),
 			{ .extent = { 0, sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Headroom(0) });
 		a_state.count = CreateWords(kCountWords, true, "cs.dclf.draw-count");
+		a_state.countReadback = std::make_shared<CountReadback>();
 		a_state.plainCounts = MakeVersioned(CreateWords(64, true, "cs.dclf.plain-counts"), { .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Doubling(64) });
 		// The depth segment's verdict per object, so colour draws exactly the same set.
 		const std::uint32_t objects = kInitialObjects;

@@ -43,6 +43,7 @@ namespace SceneRenderer::Draws
 {
 	struct ViewResources;
 	struct DepthPyramid;
+	class CountReadback;
 	class FrameBlockViews;
 	struct ShadowResources;
 
@@ -91,6 +92,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<SceneBuffers> scene;
 		Versioned sequences;
 		std::shared_ptr<org::Buffer> count;
+		std::shared_ptr<CountReadback> countReadback;
 		// A count word per plain bucket of the colour segment, zeroed by the colour commit.
 		Versioned plainCounts;
 		std::array<Versioned, 2> zBucketCounts;

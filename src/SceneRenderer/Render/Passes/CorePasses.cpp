@@ -12,6 +12,7 @@
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Passes/IndexPoolPass.h"
 #include "SceneRenderer/Render/Passes/PassesInternal.h"
+#include "SceneRenderer/Render/Readback/CountReadback.h"
 
 namespace SceneRenderer::Draws
 {
@@ -112,6 +113,12 @@ namespace SceneRenderer::Draws
 
 		std::shared_ptr<org::RenderPass> DecalSort(const Api::PassContext& a_context) { return MakeDecalSortPass(a_context.Main()); }
 
+		std::shared_ptr<org::RenderPass> CountsCopy(const Api::PassContext& a_context)
+		{
+			const auto& main = *a_context.Main();
+			return main.countReadback->MakePass(main.count);
+		}
+
 		constexpr Api::PassDef kCorePasses[] = {
 			// First in the shadow and depth epochs. The frame's first committed one copies.
 			{ .key = "shadows.frame-values-scatter", .passName = "cs.dclf.shadow.frame-values-scatter", .make = &FrameValuesScatter::MakePass, .cpuPipeline = true },
@@ -126,6 +133,7 @@ namespace SceneRenderer::Draws
 			{ .key = "core.z.visibility-events", .passName = "cs.dclf.z.visibility-events", .make = &VisibilityEvents },
 			{ .key = "core.z.visibility-readback", .passName = "cs.dclf.z.visibility-readback", .kind = PassKind::Copy, .make = &VisibilityEventsCopy },
 			{ .key = "core.forward-sort", .passName = "cs.dclf.forward-sort", .make = &DecalSort },
+			{ .key = "core.count-readback", .passName = "cs.dclf.count-readback", .kind = PassKind::Copy, .make = &CountsCopy },
 			{ .key = "diag.after-colour", .emit = &EmitDiagnostics },
 			{ .key = "diag.object-picture", .emit = &EmitObjectPicture },
 		};

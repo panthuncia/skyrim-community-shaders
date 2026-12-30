@@ -23,7 +23,6 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -188,64 +187,4 @@ namespace SceneRenderer::Draws
 	void AdoptVisibilityReadback(const std::shared_ptr<VisibilityReadback>& a_readback);
 	/** @brief Any thread. Takes a frame's CPU-made events and wakes the decode lane. */
 	void PostCpuVisibility(VisibilityReadback::Batch* a_batch);
-
-	/**
-	 * @brief The culling counters. Each execution copies each source's count words and its latch's stamp, which says whose they are, into
-	 * its run's region. The render thread arms one source and reads it once that copy is done.
-	 */
-	struct CounterReadback
-	{
-		static constexpr std::uint32_t kSourceWords = kCountWords + 1;  // the count words, then the latch's stamp
-		explicit CounterReadback(std::uint32_t a_sources) :
-			sources(a_sources),
-			readback(org::RunReadback::CreateRegions("cs.dclf.cull-counter-readback",
-				std::max(a_sources, 1u) * kSourceWords * static_cast<std::uint32_t>(sizeof(std::uint32_t)), kReadbackRanges,
-				RenderGraph::FatalHandler("Drawcall Limit Fix")))
-		{}
-		static constexpr std::uint32_t StampOf(std::uint32_t a_frame) { return a_frame & kFrustumStampMask; }  // as the commits write it
-		std::uint32_t sources = 0;
-		std::shared_ptr<org::RunReadback> readback;  // one per stable run, sources x kSourceWords words
-		/** @brief Any thread. The run's region, or org::RunReadback::kNoRegion. */
-		std::uint32_t RangeOf(const org::RunRef& a_run) const { return readback->RegionOf(a_run); }
-		/** @brief Render thread. The armed sample. */
-		struct Armed
-		{
-			bool armed = false;
-			std::uint32_t range = 0, source = 0, stamp = 0;
-		} armed;
-		std::uint64_t harvested = 0, missed = 0;  // render thread
-
-		/** @brief Calls a_take with the source's count words if the range holds a_stamp's. The copy must be done and no later execution write it. */
-		template <class Take>
-		bool Read(std::uint32_t a_range, std::uint32_t a_source, std::uint32_t a_stamp, Take&& a_take) const
-		{
-			if (a_range >= readback->Regions() || a_source >= sources)
-				return false;
-			bool held = false;
-			readback->ReadRegion(a_range, [&](const std::byte* a_bytes) {
-				const auto* words = reinterpret_cast<const std::uint32_t*>(a_bytes) + std::size_t(a_source) * kSourceWords;
-				held = words[kCountWords] == a_stamp;
-				if (held)
-					a_take(words);
-			});
-			return held;
-		}
-	};
-
-	/** @brief Each drawn source's index and its culling latch's offset in the run's region. */
-	struct CounterSource
-	{
-		std::shared_ptr<const org::LatchBlock> latch;
-		struct Copy
-		{
-			std::uint32_t source = 0, latchOffset = 0;
-		};
-		std::vector<Copy> copies;
-	};
-
-	/** @brief The readback the colour segment's counter pass last declared, or null. */
-	std::shared_ptr<CounterReadback> CullCounterReadback();
-	/** @brief Copies a_counts' words and their latches' stamps into a new CounterReadback, which CullCounterReadback then gives. */
-	std::shared_ptr<org::RenderPass> MakeCounterReadbackPass(std::vector<std::shared_ptr<org::Buffer>> a_counts,
-		std::function<CounterSource(const org::PassPrepareContext&)> a_source);
 }

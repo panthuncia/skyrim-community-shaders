@@ -15,42 +15,4 @@ namespace SceneRenderer::Draws
 		};
 		return org::MakeRunReadbackListPass(std::move(a_list), std::move(source), std::move(items));
 	}
-
-	namespace
-	{
-		// Weak, so the graph's pass alone keeps a readback and its host buffers alive.
-		std::atomic<std::weak_ptr<CounterReadback>> counterReadback;
-	}
-
-	std::shared_ptr<CounterReadback> CullCounterReadback()
-	{
-		return counterReadback.load(std::memory_order_acquire).lock();
-	}
-
-	std::shared_ptr<org::RenderPass> MakeCounterReadbackPass(std::vector<std::shared_ptr<org::Buffer>> a_counts,
-		std::function<CounterSource(const org::PassPrepareContext&)> a_source)
-	{
-		const auto sources = static_cast<std::uint32_t>(a_counts.size());
-		auto readback = std::make_shared<CounterReadback>(sources);
-		org::RunReadbackPassDesc desc;
-		desc.readback = readback->readback;
-		for (const auto& count : a_counts)
-			desc.sources.push_back(org::ReadbackSourceOf(count));
-		desc.queue = org::QueueKind::Graphics;
-		desc.copies = [sources, source = std::move(a_source)](const org::PassPrepareContext& a_preparation) {
-			constexpr std::uint64_t kWordBytes = sizeof(std::uint32_t);
-			const auto counters = source(a_preparation);
-			org::RunReadbackCopies copies{ counters.latch, {} };
-			for (const auto& copy : counters.copies) {
-				if (copy.source >= sources)
-					continue;
-				const std::uint64_t hostAt = std::uint64_t(copy.source) * CounterReadback::kSourceWords * kWordBytes;
-				copies.copies.push_back({ copy.source, 0, hostAt, kCountWords * kWordBytes });
-				copies.copies.push_back({ org::RunReadbackCopy::kLatch, copy.latchOffset + offsetof(BuildDrawsLatch, visibilityStamp), hostAt + kCountWords * kWordBytes, kWordBytes });
-			}
-			return copies;
-		};
-		desc.declared = [readback] { counterReadback.store(readback, std::memory_order_release); };
-		return org::MakeRunReadbackPass(std::move(desc));
-	}
 }
