@@ -413,8 +413,7 @@ namespace DCLF::Diagnostics
 					++(claimed ? counts.claimedOutside : counts.unclaimedMembers);
 					if (geometry && counts.claimSamples++ < 12) {
 						const auto& tables = *snapshot.tables;
-						const std::uint32_t partner = tables.IsLayer(static_cast<std::uint32_t>(o)) ? tables.layerBase[o] : o < tables.layerOf.size() ? tables.layerOf[o] :
-						                                                                                                                                kNoObjectSlot;
+						const std::uint32_t partner = tables.PartnerOf(static_cast<std::uint32_t>(o));
 						logger::info("[DCLF] set parity, frame {}: {} - object {} '{}' (claims {:#x}{}){}", snapshot.frame,
 							claimed ? "claimed, not in the set: drawn by nobody" : "in the set, not claimed", o,
 							geometry->name.c_str(), snapshot.claims[o],

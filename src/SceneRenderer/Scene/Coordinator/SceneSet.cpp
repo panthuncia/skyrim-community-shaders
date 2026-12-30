@@ -170,8 +170,7 @@ namespace SceneRenderer::Scene
 		}
 		if (!a_partner || !(a_lost & kSetMain) || a_slot >= tables.objects.size())
 			return;
-		const std::uint32_t partner = tables.IsLayer(a_slot) ? tables.layerBase[a_slot] : a_slot < tables.layerOf.size() ? tables.layerOf[a_slot] :
-		                                                                                                                   kNoObjectSlot;
+		const std::uint32_t partner = tables.PartnerOf(a_slot);
 		if (partner != kNoObjectSlot && partner < tables.objects.size())
 			LeaveSet(partner, static_cast<std::uint8_t>(kSetMain | Extensions::Views().lodPhases), false);
 	}
@@ -494,8 +493,7 @@ namespace SceneRenderer::Scene
 			if (slot >= objects)
 				continue;
 			// A layer drawn without its base, or a base without its layer, looks wrong.
-			const std::uint32_t partner = tables.IsLayer(slot) ? tables.layerBase[slot] : slot < tables.layerOf.size() ? tables.layerOf[slot] :
-			                                                                                                             kNoObjectSlot;
+			const std::uint32_t partner = tables.PartnerOf(slot);
 			bool wait = false;
 			std::uint8_t phases = CommitDecideSlot(slot, a_commit, wait);
 			if (partner != kNoObjectSlot && partner < objects) {

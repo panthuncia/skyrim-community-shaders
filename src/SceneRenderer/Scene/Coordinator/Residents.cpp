@@ -71,9 +71,7 @@ namespace SceneRenderer::Scene
 		if (a_restore)
 			ResetAccumulatedHalf(a_slot);
 		// A layer and its base are members together.
-		const std::uint32_t partner = tables.IsLayer(a_slot) ? tables.layerBase[a_slot] : a_slot < tables.layerOf.size() ? tables.layerOf[a_slot] :
-		                                                                                                                   kNoObjectSlot;
-		if (partner != kNoObjectSlot)
+		if (const std::uint32_t partner = tables.PartnerOf(a_slot); partner != kNoObjectSlot)
 			DropResidentSlot(partner, a_restore);
 	}
 

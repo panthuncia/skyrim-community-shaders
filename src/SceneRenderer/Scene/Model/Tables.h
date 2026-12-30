@@ -249,6 +249,12 @@ namespace SceneRenderer
 		std::vector<std::uint32_t> layerBase;
 		std::vector<std::uint32_t> layerOf;
 		bool IsLayer(std::uint32_t a_slot) const { return a_slot < layerBase.size() && layerBase[a_slot] != kNoObjectSlot; }
+		/** @brief A layer's base or a base's layer, else kNoObjectSlot. */
+		std::uint32_t PartnerOf(std::uint32_t a_slot) const
+		{
+			return IsLayer(a_slot) ? layerBase[a_slot] : a_slot < layerOf.size() ? layerOf[a_slot] :
+			                                                                       kNoObjectSlot;
+		}
 		void GrowObjects(std::size_t a_count);
 	};
 	inline ::Snapshot::VersionHolds::Record* HoldsOf(const SceneTables& a_tables) { return a_tables.holds; }
