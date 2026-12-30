@@ -24,9 +24,6 @@ public:
 	/** @brief After ViewAtmospherePasses'. Does nothing without Physical Sky. */
 	void Setup();
 
-	/** @brief Whether kSkySHId is published. Stable after Setup. */
-	bool TransportPublished() const;
-
 	~ViewAtmosphereReflection();
 
 private:

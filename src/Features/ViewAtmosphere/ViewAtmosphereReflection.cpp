@@ -147,10 +147,9 @@ struct ViewAtmosphereReflection::Impl
 		Parameters words{};
 		if (RunsNow()) {
 			const bool fog = globals::features::exponentialHeightFog.IsActive();
-			auto& ibl = globals::features::ibl;
-			words = ViewAtmosphere::ReflectionParameters(fog, { .ibl = fog && ibl.loaded && ibl.settings.EnableIBL.Adopted() != 0 && !ibl.IsDisabledForCurrentScene(),
-																  .probes = globals::features::skylighting.loaded,
-																  .terrain = globals::features::terrainShadows.IsShadowMapReady() });
+			using Fog = ExponentialHeightFog;
+			words = ViewAtmosphere::ReflectionParameters(fog, (Fog::ReadLightInputs(false).flags & (Fog::kFogIBL | Fog::kFogSkylighting)) |
+																  (globals::features::terrainShadows.IsShadowMapReady() ? ViewAtmosphere::kTerrainShadows : 0u));
 			RenderGraph::Frame::TemporalHistory::Key flags{};
 			std::copy_n(words.begin() + kFlagsWord, flags.size(), flags.begin());
 			const float historyWeight = mediumHistory.Valid(flags) ? std::clamp(globals::features::viewAtmosphere.settings.historyWeight, 0.0f, 0.99f) : 0.0f;
@@ -290,9 +289,4 @@ void ViewAtmosphereReflection::Setup()
 	impl = state;
 	state->DeclareReflectionClient(state);
 	logger::info("[ORG] Atmosphere and Fog: the reflection medium is on the render graph ({} at the ReflectionsPrepass anchor)", kClientId);
-}
-
-bool ViewAtmosphereReflection::TransportPublished() const
-{
-	return impl != nullptr;
 }

@@ -24,7 +24,7 @@ public:
 
 	void Setup();
 
-	/** @brief Before the features' Prepass. What it finds for the composite is used when the next revision starts. */
+	/** @brief At every Prepass. What it finds for the composite is used when the next revision starts. */
 	void Prepass();
 
 	/** @brief Whether this frame's medium is composed after the water (SharedData::PostWaterComposite). Stable within a frame. */

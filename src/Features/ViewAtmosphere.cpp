@@ -8,6 +8,7 @@
 #include "Features/PhysicalSky.h"
 #include "Features/ViewAtmosphere/ViewAtmospherePasses.h"
 #include "Features/ViewAtmosphere/ViewAtmosphereReflection.h"
+#include "RenderGraph/Frame/Declare.h"
 #include "State.h"
 #include "Util.h"
 #include "Utils/GpuBlock.h"
@@ -160,20 +161,24 @@ void ViewAtmosphere::SetupResources()
 	ViewAtmosphereReflection::Get().Setup();
 }
 
-ViewAtmosphere::AtlasLayout ViewAtmosphere::LayoutFor(float2 a_screen, std::uint32_t a_nearPixels, std::uint32_t a_middlePixels, std::uint32_t a_distantPixels,
-	std::uint32_t a_nearSlices, std::uint32_t a_middleSlices, std::uint32_t a_distantSlices)
+ViewAtmosphere::AtlasLayout ViewAtmosphere::LayoutAt(const RenderGraph::Frame::Inputs& a_in) const
 {
+	// For the display: the grids cover the whole view, and the shaders map the dynamic-resolution region.
+	const auto display = a_in.Get(RenderGraph::Frame::Vars::DisplaySize());
+	const float2 screen{ static_cast<float>(display.width), static_cast<float>(display.height) };
+	const auto pixels = [&](const auto& a_setting) { return std::clamp(a_in.Get(a_setting), 4u, 64u); };
+	const auto slices = [&](const auto& a_setting) { return std::clamp(a_in.Get(a_setting), 16u, 160u); };
 	// The later grids are never finer than the near grid.
-	const uint32_t pixelSize = std::clamp(a_nearPixels, 4u, 64u);
-	const uint32_t sizes[3] = { pixelSize, std::max(pixelSize, std::clamp(a_middlePixels, 4u, 64u)), std::max(pixelSize, std::clamp(a_distantPixels, 4u, 64u)) };
-	const uint32_t layers[3] = { std::clamp(a_nearSlices, 16u, 160u), std::clamp(a_middleSlices, 16u, 160u), std::clamp(a_distantSlices, 16u, 160u) };
+	const uint32_t pixelSize = pixels(settings.nearPixelSize);
+	const uint32_t sizes[3] = { pixelSize, std::max(pixelSize, pixels(settings.middlePixelSize)), std::max(pixelSize, pixels(settings.distantPixelSize)) };
+	const uint32_t layers[3] = { slices(settings.nearSlices), slices(settings.middleSlices), slices(settings.distantSlices) };
 	AtlasLayout layout{};
 	uint32_t gridScale[3] = { 1u, 1u, 1u };
 	// While the atlas is over 8 M texels, the largest grid gets coarser.
 	for (;;) {
 		for (uint32_t i = 0; i < 3; ++i)
-			layout.size[i] = { std::max(1u, uint32_t(std::ceil(a_screen.x / (sizes[i] * gridScale[i])))),
-				std::max(1u, uint32_t(std::ceil(a_screen.y / (sizes[i] * gridScale[i])))), layers[i], 0u };
+			layout.size[i] = { std::max(1u, uint32_t(std::ceil(screen.x / (sizes[i] * gridScale[i])))),
+				std::max(1u, uint32_t(std::ceil(screen.y / (sizes[i] * gridScale[i])))), layers[i], 0u };
 		layout.offset[0] = { 0, 0, 0, 0 };
 		layout.offset[1] = { layout.size[2].x, layout.size[0].y, 0, 0 };
 		layout.offset[2] = { 0, layout.size[0].y, 0, 0 };
@@ -193,12 +198,6 @@ ViewAtmosphere::AtlasLayout ViewAtmosphere::LayoutFor(float2 a_screen, std::uint
 		}
 		++gridScale[largestGrid];
 	}
-}
-
-std::uint32_t ViewAtmosphere::InputFlags::Bits() const
-{
-	return (directionalShadow ? 1u : 0u) | (ibl ? 4u : 0u) | (probes ? 8u : 0u) | (localLights ? 32u : 0u) | (localShadows ? 64u : 0u) |
-	       (engineShadows ? 128u : 0u) | (terrain ? 256u : 0u) | (environment ? 1024u : 0u);
 }
 
 ViewAtmosphere::Parameters ViewAtmosphere::ParametersFor(const AtlasLayout& a_layout, bool a_useFog) const
@@ -228,12 +227,15 @@ ViewAtmosphere::Parameters ViewAtmosphere::ParametersFor(const AtlasLayout& a_la
 
 void ViewAtmosphere::Prepare()
 {
-	auto& graph = ViewAtmospherePasses::Get();
-	graph.Prepass();
-	prepared = graph.SharedVolumeActive();
+	ViewAtmospherePasses::Get().Prepass();
 }
 
-std::array<std::uint32_t, 64> ViewAtmosphere::ReflectionParameters(bool a_useFog, const InputFlags& a_inputs)
+bool ViewAtmosphere::IsPrepared() const
+{
+	return ViewAtmospherePasses::Get().SharedVolumeActive();
+}
+
+std::array<std::uint32_t, 64> ViewAtmosphere::ReflectionParameters(bool a_useFog, std::uint32_t a_inputs)
 {
 	Parameters reflection{};
 	reflection.grids[0].size = { 32, 32, 32, 0 };
@@ -241,7 +243,7 @@ std::array<std::uint32_t, 64> ViewAtmosphere::ReflectionParameters(bool a_useFog
 	const float distance = 40000.0f / Util::Units::GAME_UNIT_TO_M;
 	reflection.grids[0].depth = float4{ 0, distance, offset, std::log2(1.0f + distance / offset) };
 	reflection.atlas = { 32, 32, 32, 0 };
-	reflection.flags = { 1u, uint32_t(a_useFog), a_inputs.Bits(), 1u };
+	reflection.flags = { 1u, uint32_t(a_useFog), a_inputs, 1u };
 	std::array<std::uint32_t, 64> words{};
 	static_assert(sizeof(words) == sizeof(reflection));
 	std::memcpy(words.data(), &reflection, sizeof(reflection));

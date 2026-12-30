@@ -187,14 +187,14 @@ public:
 	/** @brief The depth target whose slices EngineLocalShadows' lights index. */
 	static constexpr std::uint32_t kEngineLocalShadowMaps = RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS;
 
-	/** @brief What VolumetricFogLighting.hlsli reads this frame, for the fog's own volumes and for Atmosphere and Fog's. */
+	/** @brief What VolumetricFogLighting.hlsli reads this frame, for the fog's own volumes and Atmosphere and Fog's. */
 	struct LightInputs
 	{
 		std::uint32_t flags = 0;  // VolumetricFogInput
 		EngineLocalShadows engineShadows{};
 	};
 
-	/** @brief Render thread, in a commit at the Prepass anchor. a_localLights: whether local lights scatter in the fog. */
+	/** @brief Render thread, in a commit. a_localLights: whether local lights scatter in the fog. */
 	static LightInputs ReadLightInputs(bool a_localLights);
 
 private:

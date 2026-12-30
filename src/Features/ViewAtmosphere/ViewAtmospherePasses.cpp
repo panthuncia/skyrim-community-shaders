@@ -70,7 +70,7 @@ namespace
 
 	struct MediumKey
 	{
-		std::optional<ViewAtmosphereVolume::Inputs> volume;
+		std::optional<ViewAtmosphereVolume::Key> volume;
 
 		bool operator==(const MediumKey&) const = default;
 	};
@@ -95,8 +95,6 @@ struct ViewAtmospherePasses::Impl
 	RenderGraph::Frame::Observed<bool> skyRenders{ "ViewAtmosphere.Composite" };
 	std::optional<std::array<std::uint32_t, 2>> pendingGroups;  // for the commit of the same run
 	std::uint64_t compositeFrame = UINT64_MAX;                  // the composite last ran in
-	// Staged by Prepass. The commit clears what the executed registration does not bind.
-	ViewAtmosphere::Parameters frameParameters{};
 	// For the composite, which runs later in the frame with a latch of its own.
 	ViewAtmosphere::Parameters committedParameters{};
 	std::shared_ptr<org::LatchBlock> compositeLatch;
@@ -104,11 +102,7 @@ struct ViewAtmospherePasses::Impl
 	static D3D11_TEXTURE3D_DESC AtlasDesc(const RenderGraph::Frame::Inputs& a_in)
 	{
 		auto desc = VolumeDesc(D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-		const auto& s = globals::features::viewAtmosphere.settings;
-		// For the display. The shaders map the dynamic-resolution region.
-		const auto display = a_in.Get(RenderGraph::Frame::Vars::DisplaySize());
-		const auto layout = ViewAtmosphere::LayoutFor(float2{ static_cast<float>(display.width), static_cast<float>(display.height) }, a_in.Get(s.nearPixelSize),
-			a_in.Get(s.middlePixelSize), a_in.Get(s.distantPixelSize), a_in.Get(s.nearSlices), a_in.Get(s.middleSlices), a_in.Get(s.distantSlices));
+		const auto layout = globals::features::viewAtmosphere.LayoutAt(a_in);
 		desc.Width = layout.atlas.x;
 		desc.Height = layout.atlas.y;
 		desc.Depth = layout.atlas.z;
@@ -163,21 +157,12 @@ struct ViewAtmospherePasses::Impl
 		// The newest registration's commit also runs for an older one that the schedule still holds, so it reads the held one's key.
 		a_client.commit = [this](const FrameAnchors::Point&) {
 			const auto held = medium.Held(Anchor::Prepass);
-			const auto* inputs = held && held->volume ? &*held->volume : nullptr;
-			auto values = frameParameters;
-			volume.Commit(inputs, values);
-			latch->WriteValue(RenderGraph::RunGate::Current(), 0, values);
-			committedParameters = values;
+			const bool shared = held && held->volume && ViewAtmospherePasses::Get().SharedVolumeActive();
+			committedParameters = shared ? volume.Commit() : ViewAtmosphere::Parameters{};
+			latch->WriteValue(RenderGraph::RunGate::Current(), 0, committedParameters);
 		};
 		a_client.executed = [this](const FrameAnchors::Point&) { volume.Executed(); };
-		if (const auto& v = a_key.volume)
-			logger::info(
-				"[ORG] Atmosphere and Fog: the medium with the shared volume for the next revision (shadow map {}, engine shadows {}, terrain {}, "
-				"cloud layer {}, clouds {}, local shadows {}, IBL {}, probes {}, environment {})",
-				v->shadowMap ? "imported" : "none", v->engineShadows ? "imported" : "none", v->terrain.empty() ? "none" : v->terrain,
-				v->cloudLayer.empty() ? "none" : v->cloudLayer, v->clouds, v->localShadows, v->ibl, v->probes, v->environment);
-		else
-			logger::info("[ORG] Atmosphere and Fog: the medium without the shared volume for the next revision (Exponential Height Fog's volumes are the fog)");
+		logger::info("[ORG] Atmosphere and Fog: the medium {} the shared volume for the next revision", a_key.volume ? "with" : "without");
 	}
 
 	RenderGraph::Frame::Dependencies SharedVolumeDependencies() const
@@ -321,9 +306,6 @@ void ViewAtmospherePasses::Prepass()
 {
 	if (!impl)
 		return;
-	// Noted every frame, so the registration that switches the shared volume on binds its inputs.
-	impl->volume.Observe();
-	impl->frameParameters = SharedVolumeActive() ? impl->volume.Stage() : ViewAtmosphere::Parameters{};
 	const auto& sky = globals::features::physicalSky;
 	impl->skyRenders.Observe(sky.loaded && sky.RendersWhenEnabled());
 }
