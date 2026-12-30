@@ -460,7 +460,8 @@ namespace SceneRenderer
 			const auto& tables = *a_publication.tables;
 			const auto& producer = a_producer.producer;
 			const auto& inputs = producer.inputs;
-			a_producer.UpdateDrawBound(tables, a_publication.tablesGeneration);
+			Draws::UpdateDrawBound(a_producer.producer.drawBound, tables, a_publication.tablesGeneration);
+			DCLF::Diagnostics::Notify(DCLF::Diagnostics::StoreUpdated<Draws::DrawBoundStore>{ producer.drawBound, tables, producer.frame });
 			a_key = { TablesWitness(tables, producer.drawBound), a_publication.catalog, a_publication.tablesGeneration, inputs.generation,
 				LookupsWitness(a_lookups, tables), ShadowRowsWitness(a_lookups, inputs.shadowPlacements, producer.occlusionLayouts),
 				VolatileInputs(inputs) };

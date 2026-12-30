@@ -10,7 +10,6 @@ namespace DCLF::Diagnostics
 {
 	struct MainEpochDone;
 	struct CullLatchWritten;
-	struct ExtrasSending;
 	struct ExtrasSent;
 	template <class Store>
 	struct StoreUpdated;
@@ -33,7 +32,6 @@ namespace DCLF::Diagnostics
 	void ReadSetParityCopies(const CullLatchWritten& a_written);
 	void CheckSetParity(const MainEpochDone& a_epoch);
 	// CS_DCLF_PARITY: kept stores against rebuilds (KeptChecks.cpp).
-	void MirrorExtras(const ExtrasSending& a_sending);
 	void CheckExtras(const ExtrasSent& a_sent);
 	void CheckObjectRecords(const StoreUpdated<Draws::ObjectRecordStore>& a_updated);
 	void CheckGeometryDraws(const StoreUpdated<Draws::GeometryStore>& a_updated);

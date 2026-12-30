@@ -28,7 +28,6 @@ namespace DCLF::Diagnostics
 			if (!a_epoch.depthOnly && ++epochs % 60 == 0)
 				CheckShadingSampled(Scene::FrameView::Get().GetTables());
 		});
-		Subscribe<ExtrasSending>(&MirrorExtras);
 		Subscribe<ExtrasSent>(&CheckExtras);
 		Subscribe(&CheckObjectRecords);
 		Subscribe(&CheckGeometryDraws);

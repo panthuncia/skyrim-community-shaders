@@ -41,8 +41,6 @@ namespace SceneRenderer
 			// The builds a frame request was made at, until a newer one. Sealing before that would record without its declarations.
 			std::optional<SegmentBuilds> buildWantedAfter;
 		} producer;
-		/** @brief Brings the draw bound up to date with the tables' change log. */
-		void UpdateDrawBound(const SceneTables& a_tables, std::uint32_t a_generation);
 		/** @brief Posted by the render thread, taken at each make's start. */
 		org::async::LatestSlot<RevisionInputs> revisionInputsSlot;
 		RevisionInputs postedInputs;        // the render thread's

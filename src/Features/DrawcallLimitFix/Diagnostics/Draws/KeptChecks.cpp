@@ -9,15 +9,10 @@ namespace DCLF::Diagnostics
 {
 	namespace
 	{
-		/** @brief One buffer's uploaded rows against the view they were sent from. A shorter mirror differs. a_first gets the first difference. */
+		/** @brief One buffer's uploaded rows against the view they were sent from. a_first gets the first difference. */
 		bool CompareExtras(const std::vector<float>& a_mirror, const ExtrasOut& a_out, const SceneTables* a_tables, std::string* a_first)
 		{
 			const std::uint32_t rows = a_out.Rows();
-			if (a_mirror.size() < std::size_t(rows) * 4) {
-				if (a_first)
-					*a_first = fmt::format("{} rows (version {}), the mirror holds {}: rows never sent", rows, a_out.ContentEpoch(), a_mirror.size() / 4);
-				return false;
-			}
 			// A freed block's rows are neither read nor journalled, so only blocks a live object owns are compared.
 			std::vector<std::uint8_t> owned;
 			if (a_tables) {
@@ -42,30 +37,23 @@ namespace DCLF::Diagnostics
 		}
 	}
 
-	void MirrorExtras(const ExtrasSending& a_sending)
-	{
-		// Keep the predecessor's mirror, since a failed build is made again from it, and write the delta over it.
-		auto& mirrors = DrawsState::Get().kept.extrasMirrors;
-		std::vector<float> base;
-		if (const auto it = mirrors.find(a_sending.previous); a_sending.previous && it != mirrors.end())
-			base = it->second;
-		for (auto it = mirrors.begin(); it != mirrors.end();)
-			it = it->first != a_sending.previous ? mirrors.erase(it) : std::next(it);
-		auto& mirror = mirrors[a_sending.version] = std::move(base);
-		a_sending.mirror = &mirror;
-	}
-
 	void CheckExtras(const ExtrasSent& a_sent)
 	{
-		// A delta that missed a change differs here.
+		// The same delta, written over a mirror of the predecessor. One that missed a change differs. The predecessor's mirror
+		// stays, since a failed build is made again from it.
 		auto& kept = DrawsState::Get().kept;
-		const auto it = kept.extrasMirrors.find(a_sent.version);
-		static const std::vector<float> none;
+		auto& mirrors = kept.extrasMirrors;
+		std::vector<float> mirror;
+		if (const auto it = mirrors.find(a_sent.previous); a_sent.previous && it != mirrors.end())
+			mirror = it->second;
+		mirror.resize(std::max(mirror.size(), std::size_t(a_sent.rows.Rows()) * 4), 0.0f);
+		a_sent.rows.Emit(a_sent.from, [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { std::memcpy(mirror.data() + a_offset / sizeof(float), a_data, a_bytes); });
 		std::string first;
-		const bool same = CompareExtras(it != kept.extrasMirrors.end() ? it->second : none, a_sent.rows, a_sent.tables,
-			kept.extras.mismatches ? nullptr : &first);
+		const bool same = CompareExtras(mirror, a_sent.rows, a_sent.tables, kept.extras.mismatches ? nullptr : &first);
 		kept.extras.Check(same, [&] { return fmt::format("extras version {}: {}", a_sent.version, first); });
 		kept.extras.Report("kept extras rows");
+		std::erase_if(mirrors, [&](const auto& a_entry) { return a_entry.first != a_sent.previous; });
+		mirrors[a_sent.version] = std::move(mirror);
 	}
 
 	void CheckObjectRecords(const StoreUpdated<Draws::ObjectRecordStore>& a_updated)
@@ -110,28 +98,22 @@ namespace DCLF::Diagnostics
 		if (!ParityDue(a_updated.frame))
 			return;
 		const auto& s = a_updated.store;
-		const auto scan = ScanDrawBound(a_updated.tables);
-		const auto& perPipeline = scan.perPipeline;
-		const std::uint32_t scanned = scan.draws;
-		bool same = scanned == s.Draws();
-		std::size_t differs = perPipeline.size();
-		for (std::size_t p = 0; same && p < perPipeline.size(); ++p)
-			if (perPipeline[p] != s.PipelineDraws(p)) {
-				same = false;
-				differs = p;
-			}
-		const auto& modeKeys = scan.modeKeys;
-		std::uint32_t modeDiffers = kShadowModeCount;
-		for (std::uint32_t m = 0; same && m < kShadowModeCount; ++m)
-			if (modeKeys[m] != s.modeKeyDraws[m]) {
-				same = false;
-				modeDiffers = m;
-			}
+		Draws::DrawBoundStore fresh;
+		UpdateDrawBound(fresh, a_updated.tables, 0);
+		const auto differs = [](std::size_t a_count, auto&& a_same) {
+			std::size_t i = 0;
+			while (i < a_count && a_same(i))
+				++i;
+			return i;
+		};
+		const std::size_t pipelines = std::max(s.perPipeline.size(), fresh.perPipeline.size());
+		const std::size_t pipeline = differs(pipelines, [&](std::size_t p) { return s.PipelineDraws(p) == fresh.PipelineDraws(p); });
+		const std::size_t mode = differs(kShadowModeCount, [&](std::size_t m) { return s.modeKeyDraws[m] == fresh.modeKeyDraws[m]; });
 		auto& parity = DrawsState::Get().kept.drawBound;
-		parity.Check(same, [&] {
-			return differs < perPipeline.size()   ? fmt::format("pipeline slot {}: {} kept, {} scanned", differs, s.PipelineDraws(differs), perPipeline[differs]) :
-			       modeDiffers < kShadowModeCount ? fmt::format("shadow mode {}: {} keys kept, {} scanned", modeDiffers, s.modeKeyDraws[modeDiffers].size(), modeKeys[modeDiffers].size()) :
-			                                        fmt::format("{} draws kept, {} scanned", s.Draws(), scanned);
+		parity.Check(s.draws == fresh.draws && s.casterRows == fresh.casterRows && pipeline == pipelines && mode == kShadowModeCount, [&] {
+			return pipeline < pipelines    ? fmt::format("pipeline slot {}: {} kept, {} fresh", pipeline, s.PipelineDraws(pipeline), fresh.PipelineDraws(pipeline)) :
+			       mode < kShadowModeCount ? fmt::format("shadow mode {}: {} keys kept, {} fresh", mode, s.modeKeyDraws[mode].size(), fresh.modeKeyDraws[mode].size()) :
+			                                 fmt::format("{} draws and {} caster rows kept, {} and {} fresh", s.draws, s.casterRows, fresh.draws, fresh.casterRows);
 		});
 		parity.Report("kept draw bound");
 	}
