@@ -1160,15 +1160,13 @@ void State::SetupResources()
 	globals::profiler->Initialize();
 }
 
-void State::ModifyShaderLookup(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_forceDeferred)
+void State::ModifyShaderLookup(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_deferred)
 {
-	ModifyShaderLookup(a_shader.shaderType.get(), a_vertexDescriptor, a_pixelDescriptor, a_forceDeferred);
+	ModifyShaderLookup(a_shader.shaderType.get(), a_vertexDescriptor, a_pixelDescriptor, a_deferred);
 }
 
-void State::ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_forceDeferred)
+void State::ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_deferred)
 {
-	auto deferred = globals::deferred;
-
 	if (a_shaderType != RE::BSShader::Type::Utility && a_shaderType != RE::BSShader::Type::ImageSpace) {
 		switch (a_shaderType) {
 		case RE::BSShader::Type::Lighting:
@@ -1222,7 +1220,7 @@ void State::ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDe
 				if (SIE::ShaderCache::GetLightingTechnique(a_pixelDescriptor) == SIE::ShaderCache::LightingShaderTechniques::MTLandLODBlend)
 					a_pixelDescriptor = (a_pixelDescriptor & ~(0x3Fu << 24)) | ((uint32_t)SIE::ShaderCache::LightingShaderTechniques::MTLand << 24);
 
-				if (deferred->deferredPass || a_forceDeferred)
+				if (a_deferred)
 					a_pixelDescriptor |= (uint32_t)SIE::ShaderCache::LightingShaderFlags::Deferred;
 
 				{
@@ -1262,19 +1260,19 @@ void State::ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDe
 				a_vertexDescriptor &= flags;
 				a_pixelDescriptor &= flags;
 
-				if (deferred->deferredPass || a_forceDeferred)
+				if (a_deferred)
 					a_pixelDescriptor |= (uint32_t)SIE::ShaderCache::EffectShaderFlags::Deferred;
 			}
 			break;
 		case RE::BSShader::Type::DistantTree:
 			{
-				if (deferred->deferredPass || a_forceDeferred)
+				if (a_deferred)
 					a_pixelDescriptor |= (uint32_t)SIE::ShaderCache::DistantTreeShaderFlags::Deferred;
 			}
 			break;
 		case RE::BSShader::Type::Sky:
 			{
-				if (deferred->deferredPass || a_forceDeferred)
+				if (a_deferred)
 					a_pixelDescriptor |= 256;
 			}
 			break;

@@ -23,6 +23,7 @@
 #include "Snapshot/Publication.h"
 #include "Utils/Zones.h"
 
+#include "Deferred.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/CloudShadows.h"
@@ -330,6 +331,13 @@ namespace DCLF::Features::Sky::Native
 			return &s_slots.entries.emplace_back(std::move(slots));
 		}
 
+		/** @brief The main view's sky is drawn in the deferred pass. */
+		ID3D11BlendState* BlendOf(View a_view, const Modes& a_modes)
+		{
+			const auto stateOf = a_view == View::Main ? &Deferred::BlendState : &Pipeline::EngineBlendState;
+			return stateOf(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
+		}
+
 		/** @brief One pass's draw. a_cloudLayers is the last face layer drawn when the pass is in the cloud group, else null. */
 		PassResult BuildPass(const Frame& a_frame, const PassObject& a_object, std::uint32_t a_technique, const Modes& a_modes, std::int32_t* a_cloudLayers, Draw& a_draw,
 			Family::Owners& a_owners, std::string& a_why)
@@ -361,10 +369,10 @@ namespace DCLF::Features::Sky::Native
 
 			std::uint32_t vertexDescriptor = a_technique;
 			std::uint32_t pixelDescriptor = a_technique;
-			state->ModifyShaderLookup(shader, vertexDescriptor, pixelDescriptor);
+			state->ModifyShaderLookup(shader, vertexDescriptor, pixelDescriptor, inputs.view == View::Main);
 			a_draw.stencilRef = kStencilRef;
 			auto* depthStencil = Pipeline::EngineDepthStencilState(a_modes.depth, a_modes.stencil);
-			auto* blend = Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
+			auto* blend = BlendOf(inputs.view, a_modes);
 			auto* raster = Pipeline::EngineRasterState(a_modes.fill, a_modes.cull, a_modes.depthBias, a_modes.scissor);
 			if (!depthStencil) {
 				a_why = "a state with no description";
@@ -998,7 +1006,7 @@ namespace DCLF::Features::Sky::Native
 			const auto& inputs = a_frame.inputs;
 			const bool main = inputs.view == View::Main;
 			Scenes::Native::EffectFacts facts = effect.facts;
-			// The main view's sky is drawn inside CS's deferred pass (State::ModifyShaderLookup).
+			// As State::ModifyShaderLookup does for the deferred pass.
 			if (main)
 				facts.pixel |= EF::Deferred;
 			if (const auto* billboard = root->BillboardAt(a_object.billboard)) {
@@ -1025,7 +1033,7 @@ namespace DCLF::Features::Sky::Native
 			a_draw.key.defineStage = Family::DefineStage::Pixel;
 			a_draw.stencilRef = kStencilRef;
 			auto* depthStencil = Pipeline::EngineDepthStencilState(a_modes.depth, a_modes.stencil);
-			auto* blend = Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
+			auto* blend = BlendOf(inputs.view, a_modes);
 			auto* raster = Pipeline::EngineRasterState(a_modes.fill, a_modes.cull, a_modes.depthBias, a_modes.scissor);
 			if (!depthStencil || !Family::DescribeStates(a_draw.key, blend, depthStencil, raster)) {
 				a_why = "a state with no description";

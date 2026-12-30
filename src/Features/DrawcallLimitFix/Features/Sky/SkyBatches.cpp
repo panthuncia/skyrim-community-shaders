@@ -7,7 +7,6 @@
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "Utils/Zones.h"
 
-#include "Deferred.h"
 #include "Features/CloudShadows.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
@@ -43,10 +42,6 @@ namespace DCLF::Features::Sky
 		{
 			// The targets are the driver's, not the shadow state's.
 			const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
-			if (!globals::deferred->deferredPass) {
-				Refusals().Report("a main batch outside CS's deferred pass");
-				return false;
-			}
 			a_inputs.depthFormat = Family::DepthFormat(static_cast<std::uint32_t>(world.depth));
 			bool formats = a_inputs.depthFormat != 0;
 			for (std::size_t i = 0; i < a_inputs.colourFormats.size(); ++i) {

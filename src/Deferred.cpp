@@ -15,6 +15,7 @@
 
 #include "DeferredClears.h"
 #include "DeferredComposite.h"
+#include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargets.h"
@@ -24,17 +25,6 @@
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/EngineAccess.h"
-
-struct BlendStates
-{
-	ID3D11BlendState* a[7][2][13][2];
-
-	static BlendStates* GetSingleton()
-	{
-		static auto blendStates = reinterpret_cast<BlendStates*>(REL::RelocationID(524749, 411364).address());
-		return blendStates;
-	}
-};
 
 namespace
 {
@@ -156,16 +146,6 @@ void Deferred::PrepassPasses()
 	FrameAnchors::Run(FrameAnchors::Anchor::Prepass);
 }
 
-void Deferred::StartDeferred()
-{
-	sceneDepthFinal = false;
-	globals::state->UpdateSharedData(true);
-
-	deferredPass = true;
-	PrepassPasses();
-	OverrideBlendStates();
-}
-
 void Deferred::DeferredPasses()
 {
 	ZoneScoped;
@@ -207,100 +187,37 @@ void Deferred::DeferredPasses()
 	FrameAnchors::Run(FrameAnchors::Anchor::PostComposite);
 }
 
-void Deferred::EndDeferred()
+ID3D11BlendState* Deferred::BlendState(std::uint32_t a_mode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra)
 {
-	DeferredPasses();  // Perform deferred passes and composite forward buffers
-
-	deferredPass = false;
-
-	ResetBlendStates();
-}
-
-void Deferred::MakeBlendStates()
-{
-	static std::once_flag setup;
-	std::call_once(setup, [&]() {
-		auto blendStates = BlendStates::GetSingleton();
-		auto device = globals::d3d::device;
-
-		for (int a = 0; a < 7; a++) {
-			for (int b = 0; b < 2; b++) {
-				for (int c = 0; c < 13; c++) {
-					for (int d = 0; d < 2; d++) {
-						forwardBlendStates[a][b][c][d] = blendStates->a[a][b][c][d];
-
-						if (forwardBlendStates[a][b][c][d]) {
-							D3D11_BLEND_DESC blendDesc;
-							forwardBlendStates[a][b][c][d]->GetDesc(&blendDesc);
-
-							blendDesc.IndependentBlendEnable = true;
-
-							// Default to original blending method
-							for (int i = 1; i < 8; i++) {
-								blendDesc.RenderTarget[i].BlendEnable = blendDesc.RenderTarget[0].BlendEnable;
-								blendDesc.RenderTarget[i].SrcBlend = blendDesc.RenderTarget[0].SrcBlend;
-								blendDesc.RenderTarget[i].DestBlend = blendDesc.RenderTarget[0].DestBlend;
-								blendDesc.RenderTarget[i].BlendOp = blendDesc.RenderTarget[0].BlendOp;
-								blendDesc.RenderTarget[i].SrcBlendAlpha = blendDesc.RenderTarget[0].SrcBlendAlpha;
-								blendDesc.RenderTarget[i].DestBlendAlpha = blendDesc.RenderTarget[0].DestBlendAlpha;
-								blendDesc.RenderTarget[i].BlendOpAlpha = blendDesc.RenderTarget[0].BlendOpAlpha;
-								blendDesc.RenderTarget[i].RenderTargetWriteMask = blendDesc.RenderTarget[0].RenderTargetWriteMask;
-							}
-
-							// Normals and motion vectors must use alpha blending
-							for (int i = 1; i < 3; i++) {
-								blendDesc.RenderTarget[i].BlendEnable = blendDesc.RenderTarget[0].BlendEnable;
-								blendDesc.RenderTarget[i].SrcBlend = D3D11_BLEND_SRC_ALPHA;
-								blendDesc.RenderTarget[i].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-								blendDesc.RenderTarget[i].BlendOp = D3D11_BLEND_OP_ADD;
-								blendDesc.RenderTarget[i].SrcBlendAlpha = D3D11_BLEND_SRC_ALPHA;
-								blendDesc.RenderTarget[i].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-								blendDesc.RenderTarget[i].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-								blendDesc.RenderTarget[i].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-							}
-
-							DX::ThrowIfFailed(device->CreateBlendState(&blendDesc, &deferredBlendStates[a][b][c][d]));
-						} else {
-							deferredBlendStates[a][b][c][d] = nullptr;
-						}
+	namespace Pipeline = RenderGraph::Engine::Pipeline;
+	constexpr std::uint32_t kModes = 7, kWriteModes = 13;
+	static const auto s_states = [] {
+		std::array<ID3D11BlendState*, kModes * 2 * kWriteModes * 2> states{};
+		std::size_t next = 0;
+		for (std::uint32_t mode = 0; mode < kModes; ++mode)
+			for (std::uint32_t alphaToCoverage = 0; alphaToCoverage < 2; ++alphaToCoverage)
+				for (std::uint32_t writeMode = 0; writeMode < kWriteModes; ++writeMode)
+					for (std::uint32_t extra = 0; extra < 2; ++extra) {
+						auto& state = states[next++];
+						auto* engine = Pipeline::EngineBlendState(mode, alphaToCoverage, writeMode, extra);
+						if (!engine)
+							continue;
+						D3D11_BLEND_DESC desc;
+						engine->GetDesc(&desc);
+						desc.IndependentBlendEnable = true;
+						for (int i = 1; i < 8; i++)
+							desc.RenderTarget[i] = desc.RenderTarget[0];
+						// Normals and motion vectors must use alpha blending
+						for (int i = 1; i < 3; i++)
+							desc.RenderTarget[i] = { desc.RenderTarget[0].BlendEnable, D3D11_BLEND_SRC_ALPHA, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD,
+								D3D11_BLEND_SRC_ALPHA, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL };
+						DX::ThrowIfFailed(globals::d3d::device->CreateBlendState(&desc, &state));
 					}
-				}
-			}
-		}
-	});
-}
-
-void Deferred::OverrideBlendStates()
-{
-	MakeBlendStates();
-	auto blendStates = BlendStates::GetSingleton();
-
-	// Set modified blend states
-	for (int a = 0; a < 7; a++) {
-		for (int b = 0; b < 2; b++) {
-			for (int c = 0; c < 13; c++) {
-				for (int d = 0; d < 2; d++) {
-					blendStates->a[a][b][c][d] = deferredBlendStates[a][b][c][d];
-				}
-			}
-		}
-	}
-}
-
-void Deferred::ResetBlendStates()
-{
-	auto blendStates = BlendStates::GetSingleton();
-
-	// Restore modified blend states
-	for (int a = 0; a < 7; a++) {
-		for (int b = 0; b < 2; b++) {
-			for (int c = 0; c < 13; c++) {
-				for (int d = 0; d < 2; d++) {
-					blendStates->a[a][b][c][d] = forwardBlendStates[a][b][c][d];
-				}
-			}
-		}
-	}
+		return states;
+	}();
+	if (a_mode >= kModes || a_alphaToCoverage >= 2 || a_writeMode >= kWriteModes || a_extra >= 2)
+		return nullptr;
+	return s_states[((a_mode * 2 + a_alphaToCoverage) * kWriteModes + a_writeMode) * 2 + a_extra];
 }
 
 const Deferred::SunShadow& Deferred::Sun() { return g_sunShadow; }
@@ -341,7 +258,9 @@ void Deferred::Hooks::Main_RenderWorld::thunk(bool)
 
 void Deferred::WorldStart()
 {
-	StartDeferred();
+	sceneDepthFinal = false;
+	globals::state->UpdateSharedData(true);
+	PrepassPasses();
 	globals::features::drawcallLimitFix.BeforeOpaquePass();
 }
 
@@ -354,7 +273,7 @@ void Deferred::WorldOpaqueEnd()
 	if (terrainBlending.loaded && (terrainBlending.FrameEnabled() || terrainBlending.useTerrainVT))
 		terrainBlending.RestoreDepthTable();
 
-	EndDeferred();
+	DeferredPasses();
 
 	// The main pass's membrane group (AE 106587) follows the blended decals.
 	globals::features::drawcallLimitFix.DrawMembranes();
