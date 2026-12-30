@@ -1,6 +1,6 @@
 #pragma once
 
-// The capture sink pushes events from any thread, the render thread drains them, and the depth commit uploads what changed into the GPU
+// The capture's hooks push events from any thread, the render thread drains them, and the depth commit uploads what changed into the GPU
 // tables (GrassTables.cpp). Shapes live in slots, their instances in ranges of one flat table.
 
 #include <array>
@@ -15,9 +15,9 @@
 
 #include "Features/DrawcallLimitFix/Features/Grass/GrassLayout.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "GrassShared/GrassWind.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "SceneRenderer/Gpu/LeasedMeshes.h"
+#include "TruePBR.h"
 
 struct ID3D11Buffer;
 
@@ -26,12 +26,20 @@ namespace DCLF::Features::Grass
 	struct MeshSource
 	{
 		const void* key = nullptr;                               // the BSGraphics::TriShape, or the LOD mesh entry
-		winrt::com_ptr<ID3D11Buffer> vertexBuffer, indexBuffer;  // held from the sink on, and leased again after a move
+		winrt::com_ptr<ID3D11Buffer> vertexBuffer, indexBuffer;  // held from the capture on, and leased again after a move
 		std::uint64_t vertexDesc = 0;
 		std::uint32_t indexCount = 0, vertexCount = 0;
 		float canopyHeight = 1.0f;
 		float occlusionRadius = 0.0f;
 		bool pinBase = true;
+	};
+
+	/** @brief Chosen from a grass type's GRAS record when the engine loads it. */
+	enum class GrassWindClass : std::uint32_t
+	{
+		kNormal = 0,      // Full grass wind.
+		kStill = 1,       // Low ground cover its author froze with a near-zero wave period: no wind at all.
+		kUnderwater = 2,  // Placed under water: the vanilla wave along the model's own axis, no air wind.
 	};
 
 	/** @brief Shapes with equal keys share a bucket. */
@@ -64,10 +72,7 @@ namespace DCLF::Features::Grass
 		float modelRadius = 0.0f;
 		float wavePeriod = 1.0f;
 		std::uint32_t triangleCount = 0;
-		std::uint32_t pbrFlags = 0;
-		float pbrParams1[3]{}, pbrParams2[4]{}, pbrParams3[4]{}, pbrParams4[4]{};
-		float fuzzRoughness = -1.0f;
-		float displacementScale = 0.0f;
+		::TruePBR::GrassPBRConstants pbr{ .params5 = { -1.0f } };  // zero but for the fuzz roughness when the key is not pbr
 	};
 
 	/** @brief Null for a missing map. The bucket's source or its LOD record (Bucket::lodMesh) holds them. */

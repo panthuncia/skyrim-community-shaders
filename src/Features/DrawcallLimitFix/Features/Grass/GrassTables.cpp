@@ -333,7 +333,7 @@ namespace DCLF::Features::Grass
 		// False when a tier has to be tried again.
 		bool BindBucket(Bucket& a_bucket)
 		{
-			a_bucket.row.pbrParams1[3] = ViewOf(a_bucket.tiers[0].textures.displacement) ? a_bucket.source.displacementScale : 0.0f;
+			a_bucket.row.pbrParams1[3] = ViewOf(a_bucket.tiers[0].textures.displacement) ? a_bucket.source.pbr.params5[1] : 0.0f;
 			bool bound = true;
 			for (std::uint32_t t = 0; t < kTiers; ++t) {
 				auto& tier = a_bucket.tiers[t];

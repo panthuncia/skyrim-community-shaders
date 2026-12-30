@@ -11,9 +11,11 @@
 
 #include "RenderGraph/Async/Lanes.h"
 
+/** @brief The grass meshes by source .nif stem, with their LOD meshes. The LOD state is the render thread's. */
 class GrassMeshLibrary
 {
 public:
+	static GrassMeshLibrary& Get();
 	/** @brief Leaves the loader's lane, which lives for the process. */
 	~GrassMeshLibrary();
 
@@ -37,7 +39,7 @@ public:
 	/** @brief The maps are a True PBR material's. Null for a missing or placeholder one. */
 	struct LODMaterial
 	{
-		RE::NiPointer<RE::NiSourceTexture> diffuse, normal, rmaos, features0, features1, emissive, displacement;  // holder: GrassShared.LodMeshes
+		RE::NiPointer<RE::NiSourceTexture> diffuse, normal, rmaos, features0, features1, emissive, displacement;  // holder: Grass.LodMeshes
 
 		bool HasMaps(uint32_t pbrFlags) const;
 	};
@@ -45,7 +47,7 @@ public:
 	/** @brief Retains a mesh loaded from meshes\LOD\Grass\<stem>_LOD0.nif or <stem>_LOD1.nif. */
 	struct LODMesh
 	{
-		RE::NiPointer<RE::NiAVObject> modelRoot;  // holder: GrassShared.LodMeshes
+		RE::NiPointer<RE::NiAVObject> modelRoot;  // holder: Grass.LodMeshes
 		LODMaterial material;
 		ID3D11Buffer* vertexBuffer = nullptr;
 		ID3D11Buffer* indexBuffer = nullptr;

@@ -3,11 +3,11 @@
 
 #include "Features/GrassLighting.h"
 #include "Features/GrassOptimizations.h"
+#include "Features/GrassOptimizations/GrassMeshLibrary.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Render/Dropped.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "GrassShared/GrassMeshLibrary.h"
 #include "RenderGraph/Frame/TapErrors.h"
 
 #include <algorithm>
@@ -44,18 +44,18 @@ namespace DCLF::Features::Grass
 			const float weight = std::sqrt(std::max(1.0f, static_cast<float>(a_source.triangleCount) / 8.0f));
 			a_row.distScale = 1.0f / weight;
 			a_row.minPixelScale = weight;
-			a_row.pbrFlags = a_source.pbrFlags;
+			a_row.pbrFlags = a_source.pbr.flags;
 			std::copy_n(a_key.windDirection.data(), 2, a_row.windDirection);
 			// As BSGrassShader::SetupGeometry sets ScaleMask: height only without kUniformScale.
 			const float uniform = a_key.uniformScale ? 1.0f : 0.0f;
 			a_row.scaleMask[0] = uniform;
 			a_row.scaleMask[1] = uniform;
 			a_row.scaleMask[2] = 1.0f;
-			std::copy_n(a_source.pbrParams1, 3, a_row.pbrParams1);
-			std::copy_n(a_source.pbrParams2, 4, a_row.pbrParams2);
-			std::copy_n(a_source.pbrParams3, 4, a_row.pbrParams3);
-			std::copy_n(a_source.pbrParams4, 4, a_row.pbrParams4);
-			a_row.fuzzRoughness = a_source.fuzzRoughness;
+			std::copy_n(a_source.pbr.params1, 3, a_row.pbrParams1);
+			std::copy_n(a_source.pbr.params2, 4, a_row.pbrParams2);
+			std::copy_n(a_source.pbr.params3, 4, a_row.pbrParams3);
+			std::copy_n(a_source.pbr.params4, 4, a_row.pbrParams4);
+			a_row.fuzzRoughness = a_source.pbr.params5[0];
 			const float canopy = GrassLighting::GetCanopyHeight(a_source.boundCenter[2], a_source.modelRadius);
 			std::fill_n(a_row.canopyHeight, kTiers, canopy);
 		}
@@ -84,7 +84,7 @@ namespace DCLF::Features::Grass
 			if (!a_bucket.key.pbr)
 				return;
 			// The constants stay the full mesh's, so its flags say which maps are read.
-			if (!a_material.HasMaps(a_bucket.source.pbrFlags)) {
+			if (!a_material.HasMaps(a_bucket.source.pbr.flags)) {
 				a_bucket.row.flags |= GrassInstances::kBucketNoMaps << a_tier;
 				return;
 			}
@@ -271,7 +271,7 @@ namespace DCLF::Features::Grass
 			return;
 		if (const auto settings = globals::features::grassOptimizations.published.Read(); !settings || !settings->EnableMeshLOD)
 			return;
-		auto& library = GrassShared::MeshLibrary();
+		auto& library = ::GrassMeshLibrary::Get();
 		library.CommitLoadedLODMeshes();
 		using LoadState = ::GrassMeshLibrary::LoadState;
 		using Tier = ::GrassMeshLibrary::LODTier;

@@ -2,8 +2,20 @@
 #include "Features/GrassLighting.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
+
+namespace
+{
+	[[maybe_unused]] const bool g_grassLodHolders = Snapshot::Holders::Register({ .name = "Grass.LodMeshes", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = GrassMeshLibrary::Get().LoadedLODMeshes() }; }, .holds = "a grass LOD mesh's model and textures, while a bucket of that grass lives" });
+}
+
+GrassMeshLibrary& GrassMeshLibrary::Get()
+{
+	static GrassMeshLibrary library;
+	return library;
+}
 
 GrassMeshLibrary::~GrassMeshLibrary() = default;
 
