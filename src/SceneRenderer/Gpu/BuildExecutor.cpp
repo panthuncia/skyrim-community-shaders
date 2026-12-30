@@ -37,11 +37,6 @@ namespace SceneRenderer
 		}
 	}
 
-	std::function<bool(std::function<void()>)> BackgroundSubmitter(std::shared_ptr<BackgroundBuild> a_handle)
-	{
-		return org::async::BackgroundSubmitter(Pump(), std::move(a_handle));
-	}
-
 	unsigned BuildWidth()
 	{
 		return (std::max)(1u, ::RenderGraph::Frame::SharedExecutor().Workers() / 2);
