@@ -14,7 +14,6 @@
 #include "Menu/Icons/helpers/IconFonts.h"
 #include "Menu/MenuIcons.h"
 #include "Menu/ThemeManager.h"
-#include "PerfUtils.h"
 #include "ShaderCache.h"
 #include "Snapshot/CoreFrame.h"
 #include "State.h"

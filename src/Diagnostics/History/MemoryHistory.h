@@ -12,8 +12,11 @@ namespace Diagnostics::History::Memory
 	/** @brief The game thread, for the loading and the main menu. The next row is named by it. */
 	void NoteMenu(std::string_view a_menu, bool a_opening);
 
-	/** @brief The hang watchdog's thread, once a second. */
+	/** @brief The hang watchdog's thread, once a second. Also warns when Windows runs out of memory. */
 	void Tick();
+
+	/** @brief Any thread: what the game holds and the machine has left, as text for the log. */
+	std::string Now();
 
 	/** @brief Any thread. a_now: the time on Util::ClockNs that the rows count from. */
 	std::string Csv(std::int64_t a_now);

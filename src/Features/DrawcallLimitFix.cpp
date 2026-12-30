@@ -55,6 +55,7 @@
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "ShaderCache.h"
 #include "ShaderTools/StartupStages.h"
+#include "Utils/Clocks.h"
 #include "Utils/FileSystem.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/Switches.h"
@@ -95,14 +96,14 @@ namespace
 		constexpr std::uint64_t kLagMs = 30'000;
 		static bool lagging = false;
 		static std::uint32_t lagDone = 0;   // the last scene pass's frame when lagSince was taken
-		static std::uint64_t lagSince = 0;  // HangWatchdog::AwakeMs
+		static std::uint64_t lagSince = 0;  // Util::AwakeMs
 		const auto frame = SceneRenderer::Scene::FrameView::Get().PostedStep();
 		const auto done = SceneRenderer::IndirectDraws::Get().ScenePassDoneFrame();
 		if (frame <= done) {
 			lagging = false;
 			return;
 		}
-		const auto now = HangWatchdog::AwakeMs();
+		const auto now = Util::AwakeMs();
 		if (!std::exchange(lagging, true) || std::exchange(lagDone, done) != done)
 			lagSince = now;
 		if (now - lagSince <= kLagMs)

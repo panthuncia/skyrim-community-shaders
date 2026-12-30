@@ -4,7 +4,7 @@
 #include "EngineNames.h"
 #include "SectionsInternal.h"
 
-#include "HangWatchdog.h"
+#include "Diagnostics/MainThreadStacks.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "Scheduling/EngineJobs.h"
 #include "Scheduling/EngineTimeline.h"
@@ -23,6 +23,7 @@
 #include <map>
 #include <mutex>
 #include <numeric>
+#include <span>
 #include <tuple>
 #include <unordered_map>
 
@@ -200,8 +201,8 @@ namespace Diagnostics::Sections
 		class Report
 		{
 		public:
-			Report(EngineTrace::Recording a_rows, ImportWaits::Report a_imports, std::vector<HangWatchdog::SlowSample> a_slow, std::int64_t a_zero) :
-				rows(std::move(a_rows)), imports(std::move(a_imports)), slow(std::move(a_slow)), zero(a_zero)
+			Report(EngineTrace::Recording a_rows, ImportWaits::Report a_imports, std::shared_ptr<const MainThreadStacks::Samples> a_slow, std::int64_t a_zero) :
+				rows(std::move(a_rows)), imports(std::move(a_imports)), slowSamples(std::move(a_slow)), zero(a_zero)
 			{
 				LARGE_INTEGER frequency;
 				::QueryPerformanceFrequency(&frequency);
@@ -358,7 +359,7 @@ namespace Diagnostics::Sections
 			 * @brief Whose code a sample is in: the first frame that is not the runtime's, the game's, SKSE's or a hook's trampoline. When the work
 			 * is the game's own, that is CS, whose hook in Main::Update called it: plugins that hook it further out come later in every stack.
 			 */
-			const Names::Place& Owner(const HangWatchdog::SlowSample& a_sample)
+			const Names::Place& Owner(const MainThreadStacks::Sample& a_sample)
 			{
 				for (std::size_t i = 0; i < a_sample.count; ++i) {
 					const auto& place = names.Code(a_sample.frames[i]);
@@ -680,7 +681,7 @@ namespace Diagnostics::Sections
 					std::map<std::string, std::int64_t> owners;
 					for (const auto& sample : slow)
 						++owners[Owner(sample).module];
-					fmt::format_to(to, "\nWhose code the main thread was in, {} ms and more into an update: samples of {} (slow-stacks.csv has the stacks)\n", HangWatchdog::kSlowUpdateMs, slow.size());
+					fmt::format_to(to, "\nWhose code the main thread was in, {} ms and more into an update: samples of {} (slow-stacks.csv has the stacks)\n", MainThreadStacks::kSlowUpdateMs, slow.size());
 					for (const auto& [name, samples] : Largest(owners, 8))
 						fmt::format_to(to, "  {:<48}{:5}\n", name, samples);
 				}
@@ -727,7 +728,8 @@ namespace Diagnostics::Sections
 
 			EngineTrace::Recording rows;
 			const ImportWaits::Report imports;
-			const std::vector<HangWatchdog::SlowSample> slow;
+			const std::shared_ptr<const MainThreadStacks::Samples> slowSamples;
+			const std::span<const MainThreadStacks::Sample> slow = slowSamples->Rows();
 			const std::int64_t zero;  // the window's start
 			double perMs = 1.0;
 			std::vector<EngineTimeline::Run> runs;  // the entries, in the same order
@@ -771,12 +773,12 @@ namespace Diagnostics::Sections
 					.render = ::GetCurrentThreadId(),
 					.submit = FrameTiming::ThreadId(FrameTiming::Thread::Submit),
 				});
-				slowSession = HangWatchdog::BeginSlowSamples();
+				slowSamples = MainThreadStacks::Begin();
 			}
 			void End(Capture::Context& a_context) override
 			{
 				EngineTrace::Stop();
-				HangWatchdog::EndSlowSamples();
+				MainThreadStacks::End();
 				g_wanted.store(0, std::memory_order_release);
 				a_context.RunOn(Capture::Thread::Worker, "engine", [](Capture::Answer&) { Reconcile(); });
 				// The job holds the folder itself.
@@ -785,7 +787,8 @@ namespace Diagnostics::Sections
 			void Cancel() override
 			{
 				EngineTrace::Stop();
-				HangWatchdog::EndSlowSamples();
+				MainThreadStacks::End();
+				slowSamples.reset();
 				g_wanted.store(0, std::memory_order_release);
 				// The folder is held until the imports are back.
 				g_pending.fetch_add(1, std::memory_order_acq_rel);
@@ -815,10 +818,7 @@ namespace Diagnostics::Sections
 					rows = EngineTrace::Take();
 					g_prepared.store(0, std::memory_order_release);
 				}
-				std::vector<HangWatchdog::SlowSample> slow;
-				if (const auto taken = HangWatchdog::TakenSlowSamples(); taken && slowSession && taken->session == slowSession)
-					slow = taken->rows;
-				Capture::WriteFiles(a_writer, Report(std::move(rows), ImportWaits::LastReport(), std::move(slow), a_writer.Start().qpc).Files());
+				Capture::WriteFiles(a_writer, Report(std::move(rows), ImportWaits::LastReport(), std::exchange(slowSamples, nullptr), a_writer.Start().qpc).Files());
 			}
 
 		private:
@@ -831,7 +831,7 @@ namespace Diagnostics::Sections
 			}
 
 			std::uint32_t captures = 0, id = 0;
-			std::uint32_t slowSession = 0;  // the watchdog's number for this capture's stack samples
+			std::shared_ptr<const MainThreadStacks::Samples> slowSamples;  // this capture's, once it started
 			bool started = false;
 			std::shared_ptr<const void> folder;
 		};

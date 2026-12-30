@@ -161,7 +161,7 @@ validation doesn't check DCLF's main passes, because it doesn't see reads throug
 
 ### Hangs
 
-`src/HangWatchdog.cpp` watches both threads. It does nothing under a debugger. `CS_HANG_WATCHDOG=<seconds>` sets its threshold, `0` turns it off.
+`src/HangWatchdog.cpp` watches both threads. It does nothing under a debugger. `CS_HANG_WATCHDOG=<seconds>` sets its threshold, `0` turns its reports off.
 
 - **No Present for 15 s:** it writes `CommunityShaders-Hang-<time>.txt` beside the log, with every thread's stack and the stuck one first, and a
   `.dmp`. At most three a session. `[HANG]` lines give the state of the graph and the queues.
@@ -169,7 +169,7 @@ validation doesn't check DCLF's main passes, because it doesn't see reads throug
   and no report is written.
 - **`[HANG] engine lock` lines** name the thread that holds one of the engine's global locks. If that thread's stack is in none of the lock's
   functions, it left without unlocking.
-- `CS_TEST_HANG=<seconds>` and `CS_TEST_MAIN_HANG=<seconds>` stop a thread on purpose.
+- The test command `hang` with `main` or `render` stops a thread on purpose.
 
 ### GPU crashes
 

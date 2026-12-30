@@ -18,6 +18,5 @@ private:
 	static void InitializeImGuiFrame(Menu& menu);
 	static void RenderFirstTimeSetupOverlay();
 	static void RenderFeatureOverlays();
-	static void HandleABTesting();
 	static void FinalizeImGuiFrame();
 };

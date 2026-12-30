@@ -30,10 +30,6 @@ namespace Util
 	 */
 	std::string FormatMilliseconds(float ms);
 	/**
-	 * Formats a float value as a percentage string with 1 decimal place.
-	 */
-	std::string FormatPercent(float percent);
-	/**
 	 * Formats a file size in bytes to a human-readable string (KB/MB).
 	 * @param bytes The file size in bytes
 	 * @return Formatted string like "1.2 MB" or "512 KB"
@@ -43,16 +39,6 @@ namespace Util
 	 * Returns a human-readable string for the time elapsed since the given time point (e.g., '5s', '2m', '1h').
 	 */
 	std::string TimeAgoString(std::chrono::steady_clock::time_point last);
-
-	/**
-	 * Returns a human-readable string for the time elapsed since the given QueryPerformanceCounter time point (e.g., '5s', '2m', '1h').
-	 * Uses QueryPerformanceCounter for high-performance timing without std::chrono dependencies.
-	 *
-	 * @param lastTime LARGE_INTEGER timestamp from QueryPerformanceCounter
-	 * @param frequency LARGE_INTEGER frequency from QueryPerformanceFrequency
-	 * @return Formatted string showing time elapsed (e.g., "5s", "2m", "1h")
-	 */
-	std::string TimeAgoStringQPC(const LARGE_INTEGER& lastTime, const LARGE_INTEGER& frequency);
 
 	/**
 	 * Returns a human-readable string for the time elapsed since the given filesystem time point (e.g., '5s ago', '2m ago', '1h ago').
@@ -82,17 +68,6 @@ namespace Util
 	 * @return Formatted string showing delta and percentage difference
 	 */
 	std::string FormatDeltaWithPercent(float a, float b, float threshold = 0.01f);
-
-	/**
-	 * Calculates the percentage of a part relative to a total value.
-	 * Returns defaultValue if total is zero or negative.
-	 *
-	 * @param part The part value to calculate percentage for
-	 * @param total The total value to calculate percentage relative to
-	 * @param defaultValue Value to return if total is invalid (default 0.0f)
-	 * @return Percentage as a float (0.0f to 100.0f)
-	 */
-	float CalculatePercentage(float part, float total, float defaultValue = 0.0f);
 
 	/** Case-insensitive equality for two strings. */
 	bool IEquals(std::string_view a, std::string_view b);

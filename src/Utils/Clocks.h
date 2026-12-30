@@ -20,6 +20,14 @@ namespace Util
 		return t.QuadPart;
 	}
 
+	/** @brief Milliseconds since Windows started, without the time it slept, so a sleep of the PC is not a stall. */
+	inline std::uint64_t AwakeMs() noexcept
+	{
+		ULONGLONG ticks = 0;  // of 100 ns
+		::QueryUnbiasedInterruptTime(&ticks);
+		return ticks / 10'000;
+	}
+
 	/** @brief A span of ClockTicks in milliseconds. */
 	inline double TicksToMs(std::int64_t a_ticks) noexcept
 	{

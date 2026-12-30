@@ -1060,10 +1060,10 @@ namespace Testing
 				}
 				if (a_arg != "dump")
 					return Refuse(a_error, "profiler takes on or dump");
-				const auto stats = globals::profiler->GetStatistics();
-				logger::info("[TEST] profiler: {} passes, {:.3f} ms GPU in the last frame", stats.size(), globals::profiler->GetTotalTimeMs());
-				for (const auto& pass : stats)
-					logger::info("[TEST] profiler pass '{}': GPU {:.3f} ms (avg {:.3f}), valid {}", pass.name, pass.gpuTimeMs, pass.avgMs, pass.valid);
+				const auto& timers = globals::profiler->GetTimers();
+				logger::info("[TEST] profiler: {} passes, {:.3f} ms GPU in the last frame", timers.size(), globals::profiler->GetTotalTimeMs());
+				for (const auto& timer : timers)
+					logger::info("[TEST] profiler pass '{}': GPU {:.3f} ms (avg {:.3f})", timer.name, timer.gpu.lastMs, timer.gpu.GetAverage());
 				return true;
 			});
 			// "call": <owner>.<name>[=<arg>], a command of RegisterFeatureCommand.
@@ -2011,6 +2011,16 @@ namespace Testing
 			});
 			// "presenthook": set, sleep=<ms>, start or check (Testing/PresentHooks.h).
 			RegisterCommand("presenthook", &PresentHooks::Command);
+			// "hang": main or render, that thread sleeps for 9 or 25 s, past HangWatchdog's limits. The render thread's report ends the run.
+			RegisterCommand("hang", [](const std::string& a_arg, std::string& a_error) {
+				if (a_arg == "main")
+					AddTask([] { std::this_thread::sleep_for(std::chrono::seconds(9)); });
+				else if (a_arg == "render")
+					std::this_thread::sleep_for(std::chrono::seconds(25));
+				else
+					return Refuse(a_error, "'{}' is not main or render", a_arg);
+				return true;
+			});
 			// The foreign commands act from outside CS and the game, as another plugin does. Their headers say how and what "check" fails on.
 			RegisterForeign("foreigndepth", &ForeignDepth::Check, &ForeignDepth::Start);
 			RegisterForeign("foreigncompute", &ForeignCompute::Check, &ForeignCompute::Start);
