@@ -1676,7 +1676,7 @@ bool ColorGrading::DrawLutFilePicker(const char* popupId, std::string& path, std
 			Util::Text::WrappedError("%s", loaded->error.c_str());
 		} else if (loaded && !loaded->attempted) {
 			ImGui::TextDisabled("%s", T(TKEY("lut_loading"), "Loading the LUT file..."));
-		} else if (loaded && loaded->volume) {
+		} else if (loaded && loaded->texture) {
 			const char* formatTag = loaded->from2D ?
 			                            T(TKEY("lut_format_2d"), "2D LUT") :
 			                            T(TKEY("lut_format_3d"), "3D LUT");
