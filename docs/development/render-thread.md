@@ -114,7 +114,7 @@ Three names that don't explain themselves:
 
 **Render thread** (`RenderThread::RenderHalf`), in a loop:
 
-1. **Pace the present**: wait until the GPU has finished an earlier frame, then the Reflex sleep.
+1. **Pace the present**: wait until the GPU has finished an earlier frame, and the last one that used this frame's slot (`WaitFrameSlot`), then the Reflex sleep.
 2. **Adopt** the newest snapshot or keep the current one, take the newest settings and graphs, and run the frame clock.
 3. **Make the render's state**: the camera, then each feature's `BeginRender`. The first shared constants of the render come after it. Later points of
    the render write only the fields that change within it (`State::UpdateSharedData`).

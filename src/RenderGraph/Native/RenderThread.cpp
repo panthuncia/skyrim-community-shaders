@@ -560,6 +560,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 			const StallProbe::RenderScope probe(StallProbe::RenderPart::Pace);
 			const auto paceStart = std::chrono::steady_clock::now();
 			Native::PacePresent();
+			if (FrameAnchors::IsRenderOwner())
+				RenderGraphRuntime::Get().WaitFrameSlot(FrameClock::BeginFrame() + 1);
 			const double waitedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - paceStart).count();
 			FrameTiming::AddWaitMs(waitedMs);
 			PresentTrace::Current().gpuWaitMs = static_cast<float>(waitedMs);

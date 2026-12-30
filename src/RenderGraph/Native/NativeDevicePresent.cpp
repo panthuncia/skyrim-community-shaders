@@ -527,8 +527,9 @@ namespace RenderGraph::Engine::Native
 			const auto count = presentTaskStats.count;
 			const auto lag = presentLagStats.Take();
 			const auto task = presentTaskStats.Take();
-			logger::info("[ORG native] queued presents: {:.1f}/s; swap chain Present {}, the whole present {}, queued to run {}; {}",
-				static_cast<double>(count) / seconds, presentCallStats.Take(), task, lag, PresentTrace::TakeSummary());
+			const auto slots = RenderGraphRuntime::Get().TakeSlotWaits();
+			logger::info("[ORG native] queued presents: {:.1f}/s; swap chain Present {}, the whole present {}, queued to run {}; {}; waits for a frame slot: {}, {:.2f} ms",
+				static_cast<double>(count) / seconds, presentCallStats.Take(), task, lag, PresentTrace::TakeSummary(), slots.count, slots.ns / 1e6);
 		}
 
 		void NativeState::PresentLocked(UINT a_syncInterval, const PresentSource& a_source)

@@ -143,6 +143,19 @@ public:
 	void ServiceFrameEnd();
 	/** @brief In Renderer::Begin's detour, before Frame::Driver::OnBegin: moves the frame clock on. Any thread that begins a frame. */
 	static void OnRendererBegin();
+	/**
+	 * @brief Render owner, before frame a_frame begins: waits until the GPU has finished the last frame that used its slot. Presents
+	 * don't bound the frames in flight: a present may show nothing, and the game or a plugin sets the frame latency. A failed wait is fatal,
+	 * which reports a lost device.
+	 */
+	void WaitFrameSlot(std::uint64_t a_frame);
+	/** @brief The slot waits that blocked since the last call. */
+	struct SlotWaits
+	{
+		std::uint32_t count = 0;
+		std::int64_t ns = 0;
+	};
+	SlotWaits TakeSlotWaits();
 	/** @brief Render thread, after a successful present. Seals what was submitted so far, which a mid-frame producer may wait for. */
 	void SealPresented();
 	/** @brief Makes the calling thread the owner of the graph's frame upload instance. */
