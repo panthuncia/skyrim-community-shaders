@@ -16,7 +16,7 @@ namespace GpuCounters
  *
  * Exposes shader tools (feature, inspect, shadercache, capture, nvperf, settings) to AI assistants
  * through the external devbench host (see src/Features/RemoteControl/DevBenchBridge.cpp), accessible
- * via MCP and REST. Also hosts the Nsight Perf capture controls (Features/RemoteControl/NvPerf).
+ * via MCP and REST. Also hosts the Nsight Perf capture controls (Features/RemoteControl/GpuCounters).
  */
 class RemoteControl
 {
@@ -37,7 +37,7 @@ public:
 	/** @brief True when this build was compiled with the devbench bridge. */
 	static bool IsDevBenchBridgeBuilt();
 
-	/** @brief Renders the devbench tab: host status, bound port and the registered tools. */
+	/** @brief Renders the devbench tab: host status and the last request. */
 	void DrawDevBenchPanel();
 
 	/** @brief Renders the Nsight Perf tab: GPU support, the capture's metrics and ranges, recent captures and the viewed result. */

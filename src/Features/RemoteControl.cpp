@@ -4,10 +4,10 @@
 // The plugin's Model Context Protocol tools register into the external devbench host (the
 // devbench SKSE plugin, https://github.com/alandtse/devbench) via DevBenchBridge
 // (src/Features/RemoteControl/DevBenchBridge.cpp), exposed over both MCP and REST. This feature is a read-only
-// panel: it reports whether devbench is present, what was registered, and the port
-// devbench bound, so users can confirm the integration without leaving the game. It also
-// hosts the GPU counter capture controls (Features/RemoteControl/GpuCounters), which the devbench
-// tool communityshaders.nvperf drives too.
+// panel: it reports whether devbench is present and which tool was called last, so users
+// can confirm the integration without leaving the game. It also hosts the GPU counter capture
+// controls (Features/RemoteControl/GpuCounters), which the devbench tool communityshaders.nvperf
+// drives too.
 
 #include "Features/RemoteControl.h"
 
@@ -130,14 +130,6 @@ bool RemoteControl::IsDevBenchBridgeBuilt()
 #endif
 }
 
-/**
- * @brief Renders the devbench integration status panel and tool list.
- *
- * Displays connection status, host build number, bound port, and the set of devbench-exposed tools
- * (feature management, engine inspection, shader cache control, capture, and settings). Shows a
- * warning if the devbench host is not detected or if the build was compiled without the devbench
- * bridge.
- */
 int RemoteControl::GetDevBenchPort()
 {
 	// devbench may bind after the panel first opens, so runtime.json is read again on a coarse interval. QPC, not std::chrono.
@@ -173,21 +165,6 @@ void RemoteControl::DrawDevBenchPanel()
 	auto* dvb = DevBenchAPI::GetDevBenchInterface001();
 	if (dvb) {
 		ImGui::TextColored(theme.SuccessColor, T("feature.remote_control.devbench.host_present", "devbench host present (build %u)"), dvb->GetBuildNumber());
-
-		const int port = GetDevBenchPort();
-		if (port > 0) {
-			const std::string endpoint = std::format("http://127.0.0.1:{}", port);
-			ImGui::AlignTextToFramePadding();
-			ImGui::Text(T("feature.remote_control.devbench.rest_endpoint", "REST endpoint: %s"), endpoint.c_str());
-			ImGui::SameLine();
-			if (Util::Button(T("feature.remote_control.devbench.copy_endpoint", "Copy")))
-				ImGui::SetClipboardText(endpoint.c_str());
-			ImGui::TextDisabled("%s", T("feature.remote_control.devbench.mcp_hint", "MCP clients connect through devbench's own bridge executable, which forwards to this endpoint."));
-		} else {
-			ImGui::TextDisabled(
-				T("feature.remote_control.devbench.port_unknown", "Port unknown — devbench writes it to %s once it binds."),
-				kRuntimeJsonPath);
-		}
 		if (const auto request = DevBenchBridge::GetLastRequest())
 			ImGui::Text(T("feature.remote_control.devbench.last_request", "Last request: %s, %s"), request->tool.c_str(), Util::FormatTimeAgo(request->time).c_str());
 		else
@@ -202,17 +179,6 @@ void RemoteControl::DrawDevBenchPanel()
 	if (Util::Button(T("menu.advanced.development_conditions", "Development Conditions")))
 		AdvancedSettingsRenderer::RunDevelopmentConditions();
 	Util::AddTooltip(AdvancedSettingsRenderer::GetDevelopmentConditionsTooltip());
-
-	ImGui::Separator();
-	ImGui::TextUnformatted(T("feature.remote_control.devbench.tools_header", "Main tools exposed through devbench:"));
-	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_feature", "communityshaders.feature — list / get / set / reset / toggle features"));
-	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_inspect", "communityshaders.inspect — engine state and shader-cache status"));
-	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_shadercache", "communityshaders.shadercache — clear / delete the compiled cache"));
-	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_capture", "communityshaders.capture — RenderDoc / screenshot capture"));
-	ImGui::BulletText("%s", T("feature.remote_control.nvperf.tool_bullet", "communityshaders.nvperf — Nsight Perf GPU counters per render pass"));
-	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_settings", "communityshaders.settings — save / load / reset the global config"));
-	ImGui::TextDisabled("%s",
-		T("feature.remote_control.devbench.console_note", "Note: the console tool is provided by devbench itself, not this plugin."));
 #else
 	ImGui::TextColored(theme.Warning, "%s",
 		T("feature.remote_control.devbench.bridge_disabled",
