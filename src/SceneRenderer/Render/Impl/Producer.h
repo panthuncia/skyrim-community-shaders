@@ -88,10 +88,7 @@ namespace SceneRenderer
 				std::atomic<std::uint64_t> droppedTotal = 0;
 			};
 			std::array<EpochStats, kMaxEpochs> epochs;
-			// The builder's last seal's. Each posted snapshot takes it along, for CoverageState.
-			std::shared_ptr<const EmptyRecordings> emptyRecordings;
 			// The frame owns everything from here on.
-			org::async::RevisionAssembler::Lease active;
 			std::uint64_t latchedMisses = 0;
 			// Since the last report. variants counts submissions of a recording other than the first.
 			std::array<std::uint64_t, kMaxEpochs> unrevised{}, latchClamped{}, submitted{}, variants{};

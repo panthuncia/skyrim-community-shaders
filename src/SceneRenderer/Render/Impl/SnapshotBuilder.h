@@ -90,17 +90,13 @@ namespace SceneRenderer
 			// Null without draws or when a version's build failed. The snapshot then draws nothing.
 			std::shared_ptr<const ScenePayload> payload;
 			org::async::RevisionAssembler::Lease revision;
-			std::shared_ptr<const EmptyRecordings> emptyRecordings;
+			std::shared_ptr<const NamedVersions> versions;  // the revision's
 			// Both main payloads were built for the main resources. Otherwise its frames have no claims.
 			bool drawsComplete = false;
-			std::uint64_t mainGeneration = 0;
 			// The build each segment's recordings are of: its staged one if any when the inputs were posted, else its attached one.
 			std::array<std::uint64_t, static_cast<std::size_t>(RenderGraphRuntime::Segment::Count)> epochBuilds{};
 			// What its graphs are built from. Becomes the attached build state at the adoption.
 			std::shared_ptr<const Draws::BuildState> build;
-			// The frame versions its recordings named (FragmentVersions::serial). The frame revision adopts it alone only while the frame runs
-			// those, and with the revision of that serial while it is in preparation.
-			std::uint64_t frameVersions = RenderGraph::Frame::Revision::kAnyFrameVersions;
 			// Null in the GPU pipeline or when they failed.
 			std::shared_ptr<const Direct::ViewBatchSet> viewBatches;
 			::Snapshot::Holders::Live<SceneSnapshot> live;  // DCLF.SceneSnapshots
@@ -134,13 +130,18 @@ namespace SceneRenderer
 		 * meanwhile. */
 		bool PublicationGateClosed() const { return snapshotTaken.load(std::memory_order_seq_cst) < snapshotBuilder.serial; }
 		::Snapshot::VersionHolds::Held<SceneSnapshot, "the adopted snapshot"> adoptedSnapshot;
-		// Also held by the snapshot, so the builder releases it.
-		std::shared_ptr<const ScenePayload> installedPayload;
 		PayloadVersions framePayload;
 		bool framePayloadMade = false;
 		/** @brief The frame's payload, or null before frame start made it. A covered epoch always has one. */
 		const PayloadVersions* InstalledPayload() const { return framePayloadMade ? &framePayload : nullptr; }
-		const ScenePayload* InstalledScenePayload() const { return installedPayload.get(); }
+		// Parts of the adopted snapshot, null before the first and after a world ends.
+		const ScenePayload* InstalledScenePayload() const { return adoptedSnapshot ? adoptedSnapshot->payload.get() : nullptr; }
+		const DrawPublication* InstalledDraws() const { return adoptedSnapshot ? adoptedSnapshot->draws.get() : nullptr; }
+		const org::async::RevisionAssembler::Lease& AdoptedRevision() const
+		{
+			static const org::async::RevisionAssembler::Lease kNone;
+			return adoptedSnapshot ? adoptedSnapshot->revision : kNone;
+		}
 		/** @brief The adopted snapshot's view batches, or null. */
 		const std::shared_ptr<const Direct::ViewBatchSet>& InstalledViewBatches() const
 		{
@@ -166,13 +167,11 @@ namespace SceneRenderer
 		// See IndirectDraws::SceneRecordedFrames.
 		std::atomic<std::uint64_t> sceneRecordedFrames{ 0 };
 		std::uint64_t stagedAdoptions = 0;
-		// Commits and latch writes take every versioned buffer's address, SRV index and capacity from this.
-		const NamedVersions* adoptedSet = nullptr;
-		/** @brief The adopted set, or an empty one. */
+		/** @brief The adopted set, or an empty one. Commits and latch writes take every versioned buffer's address, SRV index and capacity from it. */
 		const NamedVersions& Adopted() const
 		{
 			static const NamedVersions kNone;
-			return adoptedSet ? *adoptedSet : kNone;
+			return adoptedSnapshot && adoptedSnapshot->versions ? *adoptedSnapshot->versions : kNone;
 		}
 		// Replaced snapshots go back to the builder, so the render thread releases nothing of them.
 		Retired<SceneSnapshot> retiredSnapshots;
@@ -226,7 +225,6 @@ namespace SceneRenderer
 			/** @brief What a posted snapshot says of the RevisionInputs its revision was sealed from. */
 			struct SealedInputs
 			{
-				std::uint64_t mainGeneration = 0;
 				std::array<std::uint64_t, static_cast<std::size_t>(RenderGraphRuntime::Segment::Count)> epochBuilds{};
 				std::shared_ptr<const Draws::BuildState> build;
 			} sealedInputs;
@@ -236,11 +234,7 @@ namespace SceneRenderer
 			 */
 			struct Posted
 			{
-				HeldPublication<"the last posted snapshot"> publication;
-				HeldDraws<"the last posted snapshot (draws)"> draws;
-				std::shared_ptr<const ScenePayload> payload;
-				std::shared_ptr<const Direct::ViewBatchSet> viewBatches;
-				org::async::RevisionAssembler::Lease revision;
+				::Snapshot::VersionHolds::Held<SceneSnapshot, "the last posted snapshot"> snapshot;
 				std::uint64_t drawsSerial = 0;
 				bool valid = false, shadow = false;
 				std::array<bool, 2> build{};

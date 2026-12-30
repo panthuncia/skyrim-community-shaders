@@ -130,7 +130,7 @@ namespace SceneRenderer
 	{
 		using R = Impl::SceneRevisions;
 		const std::uint32_t epoch = ViewEpochsOf(a_view).epochs[a_epoch];
-		const auto fragment = impl->revisions.active ? impl->revisions.active->Fragment(R::kShapeSlot + epoch) : nullptr;
+		const auto fragment = impl->AdoptedRevision() ? impl->AdoptedRevision()->Fragment(R::kShapeSlot + epoch) : nullptr;
 		const auto& scene = impl->adoptedSnapshot;
 		const auto draws = scene ? scene->draws.Shared() : nullptr;
 		if (!impl->EpochCovered(epoch) || !fragment || !draws || !draws->payloads[kAsyncZPrepass] || !draws->tables)
@@ -224,7 +224,7 @@ namespace SceneRenderer
 		const auto& depthCommit = main ? main->depthCommitted : Resources::Committed{};
 		if (!main || !impl->scene || depthCommit.frame != frameNumber || depthCommit.adoptedSerial != impl->Adopted().Serial())
 			return ViewInputsTaken::Stale;
-		const auto& draws = impl->installedDraws;
+		const auto* draws = impl->InstalledDraws();
 		const MainPayload* listed = impl->InstalledPayload() && draws ? draws->payloads[kAsyncZPrepass].get() : nullptr;
 		if (!listed)
 			return ViewInputsTaken::Stale;
@@ -299,7 +299,7 @@ namespace SceneRenderer
 		if (commit.host == kNoEpoch || commit.host != EpochTraitsOf(a_epoch).hostedBy || !commit.owners)
 			return ViewSubmit::NoRevision;
 		// Coverage was decided before the engine drew.
-		const auto fragment = revisions.active ? revisions.active->Fragment(R::kShapeSlot + a_epoch) : nullptr;
+		const auto fragment = AdoptedRevision() ? AdoptedRevision()->Fragment(R::kShapeSlot + a_epoch) : nullptr;
 		if (!EpochCovered(a_epoch) || !fragment)
 			return ViewSubmit::NoRevision;
 		if (a_faces.empty())
@@ -337,7 +337,7 @@ namespace SceneRenderer
 	void IndirectDraws::Impl::PostHostedView(ViewKind a_view, std::uint32_t a_epoch, std::span<const ViewFace> a_faces)
 	{
 		using R = SceneRevisions;
-		const auto fragment = revisions.active ? revisions.active->Fragment(R::kShapeSlot + a_epoch) : nullptr;
+		const auto fragment = AdoptedRevision() ? AdoptedRevision()->Fragment(R::kShapeSlot + a_epoch) : nullptr;
 		const auto& state = View(a_view);
 		if (!fragment || !state.resources)
 			return;

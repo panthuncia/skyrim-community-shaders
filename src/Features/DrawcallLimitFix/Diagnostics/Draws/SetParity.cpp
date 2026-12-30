@@ -424,7 +424,7 @@ namespace DCLF::Diagnostics
 		snapshot.tables = Scene::FrameView::Get().AcceptedTables();
 		if (!snapshot.tables)
 			return;
-		if (const auto& draws = DrawsView::Get().installedDraws; draws && draws->tables) {
+		if (const auto* draws = DrawsView::Get().InstalledDraws(); draws && draws->tables) {
 			snapshot.otherTables = draws->tables.get() != snapshot.tables.get();
 			snapshot.tables = draws->tables;
 		}

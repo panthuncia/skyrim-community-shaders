@@ -143,7 +143,6 @@ namespace SceneRenderer
 		next.frameVersions = std::move(frameVersions.versions);
 		next.frameVersionsSerial = frameVersions.serial;
 		const auto& previous = postedInputs;
-		next.mainGeneration = previous.mainGeneration + (next.main != previous.main ? 1u : 0u);
 		const bool same = !DifferingField(next, previous);
 		// What the producer reads by itself, such as the index pool's fragmentation. Nothing else would wake the builder in a still scene.
 		const std::uint64_t volatiles = VolatileInputs(next);
@@ -200,9 +199,8 @@ namespace SceneRenderer
 		const auto* payload = s.InstalledScenePayload();
 		auto* host = RenderGraphRuntime::Get().Host();
 		using R = Impl::SceneRevisions;
-		const auto& active = s.revisions.active;
-		const auto& versionsFragment = active ? active->Fragment(R::kVersionsSlot) : nullptr;
-		const auto versions = versionsFragment ? versionsFragment->Value<NamedVersions>() : nullptr;
+		const auto& active = s.AdoptedRevision();
+		const auto* versions = adopted ? adopted->versions.get() : nullptr;
 		std::string epochs;
 		for (std::uint32_t e = 0, count = EpochCount(); e < count; ++e) {
 			// What DecideEpochCoverage read for it: its shape and its owner's recording.
@@ -213,13 +211,7 @@ namespace SceneRenderer
 				const bool recorded = recordings && !recordings->recordings.empty() && recordings->recordings.front();
 				const char* recording = !recorded ? "none" : host && host->EpochRecordingCurrent(*recordings->recordings.front()) ? "current" :
 				                                                                                                                    "stale";
-				// The builder's reason when it sealed this revision, or else its last one's.
-				std::string why;
-				if (const auto* empty = adopted ? adopted->emptyRecordings.get() : nullptr; !recorded && empty && !empty->why[owner].empty())
-					why = empty->sequence == active->Sequence() ?
-					          fmt::format(", none at its seal: {}", empty->why[owner]) :
-					          fmt::format(", none at the builder's last seal (revision {}, this one {}): {}", empty->sequence, active->Sequence(), empty->why[owner]);
-				inputs = fmt::format(" [shape {}, recording {}{}]", active->Fragment(R::kShapeSlot + e) != nullptr, recording, why);
+				inputs = fmt::format(" [shape {}, recording {}]", active->Fragment(R::kShapeSlot + e) != nullptr, recording);
 			}
 			epochs += fmt::format("{}{} {}{}{}", e ? ", " : "", EpochTraitsOf(e).name,
 				s.revisions.covered[e]                          ? std::string("covered") :
@@ -232,19 +224,15 @@ namespace SceneRenderer
 			if (const auto kind = static_cast<RenderGraphRuntime::Segment>(segment); SceneRenderer::IsDclfSegment(kind))
 				builds += fmt::format("{}{} {}/{}", builds.empty() ? "" : ", ", RenderGraphRuntime::SegmentName(kind), adopted ? adopted->epochBuilds[segment] : 0,
 					host ? host->BuildGeneration(RenderGraphRuntime::EpochOf(kind)) : 0);
-		const char* revisionSet = !versions ? "none" : versions.get() == s.adoptedSet ? "the same" :
-		                                                                                "ANOTHER";
 		return fmt::format(
-			"adopted snapshot serial {} (revision {}, draws complete {}, current {}, versions stale {}, addresses current {}, frame versions {}, builds "
-			"{} (recorded on/attached), main generation {} against {}), newest taken dropped {}, payload {}, adopted set {}, revision's set {}, "
+			"adopted snapshot serial {} (revision {}, draws complete {}, current {}, versions stale {}, addresses current {}, builds "
+			"{} (recorded on/attached)), newest taken dropped {}, payload {}, adopted set {}, "
 			"pools {}, CPU pipeline {} (view batches {}, forward batches {}); epochs: {}",
 			adopted ? adopted->serial : 0, adopted && adopted->revision, adopted && adopted->drawsComplete, s.AdoptedCurrent(), s.sceneVersionsStale,
-			!s.adoptedSet || SceneBufferSet::Get().AddressesCurrent(*s.adoptedSet),
-			adopted ? adopted->frameVersions : 0,
-			builds,
-			adopted ? adopted->mainGeneration : 0, s.postedInputs.mainGeneration, s.snapshotStale, !payload ? "none" : FrameValues::Get().Available() ? "installed" :
-																																						"installed, NO FRAME VALUES",
-			s.adoptedSet ? "named" : "none", revisionSet, PayloadPools::Available(),
+			!versions || SceneBufferSet::Get().AddressesCurrent(*versions),
+			builds, s.snapshotStale, !payload ? "none" : FrameValues::Get().Available() ? "installed" :
+																						  "installed, NO FRAME VALUES",
+			versions ? "named" : "none", PayloadPools::Available(),
 			Draws::AttachedGraphConditions().cpuPipeline, Direct::FrameBatches() != nullptr, Direct::ForwardBatches() != nullptr, epochs);
 	}
 
@@ -255,17 +243,13 @@ namespace SceneRenderer
 		auto* host = a_host;
 		// Covered only when the adopted snapshot is current and its recording matches the graph as built now. There is no fallback.
 		rv.covered.fill(false);
-		const auto& active = rv.active;
-		const auto& versionsFragment = active ? active->Fragment(R::kVersionsSlot) : nullptr;
-		const auto versions = versionsFragment ? versionsFragment->Value<NamedVersions>() : nullptr;
+		const auto& active = AdoptedRevision();
 		const auto* payload = InstalledScenePayload();
 		// Only a current scene covers, and one that binds a version the frame does not read covers nothing (CheckSceneVersions).
-		bool snapshot = adoptedSnapshot && adoptedSnapshot->drawsComplete && AdoptedCurrent() && !sceneVersionsStale && payload && PayloadPools::Available() &&
-		                FrameValues::Get().Available();
+		const bool snapshot = adoptedSnapshot && adoptedSnapshot->drawsComplete && AdoptedCurrent() && !sceneVersionsStale && payload && PayloadPools::Available() &&
+		                      FrameValues::Get().Available();
 		// A scene sealed before an idle buffer move may name old addresses. The move wakes the producer to seal a new one.
-		if (snapshot && adoptedSet && !SceneBufferSet::Get().AddressesCurrent(*adoptedSet))
-			snapshot = false;
-		const bool current = host && snapshot && versions && versions.get() == adoptedSet;
+		const bool current = host && snapshot && adoptedSnapshot->versions && SceneBufferSet::Get().AddressesCurrent(*adoptedSnapshot->versions);
 		// Frames between a growth's adoption and the first draws that use its versions.
 		if (current && growthAdoptedFrame != ~0u) {
 			const std::uint32_t frameNow = Scene::FrameView::Get().SceneStep();
@@ -334,7 +318,7 @@ namespace SceneRenderer
 	{
 		if (!impl)
 			return nullptr;
-		const auto& active = impl->revisions.active;
+		const auto& active = impl->AdoptedRevision();
 		if (!active)
 			return nullptr;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {

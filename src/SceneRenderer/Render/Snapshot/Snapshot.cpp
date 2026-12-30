@@ -198,13 +198,13 @@ namespace SceneRenderer
 		/** @brief Whether a_work would build the snapshot posted last. The coordinator republishes shared objects only when they change. */
 		bool PassesThrough(const ImplSnapshotBuilder::SnapshotBuilder::Posted& a_posted, const ImplSnapshotBuilder::SnapshotWork& a_work)
 		{
-			if (!a_posted.publication || !a_posted.revision || !a_work.publication)
+			if (!a_posted.snapshot || !a_work.publication)
 				return false;
 			// The posted revision names the addresses from before a move, and frames refuse it (AddressesCurrent).
 			if (Draws::SceneBufferSet::Get().AddressesMoved())
 				return false;
 			const auto& next = *a_work.publication;
-			const auto& prior = *a_posted.publication;
+			const auto& prior = *a_posted.snapshot->publication;
 			if (next.tables != prior.tables || next.lookups != prior.lookups || next.catalog != prior.catalog || next.claims != prior.claims)
 				return false;
 			if (next.tablesGeneration != prior.tablesGeneration || next.togglesGeneration != prior.togglesGeneration || next.lackingCount != prior.lackingCount ||
@@ -566,13 +566,13 @@ namespace SceneRenderer
 				const bool inputsBuilt = !producer.inputs.build || producer.inputs.build->serial <= Draws::BuiltBuildSerial();
 				if (b.stage == Stage::Make && std::exchange(b.fresh, false) && !b.inputsUnposted && !snapshotInputsMoved.load(std::memory_order_acquire) && inputsBuilt &&
 					PassesThrough(b.posted, *b.work)) {
-					b.draws = b.posted.draws;
-					b.payload = b.posted.payload;
+					b.draws = b.posted.snapshot->draws;
+					b.payload = b.posted.snapshot->payload;
 					b.payloadFailed = false;
 					b.drawsSerial = b.posted.drawsSerial;
 					b.publicationWaited = false;
 					++b.passedThrough;
-					PostSnapshot(b.posted.revision);
+					PostSnapshot(b.posted.snapshot->revision);
 					b.stage = Stage::Idle;
 					continue;
 				}
@@ -602,7 +602,7 @@ namespace SceneRenderer
 					b.sealedSequence = rv.assembler.LatestSequence();
 					b.sealedAt = std::chrono::steady_clock::now();
 					const auto& sealed = producer.inputs;
-					b.sealedInputs = { sealed.mainGeneration, sealed.epochBuilds, sealed.build };
+					b.sealedInputs = { sealed.epochBuilds, sealed.build };
 					// A snapshot must never pair draws and a revision of different versions.
 					const auto& versions = rv.revisionVersions;
 					const bool contextReplaced = RefreshWorkContext();
@@ -691,10 +691,10 @@ namespace SceneRenderer
 		b.drawsPosted = true;
 		snapshot->payload = b.payload;
 		snapshot->revision = std::move(a_revision);
-		snapshot->emptyRecordings = revisions.emptyRecordings;
+		snapshot->versions = snapshot->revision ? snapshot->revision->Get<NamedVersions>(SceneRevisions::kVersionsSlot) : nullptr;
 		// With a revision, what it was sealed from, since its recordings are of those builds.
 		const SnapshotBuilder::SealedInputs of = snapshot->revision ? b.sealedInputs :
-		                                                              SnapshotBuilder::SealedInputs{ inputs.mainGeneration, inputs.epochBuilds, inputs.build };
+		                                                              SnapshotBuilder::SealedInputs{ inputs.epochBuilds, inputs.build };
 		// Without both main payloads for the current main resources, frames make no claims.
 		bool complete = b.draws != nullptr && inputs.main != nullptr;
 		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour })
@@ -723,31 +723,21 @@ namespace SceneRenderer
 		}
 		snapshot->epochBuilds = of.epochBuilds;
 		snapshot->build = of.build;
-		snapshot->mainGeneration = of.mainGeneration;
-		// The versions fragment its recordings were made for. The frame drops a revision of another one and a new one is made.
-		if (snapshot->revision) {
-			const auto& fragment = snapshot->revision->Fragment(SceneRevisions::kVersionsSlot);
-			snapshot->frameVersions = fragment && fragment == revisions.versionsFragment ? revisions.frameVersions : kUnknownFrameVersions;
-		}
 		// The CPU pipeline draws every list, so a forward-only set serves the GPU-driven graph alone.
 		if (b.payload) {
 			if (const auto& set = b.viewBatches ? b.viewBatches->Set() : nullptr; set && b.viewBatches->For() == b.payload.get()) {
 				if (!set->serial)
 					set->serial = snapshot->serial;
 				snapshot->viewBatches = set;
-			} else if (b.posted.payload == b.payload && b.posted.viewBatches && b.posted.viewBatches->forwardOnly == !inputs.cpuPipeline) {
-				snapshot->viewBatches = b.posted.viewBatches;
+			} else if (const auto& last = b.posted.snapshot; last && last->payload == b.payload && last->viewBatches && last->viewBatches->forwardOnly == !inputs.cpuPipeline) {
+				snapshot->viewBatches = last->viewBatches;
 			}
 		}
 		// For PassesThrough.
 		auto& posted = b.posted;
 		if (snapshot->revision && snapshot->drawsComplete && snapshot->payload) {
 			const auto& context = b.work->context;
-			posted.publication = b.work->publication;
-			posted.draws = b.draws;
-			posted.payload = b.payload;
-			posted.viewBatches = snapshot->viewBatches;
-			posted.revision = snapshot->revision;
+			posted.snapshot = snapshot;
 			posted.drawsSerial = b.drawsSerial;
 			posted.valid = context.valid;
 			posted.shadow = context.shadow;
@@ -765,7 +755,9 @@ namespace SceneRenderer
 		RenderGraph::Frame::Revision::Fragment posting;
 		posting.serial = snapshot->serial;
 		if (snapshot->revision) {
-			posting.frameVersions = snapshot->frameVersions;
+			// The frame versions its recordings named. The frame drops a revision made for others and a new one is made.
+			const auto& fragment = snapshot->revision->Fragment(SceneRevisions::kVersionsSlot);
+			posting.frameVersions = fragment && fragment == revisions.versionsFragment ? revisions.frameVersions : kUnknownFrameVersions;
 			for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(RenderGraphRuntime::Segment::Count); ++segment)
 				if (const auto kind = static_cast<RenderGraphRuntime::Segment>(segment); SceneRenderer::IsDclfSegment(kind))
 					posting.builds.emplace_back(RenderGraphRuntime::EpochOf(kind), snapshot->epochBuilds[segment]);
@@ -788,9 +780,9 @@ namespace SceneRenderer
 
 	void IndirectDraws::AdoptedFrameValues(std::span<FrameValueTarget> a_out) const
 	{
-		if (!impl || !impl->scene || !impl->adoptedSet)
+		if (!impl || !impl->scene)
 			return;
-		const auto& adopted = *impl->adoptedSet;
+		const auto& adopted = impl->Adopted();
 		const auto& scene = *impl->scene;
 		// FrameValues' buffer order: the built-in row sets, then the registered ones.
 		for (std::size_t b = 0; b < a_out.size(); ++b) {
@@ -870,24 +862,19 @@ namespace SceneRenderer
 			snapshot->draws->payloads[kAsyncColour]->inputs.addresses.identity == s.pendingResources.get())
 			s.AdoptPendingMain();
 		TracyCZoneN(adoptVersions, "CS.DCLF.Snapshot.AdoptVersions", true);
-		const auto versions = snapshot->revision ? snapshot->revision->Get<NamedVersions>(Impl::SceneRevisions::kVersionsSlot) : nullptr;
-		if (versions && versions->AdoptAll()) {
+		if (snapshot->versions && snapshot->versions->AdoptAll()) {
 			if (s.growthAdoptedFrame == ~0u)
 				s.growthAdoptedFrame = frame;
 		}
 		TracyCZoneEnd(adoptVersions);
-		s.revisions.active = snapshot->revision;
-		s.adoptedSet = versions.get();
-		s.installedDraws = snapshot->draws;
-		if (s.installedPayload != snapshot->payload) {
+		if (const auto& payload = snapshot->payload; s.InstalledScenePayload() != payload.get()) {
 			DCLF_ZONE("CS.DCLF.Snapshot.InstallPayload");
 			// The replaced versions stay until submitted work retires, since a frame without EndFrame may have read them.
 			PayloadPools::BindInstalled(::RenderGraph::Frame::Retirement::SubmittedPoint());
-			s.installedPayload = snapshot->payload;  // the snapshot holds it too, so the builder does the final release
-			if (s.installedPayload)
+			if (payload)
 				s.payloadsInstalled.fetch_add(1, std::memory_order_relaxed);
-			PayloadPools::Install(s.installedPayload);
-			Extensions::InstallPayloadProducts(s.installedPayload ? &s.installedPayload->products : nullptr);
+			PayloadPools::Install(payload);
+			Extensions::InstallPayloadProducts(payload ? &payload->products : nullptr);
 		}
 		s.snapshotStale = false;
 		++s.snapshotsAdopted;
@@ -911,10 +898,6 @@ namespace SceneRenderer
 		PayloadPools::BindInstalled(::RenderGraph::Frame::Retirement::SubmittedPoint());
 		PayloadPools::Install(nullptr);
 		Extensions::InstallPayloadProducts(nullptr);
-		s.installedPayload.reset();
-		s.installedDraws.reset();
-		s.revisions.active = {};
-		s.adoptedSet = nullptr;
 		s.snapshotStale = true;
 		if (auto replaced = std::exchange(s.adoptedSnapshot, nullptr))
 			s.retiredSnapshots.Push(replaced.Take());
@@ -1007,7 +990,7 @@ namespace SceneRenderer
 	bool IndirectDraws::Impl::AdoptedCurrent() const
 	{
 		const auto& adopted = adoptedSnapshot;
-		if (!adopted || !adopted->revision || !adopted->drawsComplete || !installedPayload)
+		if (!adopted || !adopted->revision || !adopted->drawsComplete || !adopted->payload)
 			return false;
 		// The main resources change only before DCLF first draws.
 		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour })
@@ -1087,8 +1070,7 @@ namespace SceneRenderer
 		if (!impl)
 			return;
 		const std::uint64_t point = ::RenderGraph::Frame::Retirement::SubmittedPoint();
-		if (impl->adoptedSet)
-			impl->adoptedSet->Bind(point);
+		impl->Adopted().Bind(point);
 		PayloadPools::BindInstalled(point);
 		impl->framePayloadMade = false;
 	}
@@ -1116,7 +1098,7 @@ namespace SceneRenderer
 				const auto* s = Get().impl.get();
 				if (!s)
 					return ::Snapshot::Holders::Count{};
-				return ::Snapshot::Holders::Count{ .items = (s->adoptedSnapshot ? 1u : 0u) + (s->installedPayload ? 1u : 0u) + (s->installedDraws ? 1u : 0u) }; }, .holds = "the render side's adopted scene snapshot, installed payload and draws", .end = [] {
+				return ::Snapshot::Holders::Count{ .items = s->adoptedSnapshot ? 1u : 0u }; }, .holds = "the render side's adopted scene snapshot", .end = [] {
 					Get().LeaveWorld();
 					Get().LeaveWorldVisibility(); }, .endSide = ::Snapshot::Holders::Side::Render, .order = ::Snapshot::Holders::EndOrder::IndirectDraws });
 		::Snapshot::Holders::Register({ .name = "DCLF.Visibility.Armed", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Render, .count = [] {
