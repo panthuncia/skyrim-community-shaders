@@ -177,8 +177,6 @@ namespace FrameAnchors
 	struct Point
 	{
 		Anchor anchor = Anchor::Count;
-		std::int32_t input = -1;
-		std::int32_t output = -1;
 	};
 
 	/** @brief One pass of a client. order only decides between passes with no resource dependency. */
@@ -207,12 +205,11 @@ namespace FrameAnchors
 		std::vector<PassDesc> passes;
 		std::function<void(org::RenderGraph&)> registerResources;
 		std::function<void(const Point&)> commit;
+		// Whether it has work at a run of its anchor. Null: always. Not asked of the client a Tap names.
 		std::function<bool()> active;
 		bool sharedConstants = false;
 		// Once per tap, after its stage was submitted. The tap's Run has returned by then.
 		std::function<void(const Point&)> executed;
-		// At the tap, right after the commit. Nothing is submitted yet.
-		std::function<void(const Point&)> tapped;
 
 		// Read at BeginFrame from settings and scene state, never from this frame's hooks. Off: the passes record only barriers and
 		// the commit is skipped. Null: always on.
@@ -263,15 +260,20 @@ namespace FrameAnchors
 	struct RunResult
 	{
 		RunStatus status = RunStatus::Idle;
+		bool committed = false;  // the schedule had a place for a client's work
 		constexpr operator bool() const noexcept { return status == RunStatus::Ran; }
 	};
 
 	/** @brief Taps the stage whose step takes the anchor now. */
-	RunResult Run(const Point& a_point);
+	RunResult Run(Anchor a_anchor);
 
-	inline RunResult Run(Anchor a_anchor) { return Run(Point{ .anchor = a_anchor }); }
+	/**
+	* @brief Taps the step that takes client a_id's work now, for a caller that knows whose work it has. The client's passes are all at one
+	* anchor. Where the anchor has a step of its own, the step's other clients with work commit too, since this is their tap.
+	*/
+	RunResult Tap(std::string_view a_id);
 
-	/** @brief Whether this thread is inside Run. A run never starts another. Any thread. */
+	/** @brief Whether this thread is inside Run or Tap. A run never starts another. Any thread. */
 	bool InRun();
 
 	/** @brief Whether this thread last began an engine frame. A false answer is always safe. Any thread. */

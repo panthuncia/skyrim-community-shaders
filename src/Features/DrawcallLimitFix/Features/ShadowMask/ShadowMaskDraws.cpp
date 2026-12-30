@@ -245,7 +245,6 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 				if (client->CountExecuted())
 					logger::info("[DCLF] shadow mask: the first {} run drawn by the graph", client->id);
 			};
-			a_desc.active = [client = a_client] { return client->pending; };
 			const auto late = a_client->inputs.Unregistered();
 			logger::info("[DCLF] shadow mask: the {} client is made for {} (published inputs it may read: {}{})", a_client->id, a_target.Id(),
 				a_client->inputs.Describe(), late.empty() ? std::string() : std::format("; not published yet: {}", late));

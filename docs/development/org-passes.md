@@ -152,6 +152,9 @@ bool FooPasses::Setup()
 | `executed`           | Called after the stage with this commit's values was submitted. The signal that work reached the GPU.         |
 | `sharedConstants`    | The stage copies CS's shared constant buffers into graph buffers for the client.                              |
 
+A hook that several clients work at calls `FrameAnchors::Run(anchor)`, and `active` answers whether each has work. Code that knows whose work it
+has calls `FrameAnchors::Tap(id)`; that client needs no `active`. Both return whether a client's `commit` ran.
+
 ### Where it runs and in what order
 
 1. **Pick the anchor**: `PassDesc::anchor`. `enum class Anchor` in `src/RenderGraph/FrameAnchors.h` lists them, each with where it runs.

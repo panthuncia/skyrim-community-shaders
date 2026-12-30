@@ -300,7 +300,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			bool pendingDepth = false;
 			std::vector<std::shared_ptr<const RasterProgram>> pendingPrograms;  // null for a clear
 			bool committed = false;
-			bool tapped = false;  // the run reached the client's commit
 			const char* commitReason = nullptr;
 			const char* partialReason = nullptr;  // why some of its draws are missing while the rest is drawn
 		};
@@ -945,13 +944,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				}
 			};
 			client.commit = [](const FrameAnchors::Point&) { Commit(); };
-			client.active = [] { return Path().pending != nullptr; };
-			// New reads register only once the display's last run is done, never between its runs.
-			client.tapped = [](const FrameAnchors::Point&) {
-				auto& state = Path();
-				if (state.pending)
-					state.tapped = true;
-			};
 			return client;
 		}
 
@@ -1541,21 +1533,19 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			state.pendingFirst = first;
 			state.pendingCount = std::min(kGateEntries, commandCount - first);
 			state.committed = false;
-			state.tapped = false;
 			state.commitReason = nullptr;
-			const auto result = FrameAnchors::Run(Anchor::Interface);
+			const auto result = FrameAnchors::Tap(kClientId);
 			if (!result)
 				a_reason = ReasonOf(result.status);
 			else if (!state.committed)
 				a_reason = state.commitReason ? state.commitReason : "the commit did not run";
-			else if (!state.tapped)
-				a_reason = "the client was not in the Interface epoch";
 			first += kGateEntries;
 		} while (first < commandCount && !a_reason);
 		state.pending = nullptr;
 		state.pendingSurface = nullptr;
 		state.pendingFirst = state.pendingCount = 0;
 		state.pendingPrograms.clear();
+		// Never between a display's runs.
 		if (state.readsChanged)
 			RegisterReads(state);
 		if (!a_reason) {

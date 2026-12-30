@@ -259,7 +259,6 @@ namespace RenderGraph::Engine::ImageSpace
 			auto& current = IS().post[a_part];
 			CommitBatch(current.batch, *current.latch, *current.gate);
 		};
-		desc.tapped = [](const FrameAnchors::Point&) { IS().tapped = true; };
 		return desc;
 	}
 

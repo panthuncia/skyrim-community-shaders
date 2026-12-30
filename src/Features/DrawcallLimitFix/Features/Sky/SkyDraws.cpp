@@ -507,7 +507,6 @@ namespace DCLF::Features::Sky::SkyDraws
 				if (client->CountExecuted())
 					logger::info("[DCLF] sky: the first {} run drawn by the graph", client->id);
 			};
-			a_desc.active = [client = a_client] { return client->pending; };
 			if (a_client->instances > 1) {
 				a_desc.maxInstances = a_client->instances;
 				// The engine decides late how many faces it draws. Unused instances stay closed.

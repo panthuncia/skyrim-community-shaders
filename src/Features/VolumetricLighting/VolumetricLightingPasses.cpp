@@ -221,8 +221,6 @@ namespace
 		bool noise = false;
 		LatchData data{};
 		std::array<std::uint32_t, 2> blurHGroups{}, blurVGroups{};
-		// The executed build's commit opened the gates.
-		bool opened = false;
 	};
 
 	using Block = VolumetricLightingPasses::Block;
@@ -613,7 +611,6 @@ struct VolumetricLightingPasses::Impl
 			volume->Register(a_graph);
 		};
 		a_client.commit = [this](const FrameAnchors::Point&) { Commit(); };
-		a_client.active = [this] { return run.has_value(); };
 		a_client.executed = [this](const FrameAnchors::Point&) { Executed(); };
 		a_client.sharedConstants = true;
 		logger::info("{}: a client for the next revision (Terrain Shadows {}, Cloud Shadows {}, cloud shadow volume {})", kLogPrefix,
@@ -655,12 +652,11 @@ struct VolumetricLightingPasses::Impl
 		next.blurHGroups = { Util::DivideRoundUp(width, span), height };
 		next.blurVGroups = { width, Util::DivideRoundUp(height, span) };
 		run = next;
-		const auto result = FrameAnchors::Run(kAnchor);
-		const bool opened = run->opened;
+		const auto result = FrameAnchors::Tap(kClientId);
 		run.reset();
 		if (!result)
 			skip(fmt::format("the anchor's run did not submit (status {})", static_cast<std::uint32_t>(result.status)));
-		else if (!opened)
+		else if (!result.committed)
 			skip("the frame's graph does not hold the client yet (until the revision that registered it is adopted)");
 		else {
 			history.Written(historyKey);
@@ -674,7 +670,6 @@ struct VolumetricLightingPasses::Impl
 		committed.reset();
 		if (!run)
 			return;
-		run->opened = true;
 		committed = CommittedRun{ .noise = run->noise, .size = run->size };
 		const auto& gate = *fixed->gate;
 		fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, run->data);
