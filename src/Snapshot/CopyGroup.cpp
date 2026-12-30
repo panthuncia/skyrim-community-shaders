@@ -142,11 +142,6 @@ namespace Snapshot::CopyGroup
 				a_s.active.fetch_add(1, std::memory_order_acq_rel);
 				const auto& building = Snapshot::Building();
 				group->snapshot = building ? building->id : 0;
-				// The update's list 1 has ended by Main::DrawFrame, so its round is final here. A barrier that already fired, or no frame jobs, starts the
-				// group at once.
-				const auto round = Scheduling::EngineJobs::FrameRounds();
-				if (Scheduling::EngineJobs::RenderSafeRounds() < round)
-					group->round = round;
 				stats.updateGroups.fetch_add(1, std::memory_order_relaxed);
 				NotePart(StallProbe::GroupPart::Open, *group, group->openNs, static_cast<std::uint32_t>(group->round), static_cast<std::uint32_t>(group->id));
 			}
