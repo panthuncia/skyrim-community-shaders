@@ -315,12 +315,11 @@ namespace DCLF::Features::RayScene
 			} else if (a_ask.kind == Kind::Skins) {
 				need(a_words[kSkinPixels] >= kLeastSkinShare * a_words[kPixels], "too few pixels of deformed objects");
 				need(SkinMatch(a_words) >= a_ask.leastMatch, "skin match");
-				need(!bodies.late, "an old pose");
+				need(!bodies.late, "an object that waits for its rows or first build");
 				need(!bodies.noRoom, "a deformed object without a structure");
 			} else if (a_ask.kind == Kind::Sway) {
 				need(a_words[kSwayPixels] >= kLeastSkinShare * a_words[kPixels], "too few pixels of trees");
 				need(bodies.swaying > 0, "no tree has a structure of its own");
-				// A forest has more triangles than a run poses. The farthest trees keep an old pose, and the match says what that does.
 				need(SwayMatch(a_words) >= a_ask.leastMatch, "sway match");
 				need(!bodies.noRoom, "a deformed object without a structure");
 			} else if (a_ask.kind == Kind::Land) {

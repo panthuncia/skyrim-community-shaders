@@ -67,7 +67,6 @@ namespace SwitchRegistry
 		{ .name = "CS_DCLF_RAY_SCENE_BUDGET_MB", .kind = Kind::Feature, .description = "the most video memory the acceleration structures may take, in MiB (default 2048)" },
 		{ .name = "CS_DCLF_RAY_SCENE_GRASS", .kind = Kind::Feature, .description = "how far from the eye the ray scene has grass, in world units (default 0: nowhere)" },
 		{ .name = "CS_DCLF_RAY_SCENE_GRASS_MOST", .kind = Kind::Feature, .description = "the most clusters of grass in the ray scene, the nearest first (default 32768)" },
-		{ .name = "CS_DCLF_RAY_SCENE_POSED_TRIANGLES", .kind = Kind::Feature, .description = "the most triangles of deformed objects the ray scene poses in a frame; the rest wait, those that look small first (default 4000000)" },
 		{ .name = "CS_DCLF_RAY_SCENE_TEST_DROP_EVERY", .kind = Kind::Test, .description = "N: the ray scene leaves out every Nth geometry's structure, so its agreement check must fail" },
 		{ .name = "CS_DCLF_RAY_SCENE_VERIFY", .kind = Kind::Diagnostic, .description = "1: with CS_DCLF_RAY_SCENE, make the ray scene's checks and test commands" },
 		{ .name = "CS_DCLF_RELEASE_GUARD", .kind = Kind::Diagnostic, .description = "1: the engine objects' last releases on DCLF's threads (the scene lane, the pool) counted and named by class (NiRefObject::DeleteThis patched)" },

@@ -180,8 +180,7 @@ namespace DCLF::Features::RayScene
 		std::uint32_t objects = 0;
 		std::uint32_t posed = 0;                    // that the last run posed anew
 		std::uint32_t still = 0;                    // that had their pose already
-		std::uint32_t late = 0;                     // that keep an older pose, because the run's limit was reached
-		std::uint32_t oldest = 0;                   // the age of the oldest of those poses, in runs
+		std::uint32_t late = 0;                     // that wait for their rows or for their first build
 		std::uint32_t rebuilt = 0;                  // still ones whose structure was built anew
 		std::uint32_t noRoom = 0;                   // that have no structure
 		std::uint32_t proven = 0;                   // whose first build the GPU finished

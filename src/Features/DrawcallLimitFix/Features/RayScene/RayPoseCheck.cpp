@@ -70,10 +70,10 @@ namespace DCLF::Features::RayScene
 			std::uint32_t frames = 0, left = 0;  // left: runs that still get one
 			std::deque<std::shared_ptr<const Run>> out;
 			std::uint32_t judged = 0, dropped = 0;
-			std::array<Sum, kKinds> still, moved, idle, late;  // idle: posed, and not moved
-			std::uint64_t off = 0;                             // objects left alone that had another pose, summed over the runs
-			std::uint64_t first = 0;                           // that had no pose to compare
-			std::uint32_t mostLate = 0, oldest = 0;
+			std::array<Sum, kKinds> still, moved, idle;  // idle: posed, and not moved
+			std::uint64_t off = 0;                       // objects left alone that had another pose, summed over the runs
+			std::uint64_t first = 0;                     // that had no pose to compare
+			std::uint32_t mostLate = 0;
 		};
 		std::optional<Ask> ask;
 
@@ -84,7 +84,6 @@ namespace DCLF::Features::RayScene
 			a_resources.poseCheckReadback->ReadRegion(poses.checkRegion, [&](const std::byte* a_bytes) { std::memcpy(off.data(), a_bytes, off.size() * sizeof(float)); });
 			++ask->judged;
 			ask->mostLate = std::max(ask->mostLate, poses.census.late);
-			ask->oldest = std::max(ask->oldest, poses.census.oldest);
 			for (std::size_t i = 0; i < poses.verdicts.size(); ++i) {
 				const auto& row = poses.verdicts[i];
 				if (!row.compared) {
@@ -96,9 +95,6 @@ namespace DCLF::Features::RayScene
 				case PoseVerdict::What::Still:
 					ask->still[kind].Add(row, off[i], a_run.stamp);
 					ask->off += off[i] > Allowed(row) ? 1 : 0;
-					break;
-				case PoseVerdict::What::Late:
-					ask->late[kind].Add(row, off[i], a_run.stamp);
 					break;
 				default:
 					(off[i] == 0.0f ? ask->idle : ask->moved)[kind].Add(row, off[i], a_run.stamp);
@@ -127,7 +123,6 @@ namespace DCLF::Features::RayScene
 				add(ask->still[kind], "left alone");
 				add(ask->moved[kind], "posed");
 				add(ask->idle[kind], "posed for nothing");
-				add(ask->late[kind], "late");
 				if (!line.empty())
 					logger::info("[RayScene] poses: {} by run{}", kKindNames[kind], line);
 			}
@@ -136,8 +131,8 @@ namespace DCLF::Features::RayScene
 			need(still != 0, "nothing was left alone");
 			need(!ask->off, "a changed object was left out");
 			need(idleShare <= ask->mostIdle || idle / runs < kIdleTriangles, "still objects were posed");
-			const auto line = fmt::format("[RayScene] VERIFY {} poses: {} runs; triangles by run: {:.0f} posed, {:.0f} left alone, {:.0f} posed for nothing ({:.2f}% of the posed, at most {:.2f}%); {} times an object that was left alone had another pose; {:.1f} first poses a run; at most {} late in a run, the oldest pose {} runs old{}",
-				failed.empty() ? "PASS" : "FAIL", ask->judged, (moved + idle) / runs, still / runs, idle / runs, idleShare, ask->mostIdle, ask->off, ask->first / runs, ask->mostLate, ask->oldest, failed);
+			const auto line = fmt::format("[RayScene] VERIFY {} poses: {} runs; triangles by run: {:.0f} posed, {:.0f} left alone, {:.0f} posed for nothing ({:.2f}% of the posed, at most {:.2f}%); {} times an object that was left alone had another pose; {:.1f} first poses a run; at most {} waited in a run{}",
+				failed.empty() ? "PASS" : "FAIL", ask->judged, (moved + idle) / runs, still / runs, idle / runs, idleShare, ask->mostIdle, ask->off, ask->first / runs, ask->mostLate, failed);
 			if (failed.empty())
 				logger::info("{}", line);
 			else

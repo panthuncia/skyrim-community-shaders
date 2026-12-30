@@ -21,6 +21,7 @@ namespace DCLF::Features::RayScene
 	{
 		constexpr std::uint32_t kPositionBytes = 12;
 		constexpr std::uint32_t kStreamVertexBytes = 16;
+		constexpr std::uint32_t kFirstTriangles = 4'000'000;  // of the first builds in a run
 		constexpr std::uint64_t kStructurePage = 16ull << 20, kPositionPage = 8ull << 20;
 		constexpr auto kFlags = static_cast<rhi::RayTracingAccelerationStructureBuildFlags>(rhi::RTASBuild_AllowUpdate | rhi::RTASBuild_PreferFastBuild);
 
@@ -240,17 +241,9 @@ namespace DCLF::Features::RayScene
 		return candidate;
 	}
 
-	bool Bodies::Late() const
-	{
-		if (poses && poses->chosen.IsOpen())
-			late = poses->census.late != 0;
-		return late;
-	}
-
 	void Bodies::Plan(const BodyFrame& a_frame, const std::shared_ptr<Run>& a_run, std::map<std::uint32_t, std::uint64_t>& a_addresses)
 	{
 		using namespace BodyBuilds;
-		(void)Late();
 		census = {};
 		waiting = nullptr;
 		census.objects = static_cast<std::uint32_t>(bodies.size());
@@ -270,7 +263,7 @@ namespace DCLF::Features::RayScene
 			}
 			order.push_back(&item);
 		}
-		// The order only says which ones get a structure first. ChoosePoses has its own for those that changed.
+		// The order only says which ones get a structure first.
 		if (std::ranges::any_of(order, [](const auto* a_item) { return !a_item->second.proven; }))
 			std::sort(order.begin(), order.end(), [](const auto* a_left, const auto* a_right) {
 				const auto& left = a_left->second;
@@ -288,7 +281,6 @@ namespace DCLF::Features::RayScene
 		run->windFadeStart = a_frame.wind.fadeStart;
 		run->windFades = a_frame.wind.fades;
 		run->stamp = a_run->stamp;
-		run->mostTriangles = MostPosedTriangles();
 		run->candidates.reserve(order.size());
 		std::uint64_t triangles = 0;  // of those that have to be built
 		for (auto* item : order) {
@@ -296,7 +288,7 @@ namespace DCLF::Features::RayScene
 			const auto& skin = *body.skin;
 			// Rows past the adopted version wait for the next one, as the draws do.
 			const bool noRows = skin.streamCount && std::uint64_t(skin.streamFirst) + skin.streamCount > streamVertices;
-			if (noRows || (!body.proven && triangles && triangles + skin.indexCount / 3 > kBodyTriangles)) {
+			if (noRows || (!body.proven && triangles && triangles + skin.indexCount / 3 > kFirstTriangles)) {
 				++census.late;
 				// The run that was to build it may have been let go after its address went out.
 				if (!body.proven && body.structure.place) {
@@ -324,12 +316,10 @@ namespace DCLF::Features::RayScene
 			census.swaying += skin.OnlySways() ? 1 : 0;
 		}
 		run->census = census;
-		poses = run;
 		if (!run->candidates.empty()) {
 			a_run->poses = std::move(run);
 			Weigh(a_frame, a_run);
-		} else
-			run->chosen.Open();
+		}
 	}
 
 	void Bodies::Weigh(const BodyFrame& a_frame, const std::shared_ptr<Run>& a_run)

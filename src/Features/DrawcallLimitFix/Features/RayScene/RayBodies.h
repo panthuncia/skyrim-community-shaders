@@ -1,7 +1,7 @@
 #pragma once
 
 // The deformed objects of the ray scene: skins, faces whose positions DCLF uploads, trees and LOD land. A run poses and refits the nearest
-// ones that changed (RayPoses.h), within a limit. Render thread only, but for the choice of the poses.
+// ones that changed (RayPoses.h). Render thread only, but for the choice of the poses.
 // A rigid tree is one only while the wind reaches it. Beyond, its instance takes the mesh it shares with others.
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayArena.h"
@@ -60,8 +60,8 @@ namespace DCLF::Features::RayScene
 		/** @brief Takes the farthest structures away for the nearest object that found no room in the last Plan. Hands them over like Remove. */
 		bool MakeRoom(std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions, std::map<std::uint32_t, std::uint64_t>& a_addresses);
 
-		/** @brief True with rigid trees, or when the last run left objects late or without a structure. */
-		bool FollowDistances() const { return rigidTrees || Late() || census.noRoom; }
+		/** @brief True with rigid trees, or when the last run left objects without a structure or their rows. */
+		bool FollowDistances() const { return rigidTrees || census.late || census.noRoom; }
 		std::uint64_t PageBytes() const { return structures.Bytes() + positions.Bytes(); }
 		BodyCensus TakeCensus() const;
 
@@ -95,7 +95,6 @@ namespace DCLF::Features::RayScene
 		static PoseCandidate CandidateOf(const BodyFrame& a_frame, const Body& a_body, const Run& a_run, RenderGraph::BufferRef a_stream);
 		/** @brief Has a_run weigh the skins among its candidates that no run did yet, and takes earlier results. */
 		void Weigh(const BodyFrame& a_frame, const std::shared_ptr<Run>& a_run);
-		bool Late() const;
 
 		std::uint64_t most = 0, limit = 0;
 		Arena structures, positions;
@@ -103,8 +102,6 @@ namespace DCLF::Features::RayScene
 		bool rigidTrees = false;
 		const Body* waiting = nullptr;                    // the nearest one the last Plan found no room for
 		BodyCensus census;                                // of the last Plan
-		std::shared_ptr<const PoseRun> poses;             // likewise
-		mutable bool late = false;                        // the last answer of Late
 		std::deque<std::shared_ptr<const Run>> weighing;  // the runs that weigh skins, oldest first
 	};
 }

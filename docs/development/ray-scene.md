@@ -96,7 +96,6 @@ its own (`RayBodies.cpp`):
   when the eye moves.
 - The choice needs the frame's rows, which a job computes after the commit. It is made at the end of that job, so the render thread doesn't wait
   (`FrameValues::AfterValues`).
-- `CS_DCLF_RAY_SCENE_POSED_TRIANGLES` limits one run. What has no room keeps its last pose and goes first later.
 
 **Budget.** `CS_DCLF_RAY_SCENE_BUDGET_MB` (2048 by default) covers the structures of meshes and deformed objects, not those of grass and tree LOD, the scratch
 memory or the top level. When it is full, a nearer mesh takes a farther one's place

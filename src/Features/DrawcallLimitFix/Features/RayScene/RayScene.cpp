@@ -67,12 +67,6 @@ namespace DCLF::Features::RayScene
 		return bytes;
 	}
 
-	std::uint32_t MostPosedTriangles()
-	{
-		static const auto most = static_cast<std::uint32_t>(std::min<std::uint64_t>(::Switches::Number("CS_DCLF_RAY_SCENE_POSED_TRIANGLES", kBodyTriangles), kBodyTriangles));
-		return most;
-	}
-
 	bool Available(rhi::Device a_device)
 	{
 		static std::optional<bool> s_available;  // render thread
