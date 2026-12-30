@@ -181,12 +181,9 @@ namespace SceneRenderer
 		if (auto& rows = mainRows; rows.builds) {
 			text += fmt::format(
 				"[DCLF] main rows: {} builds; a build: {:.1f} material and {:.1f} pipeline rows written; {} material and {} pipeline rows held, "
-				"{} resyncs; material rows written again by what moved: record {}, lookup {}, shared {}, "
-				"technique bindings {}, projected {}\n",
-				rows.builds, double(rows.materialsWritten) / rows.builds, double(rows.pipelinesWritten) / rows.builds, rows.material.Size(), rows.pipeline.Size(), rows.resyncs,
-				rows.keyMoved[0], rows.keyMoved[1], rows.keyMoved[2], rows.keyMoved[3], rows.keyMoved[4]);
+				"{} resyncs\n",
+				rows.builds, double(rows.materialsWritten) / rows.builds, double(rows.pipelinesWritten) / rows.builds, rows.material.Size(), rows.pipeline.Size(), rows.resyncs);
 			rows.builds = rows.materialsWritten = rows.pipelinesWritten = rows.resyncs = 0;
-			rows.keyMoved = {};
 			// KeptArray copies only the chunks a held view shares.
 			static KeptCopyStats lastCopies;
 			const KeptCopyStats copies = rows.material.CopyStats();
@@ -195,7 +192,7 @@ namespace SceneRenderer
 				copies.chunkAllocations - lastCopies.chunkAllocations);
 			lastCopies = copies;
 		}
-		text += Draws::MainPairsReport(mainRows);
+		text += Draws::MainBuildReport(mainRows);
 		{
 			auto& b = snapshotBuilder;
 			text += fmt::format("[DCLF] scene payload: {} installed; {} draws waited for the frame to publish\n",

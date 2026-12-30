@@ -15,19 +15,16 @@ namespace RE
 
 namespace SceneRenderer::Api
 {
-	class OwnedRootsChange;
 	class KeySink;
 
 	/**
-	 * @brief Hears about the owned fade roots: those whose entries DCLF has whole. Called per change.
+	 * @brief Runs where DCLF writes the results of its culls and fades onto the owned roots, which are the fade roots it lists.
 	 *
-	 * - changed: the game half. Roots that left come before roots that joined, and stay alive during the call.
 	 * - updateEntry: main thread at Main::Update's entry, in registration order.
 	 * - afterWrites: main thread, after every updateEntry.
 	 */
 	struct OwnedRootsObserver
 	{
-		void (*changed)(const OwnedRootsChange& a_change) = nullptr;
 		void (*updateEntry)() = nullptr;
 		void (*afterWrites)() = nullptr;
 	};

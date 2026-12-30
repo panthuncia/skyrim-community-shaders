@@ -9,7 +9,6 @@
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
@@ -117,7 +116,7 @@ namespace SceneRenderer::Scene
 		frame->lookups = frameLookups;
 		frame->catalog = frameCatalog;
 		frame->tablesGeneration = frameTablesGeneration;
-		frame->entryCandidates = frameEntryCandidates;
+		frame->entryRoots = frameEntryRoots;
 		frame->claims = frameClaims.Load();
 		frame->notDrawing = NotDrawingYet();
 		frame->stops = stopsApplied;
@@ -167,8 +166,6 @@ namespace SceneRenderer::Scene
 				frameComponentSeeds.resize(deltas.componentSeeds.size());
 			for (std::size_t c = 0; c < deltas.componentSeeds.size(); ++c)
 				append(frameComponentSeeds[c], deltas.componentSeeds[c]);
-			append(frameSwitchChanges, deltas.switches);
-			frameSwitchResync = frameSwitchResync || std::exchange(deltas.switchResync, false);
 			if (!deltas.retiredImports.empty()) {
 				retiredImportCount.fetch_add(deltas.retiredImports.size(), std::memory_order_relaxed);
 				retiredImports.Push(new RetiredImports{ .imports = std::exchange(deltas.retiredImports, {}) });
@@ -178,7 +175,6 @@ namespace SceneRenderer::Scene
 					Extensions::ForwardClassMembers(static_cast<Api::EntryClass>(c), deltas.classMembers[c]);
 				deltas.classMembers[c].clear();
 			}
-			installNotes.push_back(std::move(deltas.joined));
 			if (frameComponentDeltas.size() < deltas.componentDeltas.size())
 				frameComponentDeltas.resize(deltas.componentDeltas.size());
 			for (std::size_t c = 0; c < deltas.componentDeltas.size(); ++c)
@@ -189,7 +185,6 @@ namespace SceneRenderer::Scene
 			}
 		}
 		deltasCursor = at;
-		frameSwitchResync = frameSwitchResync || std::exchange(switchResyncNext, false);
 		if (fresh) {
 			if (oldestNs) {
 				const auto nowNs = Util::SteadyNowNs();
@@ -212,31 +207,19 @@ namespace SceneRenderer::Scene
 		frameTablesGeneration = installed ? installed->tablesGeneration : 0u;
 		DrawPipelines::Get().HoldCatalog(frameCatalog, t_gameHalf);
 		if (installed)
-			frameEntryCandidates = installed->entryCandidates;
+			frameEntryRoots = installed->entryRoots;
 	}
 
 	void FrameView::InstallClaims()
 	{
 		if (!installed)
 			return;
-		// No claim is withdrawn while DCLF draws. The first installation, and the first after a stop, install the claims whole.
-		const bool whole = !drawingStarted.exchange(true, std::memory_order_acq_rel) || std::exchange(stopped, false);
-		if (!whole && !installPending)
+		// No claim is withdrawn while DCLF draws. The first installation, and the first after a stop, need no new publication.
+		const bool first = !drawingStarted.exchange(true, std::memory_order_acq_rel) || std::exchange(stopped, false);
+		if (!first && !installPending)
 			return;
 		installPending = false;
-		auto& ownership = EntryOwnership::Get();
 		PublishFrameClaims(installed->claims);
-		if (whole) {
-			std::vector<const RE::BSGeometry*> joined;
-			for (const auto& [geometry, phases] : installed->claims->phases)
-				if (phases & kSetMain)
-					joined.push_back(geometry);
-			ownership.NoteJoined(joined);
-		} else {
-			for (const auto& joined : installNotes)
-				ownership.NoteJoined(joined);
-		}
-		installNotes.clear();
 	}
 
 	void FrameView::StopDrawing()
@@ -258,7 +241,7 @@ namespace SceneRenderer::Scene
 		acceptedTables.reset();
 		frameLookups.reset();
 		frameCatalog.reset();
-		frameEntryCandidates.reset();
+		frameEntryRoots.reset();
 		// The plans no frame took name the world's geometries and roots. The engine lane lets go of them on the main thread.
 		for (auto& plan : std::exchange(framePlans, {}))
 			SceneRenderer::EngineReleases::PushOwner(std::move(plan));
@@ -268,8 +251,6 @@ namespace SceneRenderer::Scene
 		frameShading.clear();
 		frameComponentSeeds.clear();
 		frameComponentDeltas.clear();
-		frameSwitchChanges.clear();
-		installNotes.clear();
 		LeaveWorldCategories();
 		frameTablesGeneration = 0;
 		PublishFrameClaims(nullptr);
@@ -314,7 +295,6 @@ namespace SceneRenderer::Scene
 			return;
 		stopped = true;
 		PublishFrameClaims(nullptr);
-		installNotes.clear();
 	}
 
 	void FrameView::PublishFrameClaims(std::shared_ptr<const SetSnapshot> a_claims)
@@ -386,7 +366,6 @@ namespace SceneRenderer::Scene
 			loadSinceCapture = true;
 			categoryCapturePending = true;
 			channels.worldCatchUpWanted.store(true, std::memory_order_release);
-			switchResyncNext = true;
 		}
 		// The set names geometry from the cell being torn down. The first frame after the load installs the claims again, also when no newer
 		// publication came.
@@ -433,9 +412,9 @@ namespace SceneRenderer::Scene
 		endedByGame({ .name = "DCLF.FrameView.Installed", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = Get().installed ? 1u : 0u }; }, .holds = "the installed scene publication" });
 		endedByGame({ .name = "DCLF.FrameView.Tables", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
 						 const auto& v = Get();
-						 return H::Count{ .items = (v.acceptedTables ? 1u : 0u) + (v.frameLookups ? 1u : 0u) + (v.frameCatalog ? 1u : 0u) + (v.frameEntryCandidates ? 1u : 0u) };
+						 return H::Count{ .items = (v.acceptedTables ? 1u : 0u) + (v.frameLookups ? 1u : 0u) + (v.frameCatalog ? 1u : 0u) + (v.frameEntryRoots ? 1u : 0u) };
 					 },
-			.holds = "the frame's accepted tables, lookups, catalog and entry candidates" });
+			.holds = "the frame's accepted tables, lookups, catalog and entry roots" });
 		endedByGame({ .name = "DCLF.FrameView.Deltas", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
 						 const auto& v = Get();
 						 std::size_t seeds = 0;

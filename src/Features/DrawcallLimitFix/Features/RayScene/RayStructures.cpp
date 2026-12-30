@@ -220,9 +220,9 @@ namespace DCLF::Features::RayScene
 			std::shared_ptr<const Run> run;
 			std::shared_ptr<const World> world;
 			std::shared_ptr<const Top> top;
-			std::shared_ptr<const void> objects;  // the ObjectRows' version
-			std::shared_ptr<const Scene> scene;   // the ranges its deformed objects read
-			std::shared_ptr<const void> payload;  // the textures and samplers the rows name
+			std::shared_ptr<const void> objects;      // the ObjectRows' version
+			std::shared_ptr<const Scene> scene;       // the ranges its deformed objects read
+			std::shared_ptr<const void> descriptors;  // the textures and samplers the rows name
 			std::vector<std::shared_ptr<const GeometryInputs>> inputs;
 			std::shared_ptr<std::atomic<std::uint32_t>> completed;
 			~Execution()
@@ -1110,7 +1110,7 @@ namespace DCLF::Features::RayScene
 			execution->top = g.top;
 			execution->objects = objects;
 			execution->scene = world.scene;
-			execution->payload = a_commit.payload;
+			execution->descriptors = a_commit.descriptors;
 			execution->completed = g.completed;
 			// The last frame's colour epoch never came.
 			if (std::exchange(g.agreement.execution, nullptr)) {

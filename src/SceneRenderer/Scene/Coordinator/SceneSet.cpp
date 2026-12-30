@@ -92,7 +92,7 @@ namespace SceneRenderer::Scene
 
 	std::optional<WaitReason> Coordinator::MainWaitWith(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material) const
 	{
-		// What a main build's pair resolution needs. A member that fails the tables' own checks is a defect set parity reports.
+		// All a main draw reads. The build ahead draws every member and asks nothing of its own.
 		const auto& object = tables.objects[a_slot];
 		const std::uint32_t p = a_pipeline, m = a_material;
 		if ((object.flags & kObjectNoBindings) || !PipelineDrawableIn(tables, lookups, p))
@@ -101,13 +101,16 @@ namespace SceneRenderer::Scene
 			return WaitReason::RefractionPipeline;
 		if (m >= lookups.materials.size() || m >= tables.materialSlotKey.size() || !lookups.materials[m].resolved || lookups.materials[m].key != tables.materialSlotKey[m])
 			return WaitReason::Material;
+		const auto& family = Extensions::FamilyRules(tables.pipelines[p].rasterFlags);
+		// A property can name a material of another shader's class, whose record the pipeline cannot read.
+		if (tables.materials[m].kind != family.kind)
+			return WaitReason::Material;
 		if (!tables.PipelineConstantsCurrent(p) || !tables.TechniqueConstantsValid(p))
 			return WaitReason::Constants;
 		if (tables.TechniqueShadowMask(p) && lookups.shadowMask == Lookups::kNone)
 			return WaitReason::ShadowMask;
 		if (!lookups.samplersResolved || lookups.nullTexture == Lookups::kNone)
 			return WaitReason::SharedLookups;
-		const auto& family = Extensions::FamilyRules(tables.pipelines[p].rasterFlags);
 		if (const auto pass = tables.pipelines[p].passDescriptor; (pass & family.projectedPassBit) && (family.kind || LightingTechniqueOf(pass) != kLightingTechniqueHair))
 			for (const auto index : lookups.projectedTextures)
 				if (index == Lookups::kNone)
@@ -154,8 +157,6 @@ namespace SceneRenderer::Scene
 				NoteSetPhases(was);
 			}
 		if (is) {
-			if ((a_phases & kSetMain) && (!(before & kSetMain) || was != is))
-				publicationJoined.push_back(is);
 			setMemberSlot.insert_or_assign(is, a_slot);
 			setBuilding->phases.insert_or_assign(is, a_phases);
 			NoteSetPhases(is);
@@ -375,7 +376,6 @@ namespace SceneRenderer::Scene
 			setCursor.Restart(tablesGeneration);
 			setGeometry.assign(objects, nullptr);
 			setMemberSlot.clear();
-			publicationJoined.clear();
 			setBuilding->phases.clear();
 			setPhaseLog.Invalidate();
 			setSnapshotDirty = true;
@@ -660,8 +660,7 @@ namespace SceneRenderer::Scene
 		DCLF_ZONE("CS.DCLF.Scene.PublishScene");
 		// A pass whose only changes are frame deltas publishes the last tables again, and the snapshot builder reposts the last snapshot.
 		bool deltasOnly = publishedKey && !publishForced && publishedTables && !setSnapshotDirty &&
-		                  publicationJoined.empty() &&
-		                  componentSeedRequests.empty() && switchesApplied.empty() && !switchResync && !tables.ClassMemberChangesPending() &&
+		                  componentSeedRequests.empty() && !tables.ClassMemberChangesPending() &&
 		                  componentDeltaRequests.empty() && CurrentPublishKey() == publishedKey;
 		const bool claimsMoved = PublishClaims();
 		CheckClaimsDrawable();
@@ -704,7 +703,7 @@ namespace SceneRenderer::Scene
 		publication->lookups = publishedLookups;
 		LatestScene().Publish(std::make_shared<const PublishedScene>(PublishedScene{ publication->tables, publication->lookups }));
 		publication->catalog = publishedCatalog;
-		publication->entryCandidates = entryCandidates;
+		publication->entryRoots = entryRoots;
 		deltas.eventNs = std::exchange(unpublishedNs, 0);
 		deltas.eventFrame = std::exchange(unpublishedFrame, 0u);
 		++pumpStats.published;
@@ -717,17 +716,11 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::TakeDeltas(PublicationDeltas& a_deltas)
 	{
-		a_deltas.joined = std::exchange(publicationJoined, {});
-		for (auto& held : placementPlansHeld)
-			a_deltas.plans.push_back(std::move(held));
-		placementPlansHeld.clear();
-		if (placementPlanReady)
-			a_deltas.plans.push_back(std::exchange(placementPlanReady, nullptr));
+		for (auto& plan : placementPlansReady)
+			a_deltas.plans.push_back(std::move(plan));
+		placementPlansReady.clear();
 		a_deltas.shading = std::exchange(shadingNamed, {});
 		a_deltas.componentSeeds = std::exchange(componentSeedRequests, {});
-		// No cap, since EntryOwnership reads them all only on a full walk.
-		a_deltas.switches = std::exchange(switchesApplied, {});
-		a_deltas.switchResync = std::exchange(switchResync, false);
 		a_deltas.retiredImports = std::exchange(retiredImports, {});
 		for (std::size_t c = 0; c < a_deltas.classMembers.size(); ++c)
 			a_deltas.classMembers[c] = std::exchange(tables.classMembers[c].changes, {});
@@ -760,12 +753,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::TakeCoordinatorInputs()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.TakeCoordinatorInputs");
-		// Order matters. The journaled families' sent epochs first, then the owned roots, which force a publication.
 		tables.families.TakeSent();
-		if (const auto roots = channels.ownedRootsPosted.Take()) {
-			ComponentsAdmitted(*roots);
-			publishForced = true;
-		}
 		// A scene that stands still publishes nothing, so it would never bring what was just asked for.
 		if (LoadHold::Active() && !publishedTracked)
 			publishForced = true;
@@ -908,12 +896,11 @@ namespace SceneRenderer::Scene
 	void Coordinator::DropLeftWorldPlans()
 	{
 		// No publication takes the plans now, and their items hold the world's geometries and roots. The next world's first plan is a reset.
-		for (auto* plan : { &placementPlan, &placementPlanReady })
-			if (*plan)
-				retirement.Open().owners.push_back(std::move(*plan));
-		for (auto& held : placementPlansHeld)
-			retirement.Open().owners.push_back(std::move(held));
-		placementPlansHeld.clear();
+		if (placementPlan)
+			retirement.Open().owners.push_back(std::exchange(placementPlan, nullptr));
+		for (auto& plan : placementPlansReady)
+			retirement.Open().owners.push_back(std::move(plan));
+		placementPlansReady.clear();
 		placementDirty = true;
 	}
 

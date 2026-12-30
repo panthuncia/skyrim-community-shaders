@@ -24,7 +24,7 @@
 namespace SceneRenderer
 {
 	struct PipelineCatalog;
-	struct EntrySpace;
+	struct EntryRoots;
 
 	/**
 	 * @brief The newest tables and lookups for a reader off the frame's path, such as texture streaming, which so holds no retirement node.
@@ -116,7 +116,7 @@ namespace SceneRenderer
 		bool Settled() const { return built && !TransientWaiting(); }
 		std::shared_ptr<const Lookups> lookups;
 		std::shared_ptr<const PipelineCatalog> catalog;
-		std::shared_ptr<const EntrySpace> entryCandidates;
+		std::shared_ptr<const EntryRoots> entryRoots;
 		::Snapshot::Holders::Live<ScenePublication> live;
 	};
 	inline ::Snapshot::VersionHolds::Record* HoldsOf(const ScenePublication& a_publication) { return a_publication.tables ? a_publication.tables->holds : nullptr; }
@@ -131,40 +131,33 @@ namespace SceneRenderer
 	 */
 	struct PlacementPlan
 	{
-		struct Item
+		/** @brief What a planned object's rows depend on. Its pointers are never dereferenced. */
+		struct Key
 		{
-			RE::NiPointer<RE::BSGeometry> geometry;
-			RE::NiPointer<RE::NiAVObject> listedRoot;  // its sun entry. None leaves the entry unbounded
+			const void* object = nullptr;
 			std::uint32_t slot = kNoObjectSlot;
 			std::uint32_t layerSlot = kNoObjectSlot;  // the same placement with its layer property's fade node
 			std::uint32_t boneOffset = 0, boneRows = 0;
-			// Never dereferenced. RaceMenu's body morphs store a new partition into the skin instance with no hook, so the producer compares
-			// with this and captures the geometry again.
-			const void* skinPartition = nullptr;
+			const void* sunEntry = nullptr;
 			// The engine moves the first-person skeleton into its root's space later in the game half (AE 107123), so the game half takes the
 			// row at its start and the producer never samples it.
 			bool firstPerson = false;
 			// The class's registration fills its block every frame, as for a particle system's quads.
 			Api::FrameValueItemClass itemClass = Api::FrameValueItemClass::None;
+			// RaceMenu's body morphs store a new partition into the skin instance with no hook, so the producer compares with this and captures
+			// the geometry again.
+			const void* skinPartition = nullptr;
 			// Owner generations (LiveTables::slotGeneration, boneGeneration). FrameValues continues a row or block only for the same owner.
 			std::uint64_t slotGeneration = 0, layerGeneration = 0, blockGeneration = 0;
-		};
-		/** @brief Never dereferenced. */
-		struct Key
-		{
-			const void* object = nullptr;
-			std::uint32_t slot = kNoObjectSlot, layerSlot = kNoObjectSlot, boneOffset = 0, boneRows = 0;
-			const void* sunEntry = nullptr;
-			bool firstPerson = false;
-			Api::FrameValueItemClass itemClass = Api::FrameValueItemClass::None;
-			const void* skinPartition = nullptr;
-			std::uint64_t slotGeneration = 0, layerGeneration = 0, blockGeneration = 0;
 			bool operator==(const Key&) const = default;
-			static Key Of(const Item& a_item)
-			{
-				return { a_item.geometry.get(), a_item.slot, a_item.layerSlot, a_item.boneOffset, a_item.boneRows, a_item.listedRoot.get(), a_item.firstPerson,
-					a_item.itemClass, a_item.skinPartition, a_item.slotGeneration, a_item.layerGeneration, a_item.blockGeneration };
-			}
+		};
+		/** @brief A key with the references that keep its object and sun entry alive. */
+		struct Item : Key
+		{
+			RE::NiPointer<RE::BSGeometry> geometry;
+			RE::NiPointer<RE::NiAVObject> listedRoot;  // its sun entry. None leaves the entry unbounded
+
+			const Key& AsKey() const { return *this; }
 		};
 		struct Root
 		{
@@ -224,12 +217,9 @@ namespace SceneRenderer
 		std::uint64_t eventNs = 0;
 		std::uint32_t eventFrame = 0;
 		std::uint64_t stamp = 0;  // at its pass's start, so the frame side can let go of an ended world's
-		std::vector<const RE::BSGeometry*> joined;
 		std::vector<std::shared_ptr<const PlacementPlan>> plans;
 		std::vector<ShadingItem> shading;
 		std::vector<std::vector<FadeSeedItem>> componentSeeds;  // by Api::CoordinatorComponentId
-		std::vector<const RE::NiAVObject*> switches;
-		bool switchResync = false;
 		std::vector<std::shared_ptr<const void>> retiredImports;
 		std::array<std::vector<Api::ClassMemberChange>, Extensions::kPublishedEntryClasses> classMembers;
 		std::vector<std::vector<std::shared_ptr<const void>>> componentDeltas;
@@ -259,7 +249,7 @@ namespace SceneRenderer
 		Needed<std::uint64_t> geometries;
 		Needed<std::uint64_t> pipelines;
 		Needed<std::uint64_t> materials;
-		Needed<std::uint64_t> entryCandidates;
+		Needed<std::uint64_t> entryRoots;
 		Needed<std::uint64_t> streamRows;
 		Needed<Lookups::Key> lookups;
 		Needed<const void*> catalog;

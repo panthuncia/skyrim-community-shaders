@@ -219,8 +219,8 @@ namespace SceneRenderer::Scene
 
 	bool Coordinator::DeltasPending() const
 	{
-		return !publicationJoined.empty() || placementPlanReady || !placementPlansHeld.empty() || !shadingNamed.empty() ||
-		       !componentSeedRequests.empty() || !switchesApplied.empty() || switchResync || !retiredImports.empty() ||
+		return !placementPlansReady.empty() || !shadingNamed.empty() ||
+		       !componentSeedRequests.empty() || !retiredImports.empty() ||
 		       tables.ClassMemberChangesPending() || !componentDeltaRequests.empty();
 	}
 
@@ -239,7 +239,7 @@ namespace SceneRenderer::Scene
 			.geometries = tables.geometries.size(),
 			.pipelines = tables.pipelines.size(),
 			.materials = tables.materials.size(),
-			.entryCandidates = entryCandidatesGeneration,
+			.entryRoots = entryRootsGeneration,
 			.streamRows = tables.streamStamp,
 			.lookups = lookups.ChangeKey(),
 			.catalog = lookupsCatalog.get(),
@@ -310,9 +310,9 @@ namespace SceneRenderer::Scene
 						 // publication.
 						 const auto& c = Get();
 						 const auto named = [](const std::shared_ptr<PlacementPlan>& a_plan) -> std::size_t { return a_plan ? a_plan->movers.size() + a_plan->roots.size() : 0; };
-						 std::size_t items = named(c.placementPlan) + named(c.placementPlanReady);
-						 for (const auto& held : c.placementPlansHeld)
-							 items += named(held);
+						 std::size_t items = named(c.placementPlan);
+						 for (const auto& plan : c.placementPlansReady)
+							 items += named(plan);
 						 return H::Count{ .items = items };
 					 },
 			.holds = "a placement plan's mover or root (its geometry and root references)",

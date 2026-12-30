@@ -67,6 +67,10 @@ namespace SceneRenderer::Extensions
 	void WriteFrameBindings(const FrameBindingValues& a_values, std::span<std::uint32_t> a_textures);
 	// A build counts a binding's register as a buffer, not a frame texture.
 	bool FrameBindingRegister(std::uint32_t a_register);
+	// Whether the frame record's own textures give a_register, not a draw's rows or a buffer.
+	bool FrameTextureRegister(std::uint32_t a_register);
+	// The same for a depth commit's frame record, which has only the textures the depth stages may read.
+	bool DepthFrameTextureRegister(std::uint32_t a_register);
 
 	// One per frame register from t16 to t127, since no two share a register.
 	inline constexpr std::size_t kFrameTextureSlots = kTextureRegisters - kPixelTextureSlots;

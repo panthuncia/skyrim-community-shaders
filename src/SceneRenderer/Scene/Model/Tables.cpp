@@ -111,7 +111,8 @@ namespace SceneRenderer
 		const auto& y = b.object;
 		// Placement is FrameValues', not a column.
 		if (x.flags != y.flags || x.materialIndex != y.materialIndex || x.pipelineIndex != y.pipelineIndex || a.draw.pipelineIndex != b.draw.pipelineIndex ||
-			!same(a.fadeDistance, b.fadeDistance) || a.featureBits != b.featureBits || a.sceneFlags != b.sceneFlags || a.hasFadeNode != b.hasFadeNode)
+			!same(a.fadeDistance, b.fadeDistance) || a.featureBits != b.featureBits || a.sceneFlags != b.sceneFlags || a.hasFadeNode != b.hasFadeNode ||
+			a.listedRoot != b.listedRoot)
 			causes |= kChangeBindings;
 		if (!same(a.ancestorValue, b.ancestorValue))
 			causes |= kChangeAncestorValue;

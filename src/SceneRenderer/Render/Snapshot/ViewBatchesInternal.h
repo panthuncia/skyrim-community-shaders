@@ -247,16 +247,16 @@ namespace SceneRenderer::Draws::detail
 	inline void FillAnimatedRows(Direct::ViewBatchSet& a_set, const ViewBatchInputs& a_in)
 	{
 		a_set.animatedRowOf.clear();
-		if (!a_in.main || !a_in.main->body)
+		if (!a_in.main)
 			return;
-		const auto& rows = a_in.main->body->materialRows;
+		const auto& rows = a_in.main->materialRows;
 		a_set.animatedRowOf.assign(rows.Count(), ~0u);
 		for (std::size_t m = 0; m < rows.Count(); ++m)
 			if (const auto* row = rows.At(m); row && row->bytes.size() >= kMaterialRowHeader + sizeof(MaterialRowHeader))
 				a_set.animatedRowOf[m] = reinterpret_cast<const MaterialRowHeader*>(row->bytes.data() + kMaterialRowHeader)->animatedRow;
 	}
 
-	inline const GeometryDrawsOut& GeometriesOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->body->geometryDraws : a_in.shadow->geometries; }
+	inline const GeometryDrawsOut& GeometriesOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->geometryDraws : a_in.shadow->geometries; }
 
 	inline RowBases RowBasesOf(const ViewBatchInputs& a_in)
 	{
@@ -317,13 +317,10 @@ namespace SceneRenderer::Draws::detail
 			for (std::size_t i = 0, n = a_view.Count(); i < n; ++i)
 				a_visit(*a_view.At(i));
 		};
-		if (a_in.main) {
+		if (a_in.main)
 			visit(a_in.main->resident);
-			for (const auto& input : a_in.main->body->inputList)
-				a_visit(input);
-		} else if (a_in.shadow) {
+		else if (a_in.shadow)
 			visit(a_in.shadow->regionInputs);
-		}
 		if (a_in.shadow)
 			for (const auto& input : a_in.shadow->inputList)
 				a_visit(input);

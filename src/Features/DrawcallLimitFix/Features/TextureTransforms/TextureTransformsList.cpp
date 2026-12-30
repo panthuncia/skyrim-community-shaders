@@ -23,7 +23,7 @@ namespace DCLF::Features::TextureTransforms
 		void ListSlot(const Draws::MainRows& a_rows, const SceneTables& a_tables, std::uint32_t m, TextureTransformList& a_list)
 		{
 			const auto& state = a_rows.materials[m];
-			if (!state.written || !state.blocksOk)
+			if (!state.written)
 				return;
 			const bool declared = std::any_of(state.frameVariables.begin(), state.frameVariables.end(), [](const auto& a_place) { return a_place.mask != 0; });
 			if (!state.texcoordMask && !declared)

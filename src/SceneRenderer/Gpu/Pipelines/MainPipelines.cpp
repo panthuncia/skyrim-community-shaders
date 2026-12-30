@@ -48,6 +48,25 @@ namespace SceneRenderer
 				}
 			}
 		}
+
+		/** @brief Refuses a program that reads a constant register neither a draw's rows nor the frame record give. */
+		void CheckConstantRegisters(const RegisterUsage& a_usage)
+		{
+			constexpr std::uint32_t rows = (1u << kPerTechnique) | (1u << kPerMaterial) | (1u << kPerGeometry) | (1u << 4);
+			constexpr std::uint32_t frame = (1u << kSharedDataRegister) | (1u << kFeatureDataRegister) | (1u << kPerFrameVertexRegister);
+			const std::uint32_t vertex = a_usage.vertexConstants & ~(rows | frame | (1u << kFrameFogRegister));
+			const std::uint32_t pixel = a_usage.pixelConstants & ~(rows | frame | (1u << 3) | (1u << kFrameLightingRegister));
+			if (vertex || pixel)
+				throw std::runtime_error(fmt::format("it reads constant registers no draw is given (VS b{:04X} PS b{:04X})", vertex, pixel));
+		}
+
+		/** @brief Refuses a depth stage that reads a frame texture only a colour commit's frame record has. */
+		void CheckDepthTextures(const RegisterUsage& a_usage)
+		{
+			for (std::uint32_t t = 0; t < kTextureRegisters; ++t)
+				if (((a_usage.textures[t / 64] >> (t % 64)) & 1) && Extensions::FrameTextureRegister(t) && !Extensions::DepthFrameTextureRegister(t))
+					throw std::runtime_error(fmt::format("its depth stage reads t{}, which the depth pass is not given", t));
+		}
 	}
 
 	inline namespace DrawPipelinesDetail
@@ -594,6 +613,7 @@ namespace SceneRenderer
 			AddUsage(vertex, false, usage);
 			AddUsage(pixel, true, usage);
 		}
+		CheckConstantRegisters(reflection->usage[kColorVariant]);
 		CheckConstantPlaces({ &vertex }, false, a_key);
 		CheckConstantPlaces({ &pixel }, true, a_key);
 		built->reflection = std::move(reflection);
@@ -778,6 +798,12 @@ namespace SceneRenderer
 		AddUsage(pixel, true, reflection->usage[kColorVariant]);
 		AddUsage(vertex, false, reflection->usage[kDepthVariant]);
 		AddUsage(depthPixel, true, reflection->usage[kDepthVariant]);
+		CheckConstantRegisters(reflection->usage[kColorVariant]);
+		// A forward key's depth variant is never drawn.
+		if (!RasterForward(a_key.rasterFlags)) {
+			CheckConstantRegisters(reflection->usage[kDepthVariant]);
+			CheckDepthTextures(reflection->usage[kDepthVariant]);
+		}
 		CheckConstantPlaces({ &vertex }, false, a_key);
 		CheckConstantPlaces({ &pixel, &depthPixel }, true, a_key);
 		built->reflection = std::move(reflection);
@@ -1123,6 +1149,7 @@ namespace SceneRenderer
 			if (range.alternate)
 				create(*a_programs.programs[range.alternate], built->pulledDeferredAlternate[r], " alternate");
 		}
+		CheckConstantRegisters(reflection->usage[kColorVariant]);
 		return built;
 	}
 

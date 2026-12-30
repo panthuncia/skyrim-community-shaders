@@ -305,8 +305,8 @@ namespace SceneRenderer::Extensions
 
 			bool RegisterOwnedRootsObserver(const Api::OwnedRootsObserver& a_observer) override
 			{
-				// Without the entry ownership no root is owned, so nothing would call the observer.
-				if (!EntryOwnershipInstalled())
+				// Nothing would call the observer.
+				if (!UpdateEntryInstalled())
 					return false;
 				lists.ownedRootsObservers.push_back(a_observer);
 				return true;

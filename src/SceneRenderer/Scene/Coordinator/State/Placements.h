@@ -6,9 +6,9 @@ namespace SceneRenderer::Scene
 {
 	struct CoordinatorPlacements
 	{
-		std::shared_ptr<PlacementPlan> placementPlan, placementPlanReady;
-		// The next publication carries every plan none took yet.
-		std::vector<std::shared_ptr<PlacementPlan>> placementPlansHeld;
+		std::shared_ptr<PlacementPlan> placementPlan;  // the walk's open one
+		// The finished ones no publication took yet, in order. The next publication carries them all.
+		std::vector<std::shared_ptr<PlacementPlan>> placementPlansReady;
 		/** @brief Keys only, since a reference dropped by a pass would be released on the lane. Making a plan copies the owners' references. */
 		ankerl::unordered_dense::set<RE::BSGeometry*> moverSet;
 		ankerl::unordered_dense::set<const RE::NiAVObject*> stillRoots;
@@ -18,13 +18,6 @@ namespace SceneRenderer::Scene
 		/** @brief As the plans so far left it, matching FrameValues' kept set. */
 		ankerl::unordered_dense::map<const void*, PlannedKey> plannedMovers;
 		ankerl::unordered_dense::map<const RE::NiAVObject*, ankerl::unordered_dense::map<const void*, PlannedKey>> plannedRoots;  // node to dependents
-		struct PlannedOwner
-		{
-			const void* geometry = nullptr;
-			const RE::NiAVObject* root = nullptr;
-			bool operator==(const PlannedOwner&) const = default;
-		};
-		ankerl::unordered_dense::map<std::uint32_t, std::vector<PlannedOwner>> plannedSlots;
 		std::uint32_t plannedObjectSlots = 0, plannedBoneCapacity = 0;
 		LogCursor placementCursor;
 		// Keys that may differ from the planned set. A duplicate compares equal the second time.

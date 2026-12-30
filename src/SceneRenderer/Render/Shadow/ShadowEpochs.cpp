@@ -429,8 +429,8 @@ namespace SceneRenderer
 			/** @brief What the frame's execution must keep alive until it retires. */
 			void HoldShadowCommit(const ShadowPayload& a_payload, const std::shared_ptr<const void>& a_snapshot, std::vector<std::shared_ptr<const void>>& a_owners)
 			{
-				// Copied, since a frame that keeps the publication commits this payload again.
-				a_owners = a_payload.bindingOwners;
+				if (a_payload.rowOwners)
+					a_owners.push_back(a_payload.rowOwners);
 				if (a_snapshot)
 					a_owners.push_back(a_snapshot);
 				for (auto& owner : Scene::FrameView::Get().TakeRetiredImports())

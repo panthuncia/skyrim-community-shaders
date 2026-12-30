@@ -210,7 +210,6 @@ namespace SceneRenderer::SceneCapture
 		r.key = &a_object;
 		r.parent = a_object.parent;
 		r.rtti = object.GetRTTI();
-		r.onVisible = (*reinterpret_cast<const std::uintptr_t* const*>(&a_object))[0x34];
 		r.flags = FlagsOf(a_object);
 		r.name = a_object.name;
 		r.controllers = object.GetControllers() != nullptr;

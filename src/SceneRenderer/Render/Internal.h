@@ -21,7 +21,7 @@
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
-#include "SceneRenderer/Scene/EntrySpace.h"
+#include "SceneRenderer/Scene/EntryRoots.h"
 #include "Snapshot/ShadowCameras.h"
 #include "RE/B/BSShadowLight.h"
 #include "RE/B/BSLightingShaderMaterialBase.h"

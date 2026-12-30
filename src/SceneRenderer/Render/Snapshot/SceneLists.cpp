@@ -112,9 +112,6 @@ namespace SceneRenderer::Draws::detail
 			for (std::size_t i = 0, n = region.Count(); i < n; ++i)
 				if (const DrawInput* input = region.At(i); Volatile(*input))
 					a_visit(*input);
-			if (a_in.main)
-				for (const auto& input : a_in.main->body->inputList)
-					a_visit(input);
 			if (a_in.shadow)
 				for (const auto& input : a_in.shadow->inputList)
 					a_visit(input);

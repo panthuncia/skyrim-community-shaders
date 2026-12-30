@@ -77,81 +77,49 @@ namespace SceneRenderer::Draws
 		std::uint64_t materialRowsOldestContentEpoch = 0, pipelineRowsOldestContentEpoch = 0;
 	};
 
-	/** @brief What one main build makes for both segments. Immutable once Finish hands it over. The build cache reuses a body no payload holds. */
-	struct MainBody
+	/** @brief What one main build makes, for both segments. Immutable once the build hands it over. The builder reuses one that nobody holds. */
+	struct MainPayload
 	{
-		std::vector<std::shared_ptr<const void>> bindingOwners;  // of this payload, clean kept rows included
-		std::vector<DrawInput> inputList;
+		MainInputs inputs;
 		GeometryDrawsOut geometryDraws;
 		// Into the publication's tables, which the draws holding this payload keep alive.
 		std::span<const Api::VertexStreamRow> streamRows;
 		KeptView<MaterialRow> materialRows;
 		KeptView<PipelineRow> pipelineRows;
+		KeptView<DrawInput> resident;  // the resident region's inputs
 		Extensions::PayloadProducts products;
 		std::shared_ptr<const StreamViews> streams;
 		// What this build did with each object, for set parity.
 		std::vector<std::uint8_t> objectState;
 		std::array<std::uint32_t, kDecalGroups> decalCount{};
-		// Merged into IndirectDraws::Stats by the commit.
-		std::array<std::uint32_t, static_cast<std::size_t>(IndirectDraws::Skip::Count)> skipped{};
-		std::array<std::uint32_t, 4> missingTextures{};
-		std::uint32_t missingNext = 0;
-		std::uint32_t missingVertexConstants = 0, missingPixelConstants = 0;
-		std::uint32_t decalsDrawn = 0;
-		std::uint32_t residentDraws = 0, residentPairs = 0, residentUndrawable = 0;
-
-		void Reset()
-		{
-			residentDraws = residentPairs = residentUndrawable = 0;
-			bindingOwners.clear();
-			inputList.clear();
-			geometryDraws.Reset();
-			streams.reset();
-			streamRows = {};
-			objectState.clear();
-			materialRows.Reset();
-			pipelineRows.Reset();
-			for (auto& product : products)
-				product.reset();
-			decalCount = {};
-			skipped = {};
-			missingTextures = {};
-			missingNext = 0;
-			missingVertexConstants = missingPixelConstants = 0;
-			decalsDrawn = 0;
-		}
-	};
-	inline const std::shared_ptr<const MainBody>& EmptyMainBody()
-	{
-		static const std::shared_ptr<const MainBody> kEmpty = std::make_shared<MainBody>();
-		return kEmpty;
-	}
-
-	/** @brief One segment's payload. */
-	struct MainPayload
-	{
-		MainInputs inputs;
-		std::shared_ptr<const MainBody> body = EmptyMainBody();  // never null
 		// The frame textures the frame's colour pipelines read, which only the commit can resolve.
 		std::array<std::uint64_t, 2> frameRegisters{};
-		// With the eye folded in, for set parity's live bounds test.
-		std::array<float, 16> cullViewProj{};
-		bool culled = false;
-		// Zero but in the primary segment.
+		// Merged into IndirectDraws::Stats by the commit.
+		std::uint32_t decalsDrawn = 0;
+		std::uint32_t residentDraws = 0, residentUndrawable = 0;
 		std::uint64_t materialRowsWritten = 0, pipelineRowsWritten = 0;
-		// The resident region's inputs. The body's inputList follows them in the scene list.
-		KeptView<DrawInput> resident;
 		std::uint32_t residentResyncs = 0;
 		std::uint32_t residentResyncReasons = 0;  // bit k: kResyncReasons' k
 		std::uint32_t residentDecalRetakes = 0;   // builds whose decal groups' counts moved
 
 		void Reset()
 		{
-			body = EmptyMainBody();
+			inputs = {};
+			geometryDraws.Reset();
+			streamRows = {};
+			materialRows.Reset();
+			pipelineRows.Reset();
 			resident.Reset();
-			residentResyncs = residentResyncReasons = residentDecalRetakes = 0;
+			for (auto& product : products)
+				product.reset();
+			streams.reset();
+			objectState.clear();
+			decalCount = {};
 			frameRegisters = {};
+			decalsDrawn = 0;
+			residentDraws = residentUndrawable = 0;
 			materialRowsWritten = pipelineRowsWritten = 0;
+			residentResyncs = residentResyncReasons = residentDecalRetakes = 0;
 		}
 	};
 }

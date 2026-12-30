@@ -26,6 +26,5 @@ namespace SceneRenderer::Scene
 		using PublicationDeltas = SceneRenderer::PublicationDeltas;
 		std::uint64_t publicationSequence = 0;
 		std::shared_ptr<const SetSnapshot> publicationClaims;
-		std::vector<const RE::BSGeometry*> publicationJoined;
 	};
 }

@@ -13,7 +13,7 @@ namespace DCLF::Features::TreeWind
 		{
 			const auto s = TreeAnimation::Take();
 			if (!s.installed)
-				return fmt::format("[DCLF] tree animation list: off (not installed without the entry ownership): {} on the list (the manager's last update {:.3f} ms)", s.listed, s.updateMs);
+				return fmt::format("[DCLF] tree animation list: off (not installed without the update entry): {} on the list (the manager's last update {:.3f} ms)", s.listed, s.updateMs);
 			return fmt::format(
 				"[DCLF] tree animation list: {} on the list, {} owned trees off it (the manager's last update {:.3f} ms); {} syncs: {} taken off, {} put back; engine: {} adds ({} taken off again), {} removes of trees off the list, {} clears; "
 				"tree list: {} owned BSTreeNodes, {} loops given DCLF's verdicts: {} in / {} out (replacing the engine's {} stale / {} in / {} out), {} without a multibound",
@@ -38,6 +38,6 @@ namespace DCLF::Features::TreeWind
 
 	void RegisterReport(Api::InstallContext& a_context)
 	{
-		a_context.RegisterReportLines({ .name = "tree-wind", .point = Api::ReportPoint::EntryOwnership, .lines = &Lines });
+		a_context.RegisterReportLines({ .name = "tree-wind", .point = Api::ReportPoint::OwnedRoots, .lines = &Lines });
 	}
 }

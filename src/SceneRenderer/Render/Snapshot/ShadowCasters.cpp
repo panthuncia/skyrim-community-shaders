@@ -147,8 +147,6 @@ namespace SceneRenderer::Draws::detail
 				s.listEntry[object] = &input;
 			}
 		};
-		if (a_in.main)
-			list(a_in.main->body->inputList);
 		if (a_in.shadow)
 			list(a_in.shadow->inputList);
 
@@ -166,7 +164,7 @@ namespace SceneRenderer::Draws::detail
 				}
 			});
 		};
-		const auto& geometries = a_in.main ? a_in.main->body->geometryDraws.slots : a_in.shadow->geometries.slots;
+		const auto& geometries = a_in.main ? a_in.main->geometryDraws.slots : a_in.shadow->geometries.slots;
 		compare(s.geometries, geometries, geometryChanged, [](const GeometryDraw& a, const GeometryDraw& b) { return std::memcmp(&a, &b, sizeof(a)) == 0; });
 		const KeptView<ShadowMaterialRow> noRows{};
 		const auto& rows = a_in.shadow ? a_in.shadow->materialRows : noRows;

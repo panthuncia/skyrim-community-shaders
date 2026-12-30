@@ -36,6 +36,4 @@ namespace SceneRenderer::Scene
 	Api::EngineChannelId FadeAmountsChannelId();
 
 	void ViewFadeRoots(const void* a_columns, Api::RootListView& a_out);
-
-	std::size_t OwnedFadeRoots();
 }

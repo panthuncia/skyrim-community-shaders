@@ -128,6 +128,8 @@ namespace SceneRenderer
 	TechniqueInputs SampleTechniqueInputs();
 	/** @brief AE 107320: a_sceneNode's fog property, none without one. */
 	void SampleFog(const RE::ShadowSceneNode* a_sceneNode, TechniqueInputs& a_inputs);
+	/** @brief The filter modes SetupTechnique writes for a technique, without the shadow mask's. kUnwrittenFilterMode where it leaves a slot. */
+	std::array<std::uint32_t, kPixelTextureSlots> TechniqueFilterModes(std::uint32_t a_technique);
 	/** @brief Pure. */
 	void EvaluateTechnique(std::uint32_t a_passDescriptor, const TechniqueInputs& a_inputs, TechniqueConstants& a_out);
 	/** @brief From the frame's sample. */

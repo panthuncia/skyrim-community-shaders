@@ -41,6 +41,7 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
+#include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Views.h"
@@ -51,7 +52,6 @@
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
-#include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/FrameTicket.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
@@ -325,7 +325,7 @@ void DrawcallLimitFix::PostPostLoad()
 	SceneRenderer::MaterialWrites::Install();
 	// Built now, so the render thread's first frame does not pay for it.
 	(void)SceneRenderer::MaterialSources::FrameVSFloats();
-	SceneRenderer::EntryOwnership::Get().Install();
+	SceneRenderer::Extensions::InstallUpdateEntry();
 	// Registered before DCLF's threads start and read-only after.
 	SceneRenderer::Extensions::InstallFeatures(DCLF::Features::List(), DCLF::Integrations::List(), DCLF::Schedule::Frame());
 	// Before the render graph initializes, which turns the scene's segments into lane-only build epochs.
@@ -384,7 +384,7 @@ void DrawcallLimitFix::Hooks::Main_Update_Entry::thunk(void* a_stages)
 {
 	NativeHooks::Fired<Main_Update_Entry>();
 	func(a_stages);
-	SceneRenderer::EntryOwnership::Get().AtUpdateEntry();
+	SceneRenderer::Extensions::AtUpdateEntry();
 	SceneRenderer::Scene::FrameView::Get().DropLeftWorldDeltas();
 }
 

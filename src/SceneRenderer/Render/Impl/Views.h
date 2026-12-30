@@ -25,7 +25,6 @@ namespace SceneRenderer
 		{
 			std::uint32_t host = kNoEpoch;
 			std::vector<std::shared_ptr<const void>>* owners = nullptr;
-			const MainPayload* payload = nullptr;
 			std::uint32_t drawn = 0;
 		};
 		HostedCommit hostedCommit;

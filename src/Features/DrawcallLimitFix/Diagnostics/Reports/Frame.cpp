@@ -38,9 +38,9 @@ namespace DCLF::Reports
 	void RenderThread(std::uint32_t a_frame)
 	{
 		Extensions::ReportLinesAt(Api::ReportPoint::RenderThread, a_frame);
-		EntryOwnershipLines(a_frame);
 		if (!Due(a_frame))
 			return;
+		Extensions::ReportLinesAt(Api::ReportPoint::OwnedRoots, a_frame);
 		LogLines(CpuPipelineLine());
 		const auto& draws = IndirectDraws::Get().GetStats();
 		if (draws.cullDrawn || draws.cullRejected || draws.cullOccluded) {
@@ -124,20 +124,9 @@ namespace DCLF::Reports
 			indirect.waitsOver2, indirect.waitsOver4, indirect.shadowRequested, indirect.shadowReady, indirect.shadowFailed,
 			indirect.setPublishes, indirect.shadowSetPublishes, indirect.catalogs, indirect.catalogsUnannounced, familyLanes, indirect.forwardRequested, indirect.forwardReady,
 			indirect.forwardFailed, indirect.forwardFailed ? " <- FAILED" : "", indirect.forwardWaits);
-		std::string skipped;
-		for (std::size_t i = 0; i < draws.skipped.size(); ++i)
-			if (draws.skipped[i])
-				skipped += fmt::format(" {}={}", kSkipNames[i], draws.skipped[i]);
-		std::string missing;
-		if (draws.skipped[static_cast<std::size_t>(DrawSkip::Texture)])
-			missing += fmt::format(" t{} t{} t{} t{}", draws.missingTextures[0], draws.missingTextures[1], draws.missingTextures[2], draws.missingTextures[3]);
-		if (draws.skipped[static_cast<std::size_t>(DrawSkip::Constants)])
-			missing += fmt::format(" VS b{:04X} PS b{:04X}", draws.missingVertexConstants, draws.missingPixelConstants);
-		if (!missing.empty())
-			skipped += " (missing" + missing + ")";
 		const auto& textures = GpuTextures::Get().GetStats();
-		logger::info("[DCLF] indirect draws (last frame): {} candidates built from {} material rows, skipped:{}; {:.1f} MB written by the build (the delta: the payload parts' versions), {:.3f} ms CPU; {} epochs, {} not ready; textures {} live in {} registry slots, {} cleanup pending, {} samplers; imports: {} made off the render thread; requests (the scene work's): {} answered, {} not answered yet",
-			draws.drawn, draws.records, skipped, draws.uploadBytes / 1048576.0,
+		logger::info("[DCLF] indirect draws (last frame): {} candidates built from {} material rows; {:.1f} MB written by the build (the delta: the payload parts' versions), {:.3f} ms CPU; {} epochs, {} not ready; textures {} live in {} registry slots, {} cleanup pending, {} samplers; imports: {} made off the render thread; requests (the scene work's): {} answered, {} not answered yet",
+			draws.drawn, draws.records, draws.uploadBytes / 1048576.0,
 			draws.cpuMs, draws.epochs, draws.notReady, textures.cached, textures.registrySlots, textures.cleanupPending,
 			textures.samplers, textures.importedAsync,
 			textures.requestsAnswered, textures.requestsPending);
@@ -148,10 +137,6 @@ namespace DCLF::Reports
 			logger::info("[DCLF] texture imports: a request queued at most {:.0f} ms, an answer took at most {:.0f} ms{}", times.queuedMax, times.answerMax, slow);
 		}
 		LogLines(Features::Streaming::TakeWindowTimes());
-		// Such a register rejects every pair of its pipeline, and nobody draws the members.
-		if (const auto constants = draws.skipped[static_cast<std::size_t>(DrawSkip::Constants)])
-			logger::warn("[DCLF] {} pairs read constant registers no frame slot supplies (VS b{:04X} PS b{:04X}): their members are not drawn",
-				constants, draws.missingVertexConstants, draws.missingPixelConstants);
 		if (draws.frameTexturesMissing) {
 			std::string registers;
 			for (std::uint32_t t = 0; t < 128; ++t)
@@ -214,10 +199,10 @@ namespace DCLF::Reports
 				draws.deferredTested, draws.deferredInView, draws.deferredOccluded, draws.deferredDropped, draws.deferredDropped ? " <- DEFERRED DROP" : " <- OK");
 		if (draws.residentInputs || draws.residentResyncs)
 			logger::info(
-				"[DCLF] persistent draws (last frame, colour): {} kept inputs, {} sequences, {} pairs, {} not drawable; since the start {} region "
-				"versions uploaded, {} resyncs (log {}, segment {}, shrunk {}, fit {}), {} decal count moves",
-				draws.residentInputs, draws.residentDraws, draws.residentPairs, draws.residentUndrawable, draws.residentEpochs, draws.residentResyncs,
-				draws.residentResyncBy[0], draws.residentResyncBy[1], draws.residentResyncBy[2], draws.residentResyncBy[3], draws.residentDecalRetakes);
+				"[DCLF] persistent draws (last frame, colour): {} kept inputs, {} sequences, {} not drawable; since the start {} region "
+				"versions uploaded, {} resyncs (log {}, shrunk {}, fit {}), {} decal count moves",
+				draws.residentInputs, draws.residentDraws, draws.residentUndrawable, draws.residentEpochs, draws.residentResyncs,
+				draws.residentResyncBy[0], draws.residentResyncBy[1], draws.residentResyncBy[2], draws.residentDecalRetakes);
 		if (draws.fadeTested)
 			logger::info("[DCLF] fade on the GPU (sampled frame): {} draws under a fade root in view, {} dropped by their root's fade; {} roots",
 				draws.fadeTested, draws.fadeHidden, draws.fadeRoots);

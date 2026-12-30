@@ -56,7 +56,6 @@ namespace SceneRenderer
 	struct ViewEpochState;
 	namespace Draws
 	{
-		struct MainPayload;
 		struct PassFrame;
 		struct Resources;
 		struct SceneBuffers;
@@ -106,7 +105,6 @@ namespace SceneRenderer
 	class IndirectDraws
 	{
 	public:
-		using Skip = DrawSkip;
 		using Stats = IndirectDrawStats;
 		using ShadowNotReady = ShadowViewNotReady;
 		using ShadowStats = ShadowDrawStats;
@@ -305,11 +303,9 @@ namespace SceneRenderer
 		 * without it. Call before the first ImportViewTarget.
 		 */
 		void SetViewOwnedTarget(Api::ViewSetId a_view, const FrameAnchors::Texture& a_target);
-		/** @brief The payloads and scene list inputs a view's epoch draws from. */
+		/** @brief The scene list inputs a view's epoch draws from. */
 		struct ViewListed
 		{
-			std::array<const Draws::MainPayload*, 2> owners{};
-			std::uint32_t ownerCount = 0;
 			std::uint32_t inputs = 0;
 		};
 		/** @brief The commit a view's epoch draws from. DepthThisFrameTargetAfter: the target is only known at capture (reflection cube). */

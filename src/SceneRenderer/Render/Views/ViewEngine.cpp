@@ -136,7 +136,7 @@ namespace SceneRenderer
 		const auto shape = revision ? revision->shapes[epoch].view : nullptr;
 		const auto& scene = impl->adoptedSnapshot;
 		const auto draws = scene ? scene->draws.Shared() : nullptr;
-		if (!impl->EpochCovered(epoch) || !shape || !draws || !draws->payloads[kAsyncZPrepass] || !draws->tables)
+		if (!impl->EpochCovered(epoch) || !shape || !draws || !draws->main || !draws->tables)
 			return nullptr;
 		const auto map = shape->map;
 		if (!map)
@@ -164,7 +164,7 @@ namespace SceneRenderer
 	bool IndirectDraws::VisitViewDraws(const ViewDrawsCapture& a_draws, std::uint32_t a_objectFlags, ViewBounds& a_bounds, const std::function<void(const ViewDraw&)>& a_visit)
 	{
 		DCLF_ZONE("CS.DCLF.View.VisitDraws");
-		const auto& payload = *a_draws.scene->draws->payloads[kAsyncZPrepass];
+		const auto& payload = *a_draws.scene->draws->main;
 		const auto& tables = *a_draws.scene->draws->tables;
 		const auto& map = *a_draws.map;
 		const std::uint32_t flags = a_objectFlags | kInputDrawable;
@@ -205,8 +205,6 @@ namespace SceneRenderer
 				for (std::size_t i = 0; i < a_count; ++i)
 					visit(a_data[i]);
 			});
-		for (const auto& input : payload.body->inputList)
-			visit(input);
 		a_bounds.byObject = std::move(bounds);
 		return !missing;
 	}
@@ -218,8 +216,6 @@ namespace SceneRenderer
 		if (a_from == ViewInputsFrom::ColourThisFrame) {
 			if (impl->committedFrame[kAsyncColour] != frameNumber || Scene::FrameView::Get().NotDrawingYet())
 				return ViewInputsTaken::Stale;
-			a_listed.owners = { impl->committedPayload[kAsyncColour], nullptr };
-			a_listed.ownerCount = 1;
 			return ViewInputsTaken::Taken;
 		}
 		// Stale unless this frame's depth commit ran on the adopted set.
@@ -228,17 +224,15 @@ namespace SceneRenderer
 		if (!main || !impl->scene || depthCommit.frame != frameNumber || depthCommit.adoptedSerial != impl->Adopted().Serial())
 			return ViewInputsTaken::Stale;
 		const auto* draws = impl->InstalledDraws();
-		const MainPayload* listed = impl->InstalledPayload() && draws ? draws->payloads[kAsyncZPrepass].get() : nullptr;
+		const MainPayload* listed = impl->InstalledPayload() && draws ? draws->main.get() : nullptr;
 		if (!listed)
 			return ViewInputsTaken::Stale;
 		// Without the shadow frame inputs after the main part.
-		a_listed.inputs = static_cast<std::uint32_t>(listed->resident.Count() + listed->body->inputList.size());
+		a_listed.inputs = static_cast<std::uint32_t>(listed->resident.Count());
 		// A DepthThisFrameTargetAfter view imports its target only after taking its inputs.
 		const auto& resources = impl->View(a_view).resources;
 		if (a_from == ViewInputsFrom::DepthThisFrame && (!resources || !resources->target))
 			return ViewInputsTaken::NoTarget;
-		a_listed.owners = { draws->payloads[0].get(), draws->payloads[1].get() };
-		a_listed.ownerCount = 2;
 		return ViewInputsTaken::Taken;
 	}
 
@@ -294,12 +288,6 @@ namespace SceneRenderer
 		if (a_faces.empty())
 			return ViewSubmit::Submitted;  // the host has a recording variant without this epoch
 		auto& owners = *commit.owners;
-		{
-			DCLF_ZONE("CS.DCLF.HostedView.Owners");
-			for (std::uint32_t i = 0; i < a_listed.ownerCount; ++i)
-				if (const auto* payload = a_listed.owners[i]; payload && payload != commit.payload)
-					owners.insert(owners.end(), payload->body->bindingOwners.begin(), payload->body->bindingOwners.end());
-		}
 		auto& state = View(a_view);
 		const bool ownFrame = state.resources && state.resources->frameConstants;
 		if (ownFrame) {
@@ -400,12 +388,11 @@ namespace SceneRenderer
 	}
 
 	IndirectDraws::ViewSubmit IndirectDraws::Impl::SubmitDirectViewEpoch(ViewKind a_view, std::uint32_t a_epoch, RenderGraphRuntime::Segment a_segment,
-		const IndirectDraws::ViewListed& a_listed, std::span<const ViewFace> a_faces)
+		std::span<const ViewFace> a_faces)
 	{
 		if (!a_faces.empty() || !EpochCovered(a_epoch))
 			return IndirectDraws::ViewSubmit::NoRevision;
-		const std::span<const MainPayload* const> payloads(a_listed.owners.data(), a_listed.ownerCount);
-		auto owners = EpochOwners(payloads);
+		auto owners = EpochOwners();
 		if (!owners)
 			return IndirectDraws::ViewSubmit::NoOwners;
 		bool reached = false;
@@ -446,7 +433,7 @@ namespace SceneRenderer
 		}
 		// Only first person's colour, which draws what its depth pass culled.
 		if (Draws::CpuFrame())
-			return impl->SubmitDirectViewEpoch(a_view, epoch, epochs.segments[a_epoch], a_listed, a_faces);
+			return impl->SubmitDirectViewEpoch(a_view, epoch, epochs.segments[a_epoch], a_faces);
 		// Coverage was decided before the engine drew.
 		const auto revision = impl->RevisionOf(epoch);
 		if (!revision)
@@ -456,8 +443,7 @@ namespace SceneRenderer
 			shape = revision.shape.view;
 		auto& state = impl->View(a_view);
 		const bool ownFrame = !a_faces.empty() && state.resources && state.resources->frameConstants;
-		const std::span<const MainPayload* const> payloads(a_listed.owners.data(), a_listed.ownerCount);
-		auto owners = impl->EpochOwners(payloads, !ownFrame);
+		auto owners = impl->EpochOwners(!ownFrame);
 		if (!owners)
 			return ViewSubmit::NoOwners;
 		if (ownFrame)

@@ -84,7 +84,7 @@ namespace DCLF::Features::Portals
 			/** @brief Whether to skip the walk. Main thread, at its first call. */
 			bool Decide(std::uintptr_t a_walk)
 			{
-				if (!Extensions::EntryOwnershipInstalled() || !RoomVisibility::Installed() || !Setup::func.address()) {
+				if (!Extensions::UpdateEntryInstalled() || !RoomVisibility::Installed() || !Setup::func.address()) {
 					logger::info("[DCLF] portals: the engine's main camera walk is kept (DCLF's room visibility is not in)");
 					return false;
 				}
@@ -173,8 +173,8 @@ namespace DCLF::Features::Portals
 				func(a_tes, a_process);
 				EngineWalk::walkNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
 				EngineWalk::walks.fetch_add(1, std::memory_order_relaxed);
-				// Only with the entry ownership installed (written once at PostPostLoad), which needs this thunk.
-				if (Extensions::EntryOwnershipInstalled())
+				// Only with the update entry installed (written once at PostPostLoad), which needs this thunk.
+				if (Extensions::UpdateEntryInstalled())
 					PortalViews::Get().Build();
 				if (skip)
 					EngineWalk::WriteCameraRoom(a_process);

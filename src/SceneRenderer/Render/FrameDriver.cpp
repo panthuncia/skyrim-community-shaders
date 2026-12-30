@@ -34,7 +34,6 @@
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/ShadowEvents.h"
-#include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/ReportEvents.h"

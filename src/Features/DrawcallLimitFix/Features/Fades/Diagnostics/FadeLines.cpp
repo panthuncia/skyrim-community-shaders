@@ -3,6 +3,7 @@
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -18,8 +19,8 @@ namespace DCLF::Features::Fades
 		{
 			const auto& lodTables = Scene::FrameView::Get().GetTables();
 			const auto lodSkins = std::ranges::count_if(lodTables.drawnRanges, [](std::uint32_t a_ranges) { return (a_ranges & (kRangeChain | kRangeLod)) == kRangeLod; });
-			logger::info("[DCLF] fade roots: {} owned; {} LOD skins (drawn at their root's level on the GPU)",
-				Scene::OwnedFadeRoots(), lodSkins);
+			const auto* listed = Extensions::RootListOf(lodTables).index;
+			logger::info("[DCLF] fade roots: {} listed; {} LOD skins (drawn at their root's level on the GPU)", listed ? listed->size() : 0u, lodSkins);
 		}
 
 		void WriteBackText(std::string& a_text)
@@ -37,7 +38,7 @@ namespace DCLF::Features::Fades
 					a_text += fmt::format(
 						"[DCLF] fade write-back: {} milestones written onto owned roots' nodes by the main thread at Main::Update's entry "
 						"({:.1f} us in all), {} left (no longer DCLF's to write), {} stale (the root listed again or no longer "
-						"owned); readback {} frames read ({} with events), {} events, {} past their list, {} arms "
+						"listed); readback {} frames read ({} with events), {} events, {} past their list, {} arms "
 						"missed, {} staging sets (+{}), event list {}\n",
 						applied, static_cast<double>(storeNs) / 1000.0, notWritten, stale, harvested, withEvents, events, overflowed, missed, sets, setsAdded,
 						listEvents);
@@ -58,7 +59,7 @@ namespace DCLF::Features::Fades
 
 	void RegisterDiagnostics(Api::InstallContext& a_context)
 	{
-		a_context.RegisterReportLines({ .name = "fade roots", .point = Api::ReportPoint::EntryOwnership, .lines = &RootsLines });
+		a_context.RegisterReportLines({ .name = "fade roots", .point = Api::ReportPoint::OwnedRoots, .lines = &RootsLines });
 		a_context.RegisterReportLines({ .name = "fade write-back", .point = Api::ReportPoint::AsyncWorkWriteBack, .text = &WriteBackText });
 		a_context.RegisterReportLines({ .name = "fade writers", .point = Api::ReportPoint::AsyncWorkWriteBack, .text = &WritersText });
 	}

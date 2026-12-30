@@ -9,20 +9,6 @@
 
 namespace SceneRenderer
 {
-	/** @brief Why an epoch did not draw an object candidate. */
-	enum class DrawSkip : std::uint32_t
-	{
-		Pipeline,  // not in the pipeline set yet
-		Geometry,  // no stable vertex or index buffer
-		Texture,   // a texture the shaders read is not resolved
-		Sampler,
-		Constants,  // a constant buffer the shaders read is not available
-		Capacity,
-		NotInSet,       // bound but not in this frame's DCLF set, so not drawn
-		CandidateOnly,  // kept for the GPU culling to reject, but not drawable, so it has no bindings
-		Count
-	};
-
 	/** @brief The timed parts of a main epoch's commit, in the order the report prints them. */
 	enum class CommitPart : std::uint8_t
 	{
@@ -38,11 +24,7 @@ namespace SceneRenderer
 	struct IndirectDrawStats
 	{
 		std::uint32_t epochs = 0;
-		std::uint32_t drawn = 0;  // last epoch
-		std::array<std::uint32_t, static_cast<std::size_t>(DrawSkip::Count)> skipped{};
-		std::array<std::uint32_t, 4> missingTextures{};  // registers of the last unresolved textures
-		std::uint32_t missingVertexConstants = 0;        // constant buffer registers without an address (bits)
-		std::uint32_t missingPixelConstants = 0;
+		std::uint32_t drawn = 0;        // last epoch
 		std::uint32_t records = 0;      // binding records built, last epoch
 		std::uint64_t uploadBytes = 0;  // last epoch
 		double cpuMs = 0.0;             // last epoch, assembly and epoch
@@ -83,9 +65,9 @@ namespace SceneRenderer
 		std::uint32_t fadeTested = 0, fadeHidden = 0;
 		std::uint32_t fadeRoots = 0;
 		// Persistent resident draws. Last epoch, except the resync counts, which run since the start.
-		std::uint32_t residentInputs = 0, residentDraws = 0, residentPairs = 0, residentUndrawable = 0;
+		std::uint32_t residentInputs = 0, residentDraws = 0, residentUndrawable = 0;
 		std::uint64_t residentEpochs = 0, residentResyncs = 0;
-		std::array<std::uint64_t, 4> residentResyncBy{};  // since the start, by reason (MainBuild::UpdateRegionEntries)
+		std::array<std::uint64_t, 3> residentResyncBy{};  // since the start, by reason (MainBuild::UpdateRegionEntries)
 		std::uint64_t residentDecalRetakes = 0;           // since the start, decal group counts moved
 		std::array<std::uint64_t, 2> residentLastEpoch{};
 		std::uint32_t extraRows = 0;  // extras rows uploaded by the last epoch
@@ -144,7 +126,4 @@ namespace SceneRenderer
 	inline constexpr std::array<const char*, static_cast<std::size_t>(ShadowViewNotReady::Count)> kShadowNotReadyNames{
 		"setup", "pipelines", "tables", "epoch"
 	};
-
-	inline constexpr std::array<const char*, static_cast<std::size_t>(DrawSkip::Count)> kSkipNames{ "pipeline", "geometry", "texture", "sampler",
-		"constants", "capacity", "not-in-set", "candidate-only" };
 }

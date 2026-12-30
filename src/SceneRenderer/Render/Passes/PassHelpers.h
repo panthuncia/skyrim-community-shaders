@@ -33,9 +33,12 @@ namespace SceneRenderer::Draws
 		a_latch.cullEye[3] = CullPlaneMargin(a_eye.x, a_eye.y, a_eye.z);
 	}
 
-	// MainPayload::objectState values besides the Skip reasons.
-	constexpr std::uint8_t kObjectStateDrawable = 0xF0;
-	constexpr std::uint8_t kObjectStateDecal = 0xF1;
+	// MainPayload::objectState values.
+	constexpr std::uint8_t kObjectStateDrawable = 0;
+	constexpr std::uint8_t kObjectStateDecal = 1;
+	constexpr std::uint8_t kObjectStateUnbound = 2;     // no bindings, so only its shadow is drawn or nothing
+	constexpr std::uint8_t kObjectStateWaiting = 3;     // bound but not in the set
+	constexpr std::uint8_t kObjectStateUndrawable = 4;  // in the set, and the build could not draw it
 	constexpr std::uint8_t kObjectStateAbsent = 0xFF;
 
 	/** @brief The scene's index pool, made by whichever extension sets up first. Null, logged, when it cannot be created. */

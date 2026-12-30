@@ -484,13 +484,6 @@ namespace SceneRenderer::Scene
 		return api && api->Write(SWF_WRITE_SWITCH_CHILD_CURRENT, &a_switch, 0) == SWF_OK;
 	}
 
-	bool FrameView::TakeSwitchChanges(std::vector<const RE::NiAVObject*>& a_out)
-	{
-		a_out.clear();
-		a_out.swap(frameSwitchChanges);
-		return std::exchange(frameSwitchResync, false);
-	}
-
 	void FrameView::LeaveWorldCategories()
 	{
 		// No world frame captures the empty set, and the last capture would keep the world's cells tracked and its nodes held.

@@ -69,7 +69,6 @@ namespace SceneRenderer::SceneCapture
 		const void* key = nullptr;
 		const void* parent = nullptr;
 		const void* rtti = nullptr;
-		std::uintptr_t onVisible = 0;  // vtable slot 0x34, taken with rtti
 		std::uint16_t kind = 0;
 		std::uint8_t gate = 0;  // by exact class, taken with kind: 0 for none, else 1 + ScenePublish::GateNode::Kind
 		std::uint32_t flags = 0;

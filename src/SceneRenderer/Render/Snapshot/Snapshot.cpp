@@ -53,11 +53,10 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::UpdateAheadInputs()
 	{
-		// The main epochs' first run needs an installed publication's pipelines and gives the masks. They stay when a load leaves the new
+		// The main epochs' first run needs an installed publication's pipelines and makes both known. They stay when a load leaves the new
 		// world without a publication.
 		auto& in = aheadInputs;
-		in.masks = epochMasks;
-		in.main = epochMasks[kAsyncZPrepass].known && epochMasks[kAsyncColour].known && EngineShaders::Lighting() && DrawPipelines::Get().Enabled();
+		in.main = mainEpochInputs.known[kDepthShape] && mainEpochInputs.known[kColourShape] && EngineShaders::Lighting() && DrawPipelines::Get().Enabled();
 		for (auto* participant : participants)
 			participant->UpdateAheadInputs(in);
 	}
@@ -163,20 +162,15 @@ namespace SceneRenderer
 			       next.mapHidesWorld == prior.mapHidesWorld;
 		}
 
-		void ShareAheadRegion(ImplSnapshotBuilder::DrawPublication& a_out, BuildCache& a_mainCache)
+		void ShareAheadRegion(ImplSnapshotBuilder::DrawPublication& a_out, const ResidentRegion& a_region)
 		{
 			KeptView<DrawInput> region;
 			if (a_out.shadow)
 				region = a_out.shadow->regionInputs;
-			else if (a_mainCache.region.begun)
-				region = a_mainCache.region.inputs.View();
-			for (const std::size_t j : { kAsyncZPrepass, kAsyncColour })
-				if (const auto& payload = a_out.payloads[j])
-					payload->resident = region;
-			if (a_out.shadow) {
-				const auto* main = ImplSnapshotBuilder::NewestMainPayload(a_out);
-				a_out.shadow->mainTail = main ? main->body->inputList.size() : 0;
-			}
+			else if (a_region.begun)
+				region = a_region.inputs.View();
+			if (a_out.main)
+				a_out.main->resident = region;
 		}
 	}
 
@@ -252,18 +246,10 @@ namespace SceneRenderer
 		const bool buildMain = a_sealed && a_layout && from.ahead.main && from.main && from.main->scene;
 		// The main and shadow builds share the region, and its journal begins once per publication.
 		if (buildMain)
-			mainCache.region.begun = false;
-		std::array<MainInputs, 2> inputs;
-		std::array<const MainInputs*, 2> segmentIn{};
-		std::array<MainPayload*, 2> segmentOut{};
-		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour }) {
-			if (!buildMain)
-				continue;
-			MainInputs& in = inputs[j];
+			mainRegion.begun = false;
+		MainInputs in;
+		if (buildMain) {
 			in.frameNumber = a_frame;
-			in.depthOnly = j == kAsyncZPrepass;
-			in.vsFrameMask = from.ahead.masks[j].vsMask;
-			in.psFrameMask = from.ahead.masks[j].psMask;
 			// Every address comes from the sealed set, since a draw that reads a version released after a growth loses the device.
 			NamedAddressesOf(*a_sealed, *from.main, a_frame, in.addresses);
 			in.addresses.sequenceDecals = a_layout->sequenceDecals;
@@ -272,9 +258,7 @@ namespace SceneRenderer
 			in.materialRowsOldestContentEpoch = oldest(PayloadPart::MaterialRows);
 			in.pipelineRowsOldestContentEpoch = oldest(PayloadPart::PipelineRows);
 			in.inputsOldestContentEpoch = oldest(PayloadPart::Inputs);
-			out->payloads[j] = AcquirePayload();
-			segmentIn[j] = &in;
-			segmentOut[j] = out->payloads[j].get();
+			out->main = AcquirePayload();
 		}
 		const bool buildShadow = buildMain && from.ahead.shadow && from.shadow && from.shadow->scene && a_tables->shadowTechnique.size() == a_tables->objects.size();
 		ResourceAddresses shadowAddresses;
@@ -282,23 +266,24 @@ namespace SceneRenderer
 			NamedAddressesOf(*a_sealed, *from.shadow, a_frame, shadowAddresses);
 		// Stage 0 makes the stream views and the participants' shared halves. The main build reads the stream views only in Finish, so the
 		// two stages can overlap.
-		auto& pairStats = mainRows.pairStats;
 		const auto stagesStart = std::chrono::steady_clock::now();
-		Draws::MainBuildStages mainBuild(segmentIn, *a_tables, a_lookups, segmentOut, mainRows, mainCache);
-		const AheadBuild build{ *out, from.ahead, buildShadow ? &shadowAddresses : nullptr, *a_tables, a_lookups, a_generation, a_frame, mainCache.region,
-			pairStats };
+		std::optional<Draws::MainBuildStages> mainBuild;
+		if (buildMain)
+			mainBuild.emplace(in, *a_tables, a_lookups, *out->main, mainRows, mainRegion);
+		const AheadBuild build{ *out, from.ahead, buildShadow ? &shadowAddresses : nullptr, *a_tables, a_lookups, a_generation, a_frame, mainRegion,
+			mainRows.stats };
 		const auto stage = [&](std::size_t a_stage) {
 			const auto start = std::chrono::steady_clock::now();
 			if (a_stage == 0) {
 				out->streams = MakeStreamViews(objectStore, extrasStore, geometryStore, oldestTables, a_tables, *a_tables, a_generation, a_frame);
-				pairStats.streamsMs += MillisecondsSince(start);
+				mainRows.stats.streamsMs += MillisecondsSince(start);
 				// Every shared half must be followed by BuildPayload.
 				if (buildMain)
 					for (auto* participant : participants)
 						participant->BuildPayloadShared(build);
 			} else {
-				mainBuild.Run();
-				pairStats.mainMs += MillisecondsSince(start);
+				mainBuild->Run();
+				mainRows.stats.mainMs += MillisecondsSince(start);
 			}
 		};
 		const auto unread = [a_generation](const LogCursor& a_cursor, const auto& a_log) -> std::uint64_t {
@@ -311,7 +296,7 @@ namespace SceneRenderer
 				for (std::size_t s = a_begin; s < a_end; ++s)
 					stage(s);
 			});
-			++pairStats.overlapped;
+			++mainRows.stats.overlapped;
 			++snapshotBuilder.stagesPooled;
 		} else {
 			stage(0);
@@ -319,16 +304,16 @@ namespace SceneRenderer
 				stage(1);
 			snapshotBuilder.stagesInline += buildMain && smallChange ? 1u : 0u;
 		}
-		++pairStats.aheads;
+		++mainRows.stats.aheads;
 		if (!buildMain) {
-			pairStats.stagesMs += MillisecondsSince(stagesStart);
+			mainRows.stats.stagesMs += MillisecondsSince(stagesStart);
 			return out;
 		}
-		mainBuild.Finish(out->streams);
-		pairStats.stagesMs += MillisecondsSince(stagesStart);
+		mainBuild->Finish(out->streams);
+		mainRows.stats.stagesMs += MillisecondsSince(stagesStart);
 		for (auto* participant : participants)
 			participant->BuildPayload(build);
-		ShareAheadRegion(*out, mainCache);
+		ShareAheadRegion(*out, mainRegion);
 		return out;
 	}
 
@@ -376,7 +361,7 @@ namespace SceneRenderer
 		in.lookups = publication.lookups.get();
 		in.catalog = publication.catalog.get();
 		in.payload = b.payload.get();
-		in.main = NewestMainPayload(*b.draws);
+		in.main = b.draws->main.get();
 		in.shadow = b.draws->shadow.get();
 		in.uploads = producer.inputs.uploads.lock();
 		in.forwardOnly = !producer.inputs.cpuPipeline;
@@ -568,7 +553,7 @@ namespace SceneRenderer
 	bool IndirectDraws::Impl::PayloadWanted() const
 	{
 		const auto& b = snapshotBuilder;
-		return b.draws && b.draws->streams && (NewestMainPayload(*b.draws) || b.draws->shadow);
+		return b.draws && b.draws->streams && (b.draws->main || b.draws->shadow);
 	}
 
 	void IndirectDraws::Impl::PublishPayload()
@@ -594,7 +579,7 @@ namespace SceneRenderer
 			}
 		}
 		publicationGated.store(false, std::memory_order_relaxed);
-		auto source = PayloadPools::MakeSource(b.draws, *b.draws->streams, NewestMainPayload(*b.draws), b.draws->shadow.get());
+		auto source = PayloadPools::MakeSource(b.draws, *b.draws->streams, b.draws->main.get(), b.draws->shadow.get());
 		if (!source || !PayloadPools::Post(source, producer.inputs.uploads.lock())) {
 			b.payloadFailed = true;
 			return;
@@ -624,28 +609,21 @@ namespace SceneRenderer
 		// With a revision, what it was sealed from, since its recordings are of those builds.
 		const SnapshotBuilder::SealedInputs of = snapshot->revision ? b.sealedInputs :
 		                                                              SnapshotBuilder::SealedInputs{ inputs.epochBuilds, inputs.build };
-		// Without both main payloads for the current main resources, frames make no claims.
-		bool complete = b.draws != nullptr && inputs.main != nullptr;
-		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour })
-			complete = complete && b.draws->payloads[j] && b.draws->payloads[j]->inputs.addresses.identity == inputs.main.get();
+		// Without a main payload for the current main resources, frames make no claims.
+		const bool complete = b.draws && inputs.main && b.draws->main && b.draws->main->inputs.addresses.identity == inputs.main.get();
 		snapshot->drawsComplete = complete && snapshot->revision != nullptr;
 		if (!snapshot->drawsComplete) {
 			snapshotsWithoutDraws.fetch_add(1, std::memory_order_relaxed);
 			// Builder lane.
 			static std::uint64_t s_loggedWorld = ~std::uint64_t{ 0 };
 			if (std::exchange(s_loggedWorld, b.stamp) != b.stamp) {
-				const auto payloadState = [&](std::size_t a_index) -> std::string {
-					if (!b.draws)
-						return "no draws";
-					const auto& payload = b.draws->payloads[a_index];
-					if (!payload)
-						return "none";
-					return payload->inputs.addresses.identity == inputs.main.get() ? "built" : "built for other main resources";
-				};
+				const char* const payloadState = !b.draws || !b.draws->main                                    ? "none" :
+				                                 b.draws->main->inputs.addresses.identity == inputs.main.get() ? "built" :
+				                                                                                                 "built for other main resources";
 				logger::warn(
-					"[DCLF] snapshot {} has no complete draws: draws {}, main resources {}, revision {}, Z-prepass payload {}, colour payload {}; world {}, "
+					"[DCLF] snapshot {} has no complete draws: draws {}, main resources {}, revision {}, main payload {}; world {}, "
 					"publication {}, its build inputs: main {}, shadow {}",
-					snapshot->serial, b.draws != nullptr, inputs.main != nullptr, snapshot->revision != nullptr, payloadState(kAsyncZPrepass), payloadState(kAsyncColour), b.stamp,
+					snapshot->serial, b.draws != nullptr, inputs.main != nullptr, snapshot->revision != nullptr, payloadState, b.stamp,
 					snapshot->publication ? snapshot->publication->sequence : 0, inputs.ahead.main, inputs.ahead.shadow);
 			}
 		}
@@ -763,8 +741,8 @@ namespace SceneRenderer
 		if (snapshot->build && snapshot->build->serial > Draws::AttachedBuildSerial())
 			Draws::PublishAttachedBuildState(snapshot->build);
 		// Made for a new display size's main resources, which the frame runs from now on.
-		if (s.pendingResources && snapshot->draws && snapshot->draws->payloads[kAsyncColour] &&
-			snapshot->draws->payloads[kAsyncColour]->inputs.addresses.identity == s.pendingResources.get())
+		if (s.pendingResources && snapshot->draws && snapshot->draws->main &&
+			snapshot->draws->main->inputs.addresses.identity == s.pendingResources.get())
 			s.AdoptPendingMain();
 		TracyCZoneN(adoptVersions, "CS.DCLF.Snapshot.AdoptVersions", true);
 		if (snapshot->versions && snapshot->versions->AdoptAll()) {

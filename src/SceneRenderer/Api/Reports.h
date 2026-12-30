@@ -15,8 +15,8 @@ namespace SceneRenderer::Api
 	{
 		// Render thread, every frame. The lines must check Reports::Due themselves. Logged.
 		RenderThread,
-		// After the entry ownership's line, on report frames. Logged.
-		EntryOwnership,
+		// What DCLF writes onto the owned roots, on report frames. Logged.
+		OwnedRoots,
 		// Write-back lines in the draws' async report, every report. Text.
 		AsyncWorkWriteBack,
 		// View lines in the draws' async report, every report. Text.

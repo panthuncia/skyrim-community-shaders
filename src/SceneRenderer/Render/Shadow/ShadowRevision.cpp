@@ -267,7 +267,6 @@ namespace SceneRenderer
 	{
 		if (!a_build.shadow)
 			return;
-		auto& pairStats = a_build.stats;
 		const auto& tables = a_build.tables;
 		auto& a = aheadShadow;
 		{
@@ -277,7 +276,7 @@ namespace SceneRenderer
 				BuildPayloadShared(a_build);
 			const auto shadowStart = std::chrono::steady_clock::now();
 			BuildShadowPayloadRegion(a.in, tables, a_build.lookups, *a.payload, shadowKept, a_build.mainRegion, a.split);
-			pairStats.shadowMs += MillisecondsSince(shadowStart);
+			a_build.stats.shadowMs += MillisecondsSince(shadowStart);
 		}
 		a.publication = nullptr;
 		auto payload = std::move(a.payload);

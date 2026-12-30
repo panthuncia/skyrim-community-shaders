@@ -20,7 +20,6 @@
 #include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Gpu/ShadowEvents.h"
-#include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -208,7 +207,6 @@ namespace DCLF::Features::Shadows::Native
 		focusBoard.hosts.clear();
 		focusBoard.targetCount = 0;
 		SelectSun(*node, *world, focusOn);
-		EntryOwnership::Get().Update();
 		AfterFullFrustum();
 		keptLocals.clear();
 		LightSelection::Get().Select();

@@ -225,9 +225,8 @@ namespace SceneRenderer
 		if (!adopted->payload)
 			return "no payload";
 		// The main resources change only before DCLF first draws.
-		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour })
-			if (!adopted->draws->payloads[j] || adopted->draws->payloads[j]->inputs.addresses.identity != resources.get())
-				return "its payloads are for other main resources";
+		if (!adopted->draws->main || adopted->draws->main->inputs.addresses.identity != resources.get())
+			return "its payload is for other main resources";
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
 			return "no graph host";

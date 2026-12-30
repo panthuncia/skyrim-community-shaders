@@ -61,7 +61,9 @@ namespace SceneRenderer::Draws
 	struct ShadowPayload
 	{
 		ShadowInputs inputs;
-		std::vector<std::shared_ptr<const void>> bindingOwners;
+		// Of the diffuse textures its rows name. A shared row keeps its last texture until the new one resolves, so it can be older than the
+		// publication, whose lookups own every other descriptor.
+		std::shared_ptr<const void> rowOwners;
 		std::shared_ptr<const StreamViews> streams;
 		DrawBindings frameRecord{};  // every texture and sampler except the diffuse
 		KeptView<ShadowMaterialRow> materialRows;
@@ -70,12 +72,9 @@ namespace SceneRenderer::Draws
 		std::vector<DrawInput> inputList;
 		std::array<std::uint32_t, kShadowModeCount> modeBits{};
 		std::array<std::uint32_t, kShadowModeCount> modeInputs{};  // for the report
-		// The main payloads' per-frame tail sits between the region and the shadow inputs. Shadow views scan it too, and their view bits pick
-		// their own.
-		std::size_t mainTail = 0;
 		std::size_t RegionCount() const { return regionInputs.Count(); }
 		/** @brief How many inputs each view's dispatch scans. */
-		std::size_t Inputs() const { return RegionCount() + mainTail + inputList.size(); }
+		std::size_t Inputs() const { return RegionCount() + inputList.size(); }
 		std::size_t ModeInputs(std::uint32_t a_mode) const { return modeInputs[a_mode]; }
 		template <class F>
 		void ForEachInput(F&& a_visit) const
@@ -109,10 +108,9 @@ namespace SceneRenderer::Draws
 			setWaitingFirst.clear();
 			frameRecord = {};
 			materialRows.Reset();
-			bindingOwners.clear();
+			rowOwners.reset();
 			inputList.clear();
 			regionInputs = {};
-			mainTail = 0;
 			modeBits = {};
 			modeInputs = {};
 			geometries.Reset();

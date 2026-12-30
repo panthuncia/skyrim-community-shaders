@@ -336,11 +336,6 @@ namespace SceneRenderer::Scene
 		ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::switched, a_switch);
 	}
 
-	void Coordinator::ComponentsAdmitted(std::span<const void* const> a_roots)
-	{
-		ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::admitted, a_roots);
-	}
-
 	void Coordinator::ComponentsRecount(bool a_rebuild, std::span<const std::uint32_t> a_touched)
 	{
 		const Api::ResidentRecount recount{ a_rebuild, a_touched, residents };

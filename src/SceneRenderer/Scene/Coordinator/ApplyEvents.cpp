@@ -267,13 +267,6 @@ namespace SceneRenderer::Scene
 			PrepareSubtrees(attached, UsePool(attached.size(), kSubtreeFanoutMin), subtreePreps);
 		std::size_t nextPrep = 0;
 		for (auto* event : a_index.structural) {
-			// Its subtree changed, which its plan reads.
-			if (!event->ancestors.empty() && !entryTable.index.empty())
-				for (const void* ancestor : event->ancestors)
-					if (const auto it = entryTable.index.find(static_cast<const RE::NiAVObject*>(ancestor)); it != entryTable.index.end()) {
-						entriesForced.insert(it->first);
-						entriesDirty.push_back(it->first);
-					}
 			if (event->type == SceneTracker::EventType::Attached && !categoryNodes.empty()) {
 				DCLF_ZONE("CS.DCLF.Scene.SubtreesMerge");
 				MergeSubtree(subtreePreps[nextPrep++]);
@@ -762,13 +755,10 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ApplySwitchesSelected(bool a_full)
 	{
-		if (a_full)
-			switchResync = true;
 		for (const void* key : switchesSelected) {
 			auto* node = static_cast<RE::NiAVObject*>(const_cast<void*>(key));  // lifetime-ok: a key
 			if (!mirror.Node(node) || !FindCategoryNode(node, nullptr))
 				continue;
-			switchesApplied.push_back(node);
 			ComponentsSwitched(node);
 			if (a_full)
 				continue;

@@ -10,7 +10,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written by a feature's early hooks, before EntryOwnership::Install reads it.
+		// Written by a feature's early hooks, before InstallUpdateEntry reads it.
 		bool mainWalkInstalled = false;
 
 		const std::shared_ptr<org::VersionedBuffer> kNoCullBuffer;

@@ -139,7 +139,7 @@ namespace DCLF::Features::Actors
 
 	void RegisterActorRate(Api::InstallContext& a_context)
 	{
-		// After the fade writes. Nothing calls it without the entry ownership.
+		// After the fade writes.
 		a_context.RegisterOwnedRootsObserver({ .afterWrites = &UpdateActorRate });
 	}
 }

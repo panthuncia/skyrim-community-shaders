@@ -99,6 +99,8 @@ namespace SceneRenderer
 	std::span<const std::uint8_t> LightingPSPlaces(std::uint32_t a_pixelDescriptor);
 	/** @brief The places of a key's shaders: Lighting's, or its material port's. Empty when they declare no constant blocks. */
 	std::span<const std::uint8_t> ConstantPlaces(const PipelineKey& a_key, bool a_pixel);
+	/** @brief The same for every key of a material kind and pass descriptor. */
+	std::span<const std::uint8_t> MaterialPlaces(std::uint8_t a_kind, std::uint32_t a_pass, bool a_pixel);
 
 	/** @brief Unwritten components become 0. Returns the bytes spanned. */
 	std::size_t PackConstantGroup(const ConstantBlock& a_block, const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables,

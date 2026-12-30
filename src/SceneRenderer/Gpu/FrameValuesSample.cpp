@@ -595,7 +595,7 @@ namespace SceneRenderer
 			return;
 		// The newest plan's key counts: a written or settling item of a kept mover with another key is older.
 		if (a_settles && a_item.boneRows && a_item.itemClass == Api::FrameValueItemClass::None)
-			if (const auto owner = moverAt.find(a_item.geometry.get()); owner != moverAt.end() && Plan::Key::Of(keptMovers[owner->second].item) != Plan::Key::Of(a_item))
+			if (const auto owner = moverAt.find(a_item.geometry.get()); owner != moverAt.end() && keptMovers[owner->second].item.AsKey() != a_item.AsKey())
 				return;
 		listed[a_item.slot] = 1;
 		listedSlots.push_back(a_item.slot);

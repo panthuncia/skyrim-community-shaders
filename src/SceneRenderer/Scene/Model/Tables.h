@@ -34,7 +34,7 @@ namespace SceneRenderer
 	/** @brief Grouped by the columns the consumers read. */
 	enum ChangeCause : std::uint32_t
 	{
-		kChangeBindings = 1u << 0,  // flags, material, pipeline, the fade distance, whether it has a fade node
+		kChangeBindings = 1u << 0,  // flags, material, pipeline, the fade distance, whether it has a fade node, its entry
 		kChangeAncestorValue = 1u << 1,
 		kChangeSkin = 1u << 2,           // drawn ranges, palette block (offset and rows)
 		kChangeExtras = 1u << 3,
@@ -154,7 +154,7 @@ namespace SceneRenderer
 		std::vector<std::uint32_t> shadowTechnique;  // parallel to objects
 		// Per view, the Utility technique the map draws each object with, or 0.
 		std::array<std::vector<std::uint32_t>, kOcclusionViews> occlusionTechnique;
-		// Its entry in the sun's full-frustum cull objectArray. Null when never tested, as for actors.
+		// Its entry in the sun's full-frustum cull objectArray, whose root's verdict counts it. Null when never tested, as for actors.
 		std::vector<const RE::NiAVObject*> listedRoot;  // parallel to objects
 		std::vector<std::uint8_t> hasFadeNode;          // parallel to objects
 		// Only with kObjectFadeTest. Positive values scale with the camera's LOD factor.

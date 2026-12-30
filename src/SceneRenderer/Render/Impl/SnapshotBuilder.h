@@ -34,8 +34,8 @@ namespace SceneRenderer
 			HeldTables<"built draws"> tables;
 			friend ::Snapshot::VersionHolds::Record* HoldsOf(const DrawPublication& a_draws) { return a_draws.tables ? HoldsOf(*a_draws.tables) : nullptr; }
 			std::shared_ptr<const StreamViews> streams;
-			std::array<std::shared_ptr<MainPayload>, 2> payloads;  // kAsyncColour, kAsyncZPrepass
-			std::shared_ptr<ShadowPayload> shadow;                 // with its exclusions
+			std::shared_ptr<MainPayload> main;
+			std::shared_ptr<ShadowPayload> shadow;  // with its exclusions
 			/** @brief What it was built from besides its publication. */
 			struct Source
 			{
@@ -48,11 +48,6 @@ namespace SceneRenderer
 		};
 		template <::Snapshot::VersionHolds::SiteName Site>
 		using HeldDraws = ::Snapshot::VersionHolds::Held<DrawPublication, Site>;
-		/** @brief The main payload a publication's payload takes its parts from: the colour build's, else the Z-prepass's. */
-		static const MainPayload* NewestMainPayload(const DrawPublication& a_draws)
-		{
-			return a_draws.payloads[kAsyncColour] ? a_draws.payloads[kAsyncColour].get() : a_draws.payloads[kAsyncZPrepass].get();
-		}
 		/** @brief What the scene's buffers hold, main and shadow. Its serial moves with it. */
 		struct PostedFit
 		{
@@ -85,7 +80,7 @@ namespace SceneRenderer
 			std::shared_ptr<const ScenePayload> payload;
 			std::shared_ptr<const SceneRevision> revision;
 			std::shared_ptr<const NamedVersions> versions;  // the revision's
-			// Both main payloads were built for the main resources. Otherwise its frames have no claims.
+			// The main payload was built for the main resources. Otherwise its frames have no claims.
 			bool drawsComplete = false;
 			// The build each segment's recordings are of: its staged one if any when the inputs were posted, else its attached one.
 			std::array<std::uint64_t, static_cast<std::size_t>(RenderGraphRuntime::Segment::Count)> epochBuilds{};

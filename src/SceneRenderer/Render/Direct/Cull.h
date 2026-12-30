@@ -22,7 +22,7 @@
 namespace SceneRenderer
 {
 	struct BindlessPlacement;
-	struct EntrySpace;
+	struct EntryRoots;
 	struct SceneTables;
 }
 
@@ -113,7 +113,7 @@ namespace SceneRenderer::Direct
 		// What the frame's visibility batch is judged against.
 		HeldRetirement<"CPU cull frame (retirement)"> retirement;
 		HeldTables<"CPU cull frame"> tables;
-		std::shared_ptr<const EntrySpace> candidates;
+		std::shared_ptr<const EntryRoots> entryRoots;
 		// False on an observer's frame, where the GPU's events report visibility.
 		bool reportsVisibility = true;
 		// The colour commit opens water sites when the set has water lanes. Not on an observer's frame.

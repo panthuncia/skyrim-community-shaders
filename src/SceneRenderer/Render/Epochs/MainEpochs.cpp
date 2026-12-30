@@ -84,8 +84,7 @@ namespace SceneRenderer
 			return false;
 		}
 		// Its draws read what the colour commit bound.
-		const std::array<const MainPayload*, 1> payloads{ colour };
-		auto owners = impl->EpochOwners(payloads);
+		auto owners = impl->EpochOwners();
 		if (!owners) {
 			++f.failed;
 			return false;
@@ -135,8 +134,7 @@ namespace SceneRenderer
 			out.missing = ColourCommit::Missing::Empty;
 			return out;
 		}
-		const std::array<const MainPayload*, 1> payloads{ colour };
-		auto owners = impl->EpochOwners(payloads);
+		auto owners = impl->EpochOwners();
 		if (!owners) {
 			out.missing = ColourCommit::Missing::NoOwners;
 			return out;
@@ -187,11 +185,8 @@ namespace SceneRenderer
 		}
 
 		auto resources = impl->resources;
-		stats.skipped = {};
-		stats.missingTextures = {};
-		stats.missingVertexConstants = stats.missingPixelConstants = 0;
 
-		// Their slot mask feeds the build, and the commit uploads their bytes.
+		// The commit uploads their bytes.
 		FrameBlocks blocks;
 		impl->PackFrameBlocks(a_depthOnly, blocks);
 		// Revision inputs only the capture has. Taken whether or not the epoch is submitted, so revisions never wait for a commit. The block
@@ -215,10 +210,8 @@ namespace SceneRenderer
 				sizes.ps[slot] = std::max(sizes.ps[slot], static_cast<std::uint32_t>(blocks.ps[slot].size()));
 			}
 			inputs.known[shape] = true;
-			// The builds ahead are made for these. Taken without claims too, so the first payloads exist before any frame is DCLF's.
-			const Draws::EpochMasks masks{ blocks.vsMask, blocks.psMask, true };
-			const bool masksMoved = std::exchange(impl->epochMasks[jobIndex], masks) != masks;
-			if (!knownBefore || masksMoved || viewportsBefore != inputs.viewport || sizesBefore != inputs.blockSizes[shape])
+			// Taken without claims too, so the first payloads exist before any frame is DCLF's.
+			if (!knownBefore || viewportsBefore != inputs.viewport || sizesBefore != inputs.blockSizes[shape])
 				impl->PostRevisionInputs();
 		}
 		const bool newResources = resources != resourcesBefore && resourcesBefore;
@@ -227,7 +220,7 @@ namespace SceneRenderer
 		// DecideCoverage has checked the revision and payload. A payload built for other main resources names their buffers.
 		const auto revision = impl->RevisionOf(EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(a_depthOnly ? kDepthShape : kColourShape)));
 		const auto* draws = impl->InstalledDraws();
-		std::shared_ptr<MainPayload> ahead = draws ? draws->payloads[jobIndex] : nullptr;
+		std::shared_ptr<const MainPayload> ahead = draws ? draws->main : nullptr;
 		if (!revision || !ahead || ahead->inputs.addresses.identity != resources.get()) {
 			// Only resources made at this frame's Setup lead here. A payload adopted mid-frame would not match the claims, so a later Begin adopts
 			// a matching snapshot. Anything else is a defect.
@@ -253,10 +246,8 @@ namespace SceneRenderer
 		const bool ok = Direct::ExecuteEpoch(segment, [&] {
 			++async.used;
 			committed = ahead.get();
-			// Copied, since a frame that keeps the publication commits the payload again.
-			owners.AddPayload(*ahead);
 			owners.Add(ahead);
-			// Released through the cleanup queue after the GPU is done.
+			// Its lookups own the descriptors the rows name. Released through the cleanup queue after the GPU is done.
 			owners.Add(impl->adoptedSnapshot);
 			impl->CommitMainPayload(capture, blocks, in, *ahead, resources, stats, owners.List(), revision);
 			// An earlier frame's depth commit may have latched them.
@@ -266,8 +257,8 @@ namespace SceneRenderer
 		++stats.epochs;
 		// Both epochs write the same count buffer.
 		if (ok && committed) {
-			const MainPayload* depth = !a_depthOnly && impl->committedFrame[kAsyncZPrepass] == Scene::FrameView::Get().SceneStep() ? impl->committedPayload[kAsyncZPrepass] : nullptr;
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, depth, a_depthOnly, stats });
+			const bool afterDepth = !a_depthOnly && impl->committedFrame[kAsyncZPrepass] == Scene::FrameView::Get().SceneStep() && impl->committedPayload[kAsyncZPrepass] == committed;
+			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, afterDepth, a_depthOnly, stats });
 		}
 		stats.cpuMs = MillisecondsSince(start);
 	}
@@ -299,7 +290,7 @@ namespace SceneRenderer
 					a_out.ps[kFeatureDataRegister].assign(feature, feature + state->lastFeatureData.size());
 				}
 			}
-			// Latched by the commit. In the mask, since a pipeline that reads an unsupplied slot fails the constants check.
+			// Latched by the commit. In the mask, so the frame record names it.
 			a_out.vs[kFrameFogRegister].clear();
 			a_out.vsMask |= 1u << kFrameFogRegister;
 		}

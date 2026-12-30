@@ -66,12 +66,10 @@ namespace SceneRenderer::Eligibility
 		Ineligible reason = Ineligible::None;  // Tracked::candidateReason
 	};
 
-	inline constexpr std::uint8_t kEntryNotOurs = 0, kEntryMember = 1, kEntryHiddenStatic = 2;
-
 	/** @brief A hidden leaf whose hidden bit changes only by events. An actor's parts change it through the behaviour graph instead. */
 	inline bool HiddenStatic(const SceneCapture::LeafView& a_leaf) { return !(a_leaf.node && Extensions::ActorOwned(*a_leaf.node)); }
 
-	/** @brief DCLF draws the geometry or no cascade does, so its scene entry can be a candidate. a_leaf() is called only where a rule reads it. */
+	/** @brief DCLF draws the geometry or no cascade does, so its scene entry's root can get a verdict. a_leaf() is called only where a rule reads it. */
 	template <class Leaf>
 	bool Candidate(const EntryVerdict& a_entry, Leaf&& a_leaf)
 	{
@@ -112,17 +110,5 @@ namespace SceneRenderer::Eligibility
 		default:
 			return true;
 		}
-	}
-
-	/** @brief Only a main-pass table object whose main pass the synthetic pass reproduces lets DCLF own its scene entry. */
-	bool Owned(const EntryVerdict& a_entry, const SceneCapture::LeafView& a_leaf);
-
-	/** @brief A hidden static's unhiding is an event that changes this verdict, so its entry is planned again. */
-	template <class Leaf>
-	std::uint8_t OwnVerdict(const EntryVerdict& a_entry, Leaf&& a_leaf)
-	{
-		if (a_entry.record && a_entry.classified && a_entry.reason == Ineligible::None && Owned(a_entry, a_leaf()))
-			return kEntryMember;
-		return a_entry.classified && a_entry.reason == Ineligible::Hidden && HiddenStatic(a_leaf()) ? kEntryHiddenStatic : kEntryNotOurs;
 	}
 }
