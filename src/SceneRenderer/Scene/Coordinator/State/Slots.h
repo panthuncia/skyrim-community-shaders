@@ -1,6 +1,5 @@
 #pragma once
 
-#include "SceneRenderer/Gpu/MovedBuffers.h"
 #include "SceneRenderer/Scene/Coordinator/State/BufferSlots.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
@@ -64,9 +63,9 @@ namespace SceneRenderer::Scene
 		} slotReferences;
 		std::vector<std::uint32_t> freedGeometry;
 		std::vector<std::uint32_t> staleGeometrySlots;
-		BufferSlots bufferSlots;             // of the live slots
-		MovedBuffers::Cursor movedGeometry;  // GpuResources::Scene()'s moves
-		std::vector<ID3D11Buffer*> movedBuffers;
+		BufferSlots bufferSlots;          // of the live slots
+		std::uint64_t movedGeometry = 0;  // GpuResources::MovedSince's cursor
+		std::vector<std::uint64_t> movedBuffers;
 		std::vector<std::uint32_t> movedSlots;
 		/** @brief Keys only, checked again at the scan: an entry may be stale but none is missing. Range links lead back to a head. */
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> headObjects;

@@ -437,7 +437,6 @@ namespace DCLF::Features::Precipitation
 			return;
 		if (!PrecipitationDraws::Clients().CanTake())
 			return;
-		Family::BeginBatch();
 		Frame frame;
 		if (const char* reason = ReadFrame(frame)) {
 			NativeRefusals().Report(reason);

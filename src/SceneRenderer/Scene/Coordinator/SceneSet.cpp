@@ -828,7 +828,6 @@ namespace SceneRenderer::Scene
 			DropReturnedPublications();
 			CloseLeftWorldRetirement();
 			retiredImports.clear();
-			GpuResources::Scene().BeginFrame();
 		}
 		if (!full)
 			return;

@@ -87,7 +87,7 @@ namespace SceneRenderer
 		std::vector<GeometryBuffers> geometries;
 		struct GeometryImport
 		{
-			std::uint64_t vertexGeneration = 0, indexGeneration = 0;
+			std::uint64_t vertexContents = 0;  // the lease's. The indices' are in the record
 			std::shared_ptr<const void> vertexOwner, indexOwner;
 		};
 		std::vector<GeometryImport> geometryImports;  // parallel to geometries

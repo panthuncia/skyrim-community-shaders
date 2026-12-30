@@ -1,6 +1,6 @@
 #pragma once
 
-// Which geometry slots draw each D3D11 buffer, so a buffer's move finds its slots without a scan.
+// Which geometry slots draw each buffer, so a buffer's move finds its slots without a scan.
 
 #include <ankerl/unordered_dense.h>
 
@@ -11,32 +11,31 @@
 #include <utility>
 #include <vector>
 
-struct ID3D11Buffer;
-
 namespace SceneRenderer::Scene
 {
+	/** @brief By GpuResources::LeasedBuffer::contents. 0 is no buffer. */
 	class BufferSlots
 	{
 	public:
-		void Add(std::uint32_t a_slot, ID3D11Buffer* a_vertices, ID3D11Buffer* a_indices)
+		void Add(std::uint32_t a_slot, std::uint64_t a_vertices, std::uint64_t a_indices)
 		{
-			for (auto* buffer : { a_vertices, a_indices })
+			for (const auto buffer : { a_vertices, a_indices })
 				if (buffer)
 					Insert(slots[buffer], a_slot);
 		}
 
-		void Remove(std::uint32_t a_slot, ID3D11Buffer* a_vertices, ID3D11Buffer* a_indices)
+		void Remove(std::uint32_t a_slot, std::uint64_t a_vertices, std::uint64_t a_indices)
 		{
-			for (auto* buffer : { a_vertices, a_indices })
+			for (const auto buffer : { a_vertices, a_indices })
 				if (const auto it = slots.find(buffer); it != slots.end() && Erase(it->second, a_slot))
 					slots.erase(it);
 		}
 
 		/** @brief The slots that draw any of a_buffers, sorted and unique. */
-		void Under(std::span<ID3D11Buffer* const> a_buffers, std::vector<std::uint32_t>& a_out) const
+		void Under(std::span<const std::uint64_t> a_buffers, std::vector<std::uint32_t>& a_out) const
 		{
 			a_out.clear();
-			for (auto* buffer : a_buffers)
+			for (const auto buffer : a_buffers)
 				if (const auto it = slots.find(buffer); it != slots.end()) {
 					a_out.push_back(it->second.first);
 					a_out.insert(a_out.end(), it->second.more.begin(), it->second.more.end());
@@ -77,15 +76,16 @@ namespace SceneRenderer::Scene
 			return false;
 		}
 
-		ankerl::unordered_dense::map<ID3D11Buffer*, Slots> slots;
+		ankerl::unordered_dense::map<std::uint64_t, Slots> slots;
 	};
 
 	/**
 	 * @brief Leases the buffers of a_slots again and writes their new place into the records and imports. The old leases go to a_retire,
-	 * since publications still out name the old place.
+	 * since publications still out name the old place. a_buffers is GpuResources, or a test's.
 	 */
-	template <class Registry, class Records, class Imports, class Retire, class Moved>
-	void FollowMovedSlots(Registry& a_buffers, std::span<const std::uint32_t> a_slots, Records& a_records, Imports& a_imports, Retire&& a_retire, Moved&& a_moved)
+	template <class Buffers, class Records, class Imports, class Retire, class Moved>
+	void FollowMovedSlots(Buffers&& a_buffers, std::span<const std::uint32_t> a_slots, BufferSlots& a_bufferSlots, Records& a_records, Imports& a_imports, Retire&& a_retire,
+		Moved&& a_moved)
 	{
 		for (const std::uint32_t slot : a_slots) {
 			auto& record = a_records[slot];
@@ -97,8 +97,11 @@ namespace SceneRenderer::Scene
 			// The old leases stay then. A move only copies, so the old place keeps the right contents.
 			if (!vertex || !index || !vertex->buffer.ref || !index->buffer.ref)
 				continue;
-			if (vertex->generation == import.vertexGeneration && index->generation == import.indexGeneration)
+			// Leased after the move or the write. Two places never have the same ref while the old one is leased.
+			if (vertex->contents == import.vertexContents && index->contents == record.indexContents && vertex->buffer.ref == record.vertexRef &&
+				index->buffer.ref == record.indexRef)
 				continue;
+			a_bufferSlots.Remove(slot, import.vertexContents, record.indexContents);
 			record.vertexAddress = vertex->buffer.address;
 			record.vertexRef = vertex->buffer.ref;
 			record.vertexBytes = vertex->buffer.size;
@@ -108,8 +111,8 @@ namespace SceneRenderer::Scene
 			record.indexContents = index->contents;  // kept over a move, so the index pool copies only after a write
 			a_retire(std::exchange(import.vertexOwner, std::move(vertex->owner)));
 			a_retire(std::exchange(import.indexOwner, std::move(index->owner)));
-			import.vertexGeneration = vertex->generation;
-			import.indexGeneration = index->generation;
+			import.vertexContents = vertex->contents;
+			a_bufferSlots.Add(slot, import.vertexContents, record.indexContents);
 			a_moved(slot);
 		}
 	}

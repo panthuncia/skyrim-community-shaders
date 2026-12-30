@@ -107,7 +107,6 @@ namespace DCLF::Features::Water
 			Native::BatchInputs inputs{ .view = view, .first = a_batch.first, .last = a_batch.last, .group = a_batch.group };
 			if (!claimed && !Native::SceneHasPasses(inputs))
 				return;
-			Family::BeginBatch();
 			Run run;
 			run.view = view;
 			run.owners = std::move(claimedOwners);

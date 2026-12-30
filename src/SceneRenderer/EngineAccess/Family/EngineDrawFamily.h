@@ -58,9 +58,6 @@ namespace SceneRenderer::Family
 	/** @brief Main thread, once, after every feature's SetupResources. */
 	void RunSetups();
 
-	/** @brief Once a render frame, from the first family batch: the buffer registry drops dead entries, with or without grass and tree LOD. */
-	void BeginBatch();
-
 	/** @brief Any thread. RenderGraph::FrameClock::BeginFrame's count, which moves at each Renderer::Begin. */
 	std::uint32_t RenderFrame();
 

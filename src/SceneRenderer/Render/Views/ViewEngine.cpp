@@ -185,7 +185,7 @@ namespace SceneRenderer
 			if (object.pipelineIndex >= map.size() || map[object.pipelineIndex] == kNoBucket)
 				return;
 			const void* geometry = a_input.objectIndex < tables.objectGeometry.size() ? tables.objectGeometry[a_input.objectIndex] : nullptr;
-			const std::uint64_t vertices = object.geometryIndex < tables.geometryImports.size() ? tables.geometryImports[object.geometryIndex].vertexGeneration : 0;
+			const std::uint64_t vertices = object.geometryIndex < tables.geometryImports.size() ? tables.geometryImports[object.geometryIndex].vertexContents : 0;
 			ViewBounds::Bound bound{ geometry, vertices };
 			if (const auto known = a_bounds.byObject.find(a_input.objectIndex); known != a_bounds.byObject.end() && known->second.geometry == geometry && known->second.vertices == vertices)
 				bound.value = known->second.value;

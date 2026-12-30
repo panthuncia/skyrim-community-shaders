@@ -97,7 +97,6 @@ namespace DCLF::Features::Sky
 		/** @brief The sun's occlusion draw into the query a_bracket began (AE 106604). A draw that cannot run skips the bracket. */
 		void DrawSun(const Native::PassObject& a_object, Queries::Bracket& a_bracket)
 		{
-			Family::BeginBatch();
 			auto run = std::make_shared<Run>();
 			run->view = View::Sun;
 			Native::BatchInputs inputs;
@@ -132,7 +131,6 @@ namespace DCLF::Features::Sky
 		const ::RenderGraph::Engine::Native::WorldPass::Scope world(::RenderGraph::Engine::Native::WorldPass::Point::SkyBatch);
 		if (!SkyDraws::Clients().CanTake(View::Main))
 			return;
-		Family::BeginBatch();
 		auto run = std::make_shared<Run>();
 		run->view = View::Main;
 		Native::BatchInputs inputs;
@@ -177,7 +175,6 @@ namespace DCLF::Features::Sky
 		{
 			if (!SkyDraws::Clients().CanTake(View::Glare))
 				return nullptr;
-			Family::BeginBatch();
 			auto run = std::make_shared<Run>();
 			run->view = View::Glare;
 			// t17 is the Z-prepass copy, because kMAIN is the depth target.
@@ -217,7 +214,6 @@ namespace DCLF::Features::Sky
 			a_why = "the faces' client is not ready";
 			return nullptr;
 		}
-		Family::BeginBatch();
 		const Native::BatchInputs inputs{ View::Face,
 			{ Family::TargetFormat(::RenderGraph::Engine::Targets::Cubemap(RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS)), 0u, 0u },
 			Family::DepthFormat(RE::RENDER_TARGETS_DEPTHSTENCIL::kCUBEMAP_REFLECTIONS) };

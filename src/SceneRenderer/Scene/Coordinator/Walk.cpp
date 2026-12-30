@@ -83,8 +83,6 @@ namespace SceneRenderer::Scene
 		ShardScope passScope(*this, false);
 		{
 			DCLF_ZONE("CS.DCLF.Scene.Prologue");
-			auto& gpu = GpuResources::Scene();
-			gpu.BeginFrame();
 			FollowMovedGeometry();
 			frameInterior = globals.interior;
 			// A decal's binding is made from its group's bias mode, and no event names the change.
@@ -656,7 +654,6 @@ namespace SceneRenderer::Scene
 
 	std::uint32_t Coordinator::ResolveGeometrySource(const GeometrySource& a_source)
 	{
-		auto& gpu = GpuResources::Scene();
 		const GeometryKey slotKey = a_source.SlotKey();
 		auto geometryIt = geometryIndex.find(slotKey);
 		const bool newGeometry = geometryIt == geometryIndex.end();
@@ -670,8 +667,8 @@ namespace SceneRenderer::Scene
 									   tables.geometries[geometryIt->second].indexBuffer != a_source.indexBuffer);
 		if (newGeometry || staleGeometry) {
 			// The graph reads the buffers in place, so the leases keep them there while the slot lives.
-			auto vertexLease = gpu.Acquire(a_source.vertexBuffer);
-			auto indexLease = vertexLease ? gpu.Acquire(a_source.indexBuffer) : std::nullopt;
+			auto vertexLease = GpuResources::Acquire(a_source.vertexBuffer);
+			auto indexLease = vertexLease ? GpuResources::Acquire(a_source.indexBuffer) : std::nullopt;
 			if (!vertexLease || !indexLease) {
 				// Nothing inserted, so the next object sharing this TriShape asks again. The refusal is final except for a plugin's buffer that was
 				// never written (ScheduleEventEntries).
@@ -714,15 +711,15 @@ namespace SceneRenderer::Scene
 			// Other objects' draws copied the old record, so the delta walk re-evaluates the ones it kept.
 			if (staleGeometry) {
 				refreshedGeometry.push_back(slot);
-				bufferSlots.Remove(slot, tables.geometries[slot].vertexBuffer, tables.geometries[slot].indexBuffer);
+				bufferSlots.Remove(slot, tables.geometryImports[slot].vertexContents, tables.geometries[slot].indexContents);
 			}
 			tables.geometries[slot] = record;
-			bufferSlots.Add(slot, record.vertexBuffer, record.indexBuffer);
+			bufferSlots.Add(slot, vertexLease->contents, record.indexContents);
 			// Publications still out name the old buffers.
 			for (auto* owner : { &tables.geometryImports[slot].vertexOwner, &tables.geometryImports[slot].indexOwner })
 				if (*owner)
 					retirement.Open().imports.push_back(std::move(*owner));
-			tables.geometryImports[slot] = { vertexLease->generation, indexLease->generation, vertexLease->owner, indexLease->owner };
+			tables.geometryImports[slot] = { vertexLease->contents, vertexLease->owner, indexLease->owner };
 			tables.NoteGeometry(slot);
 			tables.geometrySlotKey[slot] = slotKey;
 			tables.geometryLayerKey[slot] = a_source.layer ? 1 : 0;
@@ -1414,8 +1411,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::FollowMovedGeometry()
 	{
-		auto& gpu = GpuResources::Scene();
-		const bool reached = gpu.MovedSince(movedGeometry, movedBuffers);
+		const bool reached = GpuResources::MovedSince(movedGeometry, movedBuffers);
 		if (reached && movedBuffers.empty())
 			return;
 		DCLF_ZONE("CS.DCLF.Scene.FollowMovedGeometry");
@@ -1428,7 +1424,7 @@ namespace SceneRenderer::Scene
 					movedSlots.push_back(g);
 		}
 		auto& retired = retirement.Open().imports;
-		FollowMovedSlots(gpu, movedSlots, tables.geometries, tables.geometryImports, [&](auto&& a_owner) { retired.push_back(std::move(a_owner)); }, [&](std::uint32_t a_slot) { tables.NoteGeometryMoved(a_slot); });
+		FollowMovedSlots(GpuResources{}, movedSlots, bufferSlots, tables.geometries, tables.geometryImports, [&](auto&& a_owner) { retired.push_back(std::move(a_owner)); }, [&](std::uint32_t a_slot) { tables.NoteGeometryMoved(a_slot); });
 	}
 
 	void Coordinator::ScheduleRefreshedGeometry()
