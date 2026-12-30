@@ -1,6 +1,6 @@
 // Set parity. The frame's set against what the GPU drew. Each colour epoch's visibility words are copied to the host after its draws,
 // and compared with the CPU's side of that frame once they arrive. It reports members drawn by nobody, double draws, segment
-// disagreements, claim mismatches and gaps. A frame the CPU drew has no such words: only its claims and records are checked.
+// disagreements, claim mismatches, wrong culls and lost places. A frame the CPU drew has no such words: only its claims and records are checked.
 
 #include "DrawsState.h"
 #include "DrawsView.h"
@@ -11,9 +11,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Observers.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
-#include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
-#include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Shadow/ShadowBuild.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -60,35 +58,81 @@ namespace DCLF::Diagnostics
 		constexpr std::size_t kQueryWords = 8;                     // PortalQueries.hlsli: the bound, program, flags, destination, generation
 		constexpr std::uint32_t kQueryCornerTested = 0x80000000u;  // the corner test alone answered the query
 
-		/** @brief The root bound the fade stage tested a_root with in a_frame, against the live root node. */
-		std::string RootBoundText(const Direct::CullFrame& a_frame, std::uint32_t a_root, std::uint32_t a_generation, const RE::NiAVObject* a_node)
+		/** @brief The CPU's side of a frame, kept until the frame's copy is read. */
+		struct SetParityFrame
 		{
-			if (a_root >= a_frame.rootBounds.size())
-				return "no sampled bound";
-			const auto& b = a_frame.rootBounds[a_root];
-			std::string live;
-			if (a_node) {
-				const auto& bound = a_node->worldBound;
-				const float dx = b.centre[0] - bound.center.x, dy = b.centre[1] - bound.center.y, dz = b.centre[2] - bound.center.z;
-				live = fmt::format(", live node bound ({:.0f} {:.0f} {:.0f} r {:.0f}), centre off {:.0f}, radius off {:.0f}", bound.center.x, bound.center.y, bound.center.z,
-					bound.radius, std::sqrt(dx * dx + dy * dy + dz * dz), b.radius - bound.radius);
-			}
-			return fmt::format("root bound ({:.0f} {:.0f} {:.0f} r {:.0f}), generation {}{}", b.centre[0], b.centre[1], b.centre[2], b.radius,
-				b.generation == a_generation ? "current" : fmt::format("{} (stale, the row's is {})", b.generation, a_generation), live);
+			std::optional<ColourCopies::Ticket> ticket;  // the copy still out
+			// The GPU's visibility words, by object. Empty when the CPU drew the frame, or when its copy was lost.
+			std::vector<std::uint32_t> words;
+			std::uint32_t frame = 0;                // the scene step, which the GPU's words carry
+			std::uint64_t render = 0;               // the render's ordinal: steps skip the numbers game halves take, so only this tells consecutive renders
+			std::vector<std::uint8_t> objectState;  // MainPayload::objectState
+			// Per object. Bit 0 in the main set, bit 1 bound, bit 2 alpha tested, bit 3 kObjectMember disagrees with the set,
+			// bit 4 a deferred range's object, which only the colour segment culls.
+			std::vector<std::uint8_t> flags;
+			std::vector<const RE::BSGeometry*> geometry;
+			// Keeps every named geometry alive until the readback.
+			HeldTables<"draw check readback"> tables;
+			std::vector<std::uint32_t> frustumWords;
+			// The queries the GPU's cull answered, by object (PortalQueries.hlsli): the bound, program and flags it really used.
+			std::vector<std::uint32_t> queries;
+			// What a frustum rejection is judged again with: the depth epoch's camera, and the walk's portal program words.
+			std::array<float, 16> cullViewProj{};
+			std::vector<std::uint32_t> programWords;
+			// The draws were built from an older scene than the frame's, whose claims say nothing of them.
+			bool otherTables = false;
+			// Per object, its phases in the frame's claims. The main claim must equal the set.
+			std::vector<std::uint8_t> claims;
+		};
+
+		struct SetParityCounts
+		{
+			std::uint32_t frames = 0, framesWithDamage = 0, skipped = 0;
+			std::uint32_t depthOnly = 0, colourOnly = 0, colourUnpublished = 0, memberUndrawn = 0, memberCulled = 0;
+			std::uint32_t colourDrawnTotal = 0, depthDrawnTotal = 0;
+			std::uint64_t judged = 0;  // objects with a GPU verdict of their frame
+			std::uint32_t alphaDepthOnly = 0, alphaColourOnly = 0, alphaMemberUndrawn = 0;
+			// Double draws outside the set, and records whose kObjectMember disagrees with the set.
+			std::uint32_t outsideDrawn = 0, recordDisagrees = 0;
+			std::uint32_t samples = 0;
+			// The frustum's rejections, judged again on the CPU with the GPU's queries. Each is culled there too, in view there and
+			// flagged, of an object with no place yet, or unjudged.
+			std::uint32_t cullsAgreed = 0, wrongCulls = 0, notPlaced = 0, cullsUnjudged = 0;
+			// Members whose row had a place and is empty again.
+			std::uint32_t lostPlace = 0, lostPlaceSamples = 0;
+			std::uint32_t otherTables = 0;  // frames with SetParityFrame::otherTables
+			// Main claims outside the set are drawn by nobody. Unclaimed members are drawn twice.
+			std::uint32_t claimedOutside = 0, unclaimedMembers = 0, claimSamples = 0;
+		};
+
+		/** @brief Render thread. */
+		struct SetParityState
+		{
+			std::deque<SetParityFrame> frames;           // one per frame in flight
+			std::optional<ColourCopies::Ticket> ticket;  // the committed epoch's copy
+			// The last depth epoch's culling camera with the eye folded in, since set parity projects absolute bounds, and whether it culled.
+			std::array<float, 16> depthViewProj{};
+			bool depthCulled = false;
+			SetParityCounts counts;
+			// A resident geometry's last render, and whether its row had a place since it became resident.
+			struct Place
+			{
+				std::uint64_t render = 0;
+				bool placed = false;
+			};
+			ankerl::unordered_dense::map<const RE::BSGeometry*, Place> places;
+		};
+		SetParityState& ParityState()
+		{
+			// Never destroyed, so nothing is released at exit.
+			static auto* state = new SetParityState();
+			return *state;
 		}
 
 		/** @brief What an object is to a build, from MainPayload::objectState. */
 		std::uint8_t BuildStateOf(const std::vector<std::uint8_t>& a_states, std::size_t a_object)
 		{
 			return a_object < a_states.size() ? a_states[a_object] : kObjectStateAbsent;
-		}
-
-		const RE::TESBoundObject* OwnerBaseOf(const RE::BSGeometry& a_geometry)
-		{
-			for (const RE::NiAVObject* node = &a_geometry; node; node = node->parent)
-				if (const RE::TESObjectREFR* owner = node->GetUserData())
-					return owner->GetBaseObject();
-			return nullptr;
 		}
 
 		std::string StateName(const std::vector<std::uint8_t>& a_states, std::size_t a_object)
@@ -119,16 +163,16 @@ namespace DCLF::Diagnostics
 	void ReadSetParityCopies(const CullLatchWritten& a_written)
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
-		auto& diagnostics = DrawsState::Get();
+		auto& state = ParityState();
 		// The depth pass culls with the same camera and flags.
 		float folded[16];
 		Draws::FoldCullEye(a_written.latch.viewProj, a_written.latch.cullEye, folded);
-		std::copy(std::begin(folded), std::end(folded), diagnostics.depthViewProj.begin());
-		diagnostics.depthCulled = a_written.latch.cullFlags != 0;
+		std::copy(std::begin(folded), std::end(folded), state.depthViewProj.begin());
+		state.depthCulled = a_written.latch.cullFlags != 0;
 		if (!host)
 			return;
 		const auto run = org::host::CurrentRun(*host);
-		for (auto& waiting : diagnostics.setParityFrames) {
+		for (auto& waiting : state.frames) {
 			if (!waiting.ticket || waiting.ticket->lease != run.lease)
 				continue;
 			if (!ColourCopies::Read(*waiting.ticket, [&](std::span<const std::span<const std::uint32_t>> a_words) {
@@ -136,24 +180,19 @@ namespace DCLF::Diagnostics
 					waiting.frustumWords.assign(a_words[1].begin(), a_words[1].end());
 					waiting.queries.assign(a_words[2].begin(), a_words[2].end());
 				}))
-				++diagnostics.setParity.skipped;
+				++state.counts.skipped;
 			waiting.ticket.reset();
 		}
-		diagnostics.setParityTicket = SetParityCopies().TicketOf(run, a_written);
+		state.ticket = SetParityCopies().TicketOf(run, a_written);
 	}
 
 	void CheckSetParity(const MainEpochDone& a_epoch)
 	{
 		if (!a_epoch.afterDepth)
 			return;
-		auto& diagnostics = DrawsState::Get();
-		auto& setParityFrames = diagnostics.setParityFrames;
-		auto& gapHistory = diagnostics.gapHistory;
-		using SetParityFrame = DrawsState::SetParityFrame;
-		// A gap's first frame, by what rejected it.
-		static constexpr const char* kGapClasses[] = { "?", "the frustum", "an owned fade root", "the resident fade test",
-			"past the frustum and fade (HZB or tree height)", "no frustum stamp", "no verdict this frame" };
-		auto& counts = diagnostics.setParity;
+		auto& state = ParityState();
+		auto& setParityFrames = state.frames;
+		auto& counts = state.counts;
 
 		// The frames whose copies are in, oldest first.
 		while (!setParityFrames.empty() && !setParityFrames.front().ticket) {
@@ -169,7 +208,6 @@ namespace DCLF::Diagnostics
 			                          snapshot.frustumWords.data() :
 			                          nullptr;
 			bool damaged = false;
-			const Api::RootListView roots = snapshot.tables ? Extensions::RootListOf(*snapshot.tables) : Api::RootListView{};
 			for (std::size_t o = 0; o < snapshot.flags.size(); ++o) {
 				const std::uint32_t word = o < words.size() ? words[o] : 0u;
 				const bool current = drawnByGpu && (word >> Draws::kVisibilityStampShift) == stamp;
@@ -194,11 +232,9 @@ namespace DCLF::Diagnostics
 				const bool forward = snapshot.tables && o < snapshot.tables->objects.size() && (snapshot.tables->objects[o].flags & kObjectForward);
 				// A deferred range's object is in the colour segment only, like a decal.
 				const bool colourOnly = BuildStateOf(snapshot.objectState, o) == kObjectStateDecal || forward || (flags & 16);
-				// Phase 1 stamps the objects it found inside the frustum, with the fade drop in the top bit. Without the stamp the frustum rejected
-				// the object. With it and no drop, the HZB did.
+				// Phase 1 stamps the objects it found inside the frustum. Without the stamp the frustum rejected the object.
 				const std::uint32_t frustumWord = frustum && o < frustumWords ? frustum[o] : 0u;
 				const bool passedFrustum = (frustumWord & Draws::kFrustumStampMask) == stamp;
-				const bool fadeHidden = passedFrustum && (frustumWord & Draws::kFrustumFadeHidden);
 				counts.recordDisagrees += (flags & 8) ? 1 : 0;
 				if (!member && (depthDrawn || colourDrawn)) {
 					++counts.outsideDrawn;
@@ -217,64 +253,26 @@ namespace DCLF::Diagnostics
 					counts.colourUnpublished += verdict == 3;
 					counts.alphaColourOnly += alpha;
 				} else if (drawnByGpu && member && !colourDrawn && !forward) {
-					if (verdict == Draws::kVisibilityRejectedFinal && frustum && !colourOnly && (fadeHidden || !passedFrustum) && o < snapshot.inView.size() && snapshot.inView[o]) {
-						// By the frustum, culling read a stale bound. By the fade it is only counted.
-						++(fadeHidden ? counts.fadeHiddenInView : counts.rejectedInView);
-						const bool skinned = geometry && geometry->GetGeometryRuntimeData().skinInstance;
-						counts.skinnedInView += skinned;
-						// Judge a frustum rejection again on the CPU, with the query the GPU answered. The engine's bound and flags may be newer.
-						// The program also culls behind occluders and outside portals. In view there means the GPU's cull was wrong.
-						int cpuVerdict = -2;
-						std::uint32_t cpuProgram = ~0u;
-						std::string cpuWhy;
-						if (!fadeHidden) {
-							if (query && !placed) {
-								cpuWhy = "not placed yet";
-							} else if (query && (query[5] & kQueryCornerTested)) {
-								cpuVerdict = CornersOutside(snapshot.cullViewProj, asked) ? 0 : 1;
-								cpuWhy = "corner test";
-							} else if (query && !snapshot.programWords.empty()) {
-								const float centre[3]{ asked[0], asked[1], asked[2] };
-								cpuProgram = query[4];
-								cpuVerdict = PortalViews::Visible(snapshot.programWords, cpuProgram, centre, asked[3], query[5], cpuWhy);
+					// Judge a frustum rejection again on the CPU, with the query the GPU answered. The engine's bound and flags may be newer.
+					// The program also culls behind occluders and outside portals. In view there means the GPU's cull was wrong.
+					if (verdict == Draws::kVisibilityRejectedFinal && frustum && !colourOnly && !passedFrustum) {
+						int judged = -1;
+						std::string why;
+						if (query && placed) {
+							if (query[5] & kQueryCornerTested) {
+								judged = CornersOutside(snapshot.cullViewProj, asked) ? 0 : 1;
+								why = "corner test";
+							} else if (!snapshot.programWords.empty()) {
+								judged = PortalViews::Visible(snapshot.programWords, query[4], asked.data(), asked[3], query[5], why);
 							}
-							if (cpuVerdict == 0)
-								++counts.programCulled;
-							else if (cpuVerdict == -2)
-								++(query && !placed ? counts.notPlaced : counts.programUnjudged);
-							else
-								++counts.programInView;  // in view by the program, or by the frustum when there is no program
 						}
-						if (geometry && (fadeHidden ? counts.fadeSamples++ < 24 : counts.inViewSamples++ < 24)) {
-							const auto* base = OwnerBaseOf(*geometry);
-							const std::uint32_t root = roots.RootOf(static_cast<std::uint32_t>(o));
-							const auto* rootNode = static_cast<const RE::NiAVObject*>(roots.NodeOf(root));
-							const auto* fadeNode = rootNode ? const_cast<RE::NiAVObject*>(rootNode)->AsFadeNode() : nullptr;
-							const auto& b = snapshot.bound[o];
-							const auto& live = geometry->worldBound;
-							logger::info(
-								"[DCLF] set parity, frame {}: rejected in view ({}) - object {} '{}'{} of {} '{}': bound at the snapshot ({:.0f} {:.0f} {:.0f}) r {:.0f}, "
-								"now ({:.0f} {:.0f} {:.0f}) r {:.0f}; fade root {} '{}' (bits {:#x}, currentFade {:.3f}); build {}",
-								snapshot.frame, fadeHidden ? "the fade test" : "the frustum", o, geometry->name.c_str(), skinned ? " (skinned)" : "",
-								base ? RE::FormTypeToString(base->GetFormType()) : "no ref", base && base->GetName() ? base->GetName() : "", b[0], b[1], b[2], b[3], live.center.x,
-								live.center.y, live.center.z, live.radius, root == kNoFadeRoot ? -1 : static_cast<std::int64_t>(root),
-								rootNode ? rootNode->name.c_str() : "", root < roots.Size() ? roots.rows[root].bits : 0u,
-								fadeNode ? fadeNode->GetRuntimeData().currentFade : -1.0f,
-								StateName(snapshot.objectState, o));
-							if (!fadeHidden && cpuVerdict != -2) {
-								logger::info("[DCLF] set parity, frame {}:   the CPU's program verdict: {} (program {}{}){}", snapshot.frame,
-									cpuVerdict == 1 ? "in view" : cpuVerdict == 0 ? "culled" :
-																					"no program",
-									cpuProgram == ~0u ? -1 : static_cast<std::int64_t>(cpuProgram),
-									cpuProgram == kPortalNoProgram ? ", none" : "", cpuWhy.empty() ? "" : "; " + cpuWhy);
-							}
-							// The fade stage tests the root against its node's sampled bound.
-							if (fadeHidden && root < roots.Size()) {
-								const auto frame = Direct::LatestCullFrame();
-								logger::info("[DCLF] set parity, frame {}:   its root's test input: {}; listed near {:.0f} far {:.0f}", snapshot.frame,
-									frame ? RootBoundText(*frame, root, roots.rows[root].generation, rootNode) : std::string("no CPU cull frame"), roots.rows[root].nearDistance,
-									roots.rows[root].farDistance);
-							}
+						if (judged == 0) {
+							++counts.cullsAgreed;
+						} else if (judged < 0) {
+							++(query && !placed ? counts.notPlaced : counts.cullsUnjudged);
+						} else if (counts.wrongCulls++ < 24) {
+							logger::info("[DCLF] set parity, frame {}: culled by the frustum, in view on the CPU ({}) - object {} '{}': bound ({:.0f} {:.0f} {:.0f}) r {:.0f}; build {}",
+								snapshot.frame, why, o, GeometryName(geometry), asked[0], asked[1], asked[2], asked[3], StateName(snapshot.objectState, o));
 						}
 					}
 					if (verdict == 0 || verdict == 2) {
@@ -302,73 +300,19 @@ namespace DCLF::Diagnostics
 							depthDrawn || colourDrawn ? ", drawn by DCLF" : "");
 					}
 				}
-				// Gap detector by geometry, since object indices are rebuilt every frame. A gap is 1 to 8 renders in the set and GPU-culled.
-				if (geometry && drawnByGpu && !forward) {
-					const bool kept = flags & 2;
-					const std::uint8_t state = !kept ? 0 : (member && !colourDrawn) ? 2 :
-					                                                                  1;
-					auto& history = gapHistory[geometry];
-					const bool contiguous = history.render + 1 == snapshot.render;
-					if (!contiguous || !(history.last & 3)) {
-						history.first = kept ? snapshot.render : 0;
-						history.placed = false;
-					}
-					// A row stays empty until the engine's first world update of the object. After that it always has a place.
-					if (query && member && history.placed && !placed) {
+				// A row stays empty until the engine's first world update of the object. After that it always has a place.
+				if (geometry && drawnByGpu && !forward && (flags & 2)) {
+					auto& place = state.places[geometry];
+					if (place.render + 1 != snapshot.render)
+						place.placed = false;
+					if (query && member && place.placed && !placed) {
 						++counts.lostPlace;
 						if (counts.lostPlaceSamples++ < 12)
 							logger::info("[DCLF] set parity, frame {}: object {} '{}' lost its place: its row is empty again", snapshot.frame, o,
 								geometry->name.c_str());
 					}
-					history.placed = history.placed || placed;
-					if (state == 1 && contiguous && history.last == 2 && history.run && history.run <= 8 && history.runDrawnBy) {
-						++counts.gaps;
-						++counts.gapsByLength[std::min<std::uint8_t>(history.run, 3) - 1];
-						++counts.gapsByClass[history.runClass];
-						counts.gapsRetest += history.runVerdict == 0;
-						counts.gapsRejected += history.runVerdict == 2;
-						counts.gapsInView += history.runInView;
-						const auto age = snapshot.render - history.run - history.first;
-						counts.gapsNew += age <= 60;
-						counts.gapsBeforeOutside += history.runDrawnBy == 1;
-						counts.gapsAfterOutside += !member;
-						const auto* base = OwnerBaseOf(*geometry);
-						const bool tree = base && base->GetFormType() == RE::FormType::Tree;
-						counts.gapsTree += tree;
-						if (counts.gapSamples++ < 12)
-							logger::info(
-								"[DCLF] set parity, frame {}: {}-frame gap - '{}' ({}{}), culled by {} (verdict {}{}), {} frames after it was first resident; "
-								"before it {}, after it {}",
-								snapshot.frame, history.run, geometry->name.c_str(), base ? RE::FormTypeToString(base->GetFormType()) : "no ref",
-								geometry->GetGeometryRuntimeData().skinInstance ? ", skinned" : "",
-								kGapClasses[history.runClass], history.runVerdict, history.runInView ? ", live bound in view" : "", age,
-								history.runDrawnBy == 1 ? "outside the set" : "drawn by DCLF", member ? "drawn by DCLF" : "outside the set");
-					}
-					if (state == 2) {
-						if (contiguous && history.last == 2) {
-							history.run = static_cast<std::uint8_t>(std::min(history.run + 1, 255));
-						} else {
-							// What rejected the run's first frame.
-							std::uint8_t cls = !current ? 6 : !frustum   ? 5 :
-							                              !passedFrustum ? 1 :
-							                                               4;
-							if (fadeHidden) {
-								const std::uint32_t root = roots.RootOf(static_cast<std::uint32_t>(o));
-								cls = root < roots.Size() && roots.nodes[root] ? 2 : 3;
-							}
-							history.run = 1;
-							history.runClass = cls;
-							history.runVerdict = static_cast<std::uint8_t>(verdict & 3);
-							history.runInView = o < snapshot.inView.size() && snapshot.inView[o];
-							history.runDrawnBy = contiguous && history.last == 1 ? history.drawnBy : 0;
-						}
-					} else {
-						history.run = 0;
-					}
-					if (state == 1)
-						history.drawnBy = member ? 2 : 1;
-					history.last = state;
-					history.render = snapshot.render;
+					place.placed = place.placed || placed;
+					place.render = snapshot.render;
 				}
 				if (!kind)
 					continue;
@@ -394,30 +338,20 @@ namespace DCLF::Diagnostics
 					counts.depthOnly || counts.colourOnly || counts.memberUndrawn || counts.outsideDrawn || counts.recordDisagrees ? " <- SET PARITY" :
 					!counts.judged                                                                                                 ? kNothingJudged :
 																																	 " <- OK");
-				// Fade rejections, frustum rejections the CPU also culls, and objects still without a place are counted but not flagged.
 				logger::info(
-					"[DCLF] set parity over {} frames: members rejected with their live bound in view: {} by the frustum (the CPU on the GPU's queries: {} culled "
-					"too, {} in view{}, {} not placed yet, {} not judged), {} by the fade test (roots faded out), {} of all of them skinned; {} lost their place{}{}",
-					counts.frames, counts.rejectedInView, counts.programCulled, counts.programInView, counts.programInView ? " <- WRONG CULLS" : "",
-					counts.notPlaced, counts.programUnjudged, counts.fadeHiddenInView, counts.skinnedInView, counts.lostPlace, counts.lostPlace ? " <- LOST PLACE" : "",
-					!counts.judged ? kNothingJudged : counts.programInView || counts.lostPlace ? "" :
-																								 " <- OK");
+					"[DCLF] set parity over {} frames: the frustum's rejections judged on the CPU with the GPU's queries: {} culled there too, {} in view{}, "
+					"{} not placed yet, {} not judged; {} lost their place{}{}",
+					counts.frames, counts.cullsAgreed, counts.wrongCulls, counts.wrongCulls ? " <- WRONG CULLS" : "", counts.notPlaced, counts.cullsUnjudged,
+					counts.lostPlace, counts.lostPlace ? " <- LOST PLACE" : "",
+					!counts.judged ? kNothingJudged : counts.wrongCulls || counts.lostPlace ? "" :
+																							  " <- OK");
 				logger::info(
 					"[DCLF] set parity over {} frames: the main claims against the set: {} claimed outside it (drawn by nobody), {} members "
 					"not claimed ({} frames not compared: they drew an older scene than the claims'){}",
 					counts.frames, counts.claimedOutside, counts.unclaimedMembers, counts.otherTables, counts.claimedOutside || counts.unclaimedMembers ? " <- CLAIMS" : " <- OK");
-				if (counts.gaps)
-					logger::info(
-						"[DCLF] set parity over {} frames: {} gaps (resident, drawn, in the set and GPU-culled for 1-8 frames, drawn again; counted, not flagged: an "
-						"occlusion rejection is against this frame's depth): {} of one frame, {} of two, {} longer; {} occluded (retest), {} rejected; by the first gap "
-						"frame's rejection: frustum {}, owned fade root {}, resident fade test {}, HZB or tree height {}, no frustum stamp {}, no verdict {}; {} with the live "
-						"bound in view, {} within 60 frames of first resident, {} outside the set before, {} after; {} of them trees",
-						counts.frames, counts.gaps, counts.gapsByLength[0], counts.gapsByLength[1], counts.gapsByLength[2], counts.gapsRetest, counts.gapsRejected,
-						counts.gapsByClass[1], counts.gapsByClass[2], counts.gapsByClass[3], counts.gapsByClass[4], counts.gapsByClass[5], counts.gapsByClass[6],
-						counts.gapsInView, counts.gapsNew, counts.gapsBeforeOutside, counts.gapsAfterOutside, counts.gapsTree);
 				counts = {};
-				// Forget geometries not seen for a while, so the history stays bounded.
-				std::erase_if(gapHistory, [&](const auto& a_entry) { return a_entry.second.render + 8 < snapshot.render; });
+				// Forget geometries that are gone, so the map stays bounded.
+				std::erase_if(state.places, [&](const auto& a_entry) { return a_entry.second.render + 8 < snapshot.render; });
 			}
 		}
 
@@ -438,8 +372,8 @@ namespace DCLF::Diagnostics
 			snapshot.otherTables = draws->tables.get() != snapshot.tables.get();
 			snapshot.tables = draws->tables;
 		}
-		snapshot.cullViewProj = diagnostics.depthViewProj;
-		snapshot.ticket = std::exchange(diagnostics.setParityTicket, std::nullopt);
+		snapshot.cullViewProj = state.depthViewProj;
+		snapshot.ticket = std::exchange(state.ticket, std::nullopt);
 		if (!snapshot.ticket && !Draws::CpuFrame())
 			++counts.skipped;
 		const auto& tables = *snapshot.tables;
@@ -464,21 +398,10 @@ namespace DCLF::Diagnostics
 				flags |= 16;
 			snapshot.flags[o] = flags;
 		}
-		// The engine's frustum verdict per member, using the same corner test as BuildDrawsCS's Culled.
-		if (diagnostics.depthCulled) {
-			snapshot.inView.assign(objects, 0);
+		if (state.depthCulled) {
 			// Without a walk, a header with no programs: every bound is the frustum's.
 			const auto drawn = ::DCLF::Portals::DrawnPrograms();
 			snapshot.programWords = drawn ? drawn->words : std::vector<std::uint32_t>(kPortalHeaderBytes / 4, 0u);
-			snapshot.bound.assign(objects, {});
-			for (std::size_t o = 0; o < objects; ++o) {
-				const auto* geometry = snapshot.geometry[o];
-				if (!(snapshot.flags[o] & 1) || !geometry)
-					continue;
-				const auto& b = geometry->worldBound;
-				snapshot.bound[o] = { b.center.x, b.center.y, b.center.z, b.radius };
-				snapshot.inView[o] = !CornersOutside(snapshot.cullViewProj, snapshot.bound[o]);
-			}
 		}
 		// The claims this frame draws from, by geometry.
 		if (const auto set = snapshot.otherTables ? nullptr : Scene::FrameView::Get().FrameClaims()) {
