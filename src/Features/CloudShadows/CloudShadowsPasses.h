@@ -22,7 +22,7 @@ namespace RenderGraph::Frame
 
 /**
  * @brief Each cloud layer drawn into a reflection face also writes its occlusion into one of 32 layer cubemaps. A changed last layer is
- * copied into the occlusion cubemap that every reader samples. The copy is a compute pass, because a copy has no indirect form.
+ * copied into the occlusion cubemap that every reader samples.
  * Clears and copies of layer faces are queued, and run at the next anchor as a gather pass, then a scatter pass.
  * Any failure or refusal is fatal. Render thread.
  */

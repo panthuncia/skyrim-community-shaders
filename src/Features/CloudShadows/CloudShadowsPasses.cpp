@@ -33,97 +33,23 @@
 namespace
 {
 	constexpr const char* kClientId = "cs.cloud-shadows";
-	constexpr const char* kShader = "CloudShadows/OcclusionCopyCS.hlsl";
 	constexpr int kLastLayer = CloudShadows::kMaxCloudLayers - 1;
 	constexpr std::uint32_t kFaces = 6;
 	constexpr std::uint32_t kGroupSize = 8;
 	constexpr const char* kLayersClientId = "cs.cloud-shadows.layers";
-
-	struct OcclusionCopyBlock
-	{
-		ShaderBindings::Handle face, occlusion;
-	};
 }
 
 struct CloudShadowsPasses::Impl
 {
-	RenderGraph::Programs::Fixed<ComputeProgram> program;
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	RenderGraph::Frame::DeclaredTexture2D occlusion;
-	FrameAnchors::Texture lastLayer;
 	UINT width = 0;
-	UINT height = 0;
-	UINT mips = 0;
 
 	bool pending = false;
-
-	std::uint32_t Entry(std::uint32_t a_face, std::uint32_t a_mip) const { return a_face * mips + a_mip; }
 };
 
 namespace
 {
-	using Impl = CloudShadowsPasses::Impl;
-
-	struct CopyBindings
-	{
-		std::vector<org::DeclaredViewToken> layer;    // face + mip * 6
-		std::vector<org::DeclaredViewToken> targets;  // face + mip * 6
-	};
-
-	struct CopyFrame
-	{
-		std::shared_ptr<const Impl> impl;
-	};
-
-	class OcclusionCopyPass final : public org::TypedRenderGraphPass<OcclusionCopyPass, CopyFrame, CopyBindings>
-	{
-	public:
-		explicit OcclusionCopyPass(std::shared_ptr<const Impl> a_impl) :
-			impl(std::move(a_impl)), from(impl->lastLayer), to(RenderGraph::AnchorPasses::TextureOf(*impl->occlusion)) {}
-
-		CopyBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			// The default UAV of a slice and mip is a one-slice array, so z of 0 writes that face.
-			std::vector<org::SrvView> faceViews;
-			std::vector<org::UavView> targetViews;
-			for (std::uint32_t mip = 0; mip < impl->mips; ++mip) {
-				for (std::uint32_t face = 0; face < kFaces; ++face) {
-					faceViews.push_back({ .variant = static_cast<std::uint32_t>(org::SRVViewType::Texture2DArray), .mip = mip, .slice = face });
-					targetViews.push_back({ .mip = mip, .slice = face });
-				}
-			}
-			CopyBindings bindings;
-			bindings.layer = a_builder.ShaderResource(from, std::span<const org::SrvView>(faceViews)).views;
-			bindings.targets = a_builder.UnorderedAccess(to, std::span<const org::UavView>(targetViews)).views;
-			return bindings;
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const
-		{
-			FrameAnchors::RevisionOf(a_out, impl.get());
-		}
-
-		CopyFrame Prepare(const CopyBindings&, const org::PassPrepareContext&) const { return { impl }; }
-
-		static void Record(const CopyBindings& a_bindings, const CopyFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			const auto& impl = *a_frame.impl;
-			for (std::uint32_t mip = 0; mip < impl.mips; ++mip) {
-				for (std::uint32_t face = 0; face < kFaces; ++face) {
-					OcclusionCopyBlock block{};
-					block.face = a_recording.Index(a_bindings.layer[mip * kFaces + face]);
-					block.occlusion = a_recording.Index(a_bindings.targets[mip * kFaces + face]);
-					impl.gate->Dispatch(a_recording, *impl.program.Get(), ShaderBindings::Data(block), impl.Entry(face, mip));
-				}
-			}
-		}
-
-	private:
-		std::shared_ptr<const Impl> impl;
-		FrameAnchors::Texture from, to;
-	};
-
 	/** @brief Not in Impl, since its functions hold the Impl. */
 	RenderGraph::Frame::DeclaredClient& CopyClient()
 	{
@@ -135,19 +61,6 @@ namespace
 	{
 		static RenderGraph::Frame::DeclaredClient s_client;
 		return s_client;
-	}
-
-	void Commit(Impl& a_impl)
-	{
-		if (!std::exchange(a_impl.pending, false))
-			return;
-		for (std::uint32_t face = 0; face < kFaces; ++face) {
-			for (std::uint32_t mip = 0; mip < a_impl.mips; ++mip) {
-				const std::uint32_t width = (std::max)(a_impl.width >> mip, 1u);
-				const std::uint32_t height = (std::max)(a_impl.height >> mip, 1u);
-				a_impl.gate->OpenDispatch(a_impl.Entry(face, mip), Util::DivideRoundUp(width, kGroupSize), Util::DivideRoundUp(height, kGroupSize), 1);
-			}
-		}
 	}
 
 	std::array<RenderGraph::Frame::DeclaredTexture2D, CloudShadows::kMaxCloudLayers>& Layers()
@@ -185,25 +98,20 @@ void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 		return;
 	D3D11_TEXTURE2D_DESC desc{ .Width = a_reflections.Width,
 		.Height = a_reflections.Height,
-		.MipLevels = a_reflections.MipLevels,
+		.MipLevels = 1,
 		.ArraySize = a_reflections.ArraySize,
 		.Format = DXGI_FORMAT_R8_UNORM,
 		.SampleDesc = { .Count = 1 },
 		.Usage = D3D11_USAGE_DEFAULT,
-		.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
+		.BindFlags = D3D11_BIND_SHADER_RESOURCE,
 		.MiscFlags = a_reflections.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE };
 	auto next = std::make_shared<Impl>();
 	next->width = desc.Width;
-	next->height = desc.Height;
-	next->mips = desc.MipLevels;
 	next->occlusion = MakeCube(std::string(kOcclusionId), desc);
-	desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
+	desc.BindFlags |= D3D11_BIND_RENDER_TARGET | D3D11_BIND_UNORDERED_ACCESS;
 	for (int layer = 0; layer < CloudShadows::kMaxCloudLayers; ++layer)
 		Layers()[layer] = MakeCube(fmt::format("CloudShadows::Layer[{}]", layer), desc);
-	next->lastLayer = ImportLayer(kLastLayer);
-
-	next->program = RenderGraph::Programs::Queue("CloudShadows", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<OcclusionCopyBlock>() });
-	next->gate = RenderGraph::RunGate::Create("CloudShadows::OcclusionCopyGate", kFaces * next->mips);
+	next->gate = RenderGraph::RunGate::Create("CloudShadows::OcclusionCopyGate");
 
 	// The engine makes its reflection cubemap once a session.
 	const UINT layerEdge = next->width;
@@ -218,20 +126,20 @@ void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 			if (a_edge != next->width)
 				RenderGraph::Fatal(kName, fmt::format("the reflection cubemap is {} wide, but the cloud layers were made {} wide", a_edge, next->width));
 			a_client.id = kClientId;
-			a_client.passes.push_back({ .name = std::string(kClientId) + ".occlusion-copy",
-				.anchor = FrameAnchors::Anchor::ReflectionsPrepass,
-				.order = 0,
-				.kind = FrameAnchors::PassKind::Compute,
-				.make = [next]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<OcclusionCopyPass>(next); } });
+			RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::ReflectionsPrepass, kClientId, 0, {}, next->gate);
+			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "occlusion-copy", .source = ImportLayer(kLastLayer), .target = RenderGraph::AnchorPasses::TextureOf(*next->occlusion), .gate = 0, .slices = kFaces });
+			a_client.passes = builder.TakeOrFatal(kName);
 			a_client.registerResources = [next](org::RenderGraph& a_graph) { next->occlusion->Register(a_graph); };
-			a_client.commit = [next](const FrameAnchors::Point&) { Commit(*next); };
+			a_client.commit = [next](const FrameAnchors::Point&) {
+				if (std::exchange(next->pending, false))
+					next->gate->OpenDispatch(0, 1);
+			};
 			// The anchor runs at every cubemap render.
 			a_client.active = [next] { return next->pending; };
 			return true;
 		});
 	impl = next;
-	logger::info("[ORG] Cloud Shadows: the occlusion copy runs on the render graph ({}x{}, {} mips); its client follows the frame revisions", desc.Width,
-		desc.Height, desc.MipLevels);
+	logger::info("[ORG] Cloud Shadows: the occlusion copy runs on the render graph ({}x{})", desc.Width, desc.Height);
 	SetupLayerOps(desc);
 }
 
