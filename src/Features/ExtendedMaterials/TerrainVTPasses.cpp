@@ -61,9 +61,9 @@ namespace
 	constexpr std::uint32_t kHeightSmallSlice = 1;
 	constexpr std::uint32_t kPoolSlices = 2;  // with TruePBR land, else only the normals
 
-	// The bake's gate: one draw entry per page, then the encoder.
-	constexpr std::uint32_t kEncodeEntry = kMaxBakes;
-	constexpr std::uint32_t kBakeEntries = kMaxBakes + 1;
+	// The bake's gate: the draw of the LOD land, then the encoder.
+	constexpr std::uint32_t kLodBakeEntry = 0;
+	constexpr std::uint32_t kEncodeEntry = 1;
 	// The feedback's gate: the clear, then the marking.
 	constexpr std::uint32_t kClearEntry = 0;
 	constexpr std::uint32_t kMarkEntry = 1;
@@ -76,11 +76,11 @@ namespace
 	constexpr std::uint64_t kOffsetAlign = 512;
 	constexpr std::uint64_t Align(std::uint64_t a_value, std::uint64_t a_to) { return (a_value + a_to - 1) & ~(a_to - 1); }
 
-	// TerrainVTLodBake.ps.hlsl's LodBakePage.
+	// TerrainVTLodBake.ps.hlsl's LodBakePage. The bake latch starts with one per instance.
 	struct LodBakePage
 	{
 		std::array<float, 4> rect;    // xy: world minimum of the tile, border included; zw: its world size
-		std::array<float, 4> origin;  // xy: the tile's first pixel in the row
+		std::array<float, 4> origin;  // xy: the tile's first pixel in the row, zw: the row's size in pixels
 	};
 	static_assert(sizeof(LodBakePage) == 32);
 
@@ -89,7 +89,7 @@ namespace
 	{
 		SharedConstants::Handles shared;
 		ShaderBindings::Handle palette, sampler;
-		ShaderBindings::Latch page;
+		ShaderBindings::Latch pages;
 		ShaderBindings::Handle lodData, lodConstants;
 	};
 
@@ -312,13 +312,13 @@ namespace
 			if (bake.scratch >= kMaxBakes || (taken >> bake.scratch) & 1)
 				RenderGraph::Fatal(TerrainVTPasses::kName, std::format("a page takes scratch tile {}, which is past the row or another page's", bake.scratch));
 			taken |= 1u << bake.scratch;
-			pages[bake.scratch] = { { bake.minX, bake.minY, bake.side, bake.side }, { static_cast<float>(bake.scratch * kTile), 0.0f, 0.0f, 0.0f } };
-			a_impl.bakeGate->OpenDraw(bake.scratch);
+			pages[i] = { { bake.minX, bake.minY, bake.side, bake.side }, { static_cast<float>(bake.scratch * kTile), 0.0f, static_cast<float>(kTile * kMaxBakes), static_cast<float>(kTile) } };
 			tiles.land |= bake.land ? 1u << bake.scratch : 0u;
 			used = (std::max)(used, bake.scratch + 1);
 		}
 		a_impl.bakeLatch->Write(run, 0, std::as_bytes(std::span(pages)));
 		a_impl.bakeLatch->WriteValue(run, kTilesOffset, tiles);
+		a_impl.bakeGate->OpenDraw(kLodBakeEntry, 6, count);
 		a_impl.bakeGate->OpenDispatch(kEncodeEntry, (kBlocks + 7) / 8, (kBlocks + 7) / 8, kSlices * used);
 		a_impl.poolSlots->Store(run, std::make_shared<PoolFrame>(std::move(work.bakes)));
 	}
@@ -357,16 +357,13 @@ namespace
 		std::vector<FrameAnchors::Texture> extra;
 		for (std::uint32_t slice = 1; slice < kSlices; ++slice)
 			extra.push_back(AnchorPasses::TextureOf(*a_impl.scratch[slice]));
-		for (std::uint32_t i = 0; i < kMaxBakes; ++i) {
-			builder.Add(AnchorPasses::Draw{ .name = std::format("lod-background.{}", i),
-				.program = a_impl.lodBake.Get(),
-				.bindings = { Bind::Shared(), Bind::SrvArray(AnchorPasses::TextureOf(*a_impl.palette)), Bind::Handle(a_impl.bakeSampler.Index()),
-					Bind::Latch(i * static_cast<std::uint32_t>(sizeof(LodBakePage))), Bind::Srv(*a_impl.lodData), Bind::Srv(*a_impl.lodConstants) },
-				.target = AnchorPasses::TextureOf(*a_impl.scratch[0]),
-				.extraTargets = extra,
-				.viewport = { .x = i * kTile, .y = 0, .width = kTile, .height = kTile },
-				.gate = i });
-		}
+		builder.Add(AnchorPasses::Draw{ .name = "lod-background",
+			.program = a_impl.lodBake.Get(),
+			.bindings = { Bind::Shared(), Bind::SrvArray(AnchorPasses::TextureOf(*a_impl.palette)), Bind::Handle(a_impl.bakeSampler.Index()), Bind::Latch(0),
+				Bind::Srv(*a_impl.lodData), Bind::Srv(*a_impl.lodConstants) },
+			.target = AnchorPasses::TextureOf(*a_impl.scratch[0]),
+			.extraTargets = extra,
+			.gate = kLodBakeEntry });
 		builder.Add(AnchorPasses::Dispatch{ .name = "encode",
 			.program = a_impl.compress.Get(),
 			.bindings = { Bind::Srv(*a_impl.scratch[0]), Bind::Srv(*a_impl.scratch[1]), Bind::Srv(*a_impl.scratch[2]), Bind::Srv(*a_impl.scratch[3]),
@@ -550,7 +547,7 @@ void TerrainVTPasses::Setup(TerrainPages& a_pages)
 	RasterProgram::Desc lodBake{ .pixelSource = kBakeShader,
 		.pixelEntry = L"TerrainVTLodBakePS",
 		.vertexSource = kBakeShader,
-		.vertexEntry = L"FullscreenVS",
+		.vertexEntry = L"TerrainVTLodBakeVS",
 		.languageVersion = L"2018",
 		.constantWords = ShaderBindings::Words<LodBakeBlock>(),
 		.targets = std::vector<RasterProgram::Target>(kSlices, { .format = rhi::Format::R8G8B8A8_UNorm }) };
@@ -566,7 +563,7 @@ void TerrainVTPasses::Setup(TerrainPages& a_pages)
 	next->bakeSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap);
 
 	next->bakeLatch = RenderGraph::MakeLatch("ExtendedMaterials::TerrainVT::BakeLatch", kTilesOffset + static_cast<std::uint32_t>(sizeof(CompressTiles)));
-	next->bakeGate = RenderGraph::RunGate::Create("ExtendedMaterials::TerrainVT::BakeGate", kBakeEntries);
+	next->bakeGate = RenderGraph::RunGate::Create("ExtendedMaterials::TerrainVT::BakeGate", 2);
 	next->feedbackLatch = RenderGraph::MakeLatch("ExtendedMaterials::TerrainVT::FeedbackLatch", static_cast<std::uint32_t>(sizeof(org::RunReadback::Stamp)));
 	next->feedbackGate = RenderGraph::RunGate::Create("ExtendedMaterials::TerrainVT::FeedbackGate", 2);
 	next->groundSlots = std::make_shared<const RenderGraph::RunSlots<UploadFrame>>();

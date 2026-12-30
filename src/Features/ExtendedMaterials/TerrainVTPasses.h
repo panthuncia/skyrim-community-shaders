@@ -21,7 +21,7 @@ class TerrainPages;
  *
  * TerrainPages decides on a lane what to show and bake; this port owns the GPU side. Drawcall Limit Fix draws a page's loaded land
  * into a layer of LandTarget after its depth pass. The rest runs in two clients:
- * - cs.emat.terrain-vt, at Prepass, before the main pass samples the pages: the uploads, then each page's LOD land background in a
+ * - cs.emat.terrain-vt, at Prepass, before the main pass samples the pages: the uploads, then the pages' LOD land backgrounds in a
  *   row of scratch tiles, the row's encoding with the loaded land over it, and a copy of each encoded tile into the pool.
  * - cs.emat.terrain-vt.feedback, at DeferredPasses: marks the pages the scene depth needs and reads them back (TakeFeedback).
  * Render thread. Any failure is fatal.
