@@ -160,9 +160,6 @@ namespace RenderGraph::Engine::Native
 	/** @brief Render owner: waits until its next present may be queued. Call it before taking Renderer::Lock, which the present would hold meanwhile. */
 	void PacePresent();
 
-	/** @brief Empty without the native device. */
-	rhi::QueueProgress GraphicsProgress();
-
 	/** @brief For a stall report on D3D12: queued and done presents, the swap chain's statistics and the window's state. Any thread; racy. */
 	std::string DescribePresentation();
 

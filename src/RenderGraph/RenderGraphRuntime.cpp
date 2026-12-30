@@ -291,9 +291,8 @@ void RenderGraphRuntime::InstallHostCallbacks(std::unique_ptr<Impl>& state)
 	state->host->SetCompletedFrameCallback(&GpuTimingSource::OnCompletedFrame);
 	// On the host's thread with async epochs.
 	state->host->SetRetiredCallback([self = state.get()](std::uint64_t a_submissions) {
-		self->retiredSubmissions.store(a_submissions, std::memory_order_release);
-		self->AdvanceGpuCompleted();
 		RenderGraph::Frame::Retirement::NoteGraphSubmissionsRetired(a_submissions);
+		self->AdvanceGpuCompleted();
 	});
 	state->host->SetEpochFailedCallback([this](const org::EpochFailure& a_failure) {
 		OnEpochFailed(a_failure.epoch, a_failure.error);

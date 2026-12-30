@@ -110,7 +110,7 @@ namespace RenderGraph::Engine::Constants
 			}
 
 			std::mutex mutex;      // everything but the free list
-			std::mutex freeMutex;  // the free list, also taken by ReleaseAfterGpu's service
+			std::mutex freeMutex;  // the free list, also taken on the thread that ends ReleaseAfterGpu's owners
 			std::vector<RenderGraph::Staging> freeChunks;
 			std::vector<RenderGraph::Staging> parked;
 			RenderGraph::Staging current;

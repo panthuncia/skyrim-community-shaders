@@ -253,8 +253,6 @@ private:
 	void ServicePipelineReload();
 	/** @brief Render owner, at Renderer::Begin. */
 	void NoteFrameBegin();
-	/** @brief Render thread, every frame: drops ReleaseAfterGpu owners whose GPU work completed. */
-	void ServiceReleases();
 	[[noreturn]] void OnEpochFailed(std::uint32_t a_epoch, const std::string& a_error);
 	/** @brief A throw is fatal. */
 	bool GuardedBuild(const std::function<bool()>& a_build);

@@ -674,11 +674,6 @@ namespace RenderGraph::Engine::Native
 		return S_OK;
 	}
 
-	rhi::QueueProgress GraphicsProgress()
-	{
-		return g_device && g_device->graphics ? g_device->graphics.Progress() : rhi::QueueProgress{};
-	}
-
 	std::string DescribePresentation()
 	{
 		auto* device = g_device;
