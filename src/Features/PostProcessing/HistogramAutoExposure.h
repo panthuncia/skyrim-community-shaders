@@ -60,26 +60,14 @@ struct HistogramAutoExposure : public PostProcessFeature
 
 	virtual void DrawSettings() override;
 	virtual bool HasDebugSection() const override { return true; }
-	/** @brief Reading the histogram back runs only while this is drawn. */
 	virtual void DrawDebugSection() override;
 	void DrawCameraExposureReadout();
 
 	// From the pass's readbacks.
 	std::array<uint32_t, 256> histogramData = {};
-	float adaptationValue = 0.f;
+	float meteredLuminance = 0.18f;  // the adapted scene luminance
 	bool restartRequested = false;  // the pass takes it and restarts the adaptation
-	bool histogramReadbackRequested = false;
-	int64_t histogramReadbackRequestFrame = -1;
-	int64_t exposureReadbackRequestFrame = -1;
 	int64_t adaptationReadbackFrame = -1;
-
-	/** @brief The values the menu shows now. */
-	struct Readbacks
-	{
-		bool histogram = false;   // the histogram panel is open
-		bool adaptation = false;  // the panel or the Auto ISO meter
-	};
-	Readbacks WantedReadbacks() const;
 
 	struct ExposureParameters
 	{
@@ -91,5 +79,4 @@ struct HistogramAutoExposure : public PostProcessFeature
 	ExposureParameters GetExposureParameters() const;
 	/// Last completed GPU metering result; never waits for the GPU.
 	float GetPreExposure() const;
-	float preExposureLuminance = 0.18f;
 };

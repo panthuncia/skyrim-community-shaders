@@ -29,7 +29,7 @@ float HistogramAutoExposure::GetPreExposure() const
 		return 1.0f;
 	const auto parameters = GetExposureParameters();
 	return parameters.ExposureTarget * exp2(parameters.CompensationEV) /
-	       std::clamp(preExposureLuminance, parameters.LuminanceRange.x, parameters.LuminanceRange.y);
+	       std::clamp(meteredLuminance, parameters.LuminanceRange.x, parameters.LuminanceRange.y);
 }
 
 HistogramAutoExposure::ExposureParameters HistogramAutoExposure::GetExposureParameters() const
@@ -51,8 +51,8 @@ HistogramAutoExposure::ExposureParameters HistogramAutoExposure::GetExposurePara
 			parameters.LuminanceRange = float2{ targetLuminance / maxExposure, targetLuminance / minExposure };
 		} else {
 			parameters.CompensationEV = 0.0f;
-			const float meteredLuminance = exp2(cam->EV100 - 3.0f);
-			parameters.LuminanceRange = float2{ meteredLuminance, meteredLuminance };
+			const float exposedLuminance = exp2(cam->EV100 - 3.0f);
+			parameters.LuminanceRange = float2{ exposedLuminance, exposedLuminance };
 		}
 	}
 	return parameters;
@@ -82,17 +82,6 @@ std::array<uint32_t, 2> HistogramAutoExposure::HistogramGroups(uint a_width, uin
 	return { (dispatchX + 7) / 8, (dispatchY + 7) / 8 };
 }
 
-HistogramAutoExposure::Readbacks HistogramAutoExposure::WantedReadbacks() const
-{
-	const auto frame = static_cast<int64_t>(globals::state->frameCount);
-	const bool ui = ImGui::GetCurrentContext() != nullptr;
-	Readbacks wanted;
-	wanted.histogram = histogramReadbackRequested && ui && histogramReadbackRequestFrame >= frame - 1;
-	const bool exposure = ui && exposureReadbackRequestFrame >= 0 && exposureReadbackRequestFrame >= frame - 1;
-	wanted.adaptation = wanted.histogram || exposure;
-	return wanted;
-}
-
 void HistogramAutoExposure::DrawCameraExposureReadout()
 {
 	const auto* cam = owner ? owner->GetActivePhysicalCameraState() : nullptr;
@@ -102,13 +91,12 @@ void HistogramAutoExposure::DrawCameraExposureReadout()
 	const auto parameters = GetExposureParameters();
 	float iso = cam->ISO;
 	if (cam->Exposure == CinematicCamera::ExposureMode::AutoISO) {
-		exposureReadbackRequestFrame = static_cast<int64_t>(globals::state->frameCount);
 		if (adaptationReadbackFrame < 0 || adaptationReadbackFrame < static_cast<int64_t>(globals::state->frameCount) - 1) {
 			ImGui::TextDisabled("%s", T("feature.post_processing.cinematic_camera.metering", "Metering..."));
 			return;
 		}
 		const float requestedISO = 100.0f * parameters.ExposureTarget * exp2(parameters.CompensationEV) /
-		                           (std::max(adaptationValue, 1e-5f) * parameters.ExposureAtISO100);
+		                           (std::max(meteredLuminance, 1e-5f) * parameters.ExposureAtISO100);
 		iso = std::clamp(requestedISO, cam->MinISO, cam->MaxISO);
 		ImGui::Text(T("feature.post_processing.cinematic_camera.auto_iso_readout", "Metered ISO: %.0f (range %.0f - %.0f)"), iso, cam->MinISO, cam->MaxISO);
 		if (requestedISO < cam->MinISO || requestedISO > cam->MaxISO) {
@@ -177,8 +165,6 @@ void HistogramAutoExposure::DrawSettings()
 void HistogramAutoExposure::DrawDebugSection()
 {
 	Util::SectionCard card("##AutoExposureHistogram", ICON_TI_CHART_BAR, T("feature.post_processing.histogram_auto_exposure.histogram", "Histogram"));
-	histogramReadbackRequested = true;
-	histogramReadbackRequestFrame = static_cast<int64_t>(globals::state->frameCount);
 
 	constexpr float kMinEV100 = -10.f;
 	constexpr float kMaxEV100 = 21.f;
@@ -186,7 +172,7 @@ void HistogramAutoExposure::DrawDebugSection()
 	constexpr int kFirstLuminanceBin = 1;
 	constexpr int kLastLuminanceBin = kHistogramBins - 1;
 
-	const float adaptedLum = std::max(adaptationValue, 1e-5f);
+	const float adaptedLum = std::max(meteredLuminance, 1e-5f);
 	const float adaptedEV100 = log2(adaptedLum) + 3.0f;
 	const auto parameters = GetExposureParameters();
 	const float compensationScale = exp2(parameters.CompensationEV);

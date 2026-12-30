@@ -2,7 +2,6 @@
 #include "Features/PostProcessing/PostEffect.h"
 
 #include "Features/DrawcallLimitFix.h"
-#include "Features/LinearLighting.h"
 #include "Features/PostProcessing/HistogramAutoExposure.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -137,22 +136,16 @@ namespace PostChain
 					.average = a_programs.Compute(kShader, words, {}, L"CS_Average") };
 			}
 
-			/** @brief Moves arrived readbacks into the menu's values and the pre-exposure metering, whichever wants them. */
+			/** @brief The arrived readbacks, for the menu and the pre-exposure (State::UpdateSharedData). */
 			void TakeReadbacks(HistogramAutoExposure& a_exposure)
 			{
-				const auto wanted = a_exposure.WantedReadbacks();
-				const bool metering = globals::features::linearLighting.IsLinearLightingActive();
-				const auto bins = readback->Take(kHistogramPart);
-				if (wanted.histogram && bins.size() >= sizeof(std::uint32_t) * kBins)
+				if (const auto bins = readback->Take(kHistogramPart); bins.size() >= sizeof(std::uint32_t) * kBins)
 					std::memcpy(a_exposure.histogramData.data(), bins.data(), sizeof(std::uint32_t) * kBins);
-				const auto adapted = readback->Take(kAdaptationPart);
-				if ((wanted.adaptation || metering) && adapted.size() >= sizeof(float)) {
+				if (const auto adapted = readback->Take(kAdaptationPart); adapted.size() >= sizeof(float)) {
 					float value = 0.0f;
 					std::memcpy(&value, adapted.data(), sizeof(value));
-					// Meters the next frames' pre-exposure, through State::UpdateSharedData.
 					if (std::isfinite(value) && value > 0.0f)
-						a_exposure.preExposureLuminance = value;
-					a_exposure.adaptationValue = value;
+						a_exposure.meteredLuminance = value;
 					a_exposure.adaptationReadbackFrame = static_cast<int64_t>(globals::state->frameCount);
 				}
 			}
