@@ -51,17 +51,25 @@ namespace SceneRenderer
 			return std::wstring(a_value.begin(), a_value.end());
 		}
 
-		// Developer mode on a dev build, or CS_DCLF_SHADER_DEBUG=1. Still optimized: unoptimized code reads per-frame constant buffers the
-		// epochs do not supply, so DCLF would draw nothing.
-		bool ShaderDebug()
+		/** @brief What a stage is compiled from. */
+		struct ShaderFile
 		{
-			return ::RenderGraph::ShaderDebugInfo();
+			SourceKind kind = SourceKind::Lighting;
+			std::size_t family = 0;  // the draw family's or the program family's index
+			std::string_view path = kSourcePath;
+		};
+		ShaderFile FileOf(const RE::BSShader& a_shader)
+		{
+			const auto type = static_cast<std::uint8_t>(a_shader.shaderType.get());
+			if (type == RE::BSShader::Type::Utility)
+				return { SourceKind::Utility, 0, kUtilitySourcePath };
+			if (const auto family = Extensions::DrawFamilyOfShader(type); family != Api::DrawFamily::Count)
+				return { SourceKind::DrawFamily, static_cast<std::size_t>(family), Extensions::DrawFamilyOf(family).program.sourcePath };
+			if (const auto family = Extensions::FamilyOfShader(type); family != Api::ProgramFamily::Count)
+				return { SourceKind::ProgramFamily, static_cast<std::size_t>(family), Extensions::ProgramFamilyOf(family).sourcePath };
+			return {};
 		}
 
-	}
-
-	namespace
-	{
 		/** @brief A stage's kind and descriptor, then the runtime descriptors it takes as literals. */
 		struct StageKey
 		{
@@ -375,14 +383,7 @@ namespace SceneRenderer
 		std::array<std::vector<std::byte>, kDrawFamilyLanes> drawFamilySources;
 		std::array<std::vector<std::byte>, Extensions::kProgramFamilies> familySources, familyPulledSources;
 
-		struct Resolved
-		{
-			std::span<const std::byte> source;
-			const char* name = nullptr;
-			SourceKind kind = SourceKind::Lighting;
-			bool pulled = false;
-		};
-		Resolved Resolve(const RE::BSShader& a_shader, const ShaderStageSpec& a_stage) const;
+		std::span<const std::byte> Text(const ShaderFile& a_file, bool a_pulled) const;
 		/** @brief A new stage of these files and its compile. */
 		std::pair<StagePtr, org::services::ShaderCompileRequest> MakeStage(const RE::BSShader& a_shader, const ShaderStageSpec& a_spec) const;
 	};
@@ -407,31 +408,6 @@ namespace SceneRenderer
 
 	namespace
 	{
-		const char* SourceLogName(SourceKind a_kind, const RE::BSShader& a_shader)
-		{
-			const auto type = static_cast<std::uint8_t>(a_shader.shaderType.get());
-			switch (a_kind) {
-			case SourceKind::Lighting:
-				return "Lighting";
-			case SourceKind::Utility:
-				return "Utility";
-			case SourceKind::DrawFamily:
-				return Extensions::DrawFamilyOf(Extensions::DrawFamilyOfShader(type)).program.name.data();
-			case SourceKind::ProgramFamily:
-				return Extensions::ProgramFamilyOf(Extensions::FamilyOfShader(type)).name.data();
-			}
-			return "";
-		}
-
-		std::uint64_t StageKeyBitOf(Api::ProgramFamily a_family)
-		{
-			return a_family == Api::ProgramFamily::Count ? 0ull : ProgramFamilySlotOf(a_family).stageKeyBit;
-		}
-		std::uint64_t DrawStageKeyBitOf(Api::DrawFamily a_family)
-		{
-			return a_family == Api::DrawFamily::Count ? 0ull : DrawFamilyLaneSlotOf(a_family).stageKeyBit;
-		}
-
 		// Must match DCLFPulledInput in LightingVertexStages.hlsli and Effect.hlsl, and WaterPulledInput in Water.hlsl. Lighting.hlsl defines VC
 		// itself under TREE_ANIM or LANDSCAPE. Particle.hlsl's DCLF build reads its vertices from the palette block, so it reads no stream.
 		std::uint32_t VertexAttributesOf(std::span<const org::services::ShaderDefine> a_defines, bool a_lighting, RE::BSShader::Type a_type)
@@ -481,16 +457,15 @@ namespace SceneRenderer
 		}
 
 		/** @brief Shared by the lane and the registry's rebuilds, so one request means one compiler key. */
-		org::services::ShaderCompileRequest MakeStageRequest(std::span<const std::byte> a_source, const RE::BSShader& a_lighting, const ShaderStageSpec& a_stage, bool a_pulled,
-			SourceKind a_kind, const char* a_sourceName, std::uint32_t& a_vertexAttributes)
+		org::services::ShaderCompileRequest MakeStageRequest(std::span<const std::byte> a_source, const ShaderFile& a_file, const RE::BSShader& a_shader, const ShaderStageSpec& a_stage,
+			bool a_pulled, std::uint32_t& a_vertexAttributes)
 		{
-			const bool lighting = a_kind == SourceKind::Lighting, utility = a_kind == SourceKind::Utility, family = a_kind == SourceKind::ProgramFamily;
+			const bool lighting = a_file.kind == SourceKind::Lighting, utility = a_file.kind == SourceKind::Utility, family = a_file.kind == SourceKind::ProgramFamily;
 			const bool a_pixel = a_stage.pixel, a_depthOnly = a_stage.depth;
 			const std::uint32_t a_descriptor = a_stage.descriptor;
-			a_vertexAttributes = 0;
 			org::services::ShaderCompileRequest request{};
 			DCLF_ZONE("CS.DCLF.Shaders.RequestStage");
-			request.sourceName = a_sourceName;
+			request.sourceName = a_file.path;
 			request.source = a_source;
 			request.entryPoint = L"main";
 			// Shader Model 6.8 for SV_StartInstanceLocation (DCLF_START_INSTANCE).
@@ -501,7 +476,8 @@ namespace SceneRenderer
 			                 (startInstance ? L"_6_8" : L"_6_6");
 			::RenderGraph::ShaderTarget::Apply(request);
 			request.warningsAsErrors = false;
-			request.debugInfo = ShaderDebug();
+			// Still optimized: unoptimized code reads per-frame constant buffers the epochs do not supply, so DCLF would draw nothing.
+			request.debugInfo = ::RenderGraph::ShaderDebugInfo();
 			request.languageVersion = L"2018";  // CS's shaders are written for FXC's semantics
 			if (a_pixel && !a_depthOnly && lighting) {
 				static const auto s_arguments = ::Switches::List("CS_LIGHTING_DXC_ARGS");
@@ -513,7 +489,7 @@ namespace SceneRenderer
 			request.includeDirectories = { kShaderDirectory };
 			// The window caster bit is CS's own, so the engine's defines come from the technique without it.
 			const bool windowCaster = utility && (a_descriptor & kShadowWindowCasterTechnique);
-			for (const auto& [name, value] : SIE::GetCompileDefines(a_lighting.shaderType.get(), a_pixel ? SIE::ShaderClass::Pixel : SIE::ShaderClass::Vertex,
+			for (const auto& [name, value] : SIE::GetCompileDefines(a_shader.shaderType.get(), a_pixel ? SIE::ShaderClass::Pixel : SIE::ShaderClass::Vertex,
 					 a_descriptor & (windowCaster ? ~kShadowWindowCasterTechnique : ~0u)))
 				request.defines.push_back({ Widen(name), Widen(value) });
 			if (windowCaster)
@@ -563,7 +539,7 @@ namespace SceneRenderer
 			// compiles a stage inside the loop over a wave's draws to much slower code. Their refs are then not uniform, so they leave
 			// DEVICE_REF_ASSUME_UNIFORM out. Lighting is unkeyed without DCLF_KEYED_DRAWS, on any vendor.
 			constexpr std::uint32_t kNvidia = 0x10DE;
-			const std::string_view stageFile = std::string_view(a_sourceName).substr(std::string_view(a_sourceName).find_last_of('/') + 1);
+			const std::string_view stageFile = a_file.path.substr(a_file.path.find_last_of('/') + 1);
 			const bool effectStage = stageFile == "Effect.hlsl" || stageFile == "Water.hlsl" || stageFile == "Particle.hlsl";
 			const bool unkeyed = colourPixel && a_pulled && effectStage && RenderGraphRuntime::VendorId() == kNvidia;
 			addDefine(unkeyed, L"DCLF_UNKEYED_DRAWS");
@@ -582,19 +558,10 @@ namespace SceneRenderer
 			// For the CPU pipeline's pushed draws, which take their buffers from the push data. No pipeline has input assembly.
 			if (!a_pixel && !a_pulled && (lighting || family)) {
 				addDefine(true, L"DCLF_PULLED_VERTICES");
-				a_vertexAttributes = VertexAttributesOf(request.defines, lighting, a_lighting.shaderType.get());
+				a_vertexAttributes = VertexAttributesOf(request.defines, lighting, a_shader.shaderType.get());
 			}
 			// A define, so a run without streaming keeps its shaders and pipelines.
-			addDefine(colourPixel && (lighting || std::string_view(a_sourceName).ends_with("/RunGrass.hlsl")) && TextureStreaming::Enabled(), L"DCLF_TEX_FEEDBACK");
-			// To reproduce builds with the DXC command line.
-			static std::atomic<std::uint32_t> logged = 0;
-			if (logged.fetch_add(1) < 4) {
-				std::string text;
-				for (const auto& define : request.defines)
-					text += fmt::format(" -D {}{}{}", Util::WStringToString(define.name), define.value.empty() ? "" : "=", Util::WStringToString(define.value));
-				logger::info("[DCLF] {} build of {} {}{} {:08X} defines:{}", ::RenderGraph::ShaderTarget::FormatName(), SourceLogName(a_kind, a_lighting), a_pixel ? (a_depthOnly ? "PS (depth)" : "PS") : "VS",
-					a_pulled ? " (pulled)" : "", a_descriptor, text);
-			}
+			addDefine(colourPixel && (lighting || stageFile == "RunGrass.hlsl") && TextureStreaming::Enabled(), L"DCLF_TEX_FEEDBACK");
 			const auto shift = [&](const wchar_t* a_flag, std::uint32_t a_value) {
 				request.arguments.insert(request.arguments.end(), { a_flag, std::to_wstring(a_value), L"0" });
 			};
@@ -608,14 +575,20 @@ namespace SceneRenderer
 			return request;
 		}
 
+		/** @brief As the DXC command line takes them. */
+		std::string DefinesText(std::span<const org::services::ShaderDefine> a_defines)
+		{
+			std::string text;
+			for (const auto& define : a_defines)
+				text += fmt::format("{}-D {}{}{}", text.empty() ? "" : " ", Util::WStringToString(define.name), define.value.empty() ? "" : "=", Util::WStringToString(define.value));
+			return text;
+		}
+
 		void CompileStage(org::services::ShaderCompiler& a_compiler, org::services::ShaderCompileRequest a_request, org::services::ShaderCompiler::CompletionCallback a_done)
 		{
 			// For the capture's stages.csv.
 			{
-				PipelineCensus::StageNote note{ a_request.sourceName, Util::WStringToString(a_request.target), {} };
-				for (const auto& define : a_request.defines)
-					note.defines += fmt::format("{}-D {}{}{}", note.defines.empty() ? "" : " ", Util::WStringToString(define.name), define.value.empty() ? "" : "=",
-						Util::WStringToString(define.value));
+				PipelineCensus::StageNote note{ a_request.sourceName, Util::WStringToString(a_request.target), DefinesText(a_request.defines) };
 				a_done = [done = std::move(a_done), note = std::move(note)](const org::services::ShaderArtifact& a_artifact) {
 					if (a_artifact)
 						PipelineCensus::Census().NoteStage(a_artifact.binary, note);
@@ -687,19 +660,20 @@ namespace SceneRenderer
 		static_assert(StageKeyFieldsApart(), "two fields of a stage key share a bit");
 
 		/** @brief Utility's and the draw families' stages are always pulled. Only a pulled build takes literals. */
-		StageKey StageKeyOf(const RE::BSShader& a_shader, const ShaderStageSpec& a_stage, bool& a_pulled)
+		StageKey StageKeyOf(const ShaderFile& a_file, const ShaderStageSpec& a_stage)
 		{
-			const bool utility = a_shader.shaderType.get() == RE::BSShader::Type::Utility;
-			const auto drawFamily = Extensions::DrawFamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get()));
-			const auto family = Extensions::FamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get()));
-			a_pulled = a_stage.pulled || utility || drawFamily != Api::DrawFamily::Count;
-			const std::uint8_t literals = a_pulled ? a_stage.literals : std::uint8_t(0);
+			const bool utility = a_file.kind == SourceKind::Utility, drawFamily = a_file.kind == SourceKind::DrawFamily;
+			const bool pulled = a_stage.pulled || utility || drawFamily;
+			const std::uint64_t familyBit = drawFamily ? DrawFamilyLaneSlotOf(static_cast<Api::DrawFamily>(a_file.family)).stageKeyBit :
+			                                a_file.kind == SourceKind::ProgramFamily ? ProgramFamilySlotOf(static_cast<Api::ProgramFamily>(a_file.family)).stageKeyBit :
+			                                                                           0ull;
+			const std::uint8_t literals = pulled ? a_stage.literals : std::uint8_t(0);
 			const std::uint64_t runtime = ((literals & kLiteralVertex) ? std::uint64_t(a_stage.runtimeVertex) << 32 : 0ull) |
 			                              ((literals & kLiteralPixel) ? a_stage.runtimePixel : 0u);
 			return { a_stage.descriptor | (std::uint64_t(a_stage.pixel) << kStagePixelBit) | (std::uint64_t(a_stage.depth) << kStageDepthBit) |
-						 (std::uint64_t(utility) << kStageUtilityBit) | (std::uint64_t(a_pulled) << kStagePulledBit) | DrawStageKeyBitOf(drawFamily) | StageKeyBitOf(family) |
-						 (std::uint64_t(literals) << kStageLiteralsShift) | (std::uint64_t(a_pulled && a_stage.depthTex) << kStageDepthTexBit) |
-						 (std::uint64_t(a_pulled && a_stage.depthAlpha) << kStageDepthAlphaBit) |
+						 (std::uint64_t(utility) << kStageUtilityBit) | (std::uint64_t(pulled) << kStagePulledBit) | familyBit |
+						 (std::uint64_t(literals) << kStageLiteralsShift) | (std::uint64_t(pulled && a_stage.depthTex) << kStageDepthTexBit) |
+						 (std::uint64_t(pulled && a_stage.depthAlpha) << kStageDepthAlphaBit) |
 						 (std::uint64_t(a_stage.pixel && !a_stage.depth && a_stage.lateDepth) << kStageLateDepthBit) |
 						 (std::uint64_t(a_stage.pixel ? a_stage.pixelView : 0u) << kStagePixelViewShift) | (std::uint64_t(a_stage.foliage) << kStageFoliageShift),
 				runtime };
@@ -789,42 +763,35 @@ namespace SceneRenderer
 
 	std::string ShaderPrograms::SourcePathOf(const RE::BSShader& a_shader)
 	{
-		if (a_shader.shaderType.get() == RE::BSShader::Type::Utility)
-			return kUtilitySourcePath;
-		if (const auto drawFamily = Extensions::DrawFamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get())); drawFamily != Api::DrawFamily::Count)
-			return std::string(Extensions::DrawFamilyOf(drawFamily).program.sourcePath);
-		if (const auto family = Extensions::FamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get())); family != Api::ProgramFamily::Count)
-			return std::string(Extensions::ProgramFamilyOf(family).sourcePath);
-		return kSourcePath;
+		return std::string(FileOf(a_shader).path);
 	}
 
-	ShaderPrograms::Sources::Resolved ShaderPrograms::Sources::Resolve(const RE::BSShader& a_shader, const ShaderStageSpec& a_stage) const
+	std::span<const std::byte> ShaderPrograms::Sources::Text(const ShaderFile& a_file, bool a_pulled) const
 	{
-		const bool utility = a_shader.shaderType.get() == RE::BSShader::Type::Utility;
-		const auto drawFamily = Extensions::DrawFamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get()));
-		const auto family = Extensions::FamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get()));
-		Resolved out{ source, kSourcePath, SourceKind::Lighting };
-		(void)StageKeyOf(a_shader, a_stage, out.pulled);
-		if (utility)
-			out = { utilitySource, kUtilitySourcePath, SourceKind::Utility, out.pulled };
-		else if (drawFamily != Api::DrawFamily::Count)
-			out = { drawFamilySources[static_cast<std::size_t>(drawFamily)], Extensions::DrawFamilyOf(drawFamily).program.sourcePath.data(), SourceKind::DrawFamily, out.pulled };
-		else if (family != Api::ProgramFamily::Count)
-			out = { (out.pulled ? familyPulledSources : familySources)[static_cast<std::size_t>(family)], Extensions::ProgramFamilyOf(family).sourcePath.data(),
-				SourceKind::ProgramFamily, out.pulled };
-		else if (out.pulled)
-			out.source = pulledSource;
-		return out;
+		switch (a_file.kind) {
+		case SourceKind::Utility:
+			return utilitySource;
+		case SourceKind::DrawFamily:
+			return drawFamilySources[a_file.family];
+		case SourceKind::ProgramFamily:
+			return (a_pulled ? familyPulledSources : familySources)[a_file.family];
+		default:
+			return a_pulled ? pulledSource : source;
+		}
 	}
 
 	std::pair<StagePtr, org::services::ShaderCompileRequest> ShaderPrograms::Sources::MakeStage(const RE::BSShader& a_shader, const ShaderStageSpec& a_spec) const
 	{
-		const auto resolved = Resolve(a_shader, a_spec);
+		const auto file = FileOf(a_shader);
 		auto stage = std::make_shared<Stage>();
-		bool pulled = false;
-		stage->key = StageKeyOf(a_shader, a_spec, pulled);
+		stage->key = StageKeyOf(file, a_spec);
 		stage->sourcesGeneration = generation;
-		auto request = MakeStageRequest(resolved.source, a_shader, a_spec, resolved.pulled, resolved.kind, resolved.name, stage->vertexAttributes);
+		const bool pulled = ((stage->key.base >> kStagePulledBit) & 1) != 0;
+		auto request = MakeStageRequest(Text(file, pulled), file, a_shader, a_spec, pulled, stage->vertexAttributes);
+		// To reproduce builds with the DXC command line.
+		static std::atomic<std::uint32_t> logged = 0;
+		if (logged.fetch_add(1) < 4)
+			logger::info("[DCLF] {} build of {} defines: {}", ::RenderGraph::ShaderTarget::FormatName(), StageName(stage->key), DefinesText(request.defines));
 		return { std::move(stage), std::move(request) };
 	}
 
@@ -839,8 +806,7 @@ namespace SceneRenderer
 		// a_startup: StartupStages counts it if this call makes the request. Null without a compiler. Stages belong to one sources generation.
 		StagePtr Request(ShaderPrograms& owner, const RE::BSShader& shader, const ShaderStageSpec& spec, bool a_startup = false)
 		{
-			bool effectivePulled = false;
-			const StageKey key = StageKeyOf(shader, spec, effectivePulled);
+			const StageKey key = StageKeyOf(FileOf(shader), spec);
 			const std::uint64_t generation = CurrentSourcesGeneration();
 			{
 				std::lock_guard lock(mutex);
@@ -1027,10 +993,9 @@ namespace SceneRenderer
 		return true;
 	}
 
-	std::shared_ptr<const ShaderProgram> ShaderPrograms::Find(const ProgramId& a_id, const RE::BSShader& a_shader, ProgramFailure* a_failed)
+	std::shared_ptr<const ShaderProgram> ShaderPrograms::Find(const ProgramId& a_id, const RE::BSShader& a_shader, ProgramFailure& a_failed)
 	{
-		if (a_failed)
-			*a_failed = {};
+		a_failed = {};
 		if (!Enabled())
 			return {};
 		auto& made = programs[a_id];
@@ -1048,8 +1013,8 @@ namespace SceneRenderer
 				});
 			}
 		}
-		if (a_failed && made->failed)
-			*a_failed = { true, made->error };
+		if (made->failed)
+			a_failed = { true, made->error };
 		return made->program;
 	}
 

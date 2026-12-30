@@ -220,7 +220,7 @@ namespace SceneRenderer
 		// Every program is asked for at once, so none waits for another's compile.
 		std::optional<ProgramId> missing;
 		for (const auto& id : a_spec.programs) {
-			a_programs.push_back(ShaderPrograms::Get().Find(id, *a_spec.shader, &a_failure));
+			a_programs.push_back(ShaderPrograms::Get().Find(id, *a_spec.shader, a_failure));
 			if (a_failure.failed)
 				return std::nullopt;
 			if (!a_programs.back() && !missing)
