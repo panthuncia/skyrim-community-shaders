@@ -221,7 +221,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			const TextureInfo info = InfoOf(a_state, a_texture);
 			auto* raw = info.view.get();
 			if (!raw) {
-				NoteLeftOut(info.hasView ? "a draw of a texture view the graph cannot read (a native handle)" : "a draw of a texture without a view");
+				NoteLeftOut("a draw of a texture without a view the graph can read");
 				return kNoTexture;
 			}
 			const auto [index, added] = AddTexture(raw);
@@ -233,10 +233,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		/** @brief ApplyFillTexture for one stage. False when the graph can't read the texture. */
 		bool BindTexture(const RendererState& a_state, const FillTexture& a_fill, std::uint32_t a_stage, Command& a_command)
 		{
-			if (!InfoOf(a_state, a_fill.texture).plain) {
-				NoteLeftOut("a draw of a fill texture that is not a plain GTextureD3D1x (video)");
-				return false;
-			}
 			const auto index = TextureIndex(a_state, a_fill.texture);
 			if (index == kNoTexture)
 				return false;
@@ -826,12 +822,11 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			}
 			capture.scratchFilled &= ~(1u << scratch);
 			if (a_texture) {
-				if (const TextureInfo info = InfoOf(a_state, a_texture); info.plain) {
-					const float textureWidth = static_cast<float>((std::max)(info.width, 1u));
-					const float textureHeight = static_cast<float>((std::max)(info.height, 1u));
-					capture.redirects.push_back(
-						{ a_texture, scratch, textureWidth / static_cast<float>(width), textureHeight / static_cast<float>(height), ++capture.redirectSerial });
-				}
+				const TextureInfo info = InfoOf(a_state, a_texture);
+				const float textureWidth = static_cast<float>((std::max)(info.width, 1u));
+				const float textureHeight = static_cast<float>((std::max)(info.height, 1u));
+				capture.redirects.push_back(
+					{ a_texture, scratch, textureWidth / static_cast<float>(width), textureHeight / static_cast<float>(height), ++capture.redirectSerial });
 			}
 			return scratch;
 		}
@@ -839,12 +834,11 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	PushedTarget ReadPushedTarget(void* a_target)
 	{
-		auto* target = static_cast<std::byte*>(a_target);
-		PushedTarget pushed;
-		pushed.texture = *reinterpret_cast<RE::GTexture**>(target + Layout::kRenderTargetTexture);
+		const auto* target = static_cast<const UiResources::RenderTarget*>(a_target);
+		PushedTarget pushed{ .texture = target->target };
 		if (pushed.texture) {
-			pushed.width = Field<std::uint32_t>(target, Layout::kRenderTargetWidth);
-			pushed.height = Field<std::uint32_t>(target, Layout::kRenderTargetHeight);
+			pushed.width = target->width;
+			pushed.height = target->height;
 		}
 		return pushed;
 	}
@@ -881,14 +875,10 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	{
 		Count().colorMatrices.fetch_add(1, std::memory_order_relaxed);
 		auto& capture = Current();
-		const TextureInfo info = InfoOf(a_state, a_source);
-		if (!FindRedirect(a_source) && (!info.plain || !info.hasData)) {
-			NoteLeftOut("a colour matrix filter of a texture the graph cannot read");
-			return;
-		}
 		const auto index = TextureIndex(a_state, a_source);
 		if (index == kNoTexture)
 			return;
+		const TextureInfo info = InfoOf(a_state, a_source);
 
 		FilterRecord record{};
 		const auto* redirect = FindRedirect(a_source);
@@ -1007,23 +997,18 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			PushFilter(record, kFilterOfSlot[a_slot], a_blend, readsSource ? a_srctex : a_tex, readsSource ? a_tex : kNoTexture);
 		}
 
-		/**
-		 * @brief DrawBlurRect (SE 82836 / AE 84957). The passes before the last draw into cleared scratch images. False when the graph can't
-		 * read the source.
-		 */
-		bool CaptureBlur(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
+		/** @brief DrawBlurRect (SE 82836 / AE 84957). The passes before the last draw into cleared scratch images. */
+		void CaptureBlur(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
 		{
 			auto& capture = Current();
+			std::int32_t original = TextureIndex(a_state, a_source);
+			if (original == kNoTexture)
+				return;
 			const auto* redirect = FindRedirect(a_source);
 			const TextureInfo info = InfoOf(a_state, a_source);
-			if (!redirect && (!info.plain || !info.hasData || !info.view))
-				return false;
 			std::uint32_t scratchWidth = 0, scratchHeight = 0;
 			Passes::ScratchSize(scratchWidth, scratchHeight);
 			const auto& params = *static_cast<const BlurParams*>(a_params);
-			std::int32_t original = TextureIndex(a_state, a_source);
-			if (original == kNoTexture)
-				return !!redirect;  // a scratch image not drawn is counted already
 			const float originalWidth = static_cast<float>((std::max)(info.width, 1u)) / (redirect ? redirect->scaleU : 1.0f);
 			const float originalHeight = static_cast<float>((std::max)(info.height, 1u)) / (redirect ? redirect->scaleV : 1.0f);
 
@@ -1088,7 +1073,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				ResumeTarget(interrupted);
 				// The pass was not drawn, which Flush counted, so the next one has nothing to read.
 				if (!(capture.scratchFilled >> scratch & 1u))
-					return true;
+					return;
 				if (held >= 0)
 					capture.pinnedScratch &= ~(1u << held);
 				held = scratch;
@@ -1105,15 +1090,16 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			const std::uint8_t blend = capture.inMask ? 7 : static_cast<std::uint8_t>(8 + kBlendStates[capture.blendMode > 14 ? 0 : capture.blendMode]);
 			EmitBlurPass(a_state, a_state.matrix, a_destRect, a_sourceRect, sourceWidth, sourceHeight, lastSlot, constants, original,
 				source, blend);
-			return true;
 		}
 	}
 
 	void TranslateBlurRect(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
 	{
 		Count().blurs.fetch_add(1, std::memory_order_relaxed);
-		if (!a_source || !a_sourceRect || !a_destRect || !a_params || !CaptureBlur(a_state, a_source, a_sourceRect, a_destRect, a_params))
-			NoteLeftOut("a blur, shadow, glow or bevel filter of a texture the graph cannot read");
+		if (a_source && a_sourceRect && a_destRect && a_params)
+			CaptureBlur(a_state, a_source, a_sourceRect, a_destRect, a_params);
+		else
+			NoteLeftOut("a blur, shadow, glow or bevel filter without a source or its parameters");
 	}
 
 	void TranslateDrawIndexedTriList(RendererState& a_state, std::int32_t a_base, std::int32_t a_start, std::int32_t a_triangles)
@@ -1176,23 +1162,13 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	{
 		if (!a_state.videoModeSet || !a_bitmaps || !a_texture || a_count <= 0)
 			return;
-		const bool redirected = FindRedirect(a_texture) != nullptr;
-		const TextureInfo info = InfoOf(a_state, a_texture);
-		if (!redirected && !info.plain) {
-			NoteLeftOut("bitmaps of a texture that is not a plain GTextureD3D1x (video)");
-			return;
-		}
-		if (!redirected && !info.hasData) {
-			NoteLeftOut("bitmaps of a texture whose data is lost");
-			return;
-		}
-		Command command{};
-		command.state.vertexKind = 2;
-		FinishVertexKind(a_state, command);
-		command.state.pixelKind = info.format == DXGI_FORMAT_A8_UNORM ? 4 : (Multiply() ? 6 : 5);
 		const auto index = TextureIndex(a_state, a_texture);
 		if (index == kNoTexture)
 			return;
+		Command command{};
+		command.state.vertexKind = 2;
+		FinishVertexKind(a_state, command);
+		command.state.pixelKind = InfoOf(a_state, a_texture).format == DXGI_FORMAT_A8_UNORM ? 4 : (Multiply() ? 6 : 5);
 		command.textures[0] = index;
 		command.samplers[0] = 3;  // clamp, linear
 		const auto* redirect = FindRedirect(a_texture);

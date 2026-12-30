@@ -16,7 +16,6 @@
 
 namespace RenderGraph::Engine::Scaleform::Translation
 {
-	using Layout::Field;
 	using Layout::FillStyle;
 	using Layout::FillTexture;
 

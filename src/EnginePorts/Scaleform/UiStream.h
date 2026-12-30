@@ -30,9 +30,6 @@ namespace RenderGraph::Engine::Scaleform
 	struct TextureInfo
 	{
 		winrt::com_ptr<ID3D11ShaderResourceView> view;  // the raw view, null when the texture has none or it can't be unwrapped
-		bool hasView = false;
-		bool plain = false;        // a plain GTextureD3D1x
-		bool hasData = false;      // its D3D11 texture exists
 		std::uint32_t format = 0;  // DXGI_FORMAT
 		std::uint32_t width = 0;
 		std::uint32_t height = 0;
