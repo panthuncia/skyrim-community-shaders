@@ -127,10 +127,6 @@ void VolumetricLighting::RestoreDefaultSettings()
 	settings = {};
 }
 
-void VolumetricLighting::DataLoaded()
-{
-}
-
 void VolumetricLighting::PostPostLoad()
 {
 	gVolumetricLightingSizeLow = reinterpret_cast<TextureSize*>(REL::RelocationID(527970, 414916).address());

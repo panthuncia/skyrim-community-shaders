@@ -177,7 +177,6 @@ namespace Snapshot::PrecipitationOcclusion
 			block.engineMask = object && EngineMask(*sky);
 			auto* property = object ? netimmerse_cast<RE::BSParticleShaderProperty*>(object->GetGeometryRuntimeData().shaderProperty.get()) : nullptr;
 			auto* rain = property ? reinterpret_cast<RE::BSParticleShaderRainEmitter*>(property->particleEmitter) : nullptr;
-			block.rainEmitter = rain != nullptr;
 			if (camera && main.valid) {
 				static std::optional<RE::NiPoint3> previousForward;
 				const auto& r = camera->world.rotate.entry;
