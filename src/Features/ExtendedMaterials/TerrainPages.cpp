@@ -301,8 +301,9 @@ void TerrainPages::Report()
 std::string TerrainPages::Describe(const TerrainVT::Counters& a_window)
 {
 	const auto& k = a_window;
-	return std::format("[Extended Materials] terrain pages: over {} frames with land {} readbacks, {} pages baked, {} with loaded land, {} without all of it; {} asked for now, {} waiting; "
-					   "{} of {} tiles, {} taken from other pages, {} not found; land not drawn in {} frames without its draws, {} with stale inputs, {} without resources, {} failed; {} passes had no free staging",
+	return std::format(
+		"[Extended Materials] terrain pages: over {} frames with land {} readbacks, {} pages baked, {} with loaded land, {} without all of it; {} asked for now, {} waiting; "
+		"{} of {} tiles, {} taken from other pages, {} not found; land not drawn in {} frames without its draws, {} with stale inputs, {} without resources, {} failed; {} passes had no free staging",
 		k.frames, k.readbacks, k.finished + k.incomplete, k.landPages, k.incomplete, k.requested, k.pending, k.tilesUsed, k.tileCount, k.lruEvicted, k.allocFailed, k.notDrawn[0], k.notDrawn[1],
 		k.notDrawn[2], k.notDrawn[3], k.stagingWaits);
 }

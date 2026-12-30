@@ -9,8 +9,8 @@
 #include "RenderGraph/Async/Lanes.h"
 
 #include <ORGModuleServices/Async/LatestSlot.h>
-#include <atomic>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>

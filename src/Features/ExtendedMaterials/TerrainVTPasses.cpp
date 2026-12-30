@@ -629,7 +629,9 @@ std::uint64_t TerrainVTPasses::Writes::Place(std::uint64_t a_bytes)
 void TerrainVTPasses::Writes::WriteTexture(Target a_target, std::uint32_t a_mip, std::uint32_t a_slice, const D3D11_BOX* a_box, const void* a_bytes, std::uint32_t a_rowPitch)
 {
 	const auto& state = *TerrainVTPasses::Get().impl;
-	const auto& desc = (a_target == Target::PageTable ? state.pageTable : a_target == Target::LodData ? state.lodData : state.palette)->Desc();
+	const auto& texture = a_target == Target::PageTable ? state.pageTable : a_target == Target::LodData ? state.lodData :
+	                                                                                                      state.palette;
+	const auto& desc = texture->Desc();
 	Upload::Copy copy{ .target = a_target, .mip = a_mip, .slice = a_slice, .width = (std::max)(desc.Width >> a_mip, 1u), .height = (std::max)(desc.Height >> a_mip, 1u) };
 	if (a_slice >= desc.ArraySize)
 		RenderGraph::Fatal(kName, std::format("a write names slice {} of {}", a_slice, desc.ArraySize));

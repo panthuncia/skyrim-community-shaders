@@ -132,11 +132,11 @@ public:
 				 allEvicted = 0, entriesCleared = 0, finished = 0, incomplete = 0, skipped = 0, lodUploads = 0;
 		uint32_t pending = 0, tilesUsed = 0, tilesReady = 0;  // at the end of the window
 		std::array<uint32_t, 12> requestedPerMip{};           // last readback, ready pages included
-		uint32_t stagingWaits = 0;           // passes that planned nothing: no staging region was free
-		uint32_t marked = 0;                 // pages the feedback marked, ready ones included, over all readbacks
-		uint32_t landPages = 0;              // finished pages with loaded land in them
-		std::array<uint32_t, 4> notDrawn{};  // frames whose planned land was not drawn, by TerrainPages::NotDrawn
-		uint32_t tileCount = 0;              // the pool's size
+		uint32_t stagingWaits = 0;                            // passes that planned nothing: no staging region was free
+		uint32_t marked = 0;                                  // pages the feedback marked, ready ones included, over all readbacks
+		uint32_t landPages = 0;                               // finished pages with loaded land in them
+		std::array<uint32_t, 4> notDrawn{};                   // frames whose planned land was not drawn, by TerrainPages::NotDrawn
+		uint32_t tileCount = 0;                               // the pool's size
 	} counters;
 
 	/** @brief The counters' window, which ends here. */
