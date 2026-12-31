@@ -75,9 +75,7 @@ namespace DCLF::Features::Shadows::Native
 			return graph ? SceneRenderer::Engine::At<RE::NiCamera*>(graph, 0x128) : nullptr;
 		}
 
-		bool (*cascadeHold)() = nullptr;  // SetSunCascadeHold
 
-		bool HoldsCascades() { return cascadeHold && cascadeHold(); }
 
 		/** @brief The sun's part of 107132 and of CalculateActive. */
 		void SelectSun(RE::ShadowSceneNode& a_node, RE::NiCamera& a_world, bool a_focusOn)
@@ -92,7 +90,7 @@ namespace DCLF::Features::Shadows::Native
 			auto& data = sun->GetRuntimeData();
 			data.drawFocusShadows = a_focusOn;
 			auto& board = Sun::SunBoard();
-			UpdateSunCamera(*sun, a_world, HoldsCascades(), board);
+			UpdateSunCamera(*sun, a_world, board);
 			// A hidden light keeps its last fit, as in the engine.
 			board.valid = board.count != 0;
 			board.sceneFrame = Scene::FrameView::Get().SceneStep();
@@ -130,8 +128,6 @@ namespace DCLF::Features::Shadows::Native
 			target(SceneNode(), SceneRenderer::Engine::Global<void**>(SceneRenderer::Engine::Address::kListProcesses)[0]);
 		}
 	}
-
-	void SetSunCascadeHold(bool (*a_hold)()) { cascadeHold = a_hold; }
 
 	bool UpdateLightCamera(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera, bool* a_inView)
 	{

@@ -37,9 +37,6 @@ namespace DCLF::Features::Shadows::Native
 	/** @brief The UpdateCamera of a spot or point light. Returns whether the light is visible, a_inView as in LocalCameras.h. */
 	bool UpdateLightCamera(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera, bool* a_inView = nullptr);
 
-	/** @brief Install time. a_hold, asked once per sun fit on the game side, says whether the cascades keep their extents (UpdateSunCamera). Null turns it off. */
-	void SetSunCascadeHold(bool (*a_hold)());
-
 	/** @brief See LocalCameras.h. */
 	void ReleaseLight(RE::BSShadowLight& a_light);
 

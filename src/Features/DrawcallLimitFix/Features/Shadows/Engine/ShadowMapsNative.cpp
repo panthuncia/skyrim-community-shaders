@@ -226,15 +226,11 @@ namespace DCLF::Features::Shadows::Engine
 			for (const auto& view : a_light.views) {
 				if (!DrawsCasters(view))
 					continue;
-				if (view.reused) {
-					SceneRenderer::IndirectDraws::Get().HoldShadowView(static_cast<std::uint32_t>(view.target), view.slice);
-					continue;
-				}
 				if (const auto why = SceneRenderer::IndirectDraws::Get().CaptureShadowView(view); !why.empty())
 					drawn = undrawn(fmt::format("{}map {} (mode {:#x}): {}", view.focus ? "focus " : "", view.descriptor, view.mode, why));
 			}
 		for (const auto& view : a_light.views)
-			if (view.clear && view.target >= 0 && !view.reused)
+			if (view.clear && view.target >= 0)
 				RenderGraph::Engine::Skeleton::ClearDepth(static_cast<RE::RENDER_TARGET_DEPTHSTENCIL>(view.target), D3D11_CLEAR_DEPTH, view.slice);
 		return drawn;
 	}

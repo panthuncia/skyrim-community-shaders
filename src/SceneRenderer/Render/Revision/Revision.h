@@ -68,8 +68,6 @@ namespace SceneRenderer::Draws
 		std::vector<ShadowViewLayout> shadowPlacements;
 		// The placements the last shadow epoch drew.
 		std::uint64_t shadowActiveViews = 0;
-		// The placements a frame may leave undrawn because their maps keep an earlier draw.
-		std::uint64_t shadowHoldableViews = 0;
 		std::array<bool, 2> mainKnown{};
 		std::array<MainViewport, 2> viewport{};
 		std::array<FrameBlockSizes, 2> blockSizes{};
@@ -99,12 +97,12 @@ namespace SceneRenderer::Draws
 		{
 			using enum FieldUse;
 			const auto& [generation_, main_, shadow_, scene_, epochBuilds_, dclfBuilds_, resourceHeap_, samplerHeap_, shadowRasterStates_,
-				shadowCandidates_, occlusionLayouts_, shadowPlacements_, shadowActiveViews_, shadowHoldableViews_, mainKnown_, viewport_, blockSizes_, views_, resourceInputs_, poolRows_,
+				shadowCandidates_, occlusionLayouts_, shadowPlacements_, shadowActiveViews_, mainKnown_, viewport_, blockSizes_, views_, resourceInputs_, poolRows_,
 				shadowSlots_, asyncEpochs_, timestampMode_, uploads_, cpuPipeline_, build_, frameVersions_, frameVersionsSerial_, ahead_] = *this;
 			return std::make_tuple(FieldOf("main", main_), FieldOf("shadow", shadow_), FieldOf("scene", scene_), FieldOf("dclfBuilds", dclfBuilds_),
 				FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_), FieldOf("shadowRasterStates", shadowRasterStates_),
 				FieldOf("shadowCandidates", shadowCandidates_), FieldOf("occlusionLayouts", occlusionLayouts_), FieldOf("shadowPlacements", shadowPlacements_),
-				FieldOf("shadowActiveViews", shadowActiveViews_), FieldOf("shadowHoldableViews", shadowHoldableViews_), FieldOf("mainKnown", mainKnown_), FieldOf("viewport", viewport_), FieldOf("blockSizes", blockSizes_),
+				FieldOf("shadowActiveViews", shadowActiveViews_), FieldOf("mainKnown", mainKnown_), FieldOf("viewport", viewport_), FieldOf("blockSizes", blockSizes_),
 				FieldOf("views", views_), FieldOf("resourceInputs", resourceInputs_), FieldOf("poolRows", poolRows_), FieldOf("shadowSlots", shadowSlots_),
 				FieldOf("asyncEpochs", asyncEpochs_), FieldOf("timestampMode", timestampMode_), FieldOf("uploads", uploads_), FieldOf("cpuPipeline", cpuPipeline_), FieldOf("build", build_),
 				FieldOf("frameVersionsSerial", frameVersionsSerial_), FieldOf("ahead", ahead_),

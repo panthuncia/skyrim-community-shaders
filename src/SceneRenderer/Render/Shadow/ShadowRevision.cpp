@@ -86,7 +86,6 @@ namespace SceneRenderer
 		mix(producer.recentActiveViews.size());
 		for (const auto active : producer.recentActiveViews)
 			mix(active);
-		mix(inputs.shadowHoldableViews);
 		mix(owner.shadowBoundOutgrown);
 	}
 
@@ -171,11 +170,8 @@ namespace SceneRenderer
 			variant->activeViews = a_views;
 			made.shadow.push_back(std::move(variant));
 		};
-		for (const auto active : producer.recentActiveViews) {
+		for (const auto active : producer.recentActiveViews)
 			record(active & all);
-			// Most frames reuse the maps and draw the set without them.
-			record(active & all & ~inputs.shadowHoldableViews);
-		}
 	}
 
 	bool ShadowEngine::ShadowShapesHold(const ImplProducer& a_producer, const ShadowBounds& a_bounds)
@@ -214,7 +210,6 @@ namespace SceneRenderer
 		a_next.occlusionLayouts = OcclusionLayouts();
 		a_next.shadowPlacements = shadowPlacements;
 		a_next.shadowActiveViews = lastActiveViews;
-		a_next.shadowHoldableViews = holdableViews;
 		a_next.shadowSlots = SlotBuffers();
 	}
 

@@ -28,8 +28,6 @@ namespace DCLF::Features::Shadows::Sun
 		float overlap = 0.0f;                            // half the range in which two cascades blend
 		std::array<float, kMaxCascades> start{}, end{};  // the split distances
 		std::uint32_t resolution = 0;                    // the cascades' shadow map size
-		bool fullViewPort = false;                       // bDirShadowMapFullViewPort:Display
-		bool hold = false;                               // the cascades keep their extents
 		NearLimits fullNear;
 		std::array<NearLimits, kMaxCascades> cascadeNear{};
 	};
@@ -39,20 +37,12 @@ namespace DCLF::Features::Shadows::Sun
 	{
 		static constexpr std::uint32_t kMaxCascades = SunInputs::kMaxCascades;
 
-		/** @brief A cascade as the engine's descriptor and camera keep it. */
-		struct Box
-		{
-			RE::NiFrustum frustum{};
-			std::array<std::int32_t, 4> port{};  // left, right, top, bottom
-			float unitsPerTexel = 1.0f;
-		};
-
 		std::uint32_t sceneFrame = ~0u;
 		std::uint32_t count = 0;
 		std::array<ShadowCameras::Camera, kMaxCascades> cascades{};
 		std::array<std::array<float, 16>, kMaxCascades> transforms{};  // the light transforms, row-major
 		ShadowCameras::Planes fullFrustum;                             // what the full-frustum cull tests (Process2)
-		std::array<Box, kMaxCascades> boxes{};
+		std::array<RE::NiFrustum, kMaxCascades> frustums{};
 		SunInputs inputs;
 		bool valid = false;
 	};

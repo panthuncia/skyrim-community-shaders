@@ -149,18 +149,6 @@ namespace SceneRenderer
 	void IndirectDraws::BeginShadowFrame()
 	{
 		impl->shadowEngine->pendingViews.clear();
-		impl->shadowEngine->heldViews = 0;
-	}
-
-	void IndirectDraws::HoldShadowView(std::uint32_t a_target, std::uint32_t a_slice)
-	{
-		using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
-		if (a_target != T::kSHADOWMAPS_ESRAM)
-			return;
-		auto& engine = *impl->shadowEngine;
-		for (const auto& placement : engine.shadowPlacements)
-			if (placement.target == 0 && placement.slice == a_slice && placement.slot - kFirstShadowViewSlot < 64)
-				engine.heldViews |= 1ull << (placement.slot - kFirstShadowViewSlot);
 	}
 
 	std::string IndirectDraws::CaptureShadowView(const ShadowView& a_view)
@@ -196,7 +184,6 @@ namespace SceneRenderer
 		CaptureViewFormat(view, target);
 		if (!camera.valid || !ApplyOwnViewport(view, camera, target))
 			return fmt::format("the {} view has no camera", ShadowView::KindName(a_view.kind));
-		view.sunEntry = view.sunView && !camera.wholeBox;
 		if (a_view.focus)
 			if (auto* texture = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils[target].texture) {
 				D3D11_TEXTURE2D_DESC desc{};

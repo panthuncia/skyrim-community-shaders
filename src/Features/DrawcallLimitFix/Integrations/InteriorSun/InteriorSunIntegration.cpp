@@ -74,13 +74,6 @@ namespace DCLF::Integrations::InteriorSun
 			return a_interior && sun.loaded ? sun.settings.WindowGlowMultiplier : 1.0f;
 		}
 
-		// Game side, once per sun fit.
-		bool HoldCascades()
-		{
-			const auto& sun = globals::features::interiorSun;
-			return sun.loaded && sun.settings.StabilizeShadows.Adopted() && sun.isInteriorWithSun.load(std::memory_order_relaxed);
-		}
-
 		// Force Double-Sided Rendering. A sunlit interior keeps both sets of pipelines, so the setting changes without a hitch there.
 		// Other cells need neither.
 		Extensions::CasterCulling CullCasters()
@@ -103,7 +96,6 @@ namespace DCLF::Integrations::InteriorSun
 				return;
 			Extensions::SunCasters().culling = &CullCasters;
 			Extensions::SunCasters().sunlitInterior = &SunlitInterior;
-			::DCLF::Features::Shadows::Native::SetSunCascadeHold(&HoldCascades);
 			a_context.RegisterPropertyBits({ .name = "window rule", .bits = kPaneRule, .capture = &CaptureRule, .ports = true });
 			ownEmitExtra = a_context.DeclareGeometryExtra(InteriorSunWindows::kOwnEmitExtra);
 			// Class 0 is a mesh that no list names.

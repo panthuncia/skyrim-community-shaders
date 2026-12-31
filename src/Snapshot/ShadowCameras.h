@@ -43,8 +43,6 @@ namespace DCLF::ShadowCameras
 		Planes cull;    // the caster volume if there is one, else the frustum
 		// For a portal-strict light, its light context index + 1: its casters must pass the strict gates.
 		std::uint32_t portalContext = 0;
-		// A sun cascade whose map later frames reuse, so casters whose shadows fall outside this frame's view stay in.
-		bool wholeBox = false;
 		// Point lights cull by sphere and hemisphere plane (BSParabolicCullingProcess, AE 108602). The back map skips casters wholly in front of the plane
 		// (AE 108609's codes 1 and 3).
 		bool parabolic = false, parabolicBack = false, parabolicBothSides = false;

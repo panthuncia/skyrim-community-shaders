@@ -953,10 +953,8 @@ Views are described by contracts in [dclf-layout.md](./dclf-layout.md): "The vie
 
 - **Sun** (`Features/Shadows/Native/SunCamera`, `Features/Shadows/Sun/SunViews`): `FitSun`, a port of the engine's fit, fits the cascades to a camera from
   the sun's direction and settings, which the game thread reads once an update. The render thread fits them to the camera it draws with. The game thread's own
-  fit fills the engine's fields.
-- **Reuse** (`Features/Shadows/Native/SunReuse`). The second and third cascades' maps are kept for up to 8 and 16 frames. A kept cascade is drawn into a
-  wider, texel-snapped box, and its readers get the matrices it was drawn with. A view that leaves the box, a sun that turned, a load or a teleport redraws
-  it in the same frame. Interiors reuse nothing.
+  fit fills the engine's fields. The boxes are not the engine's: each cascade is a texel-snapped square around its view slice's bounding sphere, so shadow
+  edges stay still while the camera moves and turns. Every cascade is drawn every frame.
 - **Local lights** (`Features/LocalLights/LightSelection`): a port of the engine's selection of shadow lights, with DCLF's
   own room test. A point light's views cull by its sphere and the plane between its two hemispheres.
 - **Focus shadows**: extra maps for chosen actors. Their casters include hidden parts, such as the player's body in
