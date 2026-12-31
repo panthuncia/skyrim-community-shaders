@@ -790,7 +790,7 @@ float4 HDRDisplay::GetSharedDataHDR() const
 	};
 }
 
-HDRDisplay::HDRDataCB HDRDisplay::FrameHDRData()
+HDRDisplay::HDROutputConstants HDRDisplay::FrameHDRData()
 {
 	std::lock_guard<std::mutex> lock(settingsMutex);
 	const bool isMovie = movieDrawnFrame == globals::state->frameCount;
@@ -802,7 +802,7 @@ HDRDisplay::HDRDataCB HDRDisplay::FrameHDRData()
 	const bool applyAutoHDR = globals::features::effects11.ReplacedTonemapperThisFrame();
 	float effectivePeakNits = static_cast<float>(applyAutoHDR ? std::min(settings.hdrPeakNits, kAutoHDRMaxNits) : settings.hdrPeakNits);
 
-	HDRDataCB data{};
+	HDROutputConstants data{};
 	data.paperWhite = static_cast<float>(settings.hdrPaperWhite);
 	data.peakNits = effectivePeakNits;
 	data.uiBrightness = settings.hdrUIBrightness;

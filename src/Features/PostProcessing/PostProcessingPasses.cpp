@@ -542,7 +542,7 @@ struct PostProcessingPasses::Impl
 	bool linear = false;
 	bool colorGraded = false;
 	bool exposureResolved = true;
-	// The build this frame's schedule holds. Every registration's commit runs it, since the client taps by id.
+	// The build this frame's schedule holds. The run calls its registration's commit.
 	std::shared_ptr<ChainBuild> readyBuild;
 	// The build the last commit wrote, until its stage is submitted. A second tonemap may clear readyBuild before that.
 	std::shared_ptr<ChainBuild> committedBuild;
@@ -815,7 +815,7 @@ struct PostProcessingPasses::Impl
 			for (const auto& resource : next->registered)
 				a_graph.RegisterResource(org::ResourceIdentifier(resource->GetName()), resource);
 		};
-		// The newest registration's callbacks run for the one the schedule holds (it taps by id), so they use the held build.
+		// A run calls the callbacks of the registration the schedule holds, whose build readyBuild is. active is asked of the newest one.
 		a_client.commit = [this](const FrameAnchors::Point&) {
 			committedBuild = readyBuild;
 			if (readyBuild)

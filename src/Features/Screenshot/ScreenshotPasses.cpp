@@ -122,7 +122,7 @@ namespace
 			.BindFlags = D3D11_BIND_SHADER_RESOURCE | (globals::features::hdrDisplay.loaded ? UINT(D3D11_BIND_UNORDERED_ACCESS) : 0u) };
 		auto clean = std::make_shared<CleanScene>();
 		clean->gate = RenderGraph::RunGate::Create("cs.screenshot.clean.gate");
-		clean->latch = RenderGraph::MakeLatch("cs.screenshot.clean.latch", static_cast<std::uint32_t>(sizeof(HDRDisplay::HDRDataCB)));
+		clean->latch = RenderGraph::MakeLatch("cs.screenshot.clean.latch", static_cast<std::uint32_t>(sizeof(HDRDisplay::HDROutputConstants)));
 		const std::weak_ptr<CleanScene> weak = clean;
 		clean->texture = DeclareTexture2D("Screenshot::CleanScene", DisplaySized(desc), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent },
 			ExistsWhen(DependsOn(clean->wanted.Var()), [weak](const Inputs& a_in) {

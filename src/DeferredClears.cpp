@@ -2,14 +2,11 @@
 
 #include "Deferred.h"
 #include "Globals.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/RunGate.h"
 
 #include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
-#include <Resources/ExternalTextureResource.h>
 
 #include <algorithm>
 #include <array>
@@ -27,86 +24,50 @@ namespace
 
 	constexpr std::int32_t kOrder = std::numeric_limits<std::int32_t>::max();
 
-	// Recorded at execution, so a run that left it closed skips. Setup makes it.
-	std::shared_ptr<RenderGraph::RunGate>& Gate()
-	{
-		static std::shared_ptr<RenderGraph::RunGate> s_gate;
-		return s_gate;
-	}
-
-	struct ClearBindings
-	{
-		std::array<org::DeclaredViewToken, kTargets.size()> targets{};
-	};
-
-	struct ClearFrame
-	{
-		std::uint32_t width = 0, height = 0;
-	};
-
 	/** @brief Draws nothing. The composite reads zero as no surface: no reflection, no vertex AO. */
-	class ClearPass final : public org::TypedRenderGraphPass<ClearPass, ClearFrame, ClearBindings>
+	bool MakeClient(FrameAnchors::ClientDesc& a_client)
 	{
-	public:
-		explicit ClearPass(std::array<FrameAnchors::Texture, kTargets.size()> a_targets) :
-			targets(std::move(a_targets)) {}
-
-		ClearBindings Declare(org::PassBuilder& a_builder)
-		{
-			ClearBindings bindings{};
-			for (std::size_t i = 0; i < targets.size(); ++i)
-				bindings.targets[i] = a_builder.RenderTarget(targets[i]).View();
-			return bindings;
+		using namespace RenderGraph::AnchorPasses;
+		std::vector<FrameAnchors::Texture> targets;
+		for (const auto target : kTargets) {
+			targets.push_back(FrameAnchors::EngineTexture(FrameAnchors::Colour(target)));
+			if (!targets.back())
+				RenderGraph::Fatal(DeferredClears::kName, fmt::format("GBuffer target {} cannot be imported", static_cast<std::uint32_t>(target)));
 		}
-
-		// The extent follows the bound versions, since a revision may be prepared for a new size while the old targets are adopted.
-		void Revision(std::vector<std::uint64_t>&) const {}
-		ClearFrame Prepare(const ClearBindings&, const org::PassPrepareContext& a_context) const
-		{
-			const auto size = targets[0].PreparedSize(a_context);
-			for (std::size_t i = 1; i < targets.size(); ++i) {
-				const auto other = targets[i].PreparedSize(a_context);
-				if (other.width != size.width || other.height != size.height)
-					RenderGraph::Fatal(DeferredClears::kName, "the GBuffer targets differ in size");
-			}
-			return { size.width, size.height };
-		}
-
-		// A kept late batch keeps its list while SkipsAtExecution's answer holds.
-		static constexpr bool kRecordKeyedBySkip = true;
-		// Record reads only its run, bindings and frame data.
-		static constexpr bool kRecordOnWorker = true;
-
-		static bool SkipsAtExecution(const ClearBindings&, const ClearFrame&, const org::PassRecordContext& a_recording)
-		{
-			return !Gate()->IsOpen(a_recording.Run(), 0);
-		}
-
-		static void Record(const ClearBindings& a_bindings, const ClearFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			std::array<rhi::ColorAttachment, kTargets.size()> colours{};
-			for (std::size_t i = 0; i < colours.size(); ++i) {
-				auto& attachment = colours[i];
-				attachment.rtv = a_recording.View(a_bindings.targets[i]);
-				attachment.resource = a_recording.Resolve(a_bindings.targets[i]).GetHandle();
-				attachment.loadOp = rhi::LoadOp::Clear;
-				attachment.storeOp = rhi::StoreOp::Store;
-				attachment.clear.type = rhi::ClearValueType::Color;
-				std::ranges::fill(attachment.clear.rgba, 0.0f);
-			}
-			rhi::PassBeginInfo begin{};
-			begin.colors = { colours.data(), static_cast<std::uint32_t>(colours.size()) };
-			begin.width = a_frame.width;
-			begin.height = a_frame.height;
-			begin.debugName = "Deferred GBuffer clears";
-			auto& commands = a_recording.Commands();
-			commands.BeginPass(begin);
-			commands.EndPass();
-		}
-
-	private:
-		std::array<FrameAnchors::Texture, kTargets.size()> targets;
-	};
+		using Views = std::array<org::DeclaredViewToken, kTargets.size()>;
+		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, kOrder);
+		builder.Add(Custom{ .name = "gbuffer",
+			.kind = FrameAnchors::PassKind::Render,
+			.declare = [targets](org::PassBuilder& a_pass) {
+				Views views{};
+				for (std::size_t i = 0; i < views.size(); ++i)
+					views[i] = a_pass.RenderTarget(targets[i]).View();
+				return views; },
+			.prepare = [](RecordRun<>& a_run) { a_run.Record(); },
+			.record = [](const Views& a_targets, const FrameAnchors::Texture::Size& a_size, org::PassRecordContext& a_recording) {
+				std::array<rhi::ColorAttachment, kTargets.size()> colours{};
+				for (std::size_t i = 0; i < colours.size(); ++i) {
+					auto& attachment = colours[i];
+					attachment.rtv = a_recording.View(a_targets[i]);
+					attachment.resource = a_recording.Resolve(a_targets[i]).GetHandle();
+					attachment.loadOp = rhi::LoadOp::Clear;
+					attachment.storeOp = rhi::StoreOp::Store;
+					attachment.clear.type = rhi::ClearValueType::Color;
+					std::ranges::fill(attachment.clear.rgba, 0.0f);
+				}
+				rhi::PassBeginInfo begin{};
+				begin.colors = { colours.data(), static_cast<std::uint32_t>(colours.size()) };
+				begin.width = a_size.width;
+				begin.height = a_size.height;
+				begin.debugName = "Deferred GBuffer clears";
+				auto& commands = a_recording.Commands();
+				commands.BeginPass(begin);
+				commands.EndPass(); },
+			.kept = true,
+			.sized = targets });
+		builder.Finish(a_client);
+		return true;
+	}
 }
 
 struct DeferredClears::Impl
@@ -121,29 +82,8 @@ void DeferredClears::Setup()
 {
 	if (!BeginSetup())
 		return;
-	if (!Gate())
-		Gate() = RenderGraph::RunGate::Create(kClientId, 1);
 	auto next = std::make_unique<Impl>();
-	next->client = RenderGraph::Frame::DeclareClient(
-		std::string(kClientId), [](FrameAnchors::ClientDesc& a_out) {
-			a_out.passes.push_back({ .name = std::string(kClientId) + ".gbuffer",
-				.anchor = FrameAnchors::Anchor::Prepass,
-				.order = kOrder,
-				.kind = FrameAnchors::PassKind::Render,
-				.make = []() -> std::shared_ptr<org::RenderPass> {
-					// Sizes are read in Prepare, so a resize needs no new pass.
-					std::array<FrameAnchors::Texture, kTargets.size()> targets;
-					for (std::size_t i = 0; i < kTargets.size(); ++i) {
-						targets[i] = FrameAnchors::EngineTexture(FrameAnchors::Colour(kTargets[i]));
-						if (!targets[i])
-							Fatal(fmt::format("GBuffer target {} cannot be imported", static_cast<std::uint32_t>(kTargets[i])));
-					}
-					return std::make_shared<ClearPass>(std::move(targets));
-				},
-				.atExecution = true });
-			a_out.commit = [](const FrameAnchors::Point&) { Gate()->OpenDispatch(0, 1); };
-			return true;
-		});
+	next->client = RenderGraph::Frame::DeclareClient(kClientId, &MakeClient);
 	impl = std::move(next);
 
 	logger::info("[ORG] Deferred clears: the GBuffer targets are cleared at the Prepass anchor");

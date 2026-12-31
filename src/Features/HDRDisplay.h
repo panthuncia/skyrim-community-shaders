@@ -90,23 +90,10 @@ public:
 	/** @brief Composes scene and UI on the render graph, into the back buffer. */
 	void ApplyHDR();
 
-	XM_ALIGNED_STRUCT(16)
-	HDRDataCB
-	{
-		float paperWhite;           ///< Reference white brightness in nits for HDR
-		float peakNits;             ///< Maximum display brightness in nits for HDR, capped to kAutoHDRMaxNits under AutoHDR
-		float uiBrightness;         ///< HDR UI brightness multiplier
-		float isSceneLinear;        ///< 1.0 = Linear Lighting active, scene already linear
-		float isMainOrLoadingMenu;  ///< 1.0 = main menu/loading screen active
-		float omitUI;               ///< 1.0 = the scene alone, without the UI texture (CleanComposite)
-		float applyAutoHDR;         ///< 1.0 = expand SDR tonemap output (Effects11 or PP SDR tonemapper + AutoHDR) into HDR
-		float omitScene;            ///< 1.0 = the UI texture over black (a Bink movie's frame)
-	};
-
-	static_assert((sizeof(HDRDataCB) % 16) == 0, "CB size not padded correctly");
+#include "HDRDisplay/HDROutputConstants.hlsli"
 
 	/** @brief The composite's constants for this frame. */
-	HDRDataCB FrameHDRData();
+	HDROutputConstants FrameHDRData();
 
 	uint movieDrawnFrame = UINT32_MAX;  // frameCount when a Bink movie was last drawn into the UI buffer
 
