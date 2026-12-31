@@ -308,7 +308,7 @@ namespace Diagnostics::Memory
 		constexpr std::size_t kLargest = 400;
 		std::string out = "name,owner,type,protect,regions,committed_bytes,resident_bytes,base\n";
 		for (const auto& allocation : a_space.allocations | std::views::take(kLargest)) {
-			const auto name = allocation.type == MEM_IMAGE  ? Util::ModuleFileName(Util::ModuleAt(allocation.base)) :
+			const auto name = allocation.type == MEM_IMAGE ? Util::ModuleFileName(Util::ModuleAt(allocation.base)) :
 			                  allocation.type == MEM_MAPPED ? MappedFile(allocation.base) :
 			                                                  std::string{};
 			out += fmt::format("{},{},{},{},{},{},{},{:#x}\n", Util::CsvField(name), Util::CsvField(a_space.owners[allocation.owner].name), TypeText(allocation.type),

@@ -865,4 +865,5 @@ namespace SceneRenderer
 		a_visible = it->second;
 		return true;
 	}
+
 }
