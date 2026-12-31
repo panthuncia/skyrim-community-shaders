@@ -289,22 +289,7 @@ public:
 	bool IsPresetEnabled() const;
 	bool IsActive() const { return presetActive; }
 
-	/** @brief One sun ray pass's constants. Mirrors SunRaysData in SunRaysPS.hlsl. */
-	struct SunRaysData
-	{
-		float2 lightUV;
-		float blurFactor;
-		uint32_t stepCount;
-		float3 lightDirection;
-		float lightBillboardTan;
-		float3 raysColor;
-		float maskBrightness;
-		float maskExponent;
-		uint32_t weightedSteps;
-		uint32_t useNoise;
-		uint32_t pad;
-	};
-	static_assert(sizeof(SunRaysData) == 64);
+#include "Effects11/SunRaysData.hlsli"
 
 	/** @brief The mask, three blurs and the composite, in order. */
 	static constexpr std::uint32_t kSunRaysPasses = 5;

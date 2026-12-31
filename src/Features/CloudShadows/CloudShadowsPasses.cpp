@@ -9,10 +9,8 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RunGate.h"
 
 #include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
 
 #include <array>
 #include <optional>
@@ -24,18 +22,10 @@ namespace
 {
 	constexpr const char* kClientId = "cs.cloud-shadows";
 	constexpr std::uint32_t kFaces = 6;
-
-	enum Entry : std::uint32_t
-	{
-		kClear,
-		kCopy,
-		kEntries,
-	};
 }
 
 struct CloudShadowsPasses::Impl
 {
-	std::shared_ptr<RenderGraph::RunGate> gate;
 	RenderGraph::Frame::DeclaredTexture2D total, occlusion;
 	UINT width = 0;
 
@@ -65,70 +55,6 @@ namespace
 		PublishedResources::Publish(*cube);
 		return cube;
 	}
-
-	struct ClearFrame
-	{
-		std::shared_ptr<const RenderGraph::RunGate> gate;
-		std::uint32_t edge = 0;
-	};
-
-	struct ClearBindings
-	{
-		std::array<org::DeclaredViewToken, kFaces> faces{};
-	};
-
-	/** @brief Empties every face of the cubemap of all clouds. The anchor builder's clear reaches one slice only. */
-	class ClearPass final : public org::TypedRenderGraphPass<ClearPass, ClearFrame, ClearBindings>
-	{
-	public:
-		ClearPass(ClearFrame a_frame, FrameAnchors::Texture a_target) :
-			frame(std::move(a_frame)), target(std::move(a_target)) {}
-
-		ClearBindings Declare(org::PassBuilder& a_builder)
-		{
-			ClearBindings bindings{};
-			for (std::uint32_t face = 0; face < kFaces; ++face)
-				bindings.faces[face] = a_builder.RenderTarget(target, org::RtvView{ UINT32_MAX, 0, face }).View();
-			return bindings;
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, frame.gate.get()); }
-
-		ClearFrame Prepare(const ClearBindings&, const org::PassPrepareContext&) const { return frame; }
-
-		// A kept late batch keeps its list while SkipsAtExecution's answer holds.
-		static constexpr bool kRecordKeyedBySkip = true;
-		// Record reads only its bindings and frame data.
-		static constexpr bool kRecordOnWorker = true;
-
-		static bool SkipsAtExecution(const ClearBindings&, const ClearFrame& a_frame, const org::PassRecordContext& a_recording)
-		{
-			return !a_frame.gate->IsOpen(a_recording.Run(), kClear);
-		}
-
-		static void Record(const ClearBindings& a_bindings, const ClearFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			std::array<rhi::ColorAttachment, kFaces> colours{};
-			for (std::uint32_t face = 0; face < kFaces; ++face) {
-				colours[face].rtv = a_recording.View(a_bindings.faces[face]);
-				colours[face].resource = a_recording.Resolve(a_bindings.faces[face]).GetHandle();
-				colours[face].loadOp = rhi::LoadOp::Clear;
-				colours[face].storeOp = rhi::StoreOp::Store;
-				colours[face].clear.type = rhi::ClearValueType::Color;
-			}
-			rhi::PassBeginInfo begin{};
-			begin.colors = { colours.data(), kFaces };
-			begin.width = begin.height = a_frame.edge;
-			begin.debugName = "Cloud Shadows clear";
-			auto& commands = a_recording.Commands();
-			commands.BeginPass(begin);
-			commands.EndPass();
-		}
-
-	private:
-		ClearFrame frame;
-		FrameAnchors::Texture target;
-	};
 }
 
 bool CloudShadowsPasses::HasLayers()
@@ -177,7 +103,6 @@ void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 	const bool layers = globals::features::physicalSky.loaded;
 	for (int layer = 0; layers && layer < CloudShadows::kMaxCloudLayers; ++layer)
 		Layers()[layer] = MakeCube(fmt::format("CloudShadows::Layer[{}]", layer), desc);
-	next->gate = RenderGraph::RunGate::Create("CloudShadows::Gate", kEntries);
 
 	// The engine makes its reflection cubemap once a session.
 	const UINT layerEdge = next->width;
@@ -191,21 +116,48 @@ void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 		[next](const std::uint32_t& a_edge, FrameAnchors::ClientDesc& a_client) {
 			if (a_edge != next->width)
 				RenderGraph::Fatal(kName, fmt::format("the reflection cubemap is {} wide, but the cloud occlusion was made {} wide", a_edge, next->width));
-			a_client.id = kClientId;
-			const auto total = RenderGraph::AnchorPasses::TextureOf(*next->total);
-			RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::ReflectionsPrepass, kClientId, 0, {}, next->gate);
-			builder.Add("clear", FrameAnchors::PassKind::Render, [next, total]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<ClearPass>(ClearFrame{ next->gate, next->width }, total); }, true);
-			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "occlusion-copy", .source = total, .target = RenderGraph::AnchorPasses::TextureOf(*next->occlusion), .gate = kCopy, .slices = kFaces });
-			a_client.passes = builder.TakeOrFatal(kName);
-			a_client.registerResources = [next](org::RenderGraph& a_graph) { next->occlusion->Register(a_graph); };
-			a_client.commit = [next](const FrameAnchors::Point&) {
-				if (std::exchange(next->clearPending, false))
-					next->gate->OpenDispatch(kClear, 1);
-				if (std::exchange(next->copyPending, false))
-					next->gate->OpenDispatch(kCopy, 1);
-			};
+			using namespace RenderGraph::AnchorPasses;
+			const auto total = TextureOf(*next->total);
+			Builder builder(FrameAnchors::Anchor::ReflectionsPrepass, kClientId);
+			// Empties every face of the cubemap of all clouds. The builder's Clear needs a UAV.
+			builder.Add(Custom{ .name = "clear",
+				.kind = FrameAnchors::PassKind::Render,
+				.declare = [total](org::PassBuilder& a_pass) {
+					std::array<org::DeclaredViewToken, kFaces> faces{};
+					for (std::uint32_t face = 0; face < kFaces; ++face)
+						faces[face] = a_pass.RenderTarget(total, org::RtvView{ UINT32_MAX, 0, face }).View();
+					return faces; },
+				.prepare = [next](RecordRun<>& a_run) {
+					if (std::exchange(next->clearPending, false))
+						a_run.Record(); },
+				.record = [edge = next->width](const std::array<org::DeclaredViewToken, kFaces>& a_faces, org::PassRecordContext& a_recording) {
+					std::array<rhi::ColorAttachment, kFaces> colours{};
+					for (std::uint32_t face = 0; face < kFaces; ++face) {
+						colours[face].rtv = a_recording.View(a_faces[face]);
+						colours[face].resource = a_recording.Resolve(a_faces[face]).GetHandle();
+						colours[face].loadOp = rhi::LoadOp::Clear;
+						colours[face].storeOp = rhi::StoreOp::Store;
+						colours[face].clear.type = rhi::ClearValueType::Color;
+					}
+					rhi::PassBeginInfo begin{};
+					begin.colors = { colours.data(), kFaces };
+					begin.width = begin.height = edge;
+					begin.debugName = "Cloud Shadows clear";
+					auto& commands = a_recording.Commands();
+					commands.BeginPass(begin);
+					commands.EndPass(); },
+				.kept = true });
+			builder.Add(Copy{ .name = "occlusion-copy",
+				.source = total,
+				.target = TextureOf(*next->occlusion),
+				.slices = kFaces,
+				.prepare = [next](CopyRun& a_run) {
+					if (std::exchange(next->copyPending, false))
+						a_run.Copy();
+				} });
 			// The anchor runs at every cubemap render.
 			a_client.active = [next] { return next->clearPending || next->copyPending; };
+			builder.Finish(a_client);
 			return true;
 		});
 	impl = next;

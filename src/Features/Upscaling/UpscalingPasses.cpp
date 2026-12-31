@@ -587,7 +587,7 @@ void UpscalingPasses::Setup()
 		impl->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 		impl->latch = RenderGraph::MakeLatch("cs.upscaling.jitter", static_cast<std::uint32_t>(sizeof(Upscaling::JitterCB)));
 		impl->hudlessGate = RenderGraph::RunGate::Create("cs.upscaling.hudless.gate");
-		impl->hudlessLatch = RenderGraph::MakeLatch("cs.upscaling.hudless.latch", static_cast<std::uint32_t>(sizeof(HDRDisplay::HDRDataCB)));
+		impl->hudlessLatch = RenderGraph::MakeLatch("cs.upscaling.hudless.latch", static_cast<std::uint32_t>(sizeof(HDRDisplay::HDROutputConstants)));
 		impl->displayGate = RenderGraph::RunGate::Create("cs.upscaling.display.gate", kDisplayEntries);
 		impl->evaluateLatch = RenderGraph::MakeLatch("cs.upscaling.evaluate.latch", static_cast<std::uint32_t>(sizeof(EvaluateConstants)));
 		impl->evaluateGate = RenderGraph::RunGate::Create("cs.upscaling.evaluate.gate", kEvaluateEntries);

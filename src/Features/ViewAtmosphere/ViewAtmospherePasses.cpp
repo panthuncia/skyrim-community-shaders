@@ -81,8 +81,7 @@ struct ViewAtmospherePasses::Impl
 	RenderGraph::Programs::Fixed<ComputeProgram> program;  // the composite's
 
 	org::OwnedDescriptorBinding sampler;
-	std::shared_ptr<org::LatchBlock> latch;
-	std::shared_ptr<RenderGraph::RunGate> gate;
+	std::shared_ptr<org::LatchBlock> latch;  // the medium's
 
 	// Each version is born as no medium: nothing scattered, everything transmitted.
 	RenderGraph::Frame::DeclaredTexture3D luminance, transmittance;
@@ -93,11 +92,10 @@ struct ViewAtmospherePasses::Impl
 
 	// Whether Physical Sky would render if its toggle were on, as the last Prepass found it.
 	RenderGraph::Frame::Observed<bool> skyRenders{ "ViewAtmosphere.Composite" };
-	std::optional<std::array<std::uint32_t, 2>> pendingGroups;  // for the commit of the same run
-	std::uint64_t compositeFrame = UINT64_MAX;                  // the composite last ran in
-	// For the composite, which runs later in the frame with a latch of its own.
+	std::optional<RenderGraph::AnchorPasses::Groups> pendingGroups;  // for the prepare of the same run
+	std::uint64_t compositeFrame = UINT64_MAX;                       // the composite last ran in
+	// For the composite, which runs later in the frame.
 	ViewAtmosphere::Parameters committedParameters{};
-	std::shared_ptr<org::LatchBlock> compositeLatch;
 
 	static D3D11_TEXTURE3D_DESC AtlasDesc(const RenderGraph::Frame::Inputs& a_in)
 	{
@@ -154,10 +152,9 @@ struct ViewAtmospherePasses::Impl
 			parameters->Register(a_graph);
 			volume.RegisterResources(a_graph);
 		};
-		// The newest registration's commit also runs for an older one that the schedule still holds, so it reads the held one's key.
-		a_client.commit = [this](const FrameAnchors::Point&) {
-			const auto held = medium.Held(Anchor::Prepass);
-			const bool shared = held && held->volume && ViewAtmospherePasses::Get().SharedVolumeActive();
+		// SharedVolumeActive is the adopted registration's. A schedule that lags still holds an older one, whose passes may differ.
+		a_client.commit = [this, hasVolume = a_key.volume.has_value()](const FrameAnchors::Point&) {
+			const bool shared = hasVolume && ViewAtmospherePasses::Get().SharedVolumeActive();
 			committedParameters = shared ? volume.Commit() : ViewAtmosphere::Parameters{};
 			latch->WriteValue(RenderGraph::RunGate::Current(), 0, committedParameters);
 		};
@@ -210,27 +207,22 @@ struct ViewAtmospherePasses::Impl
 		const bool fog = globals::features::exponentialHeightFog.loaded;
 		const bool ibl = globals::features::ibl.loaded;
 		const bool sky = globals::features::physicalSky.loaded;
-		RenderGraph::AnchorPasses::Builder builder(Anchor::EngineDraws, kCompositeClientId, 0, compositeLatch, gate);
+		RenderGraph::AnchorPasses::Builder builder(Anchor::EngineDraws, kCompositeClientId);
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "dispatch",
 			.program = program.Get(),
 			.bindings = { Bind::Shared(), Bind::Handle(sampler.Index()), Bind::Srv(depth), Bind::Uav(main), Bind::Published(kLuminanceId),
 				Bind::Published(kTransmittanceId), Bind::Published(kParametersId),
-				Bind::Constants(0), when(fog, ExponentialHeightFogPasses::kNearIntegratedId), when(fog, ExponentialHeightFogPasses::kFarIntegratedId),
+				Bind::Constants<ViewAtmosphere::Parameters>(), when(fog, ExponentialHeightFogPasses::kNearIntegratedId), when(fog, ExponentialHeightFogPasses::kFarIntegratedId),
 				when(ibl, IBLPasses::kEnvId), when(ibl, IBLPasses::kSkyId),
 				when(fog && globals::features::dynamicCubemaps.loaded, DynamicCubemapsPasses::kEnvBC6HId),
 				// Physical Sky's: the filtered cloud targets, not the reprojected ones. The shader reads them only once a cloud run wrote them.
 				when(sky, VolumetricCloudsPasses::kVolAuxId), when(sky, PhysicalSkyPasses::kTransmittanceLutId), when(sky, VolumetricCloudsPasses::kVolTrId),
 				when(sky, VolumetricCloudsPasses::kVolLumId), when(sky, VolumetricCloudsPasses::kLightningChannelsId) },
-			.gate = 0u });
-		a_client.id = kCompositeClientId;
-		a_client.sharedConstants = builder.ReadsSharedConstants();
-		a_client.passes = builder.TakeOrFatal("Atmosphere and Fog");
-		a_client.commit = [this](const FrameAnchors::Point&) {
-			if (!pendingGroups)
-				return;
-			gate->OpenDispatch(0, (*pendingGroups)[0], (*pendingGroups)[1]);
-			compositeLatch->WriteValue(RenderGraph::RunGate::Current(), 0, committedParameters);
-		};
+			.prepare = [this](RenderGraph::AnchorPasses::Run<ViewAtmosphere::Parameters>& a_run) {
+				if (pendingGroups)
+					a_run.Dispatch(committedParameters, *pendingGroups);
+			} });
+		builder.Finish(a_client);
 	}
 
 	RenderGraph::Frame::Dependencies CompositeDependencies() const
@@ -289,8 +281,6 @@ void ViewAtmospherePasses::Setup()
 	auto state = std::make_unique<Impl>();
 	state->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	state->latch = RenderGraph::MakeLatch("cs.view-atmosphere.latch", kParametersBytes);
-	state->compositeLatch = RenderGraph::MakeLatch("cs.view-atmosphere.composite.latch", kParametersBytes);
-	state->gate = RenderGraph::RunGate::Create("cs.view-atmosphere.composite.gate", 1);
 	if (!state->sampler)
 		Fatal("the sampler could not be made");
 	// DCLF's draws read the published ids from their first frame on.
@@ -332,7 +322,7 @@ void ViewAtmospherePasses::CompositeAfterWater()
 	const auto scale = Snapshot::FrameCamera::Main().GetDynamicResolutionParams1();
 	const auto width = static_cast<std::uint32_t>(std::clamp(desc.Width * scale.x, 1.f, float(desc.Width)));
 	const auto height = static_cast<std::uint32_t>(std::clamp(desc.Height * scale.y, 1.f, float(desc.Height)));
-	impl->pendingGroups = std::array{ (width + 7u) / 8u, (height + 7u) / 8u };
+	impl->pendingGroups.emplace((width + 7u) / 8u, (height + 7u) / 8u);
 	const auto result = FrameAnchors::Tap(kCompositeClientId);
 	impl->pendingGroups.reset();
 	// The frame has no fog where this did not run.

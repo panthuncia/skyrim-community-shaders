@@ -1,13 +1,8 @@
 // Drawn by Features/VolumetricLighting/VolumetricLightingPasses.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
+#include "Common/VolumetricLightingConstants.hlsli"
 #include "Common/VolumetricLightingRepartition.hlsli"
-
-struct VolumetricLightingApplyConstants
-{
-	float4 IntensityTemporal;  // g_IntensityX_TemporalY
-	float4 Repartition;        // x: the repartition's exponent
-};
 
 #define VL_APPLY_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, DepthTex, 0) X(SRV, Texture2D<float4>, PreviousFrameTex, 1) X(SRV, Texture3D<float4>, VLTex, 2) X(SRV, Texture2D<float4>, NoiseGradSamplerTex, 4) X(SRV, Texture2D<float4>, MotionVectorsTex, 5) X(SRV, Texture2D<float4>, PreviousDepthTex, 6) X(SAMPLER, SamplerState, DepthSampler, 0) X(SAMPLER, SamplerState, PreviousFrameSampler, 1) X(SAMPLER, SamplerState, VLSampler, 2) X(SAMPLER, SamplerState, NoiseGradSamplerSampler, 4) X(SAMPLER, SamplerState, MotionVectorsSampler, 5) X(SAMPLER, SamplerState, PreviousDepthSampler, 6) X(LATCH, VolumetricLightingApplyConstants, PerGeometry, 2)
 ORG_PUSH_BLOCK(VL_APPLY_RESOURCES(ORG_HANDLE))

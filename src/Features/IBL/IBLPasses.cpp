@@ -13,7 +13,6 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 
@@ -42,10 +41,6 @@ namespace
 		ShaderBindings::Handle envTexture, iblTexture, linearSampler;
 	};
 
-	// The environment's projection or clear, then the sky's.
-	constexpr std::uint32_t kEnvEntry = 0;
-	constexpr std::uint32_t kSkyEntry = 1;
-
 	struct ClientKey
 	{
 		bool sky = false;           // the engine made its reflection cubemap
@@ -62,7 +57,6 @@ struct IBLPasses::Impl
 	org::OwnedDescriptorBinding sampler;
 	std::unique_ptr<GraphResources::Texture2D> env;
 	std::unique_ptr<GraphResources::Texture2D> sky;
-	std::shared_ptr<RenderGraph::RunGate> gate;  // opened by every commit
 	RenderGraph::Frame::DeclaredClient client;
 
 	bool MakeClient(const ClientKey& a_key, FrameAnchors::ClientDesc& a_client) const
@@ -78,32 +72,22 @@ struct IBLPasses::Impl
 		// Only the published twin is read, since an import is not ordered after its producer.
 		if (a_key.envPublished)
 			envSource = Bind::Published(DynamicCubemapsPasses::kEnvId, static_cast<std::uint32_t>(org::SRVViewType::TextureCube));
-		a_client.id = kClientId;
 		// The environment is projected only while the DALC mode reads it, and the last values stay otherwise.
-		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, a_key.environment ? 0 : 1, {}, gate);
-		const auto add = [&](const char* a_name, std::uint32_t a_entry, const std::optional<Bind>& a_source, const GraphResources::Texture2D& a_target) {
+		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, a_key.environment ? 0 : 1);
+		const auto add = [&](const char* a_name, const std::optional<Bind>& a_source, const GraphResources::Texture2D& a_target) {
 			if (a_source)
 				builder.Add(Dispatch{ .name = a_name,
 					.program = program.Get(),
 					.bindings = { Bind::Shared(), *a_source, Bind::Uav(a_target), Bind::Handle(sampler.Index()) },
-					.gate = a_entry });
+					.groups = { 1, 1, 1 } });
 			else
-				builder.Add(ClearOf(a_name, a_target, {}, a_entry));
+				builder.Add(Clear{ .name = a_name, .target = TextureOf(a_target), .prepare = [](ClearRun& a_run) { a_run.Clear(); } });
 		};
 		if (a_key.environment)
-			add("env-sh", kEnvEntry, envSource, *env);
-		add("sky-sh", kSkyEntry, skySource, *sky);
-		a_client.passes = builder.TakeOrFatal(IBLPasses::kName);
-		a_client.sharedConstants = true;
-		a_client.commit = [gate = gate](const FrameAnchors::Point&) {
-			gate->OpenDispatch(kEnvEntry, 1);
-			gate->OpenDispatch(kSkyEntry, 1);
-		};
-		a_client.registerResources = [envTarget = env.get(), skyTarget = sky.get()](org::RenderGraph& a_graph) {
-			envTarget->Register(a_graph);
-			skyTarget->Register(a_graph);
-		};
+			add("env-sh", envSource, *env);
+		add("sky-sh", skySource, *sky);
 		a_client.active = [] { return !globals::features::ibl.IsDisabledForCurrentScene(); };
+		builder.Finish(a_client);
 		logger::info("[ORG] IBL: a client for the next revision (sky SH from {}, environment SH {})", skySource ? "the reflection cubemap" : "nothing",
 			!a_key.environment ? "not projected" : (envSource ? "from Dynamic Cubemaps' published cubemap" : "zero (Dynamic Cubemaps' cubemap is not published)"));
 		return true;
@@ -123,7 +107,6 @@ void IBLPasses::Setup()
 	const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History };
 	state->env = std::make_unique<GraphResources::Texture2D>(ShTextureDesc(), std::string(kEnvId), options);
 	state->sky = std::make_unique<GraphResources::Texture2D>(ShTextureDesc(), std::string(kSkyId), options);
-	state->gate = RenderGraph::RunGate::Create(kClientId, 2);
 	// The draws read them before the first projection, and the environment's for as long as the DALC mode skips it.
 	state->env->UploadZeros();
 	state->sky->UploadZeros();

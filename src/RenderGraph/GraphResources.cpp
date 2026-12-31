@@ -442,33 +442,39 @@ namespace GraphResources
 	void Resource::Register(org::RenderGraph& a_graph) const
 	{
 		std::shared_lock lock(RegisterMutex());
-		const org::ResourceIdentifier id(name);
-		if (slot || bufferSlot) {
+		GraphResources::Register(a_graph, name, slot, bufferSlot, graph);
+	}
+
+	void Register(org::RenderGraph& a_graph, const std::string& a_name, const std::shared_ptr<org::VersionedTexture>& a_slot,
+		const std::shared_ptr<org::VersionedBuffer>& a_buffer, const std::shared_ptr<org::Resource>& a_resource)
+	{
+		const org::ResourceIdentifier id(a_name);
+		if (a_slot || a_buffer) {
 			// PublishedResources may have registered the same slot already. Another resolver under the id is two resources with one name.
-			const org::IResourceResolver* mine = slot ? static_cast<const org::IResourceResolver*>(slot.get()) :
-			                                            static_cast<const org::IResourceResolver*>(bufferSlot.get());
+			const org::IResourceResolver* mine = a_slot ? static_cast<const org::IResourceResolver*>(a_slot.get()) :
+			                                              static_cast<const org::IResourceResolver*>(a_buffer.get());
 			if (const auto found = a_graph._resolverMap.find(id); found != a_graph._resolverMap.end()) {
 				if (found->second.get() != mine)
-					RenderGraph::Fatal(fmt::format("registering {} with a graph", name), "another resolver is registered under its id");
+					RenderGraph::Fatal(fmt::format("registering {} with a graph", a_name), "another resolver is registered under its id");
 				return;
 			}
-			if (slot)
-				a_graph.RegisterResolver(id, slot);
+			if (a_slot)
+				a_graph.RegisterResolver(id, a_slot);
 			else
-				a_graph.RegisterResolver(id, bufferSlot);
+				a_graph.RegisterResolver(id, a_buffer);
 			return;
 		}
-		if (!graph)
+		if (!a_resource)
 			return;
 		if (a_graph._resolverMap.contains(id))
-			RenderGraph::Fatal(fmt::format("registering {} with a graph", name), "a versioned slot is registered under its id");
+			RenderGraph::Fatal(fmt::format("registering {} with a graph", a_name), "a versioned slot is registered under its id");
 		// The same twin from two clients is one registration.
 		if (const auto registered = a_graph.RegisteredResource(id)) {
-			if (registered != graph)
-				RenderGraph::Fatal(fmt::format("registering {} with a graph", name), fmt::format("{} is registered under its id", registered->GetName()));
+			if (registered != a_resource)
+				RenderGraph::Fatal(fmt::format("registering {} with a graph", a_name), fmt::format("{} is registered under its id", registered->GetName()));
 			return;
 		}
-		a_graph.RegisterResource(id, graph);
+		a_graph.RegisterResource(id, a_resource);
 	}
 
 	void Resource::ReleaseTexture()

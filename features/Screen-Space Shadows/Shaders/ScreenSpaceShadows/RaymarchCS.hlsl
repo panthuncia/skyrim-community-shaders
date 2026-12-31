@@ -4,28 +4,7 @@
 
 #include "ScreenSpaceShadows/bend_sss_gpu.hlsli"
 
-// One dispatch's values. Must match ScreenSpaceShadows::RaymarchCB.
-struct RaymarchConstants
-{
-	// Runtime data returned from BuildDispatchList():
-	float4 LightCoordinate;  // Values stored in DispatchList::LightCoordinate_Shader by BuildDispatchList()
-	int2 WaveOffset;         // Values stored in DispatchData::WaveOffset_Shader by BuildDispatchList()
-
-	// Renderer Specific Values:
-	float FarDepthValue;   // Set to the Depth Buffer Value for the far clip plane, as determined by renderer projection matrix setup (typically 0).
-	float NearDepthValue;  // Set to the Depth Buffer Value for the near clip plane, as determined by renderer projection matrix setup (typically 1).
-
-	// Sampling data:
-	float2 InvDepthTextureSize;  // Inverse of the texture dimensions for 'DepthTexture' (used to convert from pixel coordinates to UVs)
-								 // If 'PointBorderSampler' is an Unnormalized sampler, then this value can be hard-coded to 1.
-								 // The 'USE_HALF_PIXEL_OFFSET' macro might need to be defined if sampling at exact pixel coordinates isn't precise (e.g., if odd patterns appear in the shadow).
-
-	float2 Padding;
-
-	float SurfaceThickness;
-	float BilinearThreshold;
-	float ShadowContrast;
-};
+#include "ScreenSpaceShadows/RaymarchConstants.hlsli"
 
 // Match bend_sss_gpu.hlsli's struct field types for assignment compatibility.
 // TERRAIN_BLENDING ON  -> R32_FLOAT (no unorm). OFF -> R24_UNORM_X8_TYPELESS (unorm).

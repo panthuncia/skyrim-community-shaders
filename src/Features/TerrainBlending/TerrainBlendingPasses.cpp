@@ -12,13 +12,10 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "Utils/Logging.h"
 
-#include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
 
 #include <utility>
 
@@ -52,94 +49,41 @@ struct TerrainBlendingPasses::Impl
 namespace
 {
 	using Impl = TerrainBlendingPasses::Impl;
-	using RenderGraph::AnchorPasses::Bind;
-
-	struct DepthClearFrame
-	{
-		std::uint32_t width = 0, height = 0;
-		rhi::Format format = rhi::Format::Unknown;
-		// Recorded at execution, so a run that left it closed skips.
-		std::shared_ptr<const RenderGraph::RunGate> gate;
-	};
-
-	struct DepthClearBindings
-	{
-		org::DeclaredViewToken depth;
-	};
-
-	class TerrainDepthClearPass final : public org::TypedRenderGraphPass<TerrainDepthClearPass, DepthClearFrame, DepthClearBindings>
-	{
-	public:
-		TerrainDepthClearPass(FrameAnchors::Texture a_depth, rhi::Format a_format, std::shared_ptr<const RenderGraph::RunGate> a_gate) :
-			depth(std::move(a_depth)), format(a_format), gate(std::move(a_gate)) {}
-
-		DepthClearBindings Declare(org::PassBuilder& a_builder) { return { a_builder.DepthReadWrite(depth).View() }; }
-
-		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, depth.Key(), gate.get()); }
-
-		// The size of the version the preparation binds, which a kept recording checks itself.
-		DepthClearFrame Prepare(const DepthClearBindings&, const org::PassPrepareContext& a_context) const
-		{
-			const auto size = depth.PreparedSize(a_context);
-			return { size.width, size.height, format, gate };
-		}
-
-		// A kept late batch keeps its list while SkipsAtExecution's answer holds.
-		static constexpr bool kRecordKeyedBySkip = true;
-		// Record reads only its run, bindings and frame data, so a late recording worker may call it.
-		static constexpr bool kRecordOnWorker = true;
-
-		static bool SkipsAtExecution(const DepthClearBindings&, const DepthClearFrame& a_frame, const org::PassRecordContext& a_recording)
-		{
-			return !a_frame.gate->IsOpen(a_recording.Run(), 0);
-		}
-
-		static void Record(const DepthClearBindings& a_bindings, const DepthClearFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			rhi::DepthAttachment attachment{};
-			attachment.dsv = a_recording.View(a_bindings.depth);
-			attachment.resource = a_recording.Resolve(a_bindings.depth).GetHandle();
-			attachment.depthLoad = rhi::LoadOp::Clear;
-			attachment.depthStore = rhi::StoreOp::Store;
-			attachment.stencilLoad = rhi::LoadOp::Load;
-			attachment.stencilStore = rhi::StoreOp::Store;
-			attachment.clear.type = rhi::ClearValueType::DepthStencil;
-			attachment.clear.format = a_frame.format;
-			attachment.clear.depthStencil = { 1.0f, 0 };
-			rhi::PassBeginInfo begin{};
-			begin.depth = &attachment;
-			begin.width = a_frame.width;
-			begin.height = a_frame.height;
-			begin.debugName = "TerrainBlending::ClearDepth";
-			auto& commands = a_recording.Commands();
-			commands.BeginPass(begin);
-			commands.EndPass();
-		}
-
-	private:
-		FrameAnchors::Texture depth;
-		rhi::Format format;
-		std::shared_ptr<const RenderGraph::RunGate> gate;
-	};
+	using namespace RenderGraph::AnchorPasses;
 
 	void MakeClearClient(const std::shared_ptr<Impl>& a_impl, FrameAnchors::ClientDesc& a_client)
 	{
-		const auto depth = RenderGraph::AnchorPasses::TextureOf(*a_impl->terrainDepth);
-		const std::shared_ptr<RenderGraph::RunGate> gate = RenderGraph::RunGate::Create(kClearClientId, 1);
-		a_client.id = kClearClientId;
-		a_client.passes.push_back({ .name = kClearClientId,
-			.anchor = FrameAnchors::Anchor::EarlyPrepass,
-			.order = -100,
+		const auto depth = TextureOf(*a_impl->terrainDepth);
+		Builder builder(FrameAnchors::Anchor::EarlyPrepass, kClearClientId, -100);
+		builder.Add(Custom{ .name = "clear",
 			.kind = FrameAnchors::PassKind::Render,
-			.make = [depth, format = depth.Format(), gate]() -> std::shared_ptr<org::RenderPass> {
-				return std::make_shared<TerrainDepthClearPass>(depth, format, gate);
-			},
-			.atExecution = true });
-		a_client.commit = [gate](const FrameAnchors::Point&) {
-			// The depth pass, later in this frame, takes the same adopted values.
-			if (globals::features::terrainBlending.BlendsDepth())
-				gate->OpenDispatch(0, 1);
-		};
+			.declare = [depth](org::PassBuilder& a_pass) { return a_pass.DepthReadWrite(depth).View(); },
+			.prepare = [](RecordRun<>& a_run) {
+				// The depth pass, later in this frame, takes the same adopted values.
+				if (globals::features::terrainBlending.BlendsDepth())
+					a_run.Record(); },
+			.record = [format = depth.Format()](const org::DeclaredViewToken& a_depth, const FrameAnchors::Texture::Size& a_size, org::PassRecordContext& a_recording) {
+				rhi::DepthAttachment attachment{};
+				attachment.dsv = a_recording.View(a_depth);
+				attachment.resource = a_recording.Resolve(a_depth).GetHandle();
+				attachment.depthLoad = rhi::LoadOp::Clear;
+				attachment.depthStore = rhi::StoreOp::Store;
+				attachment.stencilLoad = rhi::LoadOp::Load;
+				attachment.stencilStore = rhi::StoreOp::Store;
+				attachment.clear.type = rhi::ClearValueType::DepthStencil;
+				attachment.clear.format = format;
+				attachment.clear.depthStencil = { 1.0f, 0 };
+				rhi::PassBeginInfo begin{};
+				begin.depth = &attachment;
+				begin.width = a_size.width;
+				begin.height = a_size.height;
+				begin.debugName = "TerrainBlending::ClearDepth";
+				auto& commands = a_recording.Commands();
+				commands.BeginPass(begin);
+				commands.EndPass(); },
+			.kept = true,
+			.sized = { depth } });
+		builder.Finish(a_client);
 	}
 
 	void MakeBlendClient(const std::shared_ptr<Impl>& a_impl, FrameAnchors::ClientDesc& a_client)
@@ -147,25 +91,17 @@ namespace
 		const auto mainDepth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN));
 		if (!mainDepth)
 			RenderGraph::Fatal(TerrainBlendingPasses::kName, "the main depth cannot be imported into the render graph");
-		std::shared_ptr<RenderGraph::RunGate> gate = RenderGraph::RunGate::Create(kClientId, 1);
-		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::DepthDone, kClientId, 0, {}, gate);
-		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "depth-blend",
+		Builder builder(FrameAnchors::Anchor::DepthDone, kClientId);
+		builder.Add(Dispatch{ .name = "depth-blend",
 			.program = a_impl->program.Get(),
 			.bindings = { Bind::Uav(*a_impl->blendedDepth), Bind::Uav(*a_impl->blendedDepth16), Bind::Uav(*a_impl->mask), Bind::Srv(mainDepth),
 				Bind::Srv(*a_impl->terrainDepth) },
-			.gate = 0u });
-		a_client.id = kClientId;
-		a_client.passes = builder.TakeOrFatal(TerrainBlendingPasses::kName);
-		a_client.registerResources = [current = a_impl](org::RenderGraph& a_graph) {
-			for (const auto* texture : { current->blendedDepth.Get(), current->blendedDepth16.Get(), current->mask.Get() })
-				texture->Register(a_graph);
-		};
-		// DepthBlend skips threads past the edge, and pixels outside a dynamic-resolution viewport are never read. The counts are per
-		// run, so a new size needs no new registration.
-		a_client.commit = [gate, current = a_impl](const FrameAnchors::Point&) {
-			const auto extent = RenderGraph::Frame::Revision::Adopted().Extent(current->blendedDepth);
-			gate->OpenDispatch(0, Util::DivideRoundUp(extent[0], kGroupSize), Util::DivideRoundUp(extent[1], kGroupSize), 1);
-		};
+			// DepthBlend skips threads past the edge, and pixels outside a dynamic-resolution viewport are never read.
+			.prepare = [current = a_impl](Run<>& a_run) {
+				const auto extent = RenderGraph::Frame::Revision::Adopted().Extent(current->blendedDepth);
+				a_run.Dispatch({ Util::DivideRoundUp(extent[0], kGroupSize), Util::DivideRoundUp(extent[1], kGroupSize) });
+			} });
+		builder.Finish(a_client);
 	}
 }
 
@@ -209,14 +145,12 @@ void TerrainBlendingPasses::Setup(const D3D11_TEXTURE2D_DESC& a_mainDepth)
 
 	// Both are registered whatever Enabled is, so a switch of it never leaves a frame without them.
 	const auto client = [weak = std::weak_ptr(next)](const char* a_id, void (*a_make)(const std::shared_ptr<Impl>&, FrameAnchors::ClientDesc&)) {
-		return DeclareClient<bool>(
-			a_id, {}, [](const Inputs&) -> std::optional<bool> { return true; },
-			[weak, a_make](const bool&, FrameAnchors::ClientDesc& a_client) {
-				const auto state = weak.lock();
-				if (state)
-					a_make(state, a_client);
-				return state != nullptr;
-			});
+		return DeclareClient(a_id, [weak, a_make](FrameAnchors::ClientDesc& a_client) {
+			const auto state = weak.lock();
+			if (state)
+				a_make(state, a_client);
+			return state != nullptr;
+		});
 	};
 	next->clearClient = client(kClearClientId, &MakeClearClient);
 	next->client = client(kClientId, &MakeBlendClient);

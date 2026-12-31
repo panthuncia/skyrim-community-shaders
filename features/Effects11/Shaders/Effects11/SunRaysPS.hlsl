@@ -5,21 +5,7 @@
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"
-
-struct SunRaysData
-{
-	float2 LightUV;
-	float BlurFactor;
-	uint StepCount;
-	float3 LightDirection;
-	float LightBillboardTan;
-	float3 RaysColor;
-	float MaskBrightness;
-	float MaskExponent;
-	uint WeightedSteps;
-	uint UseNoise;
-	uint Pad;
-};
+#include "Effects11/SunRaysData.hlsli"
 
 #define SUN_RAYS_RESOURCES(X)                      \
 	X(SHARED, ConstantBuffer, Shared, 0)           \

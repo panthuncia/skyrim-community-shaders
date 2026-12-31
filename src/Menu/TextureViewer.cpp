@@ -4,16 +4,13 @@
 #include "I18n/I18n.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "Util.h"
 
-#include <Render/LatchBlock.h>
 #include <Resources/ExternalTextureResource.h>
 #include <Resources/PixelBuffer.h>
 
@@ -30,6 +27,8 @@ namespace TextureViewer
 	namespace
 	{
 		namespace RF = RenderGraph::Frame;
+
+#include "TextureViewerConstants.hlsli"
 
 		constexpr auto kAnchor = FrameAnchors::Anchor::Overlay;
 		// The viewer, the CS Editor's viewport and the weather maps, which may all show at once.
@@ -61,14 +60,6 @@ namespace TextureViewer
 			bool operator==(const Source&) const = default;
 		};
 
-		/** @brief ViewConstants in TextureViewer.cs.hlsl. */
-		struct ViewConstants
-		{
-			std::uint32_t tile[4];
-			std::uint32_t source[4];
-			float range[4];
-		};
-
 		struct Block
 		{
 			ShaderBindings::Handle source, output, linear;
@@ -81,20 +72,12 @@ namespace TextureViewer
 			ViewConstants constants;
 		};
 
-		/** @brief The vectors have an entry per tile. */
-		struct Registration
-		{
-			std::vector<Source> sources;
-			std::shared_ptr<org::LatchBlock> latch;
-			std::shared_ptr<RenderGraph::RunGate> gate;
-			org::OwnedDescriptorBinding linear;
-		};
-
 		struct State
 		{
 			RF::Observed<std::vector<Source>> sources{ "TextureViewer" };
 			RF::DeclaredTexture2D output;
-			RF::DeclaredClientOf<const Registration> client;
+			RF::DeclaredClientOf<const std::vector<Source>> client;  // a source for each tile
+			org::OwnedDescriptorBinding linear;
 			std::map<std::pair<Kind, bool>, RenderGraph::Programs::Fixed<ComputeProgram>> programs;
 			std::vector<Request> requests;  // this frame's
 		};
@@ -172,50 +155,30 @@ namespace TextureViewer
 			program = RenderGraph::Programs::Queue("TextureViewer", std::move(desc));
 		}
 
-		std::uint32_t LatchOffset(std::size_t a_tile) { return static_cast<std::uint32_t>(a_tile * sizeof(ViewConstants)); }
-
-		/** @brief Opens the tiles that the frame's UI asked for. */
-		void Commit()
+		bool Make(const std::vector<Source>& a_sources, FrameAnchors::ClientDesc& a_client)
 		{
-			const auto held = s_state->client.Held(kAnchor);
-			if (!held)
-				return;
-			const auto run = RenderGraph::RunGate::Current();
-			const auto count = (std::min)(held->sources.size(), s_state->requests.size());
-			for (std::size_t i = 0; i < count; ++i) {
-				const auto& request = s_state->requests[i];
-				if (!(request.source == held->sources[i]))
-					continue;
-				held->latch->WriteValue(run, LatchOffset(i), request.constants);
-				held->gate->OpenDispatch(static_cast<std::uint32_t>(i), (request.constants.tile[1] + 7) / 8, (request.constants.tile[2] + 7) / 8);
-			}
-		}
-
-		std::shared_ptr<const Registration> Make(const std::vector<Source>& a_sources, FrameAnchors::ClientDesc& a_client)
-		{
-			using RenderGraph::AnchorPasses::Bind;
-			const auto count = static_cast<std::uint32_t>(a_sources.size());
-			auto made = std::make_shared<Registration>();
-			made->sources = a_sources;
-			made->latch = RenderGraph::MakeLatch("TextureViewer::Latch", LatchOffset(count));
-			made->gate = RenderGraph::RunGate::Create("TextureViewer::Gate", count);
-			made->linear = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-			RenderGraph::AnchorPasses::Builder builder(kAnchor, std::string(kClientId), 100, made->latch, made->gate);
-			for (std::uint32_t i = 0; i < count; ++i) {
+			using namespace RenderGraph::AnchorPasses;
+			Builder builder(kAnchor, std::string(kClientId), 100);
+			for (std::size_t i = 0; i < a_sources.size(); ++i) {
 				const auto& source = a_sources[i];
-				builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = fmt::format("tile{}", i),
+				builder.Add(Dispatch{ .name = fmt::format("tile{}", i),
 					.program = s_state->programs.at({ source.kind, source.integer }).Get(),
 					.bindings = { source.kind == Kind::Array ? Bind::SrvArray(source.texture) :
 								  source.kind == Kind::Cube  ? Bind::SrvCube(source.texture) :
 															   Bind::Srv(source.texture),
-						Bind::Uav(*s_state->output), Bind::Handle(made->linear.Index()), Bind::Latch(LatchOffset(i)) },
-					.gate = i });
+						Bind::Uav(*s_state->output), Bind::Handle(s_state->linear.Index()), Bind::Latch<ViewConstants>() },
+					.prepare = [i, source](Run<ViewConstants>& a_run) {
+						// What the frame's UI asked for may already be another texture.
+						const auto& requests = s_state->requests;
+						if (i >= requests.size() || !(requests[i].source == source))
+							return;
+						const auto& constants = requests[i].constants;
+						a_run.Dispatch(constants, { (constants.Tile.y + 7) / 8, (constants.Tile.z + 7) / 8 });
+					} });
 			}
-			a_client.id = kClientId;
-			a_client.passes = builder.TakeOrFatal("TextureViewer");
 			a_client.active = [] { return !s_state->requests.empty(); };
-			a_client.commit = [](const FrameAnchors::Point&) { Commit(); };
-			return made;
+			builder.Finish(a_client);
+			return true;
 		}
 	}
 
@@ -227,6 +190,7 @@ namespace TextureViewer
 		s_state = new State;
 		auto& state = *s_state;
 		state.sources.Observe({});
+		state.linear = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 		const auto depends = RF::DependsOn(state.sources.Var());
 		const auto desc = [](const RF::Inputs& a_in) {
 			const auto* sources = s_state->sources.Get(a_in);
@@ -242,7 +206,7 @@ namespace TextureViewer
 		};
 		// Persistent, since the ImGui pass also declares it on frames that write no tile.
 		state.output = RF::DeclareTexture2D(std::string(kImageName), depends, desc, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-		state.client = RF::DeclareClient<std::vector<Source>, const Registration>(
+		state.client = RF::DeclareKeyedClient<std::vector<Source>>(
 			std::string(kClientId), depends,
 			[](const RF::Inputs& a_in) -> std::optional<std::vector<Source>> {
 				const auto* sources = s_state->sources.Get(a_in);
@@ -288,21 +252,21 @@ namespace TextureViewer
 		const float low = std::isfinite(a_view.range[0]) ? a_view.range[0] : 0.0f;
 		const float high = std::isfinite(a_view.range[1]) ? a_view.range[1] : low + 1.0f;
 		const Request request{ .source = { a_texture, shape->kind, shape->integer },
-			.constants = { .tile = { static_cast<std::uint32_t>(tile) * kTile, tileWidth, tileHeight, a_view.smooth && shape->kind == Kind::Flat ? 1u : 0u },
-				.source = { mip, (std::min)(a_view.slice, shape->slices - 1), a_view.channel, a_view.densityWeighted ? 1u : 0u },
-				.range = { low, high, 0.0f, 0.0f } } };
+			.constants = { .Tile = { static_cast<std::uint32_t>(tile) * kTile, tileWidth, tileHeight, a_view.smooth && shape->kind == Kind::Flat ? 1u : 0u },
+				.Source = { mip, (std::min)(a_view.slice, shape->slices - 1), a_view.channel, a_view.densityWeighted ? 1u : 0u },
+				.Range = { low, high, 0.0f, 0.0f } } };
 		QueueProgram(request.source);
 		s_state->requests.push_back(request);
 
 		const ImVec2 size{ a_width, a_width * static_cast<float>(height) / static_cast<float>(width) };
 		const auto held = s_state->client.Held(kAnchor);
-		if (!held || !held.Draws() || tile >= held->sources.size() || !(held->sources[tile] == request.source)) {
+		if (!held || !held.Draws() || tile >= held->size() || !((*held)[tile] == request.source)) {
 			ImGui::Dummy(size);
 			return;
 		}
 		// Between the centres of the tile's outer texels, so the filter reads nothing outside the tile.
-		const float across = static_cast<float>(held->sources.size() * kTile);
-		const float left = static_cast<float>(request.constants.tile[0]);
+		const float across = static_cast<float>(held->size() * kTile);
+		const float left = static_cast<float>(request.constants.Tile.x);
 		const ImVec2 from{ (left + 0.5f) / across, 0.5f / kTile };
 		const ImVec2 to{ (left + static_cast<float>(tileWidth) - 0.5f) / across, (static_cast<float>(tileHeight) - 0.5f) / kTile };
 		ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(&s_state)), size, from, to);

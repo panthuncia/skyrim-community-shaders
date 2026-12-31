@@ -82,14 +82,15 @@ boundary. Put `PUSH` entries last.
 - **`PUSH`**: small values fixed in the recording that change between dispatches of one pass (a mip, a slice, a step).
   They are recorded with the dispatch, so they cost no upload. Never a value that changes by frame: async epochs prepare and
   record ahead of the frame's values, and kept recordings are submitted again.
-- **`LATCH`**: values that change every frame (a camera, a time, a stripe of a rolling update). The client's `commit` writes
+- **`LATCH`**: values that change every frame (a camera, a time, a stripe of a rolling update). In an `AnchorPasses` builder, the pass's `prepare`
+  gives them and `Bind::Latch<T>()` names them ([org-passes.md](./org-passes.md#the-constants)). By hand, the client's `commit` writes
   them into its `org::LatchBlock` for the current run (`latch->WriteValue(RenderGraph::RunGate::Current(), offset, value)`), and
   `Record` names that run's region with `ShaderBindings::LatchOf(*latch, a_recording.Run(), offset)`. `AnchorPasses`' `Bind::Latch(offset)`
   does the second half for you. The recording stays the same from
   frame to frame. The struct must have the same layout packed tightly as in cbuffer packing (no member crosses a 16-byte row,
   no gaps), because DXC loads it from a raw buffer.
-- **`CBUFFER`**: constants that change only with the graph's build (settings, sizes), in a graph buffer with a CBV. Also a large
-  latched block that a hot shader reads many times, through the latch region's own constant view (below).
+- **`CBUFFER`**: constants that change only with the graph's build (settings, sizes), in a graph buffer with a CBV. Also per-frame
+  constants read through the latch region's own constant view (below), which `Bind::Constants<T>()` names in a builder's pass.
 - **The limit.** The whole push block is at most 32 words (128 bytes), Vulkan's guaranteed push-constant size. D3D12's root
   signature holds 64 words. Handles take one word each, so a pass with 12 resources has 20 words left for `PUSH` data.
   `ShaderBindings::Words<Block>()` fails to compile above the limit, and `tools/validate-shaders.py <file>` checks the
@@ -111,7 +112,8 @@ choose. All but the first are the scene renderer's (`src/SceneRenderer/Gpu/Pipel
 or in every sample. A `CBUFFER` view of the same region is read through the constant cache. Use it for a block that a hot loop reads,
 and keep `LATCH` for small blocks, indexed tables and data over 64 KB:
 
-- The client writes the block into its latch as usual, at an offset that is a multiple of 256.
+- In a builder's pass, `Bind::Constants<T>()` does all of this. By hand, the client writes the block into its latch as usual, at an offset that is a
+  multiple of 256.
 - The bindings name it with `Bind::Constants(offset)` (`AnchorPasses`) or `ShaderBindings::ConstantsOf(*latch, run, offset)`. It takes
   one word of the push block, the handle, where a `LATCH` takes two.
 - The shader declares `CBUFFER` and reads the fields as `ORG_CB(Name).field`. When many functions read
@@ -120,7 +122,7 @@ and keep `LATCH` for small blocks, indexed tables and data over 64 KB:
 - In a new constant block, list the fields once, with `CONSTANT_FIELD(type, name)` and `CONSTANT_FIELD_ARRAY(type, name, count)`, in an `.hlsli` that both the
   shader and the C++ struct expand (`package/Shaders/Common/ConstantFields.hlsli`, `src/RenderGraph/ConstantFields.h`).
   `CS_ASSERT_CONSTANT_LAYOUT(Struct, FIELDS)` then fails the build when C++ places a field elsewhere than cbuffer packing does.
-  New constant blocks use this.
+  A block that no one reads field by field through such a list is a plain struct in one `.hlsli`, which `Bind::Constants<T>()` checks.
 - A single number that both sides need, such as an offset, a flag or a size, gets a comment on the shader's line that names
   the C++ side: `// Mirrors kName` or `// Mirrors offsetof(Struct, field)`. `tools/check-shader-constants.py` compares the two. It reads scalars only.
 - Many values and structs that both sides need go in one file that both include, as `package/Shaders/SceneRenderer/BuildDrawsLayout.hlsli`

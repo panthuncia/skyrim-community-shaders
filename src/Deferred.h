@@ -34,7 +34,7 @@ public:
 		float2 StartSplitDistances;
 		// Third sun cascade, which reaches past the two cascades above; Interior Sun samples its window entries.
 		float DistantEndSplit;
-		uint pad0[3];
+		uint pad0, pad1, pad2;
 		float4x4 DistantShadowProj;
 	};
 	STATIC_ASSERT_ALIGNAS_16(DirectionalShadowLightData);

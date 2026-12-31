@@ -121,6 +121,10 @@ namespace GraphResources
 
 	class Resource;
 
+	/** @brief Registers what a twin named a_name declares: a slot as the resolver, else the resource. Doing it again changes nothing. */
+	void Register(org::RenderGraph& a_graph, const std::string& a_name, const std::shared_ptr<org::VersionedTexture>& a_slot,
+		const std::shared_ptr<org::VersionedBuffer>& a_buffer, const std::shared_ptr<org::Resource>& a_resource);
+
 	/** @brief By name; the one made last wins. Render thread. */
 	std::map<std::string, const Resource*> LiveTextures();
 

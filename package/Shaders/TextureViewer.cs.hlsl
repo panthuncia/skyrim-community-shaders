@@ -3,6 +3,7 @@
 // INTEGER: for an integer format.
 
 #include "Common/OrgResources.hlsli"
+#include "TextureViewerConstants.hlsli"
 
 #if defined(INTEGER)
 #	define TEXEL uint4
@@ -19,13 +20,6 @@
 #else
 #	define SOURCE Texture2D<TEXEL>
 #endif
-
-struct ViewConstants
-{
-	uint4 Tile;    // the tile's left edge in the output, its width and height, 1 to filter a 2D texture
-	uint4 Source;  // mip, slice (an array's, a volume's or a cube's face), channel (0 for RGB, then R, G, B, A), 1 to divide GBA by R
-	float4 Range;  // the values shown black and white
-};
 
 #define TEXTURE_VIEWER_RESOURCES(X)              \
 	X(SRV, SOURCE, SourceTexture, 0)             \

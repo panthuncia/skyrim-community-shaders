@@ -15,13 +15,11 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 #include "State.h"
 #include "Utils/Game.h"
 
-#include <Render/LatchBlock.h>
 #include <Render/OwnedDescriptorBinding.h>
 #include <Resources/ExternalTextureResource.h>
 
@@ -46,7 +44,7 @@ namespace
 	// Below Subsurface Scattering's keys (199-202): SSGI runs first.
 	constexpr std::int32_t kOrderFirst = 100;
 
-	/** @brief In the order they run. Also each step's run gate entry. */
+	/** @brief In the order they run. */
 	enum Step : std::uint32_t
 	{
 		kPrefilterDepths,
@@ -63,17 +61,19 @@ namespace
 	{
 		const char* name;
 		const char* source;
-		std::uint32_t views;  // SRV and UAV entries after the SHARED, latch and sampler entries
+		std::uint32_t views;  // SRV and UAV entries after the SHARED, constants and sampler entries
+		bool internal;        // covers InternalSize, else the render size
+		std::uint32_t tile;   // the texels of a group, along each axis
 	};
 
 	constexpr std::array<StepInfo, kSteps> kStepInfo{ {
-		{ "prefilter-depths", "ScreenSpaceGI/prefilterDepths.cs.hlsl", 1 + kMips },
-		{ "radiance-disocc", "ScreenSpaceGI/radianceDisocc.cs.hlsl", 11 + 6 },
-		{ "prefilter-radiance", "ScreenSpaceGI/prefilterRadiance.cs.hlsl", 1 + kMips },
-		{ "prefilter-normal", "ScreenSpaceGI/prefilterNormal.cs.hlsl", 1 + kMips },
-		{ "gi", "ScreenSpaceGI/gi.cs.hlsl", 10 + 6 },
-		{ "blur", "ScreenSpaceGI/blur.cs.hlsl", 5 + 3 },
-		{ "upsample", "ScreenSpaceGI/upsample.cs.hlsl", 5 + 4 },
+		{ "prefilter-depths", "ScreenSpaceGI/prefilterDepths.cs.hlsl", 1 + kMips, false, 16 },
+		{ "radiance-disocc", "ScreenSpaceGI/radianceDisocc.cs.hlsl", 11 + 6, true, 8 },
+		{ "prefilter-radiance", "ScreenSpaceGI/prefilterRadiance.cs.hlsl", 1 + kMips, true, 16 },
+		{ "prefilter-normal", "ScreenSpaceGI/prefilterNormal.cs.hlsl", 1 + kMips, true, 16 },
+		{ "gi", "ScreenSpaceGI/gi.cs.hlsl", 10 + 6, true, 8 },
+		{ "blur", "ScreenSpaceGI/blur.cs.hlsl", 5 + 3, true, 8 },
+		{ "upsample", "ScreenSpaceGI/upsample.cs.hlsl", 5 + 4, false, 8 },
 	} };
 
 	// The shared handles, the constants' handle, point and linear samplers, then the views.
@@ -252,18 +252,7 @@ namespace
 		std::array<Frame::DeclaredTexture2D, kOutputs> outputs, partners, scratch;
 		Frame::DeclaredTexture2D workingDepth, normal, radiance;
 		Frame::DeclaredTexture2D radianceTemp, accumScratch, yBlurInput, coCgBlurInput;
-		std::shared_ptr<org::LatchBlock> latch;      // SSGICB, written by the commit each run
-		std::shared_ptr<RenderGraph::RunGate> gate;  // one entry per step
 		org::OwnedDescriptorBinding pointSampler, linearSampler;
-
-		void Register(org::RenderGraph& a_graph) const
-		{
-			for (const auto* texture : { &accum, &prevGeo, &workingDepth, &normal, &radiance, &radianceTemp, &accumScratch, &yBlurInput, &coCgBlurInput })
-				(*texture)->Register(a_graph);
-			for (const auto* textures : { &outputs, &partners, &scratch })
-				for (const auto& texture : *textures)
-					texture->Register(a_graph);
-		}
 	};
 
 	/** @brief What the client is made for. There is none while SSGI is off or before its inputs are found. */
@@ -337,7 +326,6 @@ struct ScreenSpaceGIPasses::Impl
 	// The snapshot's map menu is open over a flat world map. SSGI is off while it is.
 	Frame::Observed<bool> flatWorldMap{ "ScreenSpaceGI.FlatWorldMap" };
 	Frame::TemporalHistory history;
-	std::optional<Frame::TemporalHistory::Key> committedHistory;  // the last commit's, until its stage is submitted
 
 	/** @brief The settings' configuration, off while a flat world map is open. */
 	Config ConfigFor(const Frame::Inputs& a_in) const
@@ -367,37 +355,38 @@ struct ScreenSpaceGIPasses::Impl
 	bool MakeClient(const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
 	{
 		const auto& config = a_shape.config;
-		AnchorPasses::Builder builder(FrameAnchors::Anchor::DeferredPasses, kClientId, kOrderFirst, fixed->latch, fixed->gate);
+		AnchorPasses::Builder builder(FrameAnchors::Anchor::DeferredPasses, kClientId, kOrderFirst);
+		const auto run = builder.EachRun([this, config] { return RunValues(config); });
 		for (std::uint32_t step = 0; step < kSteps; ++step) {
 			if (!UsesStep(config, step))
 				continue;
-			std::vector<Bind> binds{ Bind::Shared(), Bind::Constants(0), Bind::Handle(fixed->pointSampler.Index()), Bind::Handle(fixed->linearSampler.Index()) };
+			std::vector<Bind> binds{ Bind::Shared(), Bind::Constants<ScreenSpaceGI::SSGICB>(), Bind::Handle(fixed->pointSampler.Index()), Bind::Handle(fixed->linearSampler.Index()) };
 			for (auto& bind : StepBinds(*fixed, a_shape, static_cast<Step>(step)))
 				binds.push_back(std::move(bind));
-			builder.Add(AnchorPasses::Dispatch{ .name = kStepInfo[step].name, .program = a_shape.programs->steps[step], .bindings = std::move(binds), .gate = step });
+			const auto& info = kStepInfo[step];
+			builder.Add(AnchorPasses::Dispatch{ .name = info.name, .program = a_shape.programs->steps[step], .bindings = std::move(binds), .prepare = [run, &info](AnchorPasses::Run<ScreenSpaceGI::SSGICB>& a_run) {
+												   const auto& size = info.internal ? run->internal : run->render;
+												   a_run.Dispatch(run->constants, { Util::DivideRoundUp(size.width, info.tile), Util::DivideRoundUp(size.height, info.tile) });
+											   } });
 		}
 		// Without the blur, the next frame reads counts the disocclusion pass cannot write in place.
 		if (!config.blur)
 			builder.Add(AnchorPasses::CopyOf("keep-accumulation", *fixed->accumScratch, *fixed->accum, 0, 0));
-		a_client.id = kClientId;
-		a_client.passes = builder.TakeOrFatal("Screen Space GI");
-		a_client.sharedConstants = builder.ReadsSharedConstants();
-		a_client.registerResources = [textures = fixed](org::RenderGraph& a_graph) { textures->Register(a_graph); };
-		a_client.commit = [this, config](const FrameAnchors::Point&) { Commit(config); };
-		a_client.executed = [this](const FrameAnchors::Point&) {
-			if (const auto key = std::exchange(committedHistory, std::nullopt))
-				this->history.Written(*key);
-		};
+		builder.Finish(a_client);
 		logger::info("[ORG] Screen Space GI: a client for the next revision (resolution mode {}, GI {}, specular {}, temporal {}, blur {})",
 			config.resolutionMode, config.gi, config.specular, config.temporal, config.blur);
 		return true;
 	}
 
-	/** @brief This frame's constants and group counts. A frame whose history does not fit accumulates nothing. */
-	void Commit(const Config& a_config)
+	struct Run
 	{
-		committedHistory.reset();
+		ScreenSpaceGI::SSGICB constants;
+		Vars::Extent2D render, internal;
+	};
 
+	/** @brief Once a run. One whose history does not fit accumulates nothing. */
+	Run RunValues(const Config& a_config)
+	{
 		const auto extent = Frame::Revision::Adopted().Extent(fixed->outputs[kY]);
 		const Vars::Extent2D render{ extent[0], extent[1] };
 		// Another configuration keeps the history in other textures.
@@ -405,21 +394,9 @@ struct ScreenSpaceGIPasses::Impl
 		for (const bool on : { a_config.gi, a_config.specular, a_config.temporal, a_config.blur })
 			configKey = configKey * 2u + on;
 		const Frame::TemporalHistory::Key historyKey{ render.width, render.height, configKey };
-		const auto constants = globals::features::screenSpaceGI.BuildConstants(float2{ static_cast<float>(render.width), static_cast<float>(render.height) }, history.Valid(historyKey));
-		committedHistory = historyKey;
-		fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, constants);
-		const auto internal = InternalSize(render, a_config.resolutionMode);
-		const auto open = [&](Step a_step, const Vars::Extent2D& a_size, uint a_tile) {
-			if (UsesStep(a_config, a_step))
-				fixed->gate->OpenDispatch(a_step, Util::DivideRoundUp(a_size.width, a_tile), Util::DivideRoundUp(a_size.height, a_tile));
-		};
-		open(kPrefilterDepths, render, 16);
-		open(kRadianceDisocc, internal, 8);
-		open(kPrefilterRadiance, internal, 16);
-		open(kPrefilterNormal, internal, 16);
-		open(kGi, internal, 8);
-		open(kBlur, internal, 8);
-		open(kUpsample, render, 8);
+		FrameAnchors::AfterSubmit([this, historyKey] { history.Written(historyKey); });
+		return { globals::features::screenSpaceGI.BuildConstants(float2{ static_cast<float>(render.width), static_cast<float>(render.height) }, history.Valid(historyKey)),
+			render, InternalSize(render, a_config.resolutionMode) };
 	}
 };
 
@@ -435,8 +412,6 @@ try {
 	auto fixed = std::make_shared<Fixed>();
 	fixed->pointSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointClamp);
 	fixed->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-	fixed->latch = RenderGraph::MakeLatch("cs.ssgi.latch", static_cast<std::uint32_t>(sizeof(ScreenSpaceGI::SSGICB)));
-	fixed->gate = RenderGraph::RunGate::Create("cs.ssgi.gate", kSteps);
 
 	auto next = std::make_unique<Impl>();
 	auto* self = next.get();

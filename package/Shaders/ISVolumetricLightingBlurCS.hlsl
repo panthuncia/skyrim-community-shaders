@@ -1,12 +1,7 @@
 // Dispatched by Features/VolumetricLighting/VolumetricLightingPasses: across with HORIZONTAL, down without. WINDOW is VolumetricLighting::BlurWindow.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
-
-struct VolumetricLightingBlurConstants
-{
-	int2 screenSize;
-	int2 screenSizeMin1;
-};
+#include "Common/VolumetricLightingConstants.hlsli"
 
 #define VL_BLUR_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float>, InVLTexture, 0) X(SRV, Texture2D<float>, DepthTexture, 1) X(UAV, RWTexture2D<float>, OutVLTexture, 0) X(LATCH, VolumetricLightingBlurConstants, VLData, 1)
 ORG_PUSH_BLOCK(VL_BLUR_RESOURCES(ORG_HANDLE))

@@ -16,8 +16,8 @@ your binds and drops your draws and dispatches.** Nothing crashes. Your effect i
 | In your D3D11 feature                                       | Here                                                                      |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `context->Dispatch` or `Draw` in `Prepass()` or a hook      | A render graph pass, recorded once and replayed                           |
-| A constant buffer updated each frame                        | A latch, written by the client's `commit`                                 |
-| `if (enabled) Dispatch(...)`                                | A run gate, or the client's `active`                                      |
+| A constant buffer updated each frame                        | The constants that the pass's `prepare` gives                             |
+| `if (enabled) Dispatch(...)`                                | An `if` in `prepare`, or the client's `active`                            |
 | `new Texture2D(...)`, made again after a resize             | `Frame::DeclareTexture2D` with `RenderSized` or `DisplaySized`            |
 | Two history textures that swap                              | A `History` texture                                                       |
 | `register(t#)` in a shader                                  | A resource list (`Common/OrgResources.hlsli`)                             |
@@ -63,8 +63,8 @@ Replace the `register(...)` declarations with one resource list; the body stays.
 python tools/validate-shaders.py "features/My Feature/Shaders/MyFeature/MyCS.hlsl"
 ```
 
-- **The push block holds 32 words**, one per resource. Per-frame values go in a latch.
-- **A latch struct has the same layout in C++ and HLSL.** No member may cross a 16-byte row. Put a `static_assert` on its size.
+- **The push block holds 32 words**, one per resource. Per-frame values go in a constants struct, a `CBUFFER` entry.
+- **The constants struct is in one `.hlsli`** that the shader and the C++ file include ([org-passes.md](./org-passes.md#the-constants)).
 - **Headers bring resources.** Each one a header declares must be in your list, as `EXTERN` or `UNREAD`.
 - **Write every texel you declare as written.** Textures share memory, so an unwritten texel shows another texture's contents. On D3D11 it kept its
   old value, and your shader may rely on that without anyone knowing.
@@ -77,8 +77,8 @@ Put the GPU work in `src/Features/MyFeature/MyFeaturePasses.cpp`, shaped like th
 1. **Where it runs.** `Prepass()` becomes the `Prepass` anchor, `EarlyPrepass()` becomes `EarlyPrepass`, and so on. Add the client to that step in
    `src/RenderGraph/Frame/RecipeTable.h`.
 2. **What it reads and writes.** Declare all of it.
-3. **What each value depends on.** Every frame: the latch. On or off with the weather or the place: a run gate. A setting that picks other shaders or
-   passes: the client's key. The resolution: a declared texture.
+3. **What each value depends on.** Every frame, or on and off with the weather or the place: `prepare`. A setting that picks other shaders or passes:
+   the client's key. The resolution: a declared texture.
 
 A per-frame value in the key rebuilds the graph every frame. Look for `built` in `CommunityShaders.log` if frame times jump.
 
@@ -91,7 +91,7 @@ hooks that only served them.
 ### 4. Move the engine reads
 
 The game thread changes the sky, the player and the weather while your pass is prepared. Copy what you need in a snapshot capture and read the block
-in `commit` ([the four steps](./org-passes.md#game-data-for-a-pass)). Writing to the engine goes through `GameThread::Write`, also from your menu
+in `prepare` ([the four steps](./org-passes.md#game-data-for-a-pass)). Writing to the engine goes through `GameThread::Write`, also from your menu
 code, because the menu runs on the render thread.
 
 The render thread can draw one game update several times, or skip one. So look at everything that moves with time:

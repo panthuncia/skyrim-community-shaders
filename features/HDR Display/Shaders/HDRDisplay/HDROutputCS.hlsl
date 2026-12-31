@@ -7,19 +7,7 @@
 // too (ORG_SHARED_CONSTANTS), and the per-frame values as a latch region.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
-
-// HDRDisplay::HDRDataCB.
-struct HDROutputConstants
-{
-	float paperWhite;
-	float peakNits;
-	float uiBrightness;
-	float isSceneLinear;
-	float isMainOrLoadingMenu;
-	float omitUI;        ///< 1.0 = the scene alone, without UITex (HDRDisplayPasses::CleanComposite)
-	float applyAutoHDR;  ///< 1.0 = expand SDR tonemap (Effects11 or PP SDR+AutoHDR) into HDR
-	float omitScene;     ///< 1.0 = UITex over black (a movie's frame)
-};
+#include "HDRDisplay/HDROutputConstants.hlsli"
 
 #define HDR_OUTPUT_RESOURCES(X)               \
 	X(SHARED, ConstantBuffer, Shared, 0)      \

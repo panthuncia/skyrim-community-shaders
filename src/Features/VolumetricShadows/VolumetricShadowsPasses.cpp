@@ -9,7 +9,6 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
 
@@ -35,24 +34,11 @@ namespace
 	// BlurShadowCS's GROUP_SIZE.
 	constexpr UINT kBlurGroup = 128;
 
-	// Per mip: downsample, horizontal blur, vertical blur. The commit opens them all.
-	constexpr std::uint32_t DownsampleEntry(std::uint32_t a_mip) { return a_mip * 3; }
-	constexpr std::uint32_t BlurEntry(std::uint32_t a_mip, bool a_horizontal) { return a_mip * 3 + (a_horizontal ? 1 : 2); }
-	constexpr std::uint32_t kGateEntries = kMips * 3;
-
 	/** @brief A group spans 16 source texels. A 32x reduction gathers twice per thread. */
 	std::uint32_t DownsampleGroups(UINT a_sourceWidth, std::uint32_t a_mip)
 	{
 		const UINT outputSize = kCopySize >> a_mip;
 		return a_sourceWidth / 16 / (std::max)(a_sourceWidth / outputSize / 16, 1u);
-	}
-
-	/** @brief A line of kBlurGroup texels per group along the blur. */
-	std::pair<std::uint32_t, std::uint32_t> BlurGroups(std::uint32_t a_mip, bool a_horizontal)
-	{
-		const std::uint32_t size = kCopySize >> a_mip;
-		const std::uint32_t lines = Util::DivideRoundUp(size, kBlurGroup);
-		return { a_horizontal ? lines : size, a_horizontal ? size : lines };
 	}
 
 	D3D11_TEXTURE2D_DESC CopyDesc()
@@ -68,7 +54,6 @@ struct VolumetricShadowsPasses::Impl
 	org::OwnedDescriptorBinding sampler;
 	RenderGraph::Frame::DeclaredTexture2D shadowCopy;     // draws read it at t18
 	std::unique_ptr<GraphResources::Texture2D> blurTemp;  // transient
-	std::shared_ptr<RenderGraph::RunGate> gate;           // opened by the commit
 	RenderGraph::Frame::DeclaredClient client;
 
 	bool MakeClient(std::uint32_t a_sourceWidth, FrameAnchors::ClientDesc& a_client)
@@ -78,42 +63,29 @@ struct VolumetricShadowsPasses::Impl
 		const auto volumetric = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM));
 		if (!cascades || !volumetric)
 			Fatal("the engine's shadow maps could not be imported");
-		Builder builder(FrameAnchors::Anchor::EarlyPrepass, kClientId, kOrder, {}, gate);
+		Builder builder(FrameAnchors::Anchor::EarlyPrepass, kClientId, kOrder);
 		for (std::uint32_t mip = 0; mip < kMips; ++mip) {
+			const std::uint32_t groups = DownsampleGroups(a_sourceWidth, mip);
 			// One cascade into its mip, with the volumetric copy's depth folded in. Both are read as arrays.
 			builder.Add(Dispatch{ .name = fmt::format("downsample-mip{}", mip),
 				.program = downsample[mip].Get(),
 				.bindings = { Bind::SrvArray(cascades), Bind::SrvArray(volumetric), Bind::Uav(*shadowCopy, mip), Bind::Handle(sampler.Index()) },
-				.gate = DownsampleEntry(mip) });
-			// The 11x11 blur on the mip, through the temporary.
+				.groups = { groups, groups, 1 } });
+			// The 11x11 blur on the mip, through the temporary. A group is a line of kBlurGroup texels along the blur.
+			const std::uint32_t size = kCopySize >> mip, lines = Util::DivideRoundUp(size, kBlurGroup);
 			builder.Add(Dispatch{ .name = fmt::format("blur-h-mip{}", mip),
 				.program = blurHorizontal.Get(),
 				.bindings = { Bind::Srv(*shadowCopy, mip), Bind::Uav(*blurTemp, mip) },
-				.gate = BlurEntry(mip, true) });
+				.groups = { lines, size, 1 } });
 			builder.Add(Dispatch{ .name = fmt::format("blur-v-mip{}", mip),
 				.program = blurVertical.Get(),
 				.bindings = { Bind::Srv(*blurTemp, mip), Bind::Uav(*shadowCopy, mip) },
-				.gate = BlurEntry(mip, false) });
+				.groups = { size, lines, 1 } });
 		}
-		a_client.id = kClientId;
-		a_client.passes = builder.TakeOrFatal(kName);
-		a_client.registerResources = [this](org::RenderGraph& a_graph) {
-			shadowCopy->Register(a_graph);
-			blurTemp->Register(a_graph);
-		};
 		a_client.active = [] { return globals::state->HasDirectionalShadows(); };
 		// Read at frame start.
 		a_client.declared = [] { return globals::state->HasDirectionalShadows(); };
-		a_client.commit = [this, a_sourceWidth](const FrameAnchors::Point&) {
-			for (std::uint32_t mip = 0; mip < kMips; ++mip) {
-				const std::uint32_t groups = DownsampleGroups(a_sourceWidth, mip);
-				gate->OpenDispatch(DownsampleEntry(mip), groups, groups, 1);
-				for (const bool horizontal : { true, false }) {
-					const auto [x, y] = BlurGroups(mip, horizontal);
-					gate->OpenDispatch(BlurEntry(mip, horizontal), x, y, 1);
-				}
-			}
-		};
+		builder.Finish(a_client);
 		logger::info("[ORG] Volumetric Shadows: a client for the next revision (cascades {} wide)", a_sourceWidth);
 		return true;
 	}
@@ -140,7 +112,6 @@ void VolumetricShadowsPasses::Setup()
 	// Read in later frames too, since reflections draw before this frame's copy.
 	state->shadowCopy = RenderGraph::Frame::DeclareTexture2D(std::string(kShadowCopyId), RenderGraph::Frame::Dependencies{}, [](const RenderGraph::Frame::Inputs&) { return CopyDesc(); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = RenderGraph::Frame::Birth::Zero() });
 	state->blurTemp = std::make_unique<GraphResources::Texture2D>(CopyDesc(), "VolumetricShadows::ShadowBlurTemp", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-	state->gate = RenderGraph::RunGate::Create(kClientId, kGateEntries);
 	// No client before the engine made its shadow maps.
 	state->client = RenderGraph::Frame::DeclareClient<std::uint32_t>(
 		kClientId, RenderGraph::Frame::DependsOn(RenderGraph::Frame::Vars::ShadowCascades()),

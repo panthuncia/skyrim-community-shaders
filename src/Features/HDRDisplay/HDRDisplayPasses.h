@@ -35,14 +35,14 @@ public:
 	FrameAnchors::Texture Slot(Texture a_texture) const;
 
 	/** @brief Taps the step with this frame's constants. Composes nothing while the UI stage's schedule lags behind the client. */
-	void Compose(const HDRDisplay::HDRDataCB& a_constants);
+	void Compose(const HDRDisplay::HDROutputConstants& a_constants);
 
 	/**
 	* @brief The composite without the UI as a pass of another client: frame generation's colour or a screenshot. The client declares the shared constants
 	* (Builder::ReadsSharedConstants) and writes CleanConstants at a_latchOffset of its latch.
 	*/
 	RenderGraph::AnchorPasses::Dispatch CleanComposite(std::string a_name, FrameAnchors::Texture a_target, std::uint32_t a_latchOffset, std::uint32_t a_gate) const;
-	static HDRDisplay::HDRDataCB CleanConstants();
+	static HDRDisplay::HDROutputConstants CleanConstants();
 	/** @brief The composite's groups along an axis of a_extent pixels. */
 	static std::uint32_t Groups(std::uint32_t a_extent);
 
