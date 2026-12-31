@@ -1006,6 +1006,12 @@ float4 FlowmapTexel(float2 a_uv, float2 a_cells)
 	return float4((bgra >> 16) & 0xFF, (bgra >> 8) & 0xFF, bgra & 0xFF, bgra >> 24) / 255.0;
 }
 
+/** @brief Scale the flowmap's blue channel applies to the flow UVs, and so to their texture footprint. */
+float GetFlowStrength(float4 flowmapColor)
+{
+	return sqrt(1.01 - flowmapColor.z);
+}
+
 /**
  * Gets raw flowmap data before UV-space coordinate transformation
  *
@@ -1030,7 +1036,7 @@ FlowmapData GetFlowmapDataTextureSpace(PS_INPUT input, float2 uvShift)
 {
 	FlowmapData data;
 	data.color = FlowmapTexel(input.TexCoord2.zw + uvShift, input.TexCoord4.xy);
-	data.flowVector = (64 * input.TexCoord3.xy) * sqrt(1.01 - data.color.z);
+	data.flowVector = (64 * input.TexCoord3.xy) * GetFlowStrength(data.color);
 	// NOTE: flowVector is NOT transformed yet - this is the raw vector before rotation matrix
 	return data;
 }
@@ -1148,8 +1154,7 @@ float3 GetFlowmapNormal(PS_INPUT input, float2 uvShift, float multiplier, float 
 	float2 uv = offset + (flowData.flowVector - float2(multiplier * ((0.001 * ReflectionColor.w) * flowData.color.w), 0));
 
 	// Match UV footprint: flowVector scales by this (see GetFlowmapDataTextureSpace)
-	float flowStrength = sqrt(1.01 - flowData.color.z);
-	float mipScale = exp2(SharedData::MipBias) * flowStrength;
+	float mipScale = exp2(SharedData::MipBias) * GetFlowStrength(flowData.color);
 
 	return float3(FlowMapNormalsTex.SampleGrad(FlowMapNormalsSampler, uv, dx * mipScale, dy * mipScale).xy, flowData.color.z);
 }

@@ -188,8 +188,10 @@ ScreenSpaceShadows::Dispatches ScreenSpaceShadows::BuildDispatches() const
 		data.BilinearThreshold = bendSettings.BilinearThreshold;
 		data.ShadowContrast = bendSettings.ShadowContrast;
 
-		for (int axis = 0; axis < 3; axis++)
-			dispatches.groups[i][axis] = static_cast<uint32_t>(dispatchData.WaveCount[axis]);
+		// Each group shades the texels of two neighbouring rays
+		dispatches.groups[i][0] = static_cast<uint32_t>(dispatchData.WaveCount[0] / 2);
+		dispatches.groups[i][1] = static_cast<uint32_t>(dispatchData.WaveCount[1]);
+		dispatches.groups[i][2] = static_cast<uint32_t>(dispatchData.WaveCount[2]);
 	}
 	return dispatches;
 }

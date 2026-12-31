@@ -15,6 +15,7 @@
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Shading/EngineShaders.h"
 #include "SceneRenderer/Shading/MembershipPass.h"
+#include "ShaderCache.h"
 #include "Utils/ShaderDescriptor.h"
 #include "Utils/Zones.h"
 
@@ -261,6 +262,11 @@ namespace SceneRenderer::Scene
 		// The engine's auxiliary-target switch, 1 in its blended draw: the shader marks the TAA mask.
 		if (!Extensions::FamilyRules(key.rasterFlags).kind && RasterForward(key.rasterFlags))
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::Forward);
+		// Decals lie on another surface, so a two-sided one is not a free-standing card.
+		const bool decal = RasterDecalGroup(key.rasterFlags) || (key.rasterFlags & kRasterDecalNudge);
+		if (!Extensions::FamilyRules(key.rasterFlags).kind && !RasterRefraction(key.rasterFlags) &&
+			(SIE::ShaderCache::GetLightingTechnique(key.runtimeVertex) == SIE::ShaderCache::LightingShaderTechniques::TreeAnim || ((key.rasterFlags & kRasterTwoSided) && !decal)))
+			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::LeafCards);
 		tables.permutations[slot] = permutation;
 		tables.pipelineBindingVersion[slot] = tables.NextVersion();
 		return slot;

@@ -29,6 +29,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	EnableHeightBlending,
 	EnableShadows,
 	EnableParallaxWarpingFix,
+	ExtendTerrainIntoLod,
+	EnableExtendedTerrainLodNoise,
 	EnableTerrainVT)
 
 namespace
@@ -100,6 +102,21 @@ void ExtendedMaterials::DrawSettings()
 	ImGui::Checkbox(T(TKEY("enable_height_blending"), "Enable Terrain Height Blending"), (bool*)&settings.EnableHeightBlending);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("enable_height_blending_tooltip"), "Enables landscape texture blending based on parallax. "));
+	}
+	ImGui::Checkbox(T(TKEY("extend_terrain_into_lod"), "Extend Terrain Into LOD"), (bool*)&settings.ExtendTerrainIntoLod);
+	if (auto _tt = Util::HoverTooltipWrapper()) {
+		ImGui::Text("%s", T(TKEY("extend_terrain_into_lod_tooltip"),
+							  "Draws distant terrain with the same landscape textures as nearby terrain, so the two match. "
+							  "When disabled, distant terrain uses its LOD textures and nearby terrain fades to them. "));
+	}
+	{
+		auto _ = Util::DisableGuard(!settings.ExtendTerrainIntoLod);
+		ImGui::Checkbox(T(TKEY("enable_extended_terrain_lod_noise"), "Enable Extended Terrain LOD Noise"), (bool*)&settings.EnableExtendedTerrainLodNoise);
+	}
+	if (auto _tt = Util::HoverTooltipWrapper()) {
+		ImGui::Text("%s", T(TKEY("enable_extended_terrain_lod_noise_tooltip"),
+							  "Adds the LOD noise texture to the extended terrain, fading in with distance. "
+							  "Gives grain to distant ground that would otherwise look flat, such as snow. "));
 	}
 	ImGui::Checkbox(T(TKEY("enable_parallax_warping_fix"), "Enable Parallax Warping Fix"), (bool*)&settings.EnableParallaxWarpingFix);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
@@ -225,11 +242,12 @@ void ExtendedMaterials::EarlyPrepass()
 		DCLF_ZONE("CS.TerrainVT.EarlyPrepass");
 		terrainPages->BeginFrame(Snapshot::CurrentBlock<Block>(), TerrainVTContentKey(), globals::state->IsMainOrLoadingMenuOpen());
 	}
-	// Lighting.hlsl reads EM_TERRAIN_VT, so a gate change builds what is made from it again.
-	const bool vtActive = TerrainVTActive();
-	if (terrainVTWasActive && *terrainVTWasActive != vtActive)
+	// Lighting.hlsl reads GetShaderDefineOptions' defines, so a change of one builds what is made from it again.
+	const std::pair defines{ TerrainVTActive(), ExtendsTerrainIntoLod() };
+	if (lastDefines && *lastDefines != defines)
 		RenderGraphRuntime::RequestShaderReload("Data/Shaders/Lighting.hlsl");
-	terrainVTWasActive = vtActive;
+	lastDefines = defines;
+	landFades.store(!defines.second, std::memory_order_relaxed);
 }
 
 bool ExtendedMaterials::TerrainPagesCrowded() const
@@ -248,6 +266,8 @@ std::vector<std::pair<std::string_view, std::string_view>> ExtendedMaterials::Ge
 	std::vector<std::pair<std::string_view, std::string_view>> options;
 	if (TerrainVTActive())
 		options.emplace_back("EM_TERRAIN_VT", "");
+	if (ExtendsTerrainIntoLod())
+		options.emplace_back("EM_LOD_TERRAIN_LAYERS", "");
 	return options;
 }
 

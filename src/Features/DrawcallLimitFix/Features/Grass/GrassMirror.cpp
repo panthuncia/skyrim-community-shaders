@@ -1,7 +1,6 @@
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
 #include "Snapshot/Holders.h"
 
-#include "Features/GrassLighting.h"
 #include "Features/GrassOptimizations.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Render/Dropped.h"
@@ -55,8 +54,7 @@ namespace DCLF::Features::Grass
 			std::copy_n(a_source.pbr.params3, 4, a_row.pbrParams3);
 			std::copy_n(a_source.pbr.params4, 4, a_row.pbrParams4);
 			a_row.fuzzRoughness = a_source.pbr.params5[0];
-			const float canopy = GrassLighting::GetCanopyHeight(a_source.boundCenter[2], a_source.modelRadius);
-			std::fill_n(a_row.canopyHeight, kTiers, canopy);
+			std::fill_n(a_row.canopyHeight, kTiers, a_source.canopyHeight);
 		}
 
 		TierTextures SourceTextures(const BucketSource& a_source)

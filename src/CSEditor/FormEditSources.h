@@ -54,6 +54,9 @@ namespace FormEditSources
 	/** @brief Whether a pack ships any form edit file. */
 	bool HasPackFormFiles(const std::filesystem::path& packRoot);
 
+	/** @brief The file of the first enabled pack that ships the form edit, else an empty path. Looks on the disk. */
+	std::filesystem::path FindPackFile(const FormKey& key);
+
 	// The editor's files are read together on a worker, and the last complete read stays until a newer one replaces it. A file changed by
 	// hand counts from the next read. Everything below is the render side's.
 
@@ -82,9 +85,11 @@ namespace FormEditSources
 	/** @brief The active pack's display name, falling back to its id before the catalog has discovered it. */
 	std::string GetActivePackName();
 
+	/** @brief The user's own form edit keys, without any pack's. */
+	FormKeySet GetUserKeys();
 	/** @brief The user's form edit keys plus the active pack's. */
 	FormKeySet GetEffectiveKeys();
-	/** @brief Finds and parses every effective form edit on the disk.
+	/** @brief Finds and parses the form edit of each key: the user's file, else the active pack's.
 	 *  @return False when any source could not be read; the readable ones are still appended to @p out. */
-	bool ReadEffectiveFormEdits(std::vector<FormEdit>& out);
+	bool ReadFormEdits(const FormKeySet& keys, std::vector<FormEdit>& out);
 }

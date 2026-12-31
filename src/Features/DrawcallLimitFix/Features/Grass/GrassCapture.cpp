@@ -36,7 +36,8 @@ namespace DCLF::Features::Grass
 			// From LoadGrassType, which names the shape. Its groups are then handed on again.
 			::GrassMeshLibrary::RegisteredMesh* mesh = nullptr;
 			GrassWindClass windClass = GrassWindClass::kNormal;
-			bool pinBase = true;  // GrassMeshLibrary::NeedsBasePin of the full mesh
+			bool pinBase = true;        // GrassMeshLibrary::NeedsBasePin of the full mesh
+			float canopyHeight = 0.0f;  // GrassLighting::GetCanopyHeight of the full mesh; 0 until it is asked for
 		};
 		// Under lifecycleMutex. The destructor's hook ends a record before the address can be reused.
 		std::unordered_map<RE::BSMultiStreamInstanceTriShape*, EngineShape> engineShapes;
@@ -95,14 +96,13 @@ namespace DCLF::Features::Grass
 			a_out.pbr = ::TruePBR::GetGrassPBRConstants(&a_material);
 		}
 
-		GrassWindClass ClassifyWind(const RE::GrassParam* param, const RE::BSMultiStreamInstanceTriShape* shape)
+		GrassWindClass ClassifyWind(const RE::GrassParam* param, float a_canopyHeight)
 		{
-			if (!param || !shape)
+			if (!param)
 				return GrassWindClass::kNormal;
 
-			// Negative means no reliable estimate.
-			const auto& bound = shape->GetModelData().modelBound;
-			const float canopyHeight = std::abs(GrassLighting::GetCanopyHeight(bound.center.z, bound.radius));
+			// Negative marks ground cover, whose magnitude comes from the bounds.
+			const float canopyHeight = std::abs(a_canopyHeight);
 
 			if (const auto* grass = RE::TESForm::LookupByID<RE::TESGrass>(param->grassFormID)) {
 				using State = RE::TESGrass::GRASS_WATER_STATE;
@@ -190,6 +190,9 @@ namespace DCLF::Features::Grass
 			source.boundCenter[1] = bound.center.y;
 			source.boundCenter[2] = bound.center.z;
 			source.modelRadius = bound.radius;
+			if (known.canopyHeight == 0.0f)
+				known.canopyHeight = GrassLighting::GetCanopyHeight(shape);
+			source.canopyHeight = known.canopyHeight;
 			source.wavePeriod = prop->GetGrassRuntimeData().wavePeriod;
 			source.triangleCount = shape->GetTrishapeRuntimeData().triangleCount;
 			if (key.pbr)
@@ -408,7 +411,8 @@ namespace DCLF::Features::Grass
 						auto* mesh = &::GrassMeshLibrary::Get().RegisterMesh(modelPath->c_str());
 						auto& known = engineShapes[shape];
 						if (std::exchange(known.mesh, mesh) != mesh) {
-							known.windClass = ClassifyWind(a_param, shape);
+							known.canopyHeight = GrassLighting::GetCanopyHeight(shape);
+							known.windClass = ClassifyWind(a_param, known.canopyHeight);
 							known.pinBase = ::GrassMeshLibrary::NeedsBasePin(shape);
 							// Handed on again, now with the mesh and wind.
 							if (IsGrassProperty(shape->GetGeometryRuntimeData().shaderProperty.get())) {

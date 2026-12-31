@@ -84,7 +84,9 @@ namespace SharedData
 		ORG_SHARED_BOOL EnableHeightBlending;
 		ORG_SHARED_BOOL EnableShadows;
 		ORG_SHARED_BOOL EnableParallaxWarpingFix;
-		uint2 pad0;
+		ORG_SHARED_BOOL ExtendTerrainIntoLod;
+		ORG_SHARED_BOOL EnableExtendedTerrainLodNoise;
+		uint4 pad0;
 	};
 
 	struct CubemapCreatorSettings

@@ -327,8 +327,11 @@ bool LinearLighting::IsSunlightOverridden(const RE::NiLight* light) const
 
 float LinearLighting::GetSunlightScale(const RE::NiLight* light) const
 {
-	if (IsSunlightOverridden(light))
-		return 1.0f;
+	return IsSunlightOverridden(light) ? 1.0f : GetSunlightScale();
+}
+
+float LinearLighting::GetSunlightScale()
+{
 	const auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, globals::game::imageSpaceManager);
 	return imageSpaceManager ? imageSpaceManager->GetRuntimeData().data.baseData.hdr.sunlightScale : 1.0f;
 }

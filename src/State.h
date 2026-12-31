@@ -349,6 +349,7 @@ public:
 		Forward = 1 << 13,  ///< DCLF draw of the engine's blended pass, whose second target takes the color
 		IsSecunda = 1 << 14,
 		HairNormalFlow = 1 << 16,     ///< Hair normal map holds the normal xy in RG and the flow xy in BA (HairSpecular)
+		LeafCards = 1 << 17,          ///< Tree-animated or free-standing two-sided shape: leaf cards when it is also alpha-tested
 	};
 
 	/** @brief Bitflags describing extra feature-specific properties related to terrain displacement and material models. */

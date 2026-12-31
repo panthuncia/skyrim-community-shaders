@@ -1,3 +1,6 @@
+#ifndef GRASS_LIGHTING_HLSLI
+#define GRASS_LIGHTING_HLSLI
+
 #include "Common/PBRMath.hlsli"
 
 namespace GrassLighting
@@ -65,3 +68,5 @@ namespace GrassLighting
 		return CalculateTBN(N, ddx_coarse(p), ddy_coarse(p), ddx_coarse(uv), ddy_coarse(uv));
 	}
 }
+
+#endif

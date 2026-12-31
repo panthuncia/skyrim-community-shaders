@@ -21,6 +21,7 @@ namespace SceneRenderer
 		constexpr Engine::Offset kStateLandFadeSeconds{ { 390972 }, { 513232 } };  // State+0x98: landLOFadeSeconds
 		constexpr Engine::Offset kStateOldGridCenterX{ { 390976 }, { 513236 } };   // State+0xa8: oldGridArrayCenter
 		constexpr Engine::Offset kStateOldGridCenterY{ { 390977 }, { 513237 } };
+		constexpr Engine::Offset kLodLandBlend{ { 390936 }, { 513195 } };      // byte: SetupMaterial's LODTexParams.z
 		constexpr Engine::Offset kStateGridCenterX{ { 390978 }, { 513238 } };  // State+0xb0: gridArrayCenter
 		constexpr Engine::Offset kStateGridCenterY{ { 390979 }, { 513238, 0x4 } };
 		constexpr Engine::Offset kStateGridLerpStart{ { 390980 }, { 513239 } };  // State+0xb8: gridArrayLerpStart
@@ -112,7 +113,7 @@ namespace SceneRenderer
 		std::ranges::copy(a_inputs.fogFarColor, &a_out[8]);
 	}
 
-	void CaptureExtrasInputs(std::array<float, 2>& a_landBlend, std::array<float, 4>& a_projectedGlobals)
+	void CaptureExtrasInputs(std::array<float, 3>& a_landBlend, std::array<float, 4>& a_projectedGlobals)
 	{
 		CS_ENGINE_READ_MARK(ShaderManagerState);
 		auto at = [](std::uintptr_t a_offset) { return *reinterpret_cast<const float*>(REL::Offset(a_offset).address()); };
@@ -124,6 +125,7 @@ namespace SceneRenderer
 		                                   t;
 		a_landBlend[0] = (at(kStateGridCenterX) - at(kStateOldGridCenterX)) * t + at(kStateOldGridCenterX);
 		a_landBlend[1] = (at(kStateGridCenterY) - at(kStateOldGridCenterY)) * t + at(kStateOldGridCenterY);
+		a_landBlend[2] = *reinterpret_cast<const std::uint8_t*>(REL::Offset(kLodLandBlend).address()) ? 1.0f : 0.0f;
 		// From AE 107327: the two tilings and the projected-normals switch.
 		a_projectedGlobals[0] = at(Engine::Address::kProjectedTiling);
 		a_projectedGlobals[1] = at(Engine::Address::kProjectedTiling2);

@@ -388,7 +388,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (a_out.pass & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::ProjectedUV)) {
 				auto& projected = a_out.projected.emplace();
 				projected.rows[kExtraRowLandBlend * 4] = WriteProjectedRows(leaf.view, *record, (a_out.pass >> 24) & 0x3f, projected.rows);
-				std::array<float, 2> landBlend;
+				std::array<float, 3> landBlend;
 				CaptureExtrasInputs(landBlend, projected.globals);
 				projected.textures = Scene::FrameView::ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, RE::BSGraphics::State::GetSingleton()));
 				if (projected.textures.valid) {

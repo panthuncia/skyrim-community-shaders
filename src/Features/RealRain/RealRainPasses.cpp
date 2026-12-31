@@ -140,7 +140,7 @@ namespace
 	{
 		PassValues values;
 		Wanted drawn;
-		std::span<const float4> drift;  ///< The shells' drift table, for a run that draws them
+		std::span<const DirectX::XMFLOAT4> drift;  ///< The shells' drift table, for a run that draws them
 	};
 
 	std::vector<std::pair<std::wstring, std::wstring>> ProgramDefines(std::initializer_list<const char*> a_own)
@@ -409,7 +409,7 @@ void RealRainPasses::Setup()
 		return;
 	auto state = std::make_unique<Impl>();
 	state->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-	state->latch = RenderGraph::MakeLatch("cs.real-rain.latch", static_cast<std::uint32_t>(sizeof(PassValues) + RealRain::kDriftTableSize * sizeof(float4)));
+	state->latch = RenderGraph::MakeLatch("cs.real-rain.latch", static_cast<std::uint32_t>(sizeof(PassValues) + RainModel::MotionHistory::kTableSize * sizeof(float4)));
 	state->gate = RenderGraph::RunGate::Create("cs.real-rain.gate", kGateEntries);
 	state->Declare();
 	impl = std::move(state);

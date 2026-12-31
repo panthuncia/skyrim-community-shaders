@@ -355,7 +355,7 @@ void State::Load(bool a_allowReload)
 
 	// Before the layering below, so a newly applied default pack's Baseline and boot toggles take effect this launch.
 	auto packBootToggles = UnifiedPresetCatalog::GetSingleton().ApplyDefaultPackIfNew();
-	UnifiedPresetCatalog::GetSingleton().AutoEnableNewBaselines(defaultSettings, packBootToggles);
+	UnifiedPresetCatalog::GetSingleton().AutoEnableNewBaselines(packBootToggles);
 
 	// Step 3: Layer each feature's settings; the user's edits win over Baseline packs
 	BaselineManager::GetSingleton()->DiscoverFiles();
@@ -824,10 +824,13 @@ void State::ReapplySettingsLayers()
 	SceneSettingsManager::SceneLayerGuard sceneLayerGuard;
 	InvalidateEditsUnderBaselines();
 	for (auto* feature : Feature::GetFeatureList()) {
-		if (!feature->loaded || !feature->UsesMainSettings())
+		if (!feature->UsesMainSettings())
+			continue;
+		// Built for unloaded features too, as this reports the preset settings they skip.
+		json newBase = BuildFeatureBase(feature);
+		if (!feature->loaded)
 			continue;
 		auto& base = featureBases[feature->GetName()];
-		json newBase = BuildFeatureBase(feature);
 		if (newBase == base)
 			continue;
 
@@ -1208,8 +1211,8 @@ void State::ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDe
 				// Improved snow is unsupported (WriteCsEngineState turns it off), and Lighting.hlsl has no SNOW permutation.
 				a_pixelDescriptor &= ~((uint32_t)SIE::ShaderCache::LightingShaderFlags::Snow);
 
-				// MTLandLODBlend draws as MTLand: LOD terrain carries the real landscape layers (Extended
-				// Materials LodTerrain), so loaded terrain no longer fades to the LOD diffuse.
+				// MTLandLODBlend draws as MTLand. Whether loaded land fades to its LOD diffuse is a define of the whole reload
+				// (LOD_LAND_BLEND in Lighting.hlsl), and each vertex has its weight.
 				if (SIE::ShaderCache::GetLightingTechnique(a_pixelDescriptor) == SIE::ShaderCache::LightingShaderTechniques::MTLandLODBlend)
 					a_pixelDescriptor = (a_pixelDescriptor & ~(0x3Fu << 24)) | ((uint32_t)SIE::ShaderCache::LightingShaderTechniques::MTLand << 24);
 

@@ -567,6 +567,7 @@ struct LightLimitFix : OverlayFeature
 	};
 
 private:
+	static constexpr float InverseSquareFadeScale = 4.0f;  // Rendered intensity of an inverse-square light per unit of fade
 	static constexpr float DefaultCutoff = 0.05f;
 	static constexpr float DefaultShadowCasterCutoff = 0.022f;
 
@@ -577,6 +578,9 @@ private:
 	static constexpr float FadeZoneBase = 4.5f * Scale * MetresToUnits;
 
 	static void SetExtLightData(RE::NiLight* niLight, const RE::TESObjectLIGH* ligh);
+
+	/** @brief Makes the engine's minimum fade for attaching a light account for InverseSquareFadeScale. */
+	static void PatchMinimumFade();
 
 	static inline float SmoothStep(float edge0, float edge1, float x);
 };

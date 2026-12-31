@@ -9,6 +9,7 @@
 #include "EngineFixes/GrassCacheReadFix.h"
 #include "EngineFixes/GrassPlacementFix.h"
 #include "EngineFixes/IdleTimersLockFix.h"
+#include "EngineFixes/LODBlendRingFix.h"
 #include "EngineFixes/LandAttachFix.h"
 #include "EngineFixes/LandscapeSeamsFix.h"
 #include "EngineFixes/LateDisableFix.h"
@@ -58,6 +59,7 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 		&grassPlacementFix,
 		&idleTimersLockFix,
 		&LandscapeSeamsFix::GetInstance(),
+		&LODBlendRingFix::GetInstance(),
 		&landAttachFix,
 		&lateDisableFix,
 		&lightListSearchFix,

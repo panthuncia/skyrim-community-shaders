@@ -111,7 +111,7 @@ namespace Snapshot
 	 */
 	enum class BlockId : std::uint16_t
 	{
-		Wind,       // Wind.h, Wind::Block
+		Wind,       // WindSky.h, Wind::Block
 		CoreFrame,  // Snapshot/CoreFrame.h, the shared frame state's game data
 		// Sky, atmosphere and lighting.
 		SkySync,                 // Features/SkySync.h, SkySync::Block
