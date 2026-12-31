@@ -87,6 +87,39 @@ namespace RenderGraph::Engine::CodeCheck
 		return 0;
 	}
 
+	struct Branch
+	{
+		std::uintptr_t site = 0;
+		std::uintptr_t next = 0;    // past the instruction
+		std::uintptr_t target = 0;  // where it leads, not through jumps
+	};
+
+	/** @brief The first call or jump in [a_begin, a_end) out of the game's code, by a relative or an indirect address. Its site is 0 without one. */
+	inline Branch NextBranchOut(std::uintptr_t a_begin, std::uintptr_t a_end) noexcept
+	{
+		for (auto at = a_begin; at + 5 <= a_end; ++at) {
+			const auto* code = reinterpret_cast<const std::uint8_t*>(at);
+			Branch branch{ .site = at };
+			if (code[0] == 0xE8 || code[0] == 0xE9) {
+				branch.next = at + 5;
+				branch.target = BranchTarget(at);
+			} else if (code[0] == 0xFF && (code[1] == 0x15 || code[1] == 0x25) && at + 6 <= a_end) {
+				branch.next = at + 6;
+				const auto holds = BranchTarget(at + 1);
+				// A hook keeps its address in its own memory or behind the jump. Elsewhere in the game it is the engine's call of an import.
+				if ((IsGameCode(holds) && (holds < a_begin || holds >= a_end)) || !IsReadable(holds, sizeof(branch.target)))
+					continue;
+				std::memcpy(&branch.target, reinterpret_cast<const void*>(holds), sizeof(branch.target));
+			} else {
+				continue;
+			}
+			// Otherwise these bytes only look like a branch.
+			if (!InGameCode(branch.target) && IsExecutable(branch.target))
+				return branch;
+		}
+		return {};
+	}
+
 	/** @brief Where the call or jump at a_site leads, through jumps, when that is outside the game's code. Else 0. */
 	inline std::uintptr_t BranchOut(std::uintptr_t a_site) noexcept
 	{

@@ -31,6 +31,8 @@ void* operator new[](size_t size, size_t alignment, size_t alignmentOffset, cons
 // selecting TRACY_ENABLE so the disabled configuration receives Tracy's no-op macros.
 #include <Tracy/Tracy.hpp>
 
+#include "Utils/HookOriginals.h"
+
 using namespace std::literals;
 
 // Defined in src/Utils/VTableHookFallback.cpp
@@ -52,6 +54,7 @@ namespace stl
 		} else {
 			T::func = trampoline.write_call<Size>(a_src, T::thunk);
 		}
+		Util::HookOriginals::Note(a_src, T::func.address());
 	}
 
 	template <class F, size_t index, class T>
@@ -59,6 +62,7 @@ namespace stl
 	{
 		REL::Relocation<std::uintptr_t> vtbl{ F::VTABLE[index] };
 		T::func = vtbl.write_vfunc(T::size, T::thunk);
+		Util::HookOriginals::Note(vtbl.address() + T::size * sizeof(std::uintptr_t), T::func.address());
 	}
 
 	template <std::size_t idx, class T>
@@ -66,6 +70,7 @@ namespace stl
 	{
 		REL::Relocation<std::uintptr_t> vtbl{ id };
 		T::func = vtbl.write_vfunc(idx, T::thunk);
+		Util::HookOriginals::Note(vtbl.address() + idx * sizeof(std::uintptr_t), T::func.address());
 	}
 
 	template <std::size_t idx, class T>
@@ -73,6 +78,7 @@ namespace stl
 	{
 		REL::Relocation<std::uintptr_t> vtbl{ offset };
 		T::func = vtbl.write_vfunc(idx, T::thunk);
+		Util::HookOriginals::Note(vtbl.address() + idx * sizeof(std::uintptr_t), T::func.address());
 	}
 
 	template <class T>
@@ -80,6 +86,7 @@ namespace stl
 	{
 		auto& trampoline = SKSE::GetTrampoline();
 		T::func = trampoline.write_branch<5>(a_src, T::thunk);
+		Util::HookOriginals::Note(a_src, T::func.address());
 	}
 
 	template <class F, class T>
@@ -116,7 +123,9 @@ namespace stl
 			SKSE::log::error("Detour attach failed at 0x{:X} (error {})", a_address, result);
 			// Leave func null so callers checking it see the hook is not installed.
 			T::func = 0;
+			return;
 		}
+		Util::HookOriginals::Note(a_address, T::func.address());
 	}
 
 	template <class T>

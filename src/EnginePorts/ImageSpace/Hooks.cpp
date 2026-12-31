@@ -1,10 +1,11 @@
-// The ImageSpace detours, and the check for other plugins' hooks on ImageSpace effects.
+// The ImageSpace detours, and what other plugins changed of the ImageSpace effects.
 
 #include "EnginePorts/ImageSpace/Hooks.h"
 #include "Compat/Compat.h"
 #include "Compat/LocalMapEnhanced.h"
 #include "Compat/LocalMapUpgrade.h"
 #include "EnginePorts/CodeCheck.h"
+#include "EnginePorts/ForeignHooks/ForeignHooks.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
@@ -24,7 +25,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
-#include "Utils/EngineCalls.h"
 
 #include <algorithm>
 #include <array>
@@ -181,8 +181,6 @@ namespace RenderGraph::Engine::ImageSpace
 		struct HookedEntry
 		{
 			REL::RelocationID id;
-			const char* what;
-			std::uintptr_t (*original)();  // where the engine's code went on before CS's hook, or null when nothing else hooks it
 			std::array<std::uint8_t, 16> code{};
 
 			std::uintptr_t Address() const { return id.address(); }
@@ -191,11 +189,11 @@ namespace RenderGraph::Engine::ImageSpace
 		std::array<HookedEntry, 5>& HookedEntries()
 		{
 			static std::array<HookedEntry, 5> entries{ {
-				{ REL::RelocationID(100950, 107732), "an ImageSpace effect's draw (BSImagespaceShader::Render)", nullptr },
-				{ REL::RelocationID(100951, 107733), "an ImageSpace effect's draw into targets its caller set", nullptr },
-				{ REL::RelocationID(100952, 107734), "an ImageSpace effect's compute dispatch", nullptr },
-				{ REL::RelocationID(99025, 105676), "ImageSpaceManager::RenderEffect", [] { return RenderEffect::func.address(); } },
-				{ REL::RelocationID(99029, 105680), "ImageSpaceManager::RenderEffect's texture form (a book's pages)", [] { return RenderTextureEffect::func.address(); } },
+				{ REL::RelocationID(100950, 107732) },  // BSImagespaceShader::Render
+				{ REL::RelocationID(100951, 107733) },  // its explicit-target form
+				{ REL::RelocationID(100952, 107734) },  // DispatchComputeShader
+				{ REL::RelocationID(99025, 105676) },   // ImageSpaceManager::RenderEffect
+				{ REL::RelocationID(99029, 105680) },   // its texture form
 			} };
 			return entries;
 		}
@@ -212,60 +210,27 @@ namespace RenderGraph::Engine::ImageSpace
 				std::memcpy(entry.code.data(), reinterpret_cast<const void*>(entry.Address()), entry.code.size());
 		}
 
-		void LogReplaced(std::string_view a_what, std::uintptr_t a_hook)
-		{
-			logger::warn("[ORG] image effects: {} has a hook on {}; Community Shaders draws its own version, so that hook does not run", CodeCheck::ModuleName(a_hook),
-				a_what);
-		}
-
-		/** @brief The engine functions CS replaces, and the calls inside them that plugins hook. */
-		void CheckReplacedFunctions()
-		{
-			struct Replaced
-			{
-				REL::RelocationID id;
-				const char* what;
-			};
-			const std::array<Replaced, 7> functions{ {
-				{ REL::RelocationID(100430, 107148), "the world's post-processing (RenderWorldPostProcess)" },
-				{ REL::RelocationID(99024, 105675), "the volumetric lighting composite (RenderPreTonemapComposites)" },
-				{ REL::RelocationID(99023, 105674), "the end-of-frame effects (RenderEndOfFrameEffects)" },
-				{ REL::RelocationID(100465, 107183), "the HDR effect: eye adaptation, bloom and tonemap" },
-				{ REL::RelocationID(100428, 107146), "the screen-space reflections" },
-				{ REL::RelocationID(100520, 107245), "the ambient occlusion (RenderSSAO)" },
-				{ REL::RelocationID(100550, 107285), "the water blend" },
-			} };
-			for (const auto& function : functions)
-				if (const auto address = function.id.address(); IsOtherPlugins(address))
-					LogReplaced(function.what, address);
-			const auto call = [](std::uintptr_t a_site, const char* a_what) {
-				if (const auto target = Util::EngineCallTarget(a_site); target && IsOtherPlugins(target))
-					LogReplaced(a_what, target);
-			};
-			call(REL::RelocationID(100430, 107148).address() + REL::Relocate(0x1F0, 0x1E7), "the world's call of the end-of-frame effects");
-			call(REL::RelocationID(99023, 105674).address() + REL::Relocate(0x1EA, 0x178), "the tonemap's call in the end-of-frame effects");
-			if (REL::Module::IsSE())
-				call(REL::RelocationID(99023, 105674).address() + 0x230, "the copy that stands in for the tonemap with HDR off");
-		}
-
-		/** @brief The effects' Render and UpdateParams (vtable slots 1 and 7). */
-		void CheckEffectTables()
+		/**
+		* @brief The virtual functions of the effects and their shaders that only the replaced draws call: the effect's Render and UpdateParams, and the
+		* shader's setup and restore of technique, material and geometry. CS calls an effect's Setup and IsActive.
+		*/
+		void ScanEffectTables(ForeignHooks::Scan& a_scan)
 		{
 			auto* manager = CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton());
 			if (!manager)
 				return;
 			std::vector<const std::uintptr_t*> seen;
-			const auto check = [&](const RE::ImageSpaceEffect* a_effect, std::string_view a_what) {
-				if (!a_effect)
+			const auto check = [&](const void* a_object, std::string_view a_what, std::initializer_list<std::pair<std::uint32_t, const char*>> a_slots) {
+				if (!a_object)
 					return;
-				const auto* table = *reinterpret_cast<const std::uintptr_t* const*>(a_effect);
+				const auto* table = *static_cast<const std::uintptr_t* const*>(a_object);
 				if (std::ranges::find(seen, table) != seen.end())
 					return;
 				seen.push_back(table);
-				for (const auto& [slot, part] : { std::pair{ 1u, "draw" }, std::pair{ 7u, "parameters" } })
-					if (IsOtherPlugins(table[slot]))
-						LogReplaced(fmt::format("{} ({})", a_what, part), table[slot]);
+				for (const auto& [slot, part] : a_slots)
+					a_scan.Slot(table + slot, NeverRun::Area::ImageEffects, fmt::format("{}: {}", a_what, part), fmt::format("vtable slot {}", slot));
 			};
+			const auto checkEffect = [&](const RE::ImageSpaceEffect* a_effect, std::string_view a_what) { check(a_effect, a_what, { { 1u, "Render" }, { 7u, "UpdateParams" } }); };
 			constexpr std::array<std::pair<std::uint32_t, const char*>, 10> kContainers{ {
 				{ Slot::kWorldMap, "the world map's blur" },
 				{ Slot::kRefraction, "refraction" },
@@ -280,11 +245,13 @@ namespace RenderGraph::Engine::ImageSpace
 			} };
 			for (const auto& [index, what] : kContainers)
 				if (index < manager->effects.free_idx())
-					check(manager->effects[static_cast<std::uint16_t>(index)], what);
+					checkEffect(manager->effects[static_cast<std::uint16_t>(index)], what);
 			// Not ShaderOf: the render thread fills its cache.
-			for (const auto& effect : kEffects)
-				if (!effect.own)
-					check(ManagerShader(effect.id), effect.effectName);
+			for (const auto& effect : kEffects) {
+				const auto* shader = effect.own ? nullptr : ManagerShader(effect.id);
+				checkEffect(shader, effect.effectName);
+				check(shader, effect.effectName, { { 2u, "SetupTechnique" }, { 3u, "RestoreTechnique" }, { 4u, "SetupMaterial" }, { 5u, "RestoreMaterial" }, { 6u, "SetupGeometry" }, { 7u, "RestoreGeometry" } });
+			}
 		}
 
 		/** @brief Main thread. The engine's shaders are CS's handles; one a plugin made is not. */
@@ -334,29 +301,22 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			for (const auto& entry : HookedEntries()) {
 				const auto address = entry.Address();
-				if (IsOtherPlugins(address)) {
-					logger::warn("[ORG] image effects: {} has a hook on {}, over Community Shaders' own; Community Shaders' is put back, so that hook no longer runs",
-						CodeCheck::ModuleName(address), entry.what);
-					REL::safe_write(address, entry.code.data(), entry.code.size());
-				}
-				// The detour's trampoline lies in no module. It starts with a jump only when another hook was there first.
-				if (const auto original = entry.original ? entry.original() : 0; original && CodeCheck::FollowJumps(original) != original && IsOtherPlugins(original))
-					logger::warn("[ORG] image effects: {} had hooked {} before Community Shaders, which draws its own version, so that hook does not run",
-						CodeCheck::ModuleName(original), entry.what);
+				if (!IsOtherPlugins(address))
+					continue;
+				logger::warn("[ORG] image effects: Community Shaders' hook goes back over the one {} has at id {}, which no longer runs", CodeCheck::ModuleName(address), entry.id.id());
+				REL::safe_write(address, entry.code.data(), entry.code.size());
 			}
 		}
 	}
 
-	void CheckOtherPluginsHooksOnce()
+	void RestoreHooksOnce()
 	{
-		static const bool s_checked = [] {
-			CheckReplacedFunctions();
-			CheckEffectTables();
+		static const bool s_restored = [] {
+			ForeignHooks::CheckLoadedWorld();  // before the hooks it looks for go
 			RestoreHooks();
-			logger::info("[ORG] image effects: checked for other plugins' hooks");
 			return true;
 		}();
-		(void)s_checked;
+		(void)s_restored;
 	}
 
 	void Install()
@@ -375,6 +335,7 @@ namespace RenderGraph::Engine::ImageSpace
 		if (!ShaderRender::func.address() || !ExplicitRender::func.address() || !DispatchComputeShader::func.address() || !RenderEffect::func.address() || !RenderTextureEffect::func.address())
 			RenderGraph::Fatal("ImageSpace", "a hook could not be installed");
 		SaveHookedEntries();
+		ForeignHooks::AddSource(&ScanEffectTables);
 		MainTick::Add("the ImageSpace shader check", &ReplacedShadersTick);
 		logger::info(
 			"[ORG] ImageSpace: hooks installed (BSImagespaceShader::Render and its explicit-target form, DispatchComputeShader, "

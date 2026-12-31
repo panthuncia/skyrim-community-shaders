@@ -430,7 +430,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			static std::uint32_t s_adaptResets = 0, s_taaResets = 0, s_waterClears = 0;
 			if (a_builder.Built().worldLoaded)
-				CheckOtherPluginsHooksOnce();
+				RestoreHooksOnce();
 			Block block;
 			ReadGameA(block.inputs);
 			ReadGameB(block.inputs);
