@@ -1,0 +1,25 @@
+# The Memory Introspection window's pie beside the performance overlay, with plugins that keep textures of their own: Wheeler's icons
+# and dMenu's. The pie's total is the overlay's VRAM figure. vram-json has the same rows. Compose it: native-d3d12+vram-pie.
+extends = ["base"]
+steps = """
+world-ready  pin
++1           [wait=elapsed wait_s=6] vram-json
++10          shot overlay
++5           cs-menu open
++60          cs-menu vram
++90          shot pie
++5           exit
+"""
+
+[run]
+timeout_s = 300
+
+[game]
+mods_on = ["Compat - dMenu", "Compat - Wheeler", "Compat - imGui Icons"]
+
+[expect]
+reach = "world-ready"
+shots = ["overlay", "pie"]
+
+[saved_settings.Menu]
+ShowPerformanceOverlay = true

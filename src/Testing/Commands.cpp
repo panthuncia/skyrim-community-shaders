@@ -6,6 +6,7 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #	include "Features/CameraLatencyFix/LateLook.h"
+#	include "RenderGraph/MemoryWindow.h"
 #	include "RenderGraph/Native/PresentTrace.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
 #	include <Resources/RangePool.h>
@@ -1620,7 +1621,7 @@ namespace Testing
 				globals::features::screenshotFeature.captureRequested = true;
 				return true;
 			});
-			// "cs-menu": open|close; section=<SettingsSectionIds value>, a section of the Settings page; page=<MenuPageIds value or feature>;
+			// "cs-menu": open|close; vram, the Memory Introspection window; section=<SettingsSectionIds value>, a section of the Settings page; page=<MenuPageIds value or feature>;
 			// font=<px>, a fixed font size; font=saved, the saved size again, so closing the menu saves the settings unchanged. Each acts at
 			// the next ImGui frame's start.
 			RegisterCommand("cs-menu", [](const std::string& a_arg, std::string& a_error) {
@@ -1628,6 +1629,8 @@ namespace Testing
 				auto* menu = Menu::GetSingleton();
 				if (a_arg == "open" || a_arg == "close") {
 					menu->RequestOpen(a_arg == "open");
+				} else if (a_arg == "vram") {
+					menu->PostUiTask([] { RenderGraphMemory::OpenWindow(); });
 				} else if (a_arg.starts_with("section=")) {
 					menu->PostUiTask([menu, section = a_arg.substr(8)] {
 						menu->GetSettings().LastSettingsSection = section;
