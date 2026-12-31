@@ -76,6 +76,18 @@ namespace SceneRenderer
 				a_list.resize(a_size, a_value);
 		}
 
+		/** @brief As many as the skeleton rows, whose table shrinks too. The memory past them is given back. */
+		template <class T>
+		void Fit(std::vector<T>& a_list, std::size_t a_size)
+		{
+			if (a_list.size() == a_size)
+				return;
+			const bool shrinks = a_size < a_list.size();
+			a_list.resize(a_size);
+			if (shrinks)
+				a_list.shrink_to_fit();
+		}
+
 		// For the stall probe: the snapshot of the sampling job this thread runs, 0 for none.
 		thread_local std::uint64_t t_partSnapshot = 0;
 	}
@@ -219,7 +231,8 @@ namespace SceneRenderer
 		TracyCZoneN(sBegin, "CS.DCLF.FV.S.BeginBuild", true);
 		BeginSampledBuild(rows);
 		GrowTo(rows, work.slots);
-		Grow(palettes, work.boneCapacity);
+		Fit(palettes, work.boneCapacity);
+		Fit(blockOwners, work.boneCapacity);
 		auto& out = rows.Mutable();
 		Grow(slotSamples, out.size());
 		TracyCZoneEnd(sBegin);
@@ -232,7 +245,7 @@ namespace SceneRenderer
 		items.reserve(dueMovers.size() + (a_job.written.empty() ? 0 : a_job.written.back()->written.size()));
 		const std::size_t blocks = palettes.size();
 		Grow(listed, out.size());
-		Grow(blockListed, blocks);
+		Fit(blockListed, blocks);
 		const std::size_t slots = out.size();
 		for (const auto m : dueMovers)
 			ListItem(keptMovers[m].item, true, slots, blocks, items);

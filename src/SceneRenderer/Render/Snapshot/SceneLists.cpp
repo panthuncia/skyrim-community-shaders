@@ -189,7 +189,7 @@ namespace SceneRenderer::Draws::detail
 
 	struct SceneLists::Compaction
 	{
-		ViewBatchInputs in;  // kept alive by in.keep
+		ViewBatchInputs in;  // kept alive by in.keep. The job drops it when done
 		std::shared_ptr<const Direct::SnapshotSpheres> spheres;
 		std::unique_ptr<State> state;  // set before done
 		std::atomic<bool> done{ false };
@@ -579,12 +579,18 @@ namespace SceneRenderer::Draws::detail
 			const bool dispatched = ::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
 				"dclf scene lists compaction", [job](const auto&) {
 					auto made = std::make_unique<State>();
-					Scratch scratch;
-					const RowBases jobRows = RowBasesOf(job->in);
-					SequenceSink jobSink{ made->newSequences, made->newArgs, GeometriesOf(job->in) };
-					ListBuilder jobBuilder(job->in, jobRows, jobSink, scratch);
-					made->Compact(job->in, job->spheres.get(), jobBuilder, jobSink);
+					{
+						Scratch scratch;
+						const RowBases jobRows = RowBasesOf(job->in);
+						SequenceSink jobSink{ made->newSequences, made->newArgs, GeometriesOf(job->in) };
+						ListBuilder jobBuilder(job->in, jobRows, jobSink, scratch);
+						made->Compact(job->in, job->spheres.get(), jobBuilder, jobSink);
+					}
 					job->state = std::move(made);
+					// The next Make takes the result, and there may be none for hours. A publication held until then keeps every slot and
+					// skeleton row that is freed after it.
+					job->in = {};
+					job->spheres.reset();
 					job->done.store(true, std::memory_order_release);
 				});
 			if (dispatched)

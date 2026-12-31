@@ -496,6 +496,7 @@ namespace SceneRenderer
 		static constexpr std::size_t kExpandGrain = 32;  // blocks per expand call
 		std::vector<std::uint32_t> heldOffsets;
 		/** @brief Drops the held blocks that overlap the block. a_keepSame keeps exactly it. */
+		void ShrinkPalettes(std::size_t a_count);
 		void EraseHeld(std::uint32_t a_offset, std::uint32_t a_rows, bool a_keepSame);
 
 		// Chain. The presentation blend. A continued row or block gets a track of up to three timed samples, and each upload draws the pair around

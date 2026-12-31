@@ -1,0 +1,54 @@
+# Whether the skeleton rows come back. Six times into an interior and out, since only some exits catch a list compaction on its way. Then
+# the player jumps to and fro over the exterior, so cells come and go with no load that would empty the tables. Read the "[DCLF]
+# skeleton rows" lines: "waiting for old versions" must stay small and the room must not climb. An "old scene versions" line that names
+# the same version again and again shows who keeps them.
+extends = ["base"]
+steps = """
+world-ready     console tcai
++1              console tcl
++30             menu Tutorial Menu=hide
++1              console coc WhiterunBanneredMare
+world-ready+60  console coc Riverwood
+world-ready+1   mark outside-1
++0              [wait=elapsed wait_s=6] console coc RiverwoodSleepingGiantInn
+world-ready+60  console coc Riverwood
+world-ready+1   mark outside-2
++0              [wait=elapsed wait_s=6] console coc WhiterunBanneredMare
+world-ready+60  console coc Riverwood
+world-ready+1   mark outside-3
++0              [wait=elapsed wait_s=6] console coc RiverwoodSleepingGiantInn
+world-ready+60  console coc Riverwood
+world-ready+1   mark outside-4
++0              [wait=elapsed wait_s=6] console coc WhiterunBanneredMare
+world-ready+60  console coc Riverwood
+world-ready+1   mark outside-5
++0              [wait=elapsed wait_s=6] console coc RiverwoodSleepingGiantInn
+world-ready+60  console coc Riverwood
+world-ready+60  console player.placeatme 1bcd8 10
++0              [wait=elapsed wait_s=3] console player.setpos x -10000
++0              [wait=elapsed wait_s=3] console player.setpos x 20000
++0              [wait=elapsed wait_s=3] console player.setpos x -10000
++0              [wait=elapsed wait_s=3] console player.setpos x 20000
++0              [wait=elapsed wait_s=3] console player.setpos x -10000
++0              [wait=elapsed wait_s=3] console player.setpos x 20000
++0              [wait=elapsed wait_s=3] console player.setpos x -10000
++0              [wait=elapsed wait_s=3] console player.setpos x 20000
++0              [wait=elapsed wait_s=3] console player.setpos x -10000
++0              [wait=elapsed wait_s=3] console player.setpos x 20000
++0              [wait=elapsed wait_s=3] console player.setpos x -10000
++0              [wait=elapsed wait_s=3] console player.setpos x 20000
++0              [wait=elapsed wait_s=3] console player.setpos x -10000
++0              [wait=elapsed wait_s=3] console player.setpos x 20000
++0              [wait=elapsed wait_s=4] shot end
++10             exit
+"""
+
+[run]
+timeout_s = 420
+
+[env]
+CS_DCLF_STATS = "1"
+
+[expect]
+reach = "world-ready"
+shots = ["end"]

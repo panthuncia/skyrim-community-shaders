@@ -8,6 +8,9 @@
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Scene/Coordinator/Internal.h"
 
+#include <BasicTelemetry/ProcessMemory.h>
+#include <OpenRenderGraph/Runtime.h>
+
 namespace DCLF::Diagnostics
 {
 	std::string SceneView::WaitingText(const Scene::Coordinator& s)
@@ -42,6 +45,28 @@ namespace DCLF::Diagnostics
 		for (std::size_t i = 0; i < held.size() && i < 3; ++i)
 			if (const auto* holds = held[i]->holds)
 				text += fmt::format("; {} by: {}", held[i]->publishedSequence, ::Snapshot::VersionHolds::Describe(*holds));
+		return text;
+	}
+
+	std::string SceneView::MemoryLine(const Scene::Coordinator& s)
+	{
+		constexpr double kMb = 1024.0 * 1024.0;
+		const auto& t = s.tables;
+		std::uint64_t held = 0, free = 0;
+		// A borrowed block has no generation, and its owner counts it.
+		for (std::size_t slot = 0; slot < t.boneRows.size(); ++slot)
+			if (t.BoneGeneration(static_cast<std::uint32_t>(slot)))
+				held += t.boneRows[slot];
+		for (const auto& [first, rows] : t.boneFree)
+			free += rows;
+		auto text = fmt::format("[DCLF] skeleton rows: {} handed out, {} held by objects, {} free, {} waiting for old versions, room for {}; slots: {} live, {} free, {} waiting",
+			t.boneTop, held, free, std::int64_t(t.boneTop) - std::int64_t(held + free), t.BoneCapacity(), t.CountLive(), t.objectFree.size(), t.objectsRetiring);
+		if (auto* runtime = org::Runtime::Current(); runtime && runtime->Arena()) {
+			const auto arena = runtime->Arena()->TakeStats();
+			text += fmt::format("; staging chunks: {} ({} large), {:.0f} MB, {:.0f} MB in use", arena.chunks, arena.oversizeChunks, arena.chunkBytes / kMb, arena.liveBytes / kMb);
+		}
+		if (const auto process = basic_telemetry::process_memory::ReadProcess(); process.valid)
+			text += fmt::format("; process: {:.0f} MB private", process.privateBytes / kMb);
 		return text;
 	}
 
@@ -88,6 +113,10 @@ namespace DCLF::Diagnostics
 		// Claims are never taken back from a publication, so one it cannot draw is a defect.
 		if (const auto undrawn = std::exchange(s.undrawnClaims, 0))
 			logger::warn("[DCLF] claims published that their records do not draw: {} (first: {}) <- UNDRAWN CLAIM", undrawn, std::exchange(s.undrawnFirst, {}));
+		Reports::LogLines(MemoryLine(s));
+		// Such a version keeps every slot, skeleton row and engine reference freed after it, for as long as it is held.
+		if (const auto [left, oldest] = ::Snapshot::VersionHolds::Get().LeftBehind(); left)
+			logger::info("[DCLF] {} old scene versions still held, the oldest: {}", left, ::Snapshot::VersionHolds::DescribeOldest());
 		if (!Reports::FullStatistics())
 			return;
 		Reports::LogLines(DefectLines(s));

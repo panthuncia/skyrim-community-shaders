@@ -23,6 +23,8 @@ namespace DCLF::Diagnostics
 		static std::string WaitingText(const Scene::Coordinator& s);
 		/** @brief What holds the oldest replaced versions, which keep all that was retired after them. */
 		static std::string HeldVersionsLine(const Scene::Coordinator& s);
+		/** @brief The skeleton rows by where they are, the slots, and the memory that grows with them. */
+		static std::string MemoryLine(const Scene::Coordinator& s);
 		/** @brief A marked line for each count that should be 0. Resets them. */
 		static std::string DefectLines(Scene::Coordinator& s);
 	};
