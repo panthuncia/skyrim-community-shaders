@@ -35,7 +35,7 @@ namespace RenderGraph::AnchorPasses
 		template <class T>
 			requires requires(const T& a_count) { { a_count.x } -> std::convertible_to<std::uint32_t>; { a_count.y } -> std::convertible_to<std::uint32_t>; }
 		constexpr Groups(const T& a_count) :
-			x(a_count.x), y(a_count.y)
+			x(a_count.x), y(a_count.y), z(1)
 		{}
 
 		std::uint32_t x, y, z;
