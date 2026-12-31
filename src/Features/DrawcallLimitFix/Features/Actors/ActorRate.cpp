@@ -36,7 +36,6 @@ namespace DCLF::Features::Actors
 		{
 			ShadowCameras::Planes fullFrustum;
 			std::vector<ShadowCameras::Planes> cascades;
-			std::vector<ShadowCameras::Planes> wholeBoxes;  // of cascades kept for later frames, whose casters the full-frustum cull doesn't limit
 		};
 		/** @brief The newest render's. The render thread posts, the main thread takes. */
 		auto& Drawn()
@@ -51,7 +50,7 @@ namespace DCLF::Features::Actors
 			drawn.fullFrustum = a_board.fullFrustum;
 			for (std::uint32_t i = 0; i < a_board.count && i < Shadows::Sun::SunFrame::kMaxCascades; ++i)
 				if (const auto& cascade = a_board.cascades[i]; cascade.valid)
-					(cascade.wholeBox ? drawn.wholeBoxes : drawn.cascades).push_back(cascade.wholeBox ? cascade.caster : cascade.cull);
+					drawn.cascades.push_back(cascade.cull);
 			return drawn;
 		}
 
@@ -83,10 +82,8 @@ namespace DCLF::Features::Actors
 							locals.push_back({ &view.camera, { light.position[0], light.position[1], light.position[2], light.hasNiLight ? light.radius : 0.0f } });
 			// The cascade culls only see what the full-frustum cull kept.
 			const auto inBoard = [](const DrawnSun& a_drawn, const RE::NiBound& a_bound) {
-				const auto inAny = [&](const std::vector<ShadowCameras::Planes>& a_list) {
-					return std::ranges::any_of(a_list, [&](const auto& a_planes) { return Inside(a_planes, a_bound); });
-				};
-				return inAny(a_drawn.wholeBoxes) || (Inside(a_drawn.fullFrustum, a_bound) && inAny(a_drawn.cascades));
+				return Inside(a_drawn.fullFrustum, a_bound) &&
+				       std::ranges::any_of(a_drawn.cascades, [&](const auto& a_planes) { return Inside(a_planes, a_bound); });
 			};
 			for (const auto& handle : lists->highActorHandles) {
 				const auto actor = handle.get();

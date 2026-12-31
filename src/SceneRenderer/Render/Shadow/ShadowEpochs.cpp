@@ -268,7 +268,7 @@ namespace SceneRenderer
 					const auto inputCount = static_cast<std::uint32_t>(payload.Inputs());
 					auto latch = ShadowViewLatch(view, inputCount, frameNumber, seedsIndex);
 					latch.cullFlags = (view.hasViewProj ? (1u | (view.renderMode == 0xE ? kCullNoNearPlane : 0u)) : 0u) |
-					                  (view.sunEntry ? kCullSunEntry : 0u) | KeyWordOf(view.modeIndex);
+					                  (view.sunView ? kCullSunEntry : 0u) | KeyWordOf(view.modeIndex);
 					LatchMapHide(latch);
 					// Occlusion maps use their own minRadius.
 					if (view.sunView && view.hasViewProj)
@@ -569,8 +569,7 @@ namespace SceneRenderer
 			TracyCZoneN(constantsZone, "CS.DCLF.ShadowInputs.Constants", true);
 			Draws::LatchShadowConstants(commit, latchRun);
 			TracyCZoneEnd(constantsZone);
-			engine.lastActiveViews = active | engine.heldViews;
-			engine.holdableViews |= engine.heldViews;
+			engine.lastActiveViews = active;
 			// In one frame they would overwrite each other's draws.
 			if (revisionShape) {
 				std::vector<std::uint32_t> ownersSeen;

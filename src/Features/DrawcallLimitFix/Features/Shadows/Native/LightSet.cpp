@@ -6,7 +6,6 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 #include "Features/LightLimitFix.h"
 #include "Globals.h"
@@ -373,36 +372,26 @@ namespace DCLF::Features::Shadows::Native
 			a_set.lights = std::move(lights);
 		}
 
-		/**
-		 * @brief Fits the sun's cascades to a_drawn, and gives a far cascade whose map is reused that map's camera and transform (ReuseSun).
-		 */
+		/** @brief Fits the sun's cascades to a_drawn. */
 		void DrawSun(LightSet& a_set, const ::Snapshot::CameraView& a_drawn)
 		{
-			static HeldBoxes held;
 			const auto& fitted = a_set.sunFit;
-			if (!fitted || !fitted->valid || !a_set.sun.light || !a_drawn.valid || !::FrameAnchors::IsRenderOwner()) {
-				ForgetSunMaps();
+			if (!fitted || !fitted->valid || !a_set.sun.light || !a_drawn.valid || !::FrameAnchors::IsRenderOwner())
 				return;
-			}
-			auto board = std::make_shared<Sun::SunFrame>(FitSun(fitted->inputs, a_drawn, held));
+			auto board = std::make_shared<Sun::SunFrame>(FitSun(fitted->inputs, a_drawn));
 			board->sceneFrame = fitted->sceneFrame;
-			SunReuse reuse;
 			const auto light = std::ranges::find(a_set.lights, a_set.sun.light, &ShadowLight::light);
 			const auto place = [&](std::vector<MapValues>& a_descriptors) {
 				for (std::uint32_t i = 0; i < board->count && i < a_descriptors.size(); ++i)
 					a_descriptors[i].lightTransform = board->transforms[i];
 			};
 			if (light != a_set.lights.end()) {
-				reuse = ReuseSun(a_set.sun.light, a_drawn, *board);
 				place(light->descriptors);
 				for (auto& view : light->views) {
 					if (view.focus || view.descriptor >= board->count)
 						continue;
 					view.camera = board->cascades[view.descriptor];
-					view.reused = view.target == RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM && reuse.reused[view.descriptor];
 				}
-			} else {
-				ForgetSunMaps();
 			}
 			place(a_set.sun.descriptors);
 			// The next update's animation rates test the cascades this render draws (ActorRate.cpp).

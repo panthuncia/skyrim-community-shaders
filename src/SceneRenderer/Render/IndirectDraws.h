@@ -399,12 +399,6 @@ namespace SceneRenderer
 		std::string CaptureShadowView(const ShadowView& a_view);
 
 		/**
-		 * @brief The sun cascade in slice a_slice of a_target keeps an earlier frame's map, so its view is not captured. Revisions then also
-		 * record the shadow epoch without the views held here.
-		 */
-		void HoldShadowView(std::uint32_t a_target, std::uint32_t a_slice);
-
-		/**
 		 * @brief One epoch culls casters into every captured shadow view and draws the occlusion maps. Returns the maps drawn. A single epoch
 		 * is safe because the slices are only read after Main_RenderShadowMaps.
 		 */

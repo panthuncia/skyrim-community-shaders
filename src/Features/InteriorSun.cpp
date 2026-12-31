@@ -29,7 +29,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	WindowShadows,
 	DetectOpenings,
 	TraceOpeningRims,
-	StabilizeShadows,
 	MinimumOpeningWidth,
 	MaximumOpeningWidth,
 	MinimumDepthDrop,
@@ -42,7 +41,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 InteriorSun::InteriorSun()
 {
 	CS_BIND_SETTINGS("InteriorSun", settings, ForceDoubleSidedRendering, InteriorShadowDistance, WindowShadows, DetectOpenings, TraceOpeningRims,
-		StabilizeShadows, MinimumOpeningWidth, MaximumOpeningWidth, MinimumDepthDrop, MinimumRimCoverage);
+		MinimumOpeningWidth, MaximumOpeningWidth, MinimumDepthDrop, MinimumRimCoverage);
 }
 
 void InteriorSun::DrawSettings()
@@ -85,9 +84,6 @@ void InteriorSun::DrawSettings()
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T(TKEY("minimum_rim_coverage_tooltip"), "Complete an enclosed opening when this percentage of its rim meets Min Depth Drop. Lower values admit more of a shallow, angled rim."));
 	}
-	Util::Checkbox(T(TKEY("stabilize_shadows"), "Stabilize Shadows"), settings.StabilizeShadows);
-	if (auto _tt = Util::HoverTooltipWrapper())
-		ImGui::TextWrapped("%s", T(TKEY("stabilize_shadows_tooltip"), "Locks the interior sun shadow maps to a fixed world grid so window light and shadow edges stay still while the camera moves. Costs a little shadow resolution."));
 
 	ImGui::SeparatorText(T(TKEY("light_intensity"), "Light Intensity"));
 	ImGui::SliderFloat(T(TKEY("global_directional_intensity"), "Global Directional Light"), &settings.GlobalDirectionalIntensity, 0.0f, kMaxIntensity, "%.2fx", ImGuiSliderFlags_AlwaysClamp);

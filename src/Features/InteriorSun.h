@@ -56,7 +56,6 @@ public:
 		CS::Setting<bool> WindowShadows = true;
 		CS::Setting<bool> DetectOpenings = false;  // only with WindowShadows
 		CS::Setting<bool> TraceOpeningRims = false;
-		CS::Setting<bool> StabilizeShadows = true;
 		CS::Setting<float> MinimumOpeningWidth = 16.0f;
 		CS::Setting<float> MaximumOpeningWidth = 0.0f;
 		CS::Setting<float> MinimumDepthDrop = 64.0f;

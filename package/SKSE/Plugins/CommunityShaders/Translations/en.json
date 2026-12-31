@@ -1794,8 +1794,6 @@
     "feature.interior_sun.minimum_rim_coverage_tooltip": "Complete an enclosed opening when this percentage of its rim meets Min Depth Drop. Lower values admit more of a shallow, angled rim.",
     "feature.interior_sun.name": "Interior Sun",
     "feature.interior_sun.no_inexact_mesh_lists": "Drawcall Limit Fix applies every window rule exactly.",
-    "feature.interior_sun.stabilize_shadows": "Stabilize Shadows",
-    "feature.interior_sun.stabilize_shadows_tooltip": "Locks the interior sun shadow maps to a fixed world grid so window light and shadow edges stay still while the camera moves. Costs a little shadow resolution.",
     "feature.interior_sun.trace_opening_rims": "Trace Opening Rims",
     "feature.interior_sun.trace_opening_rims_tooltip": "Follow irregular rock edges in the shadow map. Min Depth Drop sets the clearance required behind the rim.",
     "feature.interior_sun.window_glow_multiplier": "Window Glow Multiplier",

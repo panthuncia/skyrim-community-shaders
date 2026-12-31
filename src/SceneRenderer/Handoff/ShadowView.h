@@ -39,7 +39,6 @@ namespace SceneRenderer
 		std::int32_t target = -1;         // the depth target and slice it draws into
 		std::uint32_t slice = 0;
 		bool clear = false;                           // the slice is cleared before the draw
-		bool reused = false;                          // the render side: the slice keeps an earlier frame's draw, so it is neither cleared nor drawn
 		const RE::NiAVObject* focusTarget = nullptr;  // a key: a focus view draws only this object's members
 		DCLF::ShadowCameras::Camera camera;
 	};
