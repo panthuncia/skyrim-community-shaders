@@ -281,8 +281,10 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const auto& [index, what] : kContainers)
 				if (index < manager->effects.free_idx())
 					check(manager->effects[static_cast<std::uint16_t>(index)], what);
-			for (std::size_t i = 0; i < kEffects.size(); ++i)
-				check(ShaderOf(i), kEffects[i].effectName);
+			// Not ShaderOf: the render thread fills its cache.
+			for (const auto& effect : kEffects)
+				if (!effect.own)
+					check(ManagerShader(effect.id), effect.effectName);
 		}
 
 		/** @brief Main thread. The engine's shaders are CS's handles; one a plugin made is not. */

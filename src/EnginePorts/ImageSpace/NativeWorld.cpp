@@ -429,6 +429,8 @@ namespace RenderGraph::Engine::ImageSpace
 		void CaptureBlock(Snapshot::Builder& a_builder)
 		{
 			static std::uint32_t s_adaptResets = 0, s_taaResets = 0, s_waterClears = 0;
+			if (a_builder.Built().worldLoaded)
+				CheckOtherPluginsHooksOnce();
 			Block block;
 			ReadGameA(block.inputs);
 			ReadGameB(block.inputs);

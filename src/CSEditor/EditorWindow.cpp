@@ -1424,24 +1424,37 @@ EditorWindow::~EditorWindow()
 	currentCellLightingWidget.reset();
 }
 
-void EditorWindow::SetupResources()
+FormWidgets FormWidgets::Read()
+{
+	FormWidgets widgets;
+	WidgetFactory::PopulateSimpleWidgets<RE::BGSArtObject>(widgets.artObjectWidgets);
+	WidgetFactory::PopulateSimpleWidgets<RE::TESEffectShader>(widgets.effectShaderWidgets);
+	WidgetFactory::PopulateWidgets<ImageSpaceWidget, RE::TESImageSpace>(widgets.imageSpaceWidgets);
+	WidgetFactory::PopulateWidgets<VolumetricLightingWidget, RE::BGSVolumetricLighting>(widgets.volumetricLightingWidgets);
+	WidgetFactory::PopulateWidgets<PrecipitationWidget, RE::BGSShaderParticleGeometryData>(widgets.precipitationWidgets);
+	WidgetFactory::PopulateWidgets<LensFlareWidget, RE::BGSLensFlare>(widgets.lensFlareWidgets);
+	WidgetFactory::PopulateWidgets<ReferenceEffectWidget, RE::BGSReferenceEffect>(widgets.referenceEffectWidgets);
+	WidgetFactory::PopulateWidgets<LightingTemplateWidget, RE::BGSLightingTemplate>(widgets.lightingTemplateWidgets);
+	WidgetFactory::PopulateWidgets<WeatherWidget, RE::TESWeather>(widgets.weatherWidgets);
+	return widgets;
+}
+
+void EditorWindow::SetupResources(FormWidgets&& widgets)
 {
 	Load();
 	PaletteWindow::GetSingleton()->Load();
 	WeatherPickerWindow::GetSingleton()->Load();
 	InvalidateJsonAttachmentCache();
 
-	// Widgets load their saves as they are made, and saved form references resolve through the
-	// collections of the forms they name, so those are populated first.
-	WidgetFactory::PopulateSimpleWidgets<RE::BGSArtObject>(artObjectWidgets);
-	WidgetFactory::PopulateSimpleWidgets<RE::TESEffectShader>(effectShaderWidgets);
-	WidgetFactory::PopulateWidgets<ImageSpaceWidget, RE::TESImageSpace>(imageSpaceWidgets);
-	WidgetFactory::PopulateWidgets<VolumetricLightingWidget, RE::BGSVolumetricLighting>(volumetricLightingWidgets);
-	WidgetFactory::PopulateWidgets<PrecipitationWidget, RE::BGSShaderParticleGeometryData>(precipitationWidgets);
-	WidgetFactory::PopulateWidgets<LensFlareWidget, RE::BGSLensFlare>(lensFlareWidgets);
-	WidgetFactory::PopulateWidgets<ReferenceEffectWidget, RE::BGSReferenceEffect>(referenceEffectWidgets);
-	WidgetFactory::PopulateWidgets<LightingTemplateWidget, RE::BGSLightingTemplate>(lightingTemplateWidgets);
-	WidgetFactory::PopulateWidgets<WeatherWidget, RE::TESWeather>(weatherWidgets);
+	// All of them first: saved form references resolve through the collections of the forms they name.
+	static_cast<FormWidgets&>(*this) = std::move(widgets);
+	std::size_t records = 0;
+	for (auto* collection : GetWidgetCollections()) {
+		records += collection->size();
+		for (auto& widget : *collection)
+			widget->Load(false);
+	}
+	logger::info("[CSEditor] {} records are set up; form edit files: {}", records, FormEditSources::GetEffectiveKeys().size());
 }
 
 void EditorWindow::ReloadFormEdits(const FormEditSources::FormKeySet& keys)
@@ -2205,6 +2218,7 @@ void EditorWindow::InstallGameTick()
 			if (auto calendar = Util::Climate::GetCalendar(); editor->timePaused && calendar && calendar->timeScale && calendar->timeScale->value > 0.0f)
 				editor->timePaused = false;
 			LightEditor::CopySceneLightsIfWanted();
+			CSEditor::ReadFormsIfWanted();
 		}))
 		RenderGraph::Fatal("CS Editor", "the frame-job wait is not hooked, so the weather lock and the editor's time pause would never update");
 	Util::FormReload::Register({ .name = "CS Editor", .drop = [] { GetSingleton()->DropForms(); } });
