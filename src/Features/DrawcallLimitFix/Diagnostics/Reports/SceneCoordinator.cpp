@@ -114,9 +114,13 @@ namespace DCLF::Diagnostics
 		if (const auto undrawn = std::exchange(s.undrawnClaims, 0))
 			logger::warn("[DCLF] claims published that their records do not draw: {} (first: {}) <- UNDRAWN CLAIM", undrawn, std::exchange(s.undrawnFirst, {}));
 		Reports::LogLines(MemoryLine(s));
+		// Such a version keeps every slot, skeleton row and engine reference freed after it, for as long as it is held.
+		if (const auto [left, oldest] = ::Snapshot::VersionHolds::Get().LeftBehind(); left)
+			logger::info("[DCLF] {} old scene versions still held, the oldest: {}", left, ::Snapshot::VersionHolds::DescribeOldest());
+		if (!Reports::FullStatistics())
+			return;
+		Reports::LogLines(DefectLines(s));
 		Reports::LogLines(HeldVersionsLine(s));
-		if (Reports::FullStatistics())
-			Reports::LogLines(DefectLines(s));
 	}
 }
 
