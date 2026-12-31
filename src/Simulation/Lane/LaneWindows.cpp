@@ -44,20 +44,29 @@ namespace Simulation::Lane::detail::Tail
 		}
 	}
 
-	/** @brief Main thread. Waits for the writers in flight. Nothing opens while no tail runs, a window is open or the site's plugin is not loaded. */
+	/**
+	 * @brief Main thread. Waits for the writers in flight, or joins when the next pass steps the lane. Nothing opens while no tail runs, a window is open
+	 * or the site's plugin is not loaded.
+	 */
 	void OpenWindow(WindowSite a_site)
 	{
 		const auto site = static_cast<std::uint32_t>(a_site);
 		if (!g_outstanding.load(std::memory_order_acquire) || !OnMainThread() || g_windowOpen || !NeededWindows()[site])
 			return;
+		if (!g_gate.try_lock()) {
+			// That pass joins before anything else. Writers that queue behind a waiting window block the job threads which the writers in flight need for
+			// their own jobs, while a join runs the jobs on this thread too. The temp effects call lies inside a pass, before the next one's delta exists.
+			if (a_site != WindowSite::TempEffects && NextPassStepsLane()) {
+				Join(JoinReason::LanePass);
+				return;
+			}
+			static_assert(Scheduling::EngineTrace::kReadWindows.size() == static_cast<std::size_t>(WindowSite::Epilogue) + 1);
+			const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::ReadWindowWait, nullptr, static_cast<std::uint8_t>(site));
+			g_stats.windowsWaited.fetch_add(1, std::memory_order_relaxed);
+			g_gate.lock();
+		}
 		g_windowOpen = true;
 		g_stats.windows.fetch_add(1, std::memory_order_relaxed);
-		if (g_gate.try_lock())
-			return;
-		static_assert(Scheduling::EngineTrace::kReadWindows.size() == static_cast<std::size_t>(WindowSite::Epilogue) + 1);
-		const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::ReadWindowWait, nullptr, static_cast<std::uint8_t>(site));
-		g_stats.windowsWaited.fetch_add(1, std::memory_order_relaxed);
-		g_gate.lock();
 	}
 
 	/** @brief No-op off the main thread or without a window. */

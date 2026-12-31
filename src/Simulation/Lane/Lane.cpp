@@ -22,6 +22,11 @@ namespace Simulation::Lane
 		float g_accGame = 0.0f, g_accReal = 0.0f;
 		// Real time against a fixed grid of lane periods. A pass steps the lane when its end is the nearest to the next grid point.
 		float g_phase = 0.0f;
+
+		float Period() { return 1.0f / static_cast<float>(GetRate()); }
+
+		/** @brief Whether a pass of a_real seconds steps the lane. Its own delta is the best guess of the next one's length. */
+		bool StepsLane(float a_real) { return g_phase + 1.5f * a_real >= Period(); }
 	}
 
 	namespace detail
@@ -165,10 +170,9 @@ namespace Simulation::Lane
 			Simulation::detail::SetFrameSeconds(g_pass.mainGame);
 			g_accGame += g_pass.mainGame;
 			g_accReal += g_pass.mainReal;
-			const float period = 1.0f / static_cast<float>(GetRate());
-			// The pass's own delta is the best guess of the next one's length.
+			const float period = Period();
+			g_pass.lane = StepsLane(g_pass.mainReal);
 			g_phase += g_pass.mainReal;
-			g_pass.lane = g_phase + 0.5f * g_pass.mainReal >= period;
 			if (g_pass.lane) {
 				// After a long pass the grid does not catch up with a burst of steps.
 				g_phase = std::clamp(g_phase - period, -0.5f * period, 0.5f * period);
@@ -189,6 +193,8 @@ namespace Simulation::Lane
 	std::uint32_t GetRate() noexcept { return g_rate.load(std::memory_order_relaxed); }
 
 	void SetRate(std::uint32_t a_rate) noexcept { g_rate.store(std::clamp(a_rate, kRateMin, kRateMax), std::memory_order_relaxed); }
+
+	bool NextPassStepsLane() noexcept { return StepsLane(*g_realDelta); }
 
 	bool MainOnlyPass() noexcept { return g_mainOnly; }
 
