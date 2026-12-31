@@ -593,10 +593,6 @@ namespace
 
 int main()
 {
-	if (a_count > 1 && std::strcmp(a_args[1], "bench") == 0) {
-		Bench();
-		return 0;
-	}
 	Require(ConvertThreadToFiber(nullptr) != nullptr, "no fiber for the test");
 	Orders();
 	Threads();

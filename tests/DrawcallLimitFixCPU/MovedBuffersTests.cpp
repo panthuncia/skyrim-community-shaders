@@ -468,55 +468,6 @@ namespace
 		Require(pool.ranges.waiting.empty(), "a relayout makes the hole");
 		pool.Check(tables, update);
 	}
-
-	template <class Run>
-	double BestMs(Run&& a_run)
-	{
-		double best = 1e9;
-		for (int i = 0; i < 20; ++i)
-			best = std::min(best, a_run());
-		return best;
-	}
-
-	// 512 moved buffers among five times a full load's slots.
-	void Cost()
-	{
-		constexpr std::uint32_t kSlots = 54000;
-		Registry registry;
-		registry.track = false;
-		registry.items.reserve(kSlots * 2);
-		std::vector<ID3D11Buffer> buffers(kSlots * 2);
-		Tables tables(registry);
-		for (std::uint32_t g = 0; g < kSlots; ++g)
-			tables.Set(g, buffers[g * 2], buffers[g * 2 + 1], 300);
-		Pool pool;
-		pool.capacity = SceneRenderer::Draws::PoolSlack(std::uint64_t(kSlots) * 300);
-		registry.Frame();
-		(void)tables.Follow();
-		(void)pool.Update(tables, false);
-		double poolBest = 1e9;
-		std::uint32_t at = 0;
-		const double follow = BestMs([&] {
-			std::vector<ID3D11Buffer*> moved;
-			for (std::uint32_t i = 0; i < 512; ++i)
-				moved.push_back(&buffers[(at += 211) % buffers.size()]);
-			registry.Frame(moved);
-			const auto start = std::chrono::steady_clock::now();
-			Require(tables.Follow() > 0, "the moves reach their slots");
-			const auto middle = std::chrono::steady_clock::now();
-			(void)pool.Update(tables, true);
-			poolBest = std::min(poolBest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - middle).count());
-			tables.retired.clear();
-			return std::chrono::duration<double, std::milli>(middle - start).count();
-		});
-		const double idle = BestMs([&] {
-			registry.Frame();
-			const auto start = std::chrono::steady_clock::now();
-			Require(tables.Follow() == 0, "no move, no work");
-			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-		});
-		std::printf("512 moves among %u slots: tables %.3f ms, index pool %.3f ms; without moves %.5f ms\n", kSlots, follow, poolBest, idle);
-	}
 }
 
 int main()
