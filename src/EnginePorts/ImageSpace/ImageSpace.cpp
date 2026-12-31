@@ -193,7 +193,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void WorldPostProcess(std::uint32_t a_target)
 	{
-		CheckOtherPluginsHooksOnce();
 		NativePost::ReadB();
 		NativePost::RunNativeBody(a_target);
 	}

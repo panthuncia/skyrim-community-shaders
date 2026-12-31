@@ -350,8 +350,8 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto& in = block->lensFlares;
 				if (Gather(s, in, *camera, Snapshot::Render().frame, lights) != 0) {
 					const auto [width, height] = OutputExtent({ WorldScope::LensFlare, Effects::ISLensFlare });
-					const auto* visibility = ManagerShader(Effects::ISLensFlareVisibility);
-					const auto* sprites = ManagerShader(Effects::ISLensFlare);
+					const auto* visibility = ShaderOf(NativePost::EffectIndex(Effects::ISLensFlareVisibility));
+					const auto* sprites = ShaderOf(NativePost::EffectIndex(Effects::ISLensFlare));
 					// The sprites' quad.
 					const auto* quad = *REL::Relocation<const RE::BSGeometry**>{ REL::RelocationID(527927, 414874) }.get();
 					if (!visibility || !sprites || !quad)
