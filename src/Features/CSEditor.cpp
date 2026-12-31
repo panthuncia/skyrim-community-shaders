@@ -24,14 +24,30 @@
 #include "Menu/FeatureListRenderer.h"
 #include "Menu/ThemeManager.h"
 #include "imgui_internal.h"
+#include <ORGModuleServices/Async/LatestSlot.h>
+#include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <nlohmann/json.hpp>
+#include <utility>
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	CSEditor::WeatherDetailsWindowSettings,
 	Enabled)
+
+namespace
+{
+	/** @brief What setting up the editor reads of the game's forms. */
+	struct EditorForms
+	{
+		FormWidgets widgets;
+		std::vector<RE::TESWeather*> weathers;
+	};
+
+	std::atomic<bool> g_formsWanted{ false };     // set by Prepass, cleared by the main tick
+	org::async::LatestSlot<EditorForms> g_forms;  // from the main tick to Prepass
+}
 
 void CSEditor::PostPostLoad()
 {
@@ -49,6 +65,9 @@ void CSEditor::FormsUnloading()
 {
 	s_dataAvailable = false;
 	s_resourcesInitialized = false;
+	s_formsAsked = false;
+	g_formsWanted.store(false);
+	g_forms.Take();
 	FormEditSources::Reset();
 	s_weathersLoaded = false;
 	s_allWeathers.clear();
@@ -97,7 +116,8 @@ void CSEditor::EnsureWeatherListLoaded()
 	if (!s_dataAvailable)
 		return;
 
-	LoadAllWeathers();
+	if (!s_weathersLoaded)
+		SetWeathers(ReadWeathers());
 }
 
 void CSEditor::EnsureDataLoaded()
@@ -108,10 +128,16 @@ void CSEditor::EnsureDataLoaded()
 	if (!s_resourcesInitialized) {
 		TakeFormEdits();
 		FormEditSources::EnsureFiles();
-		EditorWindow::GetSingleton()->SetupResources();
+		EditorWindow::GetSingleton()->SetupResources(FormWidgets::Read());
 		s_resourcesInitialized = true;
 	}
-	LoadAllWeathers();
+	EnsureWeatherListLoaded();
+}
+
+void CSEditor::ReadFormsIfWanted()
+{
+	if (g_formsWanted.exchange(false))
+		g_forms.Post(std::make_unique<EditorForms>(FormWidgets::Read(), ReadWeathers()));
 }
 
 void CSEditor::OpenEditorWindow()
@@ -194,8 +220,14 @@ void CSEditor::DrawSettings()
 void CSEditor::Prepass()
 {
 	TakeFormEdits();
-	if (ShouldPreloadEditorResources()) {
-		EnsureDataLoaded();
+	// When the editor was opened meanwhile it has its own, and these are dropped here.
+	if (auto forms = g_forms.Take(); forms && !s_resourcesInitialized) {
+		EditorWindow::GetSingleton()->SetupResources(std::move(forms->widgets));
+		s_resourcesInitialized = true;
+		if (!s_weathersLoaded)
+			SetWeathers(std::move(forms->weathers));
+	} else if (ShouldPreloadEditorResources() && !std::exchange(s_formsAsked, true)) {
+		g_formsWanted.store(true);
 	}
 }
 
@@ -799,28 +831,30 @@ void CSEditor::RenderCoreWeatherDetails(bool showInteractiveElements, bool showS
 	}
 }
 
-void CSEditor::LoadAllWeathers()
+std::vector<RE::TESWeather*> CSEditor::ReadWeathers()
 {
-	if (s_weathersLoaded)
-		return;
-
-	auto dataHandler = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
-	if (dataHandler) {
+	std::vector<RE::TESWeather*> weathers;
+	if (auto* dataHandler = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton())) {
 		auto& weatherArray = dataHandler->GetFormArray<RE::TESWeather>();
-		s_allWeathers.clear();
-		s_allWeathers.reserve(weatherArray.size());
+		weathers.reserve(weatherArray.size());
 		for (auto weather : weatherArray) {
 			if (weather) {
-				s_allWeathers.push_back(weather);
+				weathers.push_back(weather);
 			}
 		}
 
 		// Sort by name, then editorID, then formID for consistent ordering
-		std::sort(s_allWeathers.begin(), s_allWeathers.end(), WeatherNameComparator{});
-		s_weathersLoaded = true;
-		// Initial population of filtered weathers
-		UpdateFilteredWeathers();
+		std::sort(weathers.begin(), weathers.end(), WeatherNameComparator{});
 	}
+	return weathers;
+}
+
+void CSEditor::SetWeathers(std::vector<RE::TESWeather*> weathers)
+{
+	s_allWeathers = std::move(weathers);
+	s_weathersLoaded = true;
+	// Initial population of filtered weathers
+	UpdateFilteredWeathers();
 }
 
 void CSEditor::UpdateFilteredWeathers()

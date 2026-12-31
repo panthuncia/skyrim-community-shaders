@@ -152,6 +152,8 @@ public:
 
 	/** @brief The active preset pack changed: reads the form edits again on a worker. The widgets load them once they are read. */
 	static void ReloadFormEdits();
+	/** @brief Main tick. Makes the editor's widgets for Prepass when there are form edits to apply. */
+	static void ReadFormsIfWanted();
 	/** @brief The user's or the active pack's. False until a worker has looked. */
 	static bool HasWidgetJsonFiles();
 
@@ -169,6 +171,7 @@ private:
 	static inline bool s_dataAvailable = false;
 	static inline bool s_weathersLoaded = false;
 	static inline bool s_resourcesInitialized = false;
+	static inline bool s_formsAsked = false;  // Prepass asked the main tick for the widgets
 	static inline std::vector<RE::TESWeather*> s_allWeathers;
 	static inline std::vector<RE::TESWeather*> s_filteredWeathers;
 	static inline int s_selectedWeatherIdx = -1;
@@ -204,8 +207,11 @@ private:
 	static void TakeFormEdits();
 	static bool ShouldPreloadEditorResources();
 	static void EnsureWeatherListLoaded();
+	/** @brief In the ImGui frame, for an editor that opens before Prepass set it up. */
 	static void EnsureDataLoaded();
-	static void LoadAllWeathers();
+	/** @brief Every weather, sorted for the picker. Game thread or the ImGui frame. */
+	static std::vector<RE::TESWeather*> ReadWeathers();
+	static void SetWeathers(std::vector<RE::TESWeather*> weathers);
 	static void UpdateFilteredWeathers();
 	static std::vector<std::string> GetWeatherFlagNames(RE::TESWeather* weather);
 };

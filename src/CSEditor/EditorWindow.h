@@ -21,7 +21,25 @@
 #include <optional>
 #include <unordered_map>
 
-class EditorWindow
+/** @brief A widget for every form the editor edits or names. */
+struct FormWidgets
+{
+	using WidgetVec = std::vector<std::unique_ptr<Widget>>;
+	WidgetVec weatherWidgets;
+	WidgetVec lightingTemplateWidgets;
+	WidgetVec imageSpaceWidgets;
+	WidgetVec volumetricLightingWidgets;
+	WidgetVec precipitationWidgets;
+	WidgetVec lensFlareWidgets;
+	WidgetVec referenceEffectWidgets;
+	WidgetVec artObjectWidgets;
+	WidgetVec effectShaderWidgets;
+
+	/** @brief Game thread or the ImGui frame. Makes the widgets from the game's forms, without the saved settings. Changes nothing else. */
+	static FormWidgets Read();
+};
+
+class EditorWindow : public FormWidgets
 {
 public:
 	/** @brief Returns the global EditorWindow singleton instance. */
@@ -48,16 +66,6 @@ public:
 	float widgetsFade = 1.0f;         // 1 = widgets shown, 0 = hidden; eased toward widgetsHidden each frame
 	PreviewMode previewMode = PreviewMode::None;
 	const static int maxRecordMarkers = 10;
-
-	// Widget collections owned by EditorWindow, created in SetupResources(), released in destructor
-	using WidgetVec = std::vector<std::unique_ptr<Widget>>;
-	WidgetVec weatherWidgets;
-	WidgetVec lightingTemplateWidgets;
-	WidgetVec imageSpaceWidgets;
-	WidgetVec volumetricLightingWidgets;
-	WidgetVec precipitationWidgets;
-	WidgetVec lensFlareWidgets;
-	WidgetVec referenceEffectWidgets;
 
 	/** @brief Returns references to all editable widget collections for centralized iteration. */
 	std::array<WidgetVec*, 7> GetWidgetCollections()
@@ -87,8 +95,6 @@ public:
 	 *          pass, which catches closed widgets changed by Load or Undo, runs on a short interval.
 	 */
 	bool HasUnsavedChanges();
-	std::vector<std::unique_ptr<Widget>> artObjectWidgets;
-	std::vector<std::unique_ptr<Widget>> effectShaderWidgets;
 
 	// Owned by EditorWindow, created on demand in ShowObjectsWindow(), released in destructor
 	std::unique_ptr<CellLightingWidget> currentCellLightingWidget;
@@ -200,8 +206,8 @@ public:
 	/** @brief Render the full editor UI including menu bar, windows, and overlays. */
 	void RenderUI();
 
-	/** @brief Create widget instances for all game forms and load saved settings. */
-	void SetupResources();
+	/** @brief Takes over the widgets of all game forms and loads their saved settings. */
+	void SetupResources(FormWidgets&& widgets);
 
 	/** @brief Main thread, render thread parked, before the game frees its forms: closes the editor and lets go of every form. Unsaved changes are lost. */
 	void DropForms();
