@@ -24,7 +24,6 @@
 #include "Menu/AdvancedSettingsRenderer.h"
 #include "Menu/ThemeManager.h"
 #include "NativeMenu/NativeMenu.h"
-#include "Presets/UnifiedPresetCatalog.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/Mode.h"
@@ -46,7 +45,7 @@
 #include "Utils/Runtime.h"
 #include "Utils/Switches.h"
 #include "Utils/UProfWindow.h"
-#include "Wind.h"
+#include "WindSky.h"
 
 std::list<std::string> errors;
 
@@ -253,7 +252,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				Simulation::OnDataLoaded();
 				Simulation::Lane::OnDataLoaded();
 				Simulation::Physics::OnDataLoaded();
-				UnifiedPresetCatalog::GetSingleton().ShowStartupConflicts();
 				EngineFix::InstallOnDataLoadedFixes();
 
 				auto shaderCache = globals::shaderCache;

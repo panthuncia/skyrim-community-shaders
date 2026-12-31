@@ -11,7 +11,7 @@
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/PresentationTrack.h"
 #include "Snapshot/Publication.h"
-#include "Wind.h"
+#include "WindSky.h"
 
 namespace
 {
@@ -227,8 +227,8 @@ RealRain::FrameInputs RealRain::SnapshotInputs()
 	inputs.sky = block->sky;
 	if (const auto* wind = Snapshot::CurrentBlock<::Wind::Block>()) {
 		inputs.wind = true;
-		inputs.windAngle = wind->windAngle;
-		inputs.windSpeed = wind->windSpeed;
+		inputs.windAngle = wind->sky.windAngle;
+		inputs.windSpeed = wind->sky.windSpeed;
 	}
 	// By how far the presented game time moved, so a snapshot drawn again adds nothing
 	const double gameTime = Snapshot::PresentationClock::GameTime(*snapshot);
@@ -237,8 +237,8 @@ RealRain::FrameInputs RealRain::SnapshotInputs()
 	lastGameTime = gameTime;
 	if (inputs.cameraCut) {
 		// What moved before the cut belongs to another place
-		cameraVelocity = float2{};
-		motionHistoryReset = true;
+		cameraMotion.velocity = {};
+		motionHistory.Reset();
 	}
 	if (block->gameRate > 0.0f)
 		gameRate = block->gameRate;
@@ -274,9 +274,9 @@ void RealRain::SetDropVelocity(const RE::NiPoint3& a_velocity, float a_cubeSize,
 {
 	// Fall at terminal velocity over game time, ignoring the weather's rain speed, so rain slows with Slow Time and kill
 	// cams. Velocities are per real second, for a real shutter
-	const float fall = -ReferenceFallSpeed();
+	static const float fallVelocity = -RainModel::ReferenceFallSpeed() / Util::Units::GAME_UNIT_TO_M;
 	rainCubeSize = a_cubeSize;
-	fallPhase = std::fmod(fallPhase + static_cast<double>(fall) * a_gameSeconds, static_cast<double>(kFallSpeedSteps) * a_cubeSize);
+	fall = RainModel::AdvanceFall(fall, a_gameSeconds, a_cubeSize * Util::Units::GAME_UNIT_TO_M);
 	if (std::isfinite(a_velocity.x) && std::isfinite(a_velocity.y))
-		dropVelocity = float4{ a_velocity.x * gameRate, a_velocity.y * gameRate, fall * gameRate, 1.0f };
+		dropVelocity = float4{ a_velocity.x * gameRate, a_velocity.y * gameRate, fallVelocity * gameRate, 1.0f };
 }

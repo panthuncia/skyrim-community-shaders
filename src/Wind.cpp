@@ -1,9 +1,5 @@
 #include "Wind.h"
 
-#include "Globals.h"
-#include "Snapshot/EngineReads.h"
-#include "Snapshot/PresentationClock.h"
-#include "Snapshot/Publication.h"
 #include "Utils/Zones.h"
 
 namespace Wind
@@ -16,7 +12,7 @@ namespace Wind
 		Ambient current{};
 		double lastSeconds = 0.0;
 		float cameraGustDelay = 0.0f;
-		std::uint64_t updatedSnapshot = 0;  // the snapshot current was computed for
+		SkyState lastSky{};  // the sky and the time current was computed for
 		bool tuningChanged = true;
 
 		template <class T>
@@ -208,49 +204,18 @@ namespace Wind
 		}
 	}
 
-	void Capture(Snapshot::Builder& a_builder)
+	float GetStorminess(const Weather& a_weather)
 	{
-		DCLF_ZONE("CS.Wind.Capture");
-		Block block{};
-		if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
-			const auto weather = [](const RE::TESWeather* a_weather) {
-				Block::Weather data{};
-				if (!a_weather)
-					return data;
-				using Flag = RE::TESWeather::WeatherDataFlag;
-				data.present = true;
-				data.rainy = a_weather->data.flags.any(Flag::kRainy);
-				data.snow = a_weather->data.flags.any(Flag::kSnow);
-				data.cloudy = a_weather->data.flags.any(Flag::kCloudy);
-				data.windSpeed = a_weather->data.windSpeed;
-				return data;
-			};
-			block.windSpeed = std::isfinite(sky->windSpeed) ? std::clamp(sky->windSpeed, 0.0f, 1.0f) : 0.0f;
-			block.windAngle = std::isfinite(sky->windAngle) ? sky->windAngle : 0.0f;
-			block.weatherPct = std::clamp(sky->currentWeatherPct, 0.0f, 1.0f);
-			block.current = weather(sky->currentWeather);
-			block.last = weather(sky->lastWeather);
-		}
-		a_builder.Set(block);
-	}
-
-	/** @brief 0 calm to 1 storm: the larger of the weather's type and its own wind speed. */
-	static float GetStorminess(const Block::Weather& a_weather)
-	{
-		if (!a_weather.present)
-			return 0.0f;
-
 		// Vanilla weather wind barely differs between clear and storm, so the weather type counts too
 		float typeStorminess = 0.0f;
 		if (a_weather.rainy)
 			typeStorminess = tuning.rainy;
-		else if (a_weather.snow)
+		else if (a_weather.snowy)
 			typeStorminess = tuning.snow;
 		else if (a_weather.cloudy)
 			typeStorminess = tuning.cloudy;
 
-		const float wind = static_cast<float>(a_weather.windSpeed) / 255.0f;
-		const float windStorminess = std::clamp((wind - tuning.windCalm) / std::max(tuning.windStorm - tuning.windCalm, 0.01f), 0.0f, 1.0f);
+		const float windStorminess = std::clamp((a_weather.windSpeed - tuning.windCalm) / std::max(tuning.windStorm - tuning.windCalm, 0.01f), 0.0f, 1.0f);
 		return std::clamp(std::max(typeStorminess, windStorminess), 0.0f, 1.0f);
 	}
 
@@ -289,35 +254,32 @@ namespace Wind
 		return GetGustAtOffset(-cameraGustDelay);
 	}
 
-	void Update()
+	void Update(const SkyState& a_sky, double a_seconds)
 	{
 		DCLF_ZONE("CS.Wind.Update");
-		const auto& snapshot = Snapshot::Current();
-		const std::uint64_t id = snapshot ? snapshot->id : 0;
-		// With motion interpolation the clock moves on every render: one that repeats a snapshot still updates, or the gusts would jump.
-		const double seconds = snapshot ? Snapshot::PresentationClock::GameTime(*snapshot) : 0.0;
-		if (id == updatedSnapshot && seconds == lastSeconds && !tuningChanged)
+		if (a_sky == lastSky && a_seconds == lastSeconds && !tuningChanged)
 			return;
-		updatedSnapshot = id;
+		lastSky = a_sky;
 		tuningChanged = false;
 
 		Ambient next{};
-		if (const auto* sky = Snapshot::CurrentBlock<Block>()) {
-			next.baseAngle = sky->windAngle;
-			next.baseDirection = float2{ std::cos(sky->windAngle), std::sin(sky->windAngle) };
-			next.baseSpeed = sky->windSpeed;
-			const auto blend = [&](float a_current, float a_last) {
-				return sky->last.present ? a_current * sky->weatherPct + a_last * (1.0f - sky->weatherPct) : a_current;
-			};
-			next.rain = blend(sky->current.rainy ? 1.0f : 0.0f, sky->last.rainy ? 1.0f : 0.0f);
-			next.snow = blend(sky->current.snow ? 1.0f : 0.0f, sky->last.snow ? 1.0f : 0.0f);
-			next.storminess = blend(GetStorminess(sky->current), GetStorminess(sky->last));
-		}
-		lastSeconds = seconds;
+		const float angle = std::isfinite(a_sky.windAngle) ? a_sky.windAngle : 0.0f;
+		next.baseAngle = angle;
+		next.baseDirection = float2{ std::cos(angle), std::sin(angle) };
+		next.baseSpeed = std::isfinite(a_sky.windSpeed) ? std::clamp(a_sky.windSpeed, 0.0f, 1.0f) : 0.0f;
+		const float weatherPct = std::clamp(a_sky.weatherPct, 0.0f, 1.0f);
+		const auto blend = [&](auto a_read) {
+			const float weather = a_sky.weather ? a_read(*a_sky.weather) : 0.0f;
+			return a_sky.lastWeather ? weather * weatherPct + a_read(*a_sky.lastWeather) * (1.0f - weatherPct) : weather;
+		};
+		next.rain = blend([](const Weather& a_weather) { return a_weather.rainy ? 1.0f : 0.0f; });
+		next.snow = blend([](const Weather& a_weather) { return a_weather.snowy ? 1.0f : 0.0f; });
+		next.storminess = blend([](const Weather& a_weather) { return GetStorminess(a_weather); });
+		lastSeconds = a_seconds;
 
-		next.gust = GustAt(seconds, next.storminess);
+		next.gust = GustAt(a_seconds, next.storminess);
 
-		const Shift shift = ShiftAt(seconds, next.storminess, next.rain, next.snow, next.baseSpeed);
+		const Shift shift = ShiftAt(a_seconds, next.storminess, next.rain, next.snow, next.baseSpeed);
 		next.rawAngleOffset = shift.angle;
 		next.rawSpeedScale = shift.speedScale;
 		next.turn = shift.turn;
@@ -326,7 +288,7 @@ namespace Wind
 
 		// Grass and trees follow the shift smoothed, so they lean after the snow instead of popping. The step is the
 		// pause-aware time since the last update (0 for a second call in the same frame).
-		const double step = seconds - smoothSeconds;
+		const double step = a_seconds - smoothSeconds;
 		if (smoothSeconds < 0.0 || step < 0.0 || step > 1.0) {
 			smoothAngleOffset = shift.angle;
 			smoothSpeedScale = shift.speedScale;
@@ -335,16 +297,16 @@ namespace Wind
 			smoothAngleOffset += (shift.angle - smoothAngleOffset) * k;
 			smoothSpeedScale += (shift.speedScale - smoothSpeedScale) * k;
 		}
-		smoothSeconds = seconds;
+		smoothSeconds = a_seconds;
 
 		// Turn the weather's wind the shortest way round, by the pause-aware time since the last update. Done after the raw
 		// direction above, which stays on the engine's angle for snow and rain.
-		const double turnStep = seconds - angleSeconds;
+		const double turnStep = a_seconds - angleSeconds;
 		if (angleSeconds < 0.0 || turnStep < 0.0 || turnStep > 1.0)
 			smoothAngle = next.baseAngle;
 		else
 			smoothAngle += std::remainder(next.baseAngle - smoothAngle, 6.2831853f) * (1.0f - std::exp(-static_cast<float>(turnStep) / kTurnSeconds));
-		angleSeconds = seconds;
+		angleSeconds = a_seconds;
 		next.baseAngle = smoothAngle;
 		next.baseDirection = float2{ std::cos(smoothAngle), std::sin(smoothAngle) };
 		next.angle = next.baseAngle + smoothAngleOffset;

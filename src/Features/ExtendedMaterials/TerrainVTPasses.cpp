@@ -55,11 +55,11 @@ namespace
 	constexpr std::uint32_t kBlocks = kTile / 4;
 	static_assert(kMaxBakes == TerrainVT::kMaxBakesPerFrame);
 	static_assert(kSlices == 4, "the bake draws one target per slice and the encoder reads four scratch textures");
-	// The pool: albedo as BC1, its alpha a layer's coverage, which is all or nothing. Normals and RMAOS as BC3 slices. Height as BC4.
-	// The encoder writes the BC3 blocks to one texture and the 8-byte ones to another, in these slices.
-	constexpr std::uint32_t kAlbedoSmallSlice = 0;
-	constexpr std::uint32_t kHeightSmallSlice = 1;
-	constexpr std::uint32_t kPoolSlices = 2;  // with TruePBR land, else only the normals
+	// The pool: albedo, and normals and RMAOS as slices, all BC7. Height as BC4. The encoder writes the pool's slices, then the albedo, to
+	// slices of one texture.
+	constexpr std::uint32_t kPoolSlices = 2;        // with TruePBR land, else only the normals
+	constexpr std::uint32_t kAlbedoBlockSlice = 2;  // Mirrors kAlbedoBlockSlice in TerrainVTCompress.cs.hlsl
+	constexpr std::uint32_t kBlockSlices = 3;
 
 	// The bake's gate: the draw of the LOD land, then the encoder.
 	constexpr std::uint32_t kLodBakeEntry = 0;
@@ -97,7 +97,7 @@ namespace
 	struct CompressBlock
 	{
 		ShaderBindings::Handle scratch[kSlices];
-		ShaderBindings::Handle blocks, smallBlocks;
+		ShaderBindings::Handle blocks, heightBlocks;
 		ShaderBindings::Handle land;
 		ShaderBindings::Latch tiles;
 	};
@@ -131,7 +131,7 @@ struct TerrainVTPasses::Impl
 
 	// Declared on the display size (PoolRows). A new version holds no page: TerrainPages empties the table with the switch.
 	RenderGraph::Frame::DeclaredTexture2D poolAlbedo, pool, poolHeight;
-	std::unique_ptr<GraphResources::Texture2D> pageTable, lodData, palette, blocks, smallBlocks, land;
+	std::unique_ptr<GraphResources::Texture2D> pageTable, lodData, palette, blocks, heightBlocks, land;
 	std::array<std::unique_ptr<GraphResources::Texture2D>, kSlices> scratch;
 	std::unique_ptr<GraphResources::StructuredBuffer> lodConstants, requests;
 
@@ -231,7 +231,7 @@ namespace
 
 	struct PoolBindings
 	{
-		org::ResourceBindingToken blocks, smallBlocks, albedo, pool, height;
+		org::ResourceBindingToken blocks, heightBlocks, albedo, pool, height;
 	};
 
 	struct PoolPassFrame
@@ -245,13 +245,13 @@ namespace
 	{
 	public:
 		explicit PoolCopyPass(const Impl& a_impl) :
-			blocks(a_impl.blocks->Graph()), smallBlocks(a_impl.smallBlocks->Graph()), albedo(RenderGraph::AnchorPasses::TextureOf(*a_impl.poolAlbedo)),
+			blocks(a_impl.blocks->Graph()), heightBlocks(a_impl.heightBlocks->Graph()), albedo(RenderGraph::AnchorPasses::TextureOf(*a_impl.poolAlbedo)),
 			pool(RenderGraph::AnchorPasses::TextureOf(*a_impl.pool)), height(RenderGraph::AnchorPasses::TextureOf(*a_impl.poolHeight)), slots(a_impl.poolSlots), slices(a_impl.pool->Desc().ArraySize) {}
 
 		PoolBindings Declare(org::PassBuilder& a_builder)
 		{
 			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return { a_builder.CopySource(blocks), a_builder.CopySource(smallBlocks), a_builder.CopyDestination(albedo), a_builder.CopyDestination(pool), a_builder.CopyDestination(height) };
+			return { a_builder.CopySource(blocks), a_builder.CopySource(heightBlocks), a_builder.CopyDestination(albedo), a_builder.CopyDestination(pool), a_builder.CopyDestination(height) };
 		}
 
 		void Revision(std::vector<std::uint64_t>&) const {}
@@ -267,7 +267,7 @@ namespace
 				return;
 			auto& commands = a_recording.Commands();
 			const auto source = a_recording.Resolve(a_bindings.blocks).GetHandle();
-			const auto smallSource = a_recording.Resolve(a_bindings.smallBlocks).GetHandle();
+			const auto heightSource = a_recording.Resolve(a_bindings.heightBlocks).GetHandle();
 			const auto target = a_recording.Resolve(a_bindings.pool).GetHandle();
 			const auto albedo = a_recording.Resolve(a_bindings.albedo).GetHandle();
 			const auto height = a_recording.Resolve(a_bindings.height).GetHandle();
@@ -277,15 +277,15 @@ namespace
 					commands.CopyTextureRegion({ .texture = a_to, .mip = 0, .arraySlice = a_toSlice, .x = bake.tileX * kTile, .y = bake.tileY * kTile },
 						{ .texture = a_from, .mip = 0, .arraySlice = a_fromSlice, .x = bake.scratch * kBlocks, .y = 0, .width = kBlocks, .height = kBlocks });
 				};
-				copy(albedo, 0, smallSource, kAlbedoSmallSlice);
-				copy(height, 0, smallSource, kHeightSmallSlice);
+				copy(albedo, 0, source, kAlbedoBlockSlice);
+				copy(height, 0, heightSource, 0);
 				for (std::uint32_t slice = 0; slice < a_pass.slices; ++slice)
 					copy(target, slice, source, slice);
 			}
 		}
 
 	private:
-		std::shared_ptr<org::Resource> blocks, smallBlocks;
+		std::shared_ptr<org::Resource> blocks, heightBlocks;
 		FrameAnchors::Texture albedo, pool, height;
 		std::shared_ptr<const RenderGraph::RunSlots<PoolFrame>> slots;
 		std::uint32_t slices;
@@ -367,7 +367,7 @@ namespace
 		builder.Add(AnchorPasses::Dispatch{ .name = "encode",
 			.program = a_impl.compress.Get(),
 			.bindings = { Bind::Srv(*a_impl.scratch[0]), Bind::Srv(*a_impl.scratch[1]), Bind::Srv(*a_impl.scratch[2]), Bind::Srv(*a_impl.scratch[3]),
-				Bind::UavArray(AnchorPasses::TextureOf(*a_impl.blocks)), Bind::UavArray(AnchorPasses::TextureOf(*a_impl.smallBlocks)), Bind::SrvArray(AnchorPasses::TextureOf(*a_impl.land)), Bind::Latch(kTilesOffset) },
+				Bind::UavArray(AnchorPasses::TextureOf(*a_impl.blocks)), Bind::Uav(*a_impl.heightBlocks), Bind::SrvArray(AnchorPasses::TextureOf(*a_impl.land)), Bind::Latch(kTilesOffset) },
 			.gate = kEncodeEntry });
 		builder.Add("pool", FrameAnchors::PassKind::Copy, [impl]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<PoolCopyPass>(*impl); }, true);
 
@@ -376,7 +376,7 @@ namespace
 		a_client.passes = builder.TakeOrFatal(TerrainVTPasses::kName);
 		a_client.registerResources = [impl](org::RenderGraph& a_graph) {
 			for (const auto* twin : { impl->poolAlbedo.Get(), impl->pool.Get(), impl->poolHeight.Get(), impl->pageTable.get(), impl->lodData.get(), impl->palette.get(), impl->blocks.get(),
-					 impl->smallBlocks.get(), impl->land.get() })
+					 impl->heightBlocks.get(), impl->land.get() })
 				twin->Register(a_graph);
 			for (const auto& twin : impl->scratch)
 				twin->Register(a_graph);
@@ -473,11 +473,11 @@ void TerrainVTPasses::Setup(TerrainPages& a_pages)
 
 	const D3D11_TEXTURE2D_DESC base{ .MipLevels = 1, .ArraySize = 1, .SampleDesc = { .Count = 1 }, .Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_SHADER_RESOURCE };
 	auto desc = base;
-	desc.Format = DXGI_FORMAT_BC1_UNORM;
+	desc.Format = DXGI_FORMAT_BC7_UNORM;
 	next->poolAlbedo = DeclarePool(desc, "ExtendedMaterials::TerrainVT::Albedo");
 	desc.Format = DXGI_FORMAT_BC4_UNORM;
 	next->poolHeight = DeclarePool(desc, "ExtendedMaterials::TerrainVT::Height");
-	desc.Format = DXGI_FORMAT_BC3_UNORM;
+	desc.Format = DXGI_FORMAT_BC7_UNORM;
 	// Legacy land's RMAOS is the same everywhere, which the shaders know.
 	desc.ArraySize = globals::features::truePBR.pbrTextureSets.empty() ? 1 : kPoolSlices;
 	next->pool = DeclarePool(desc, "ExtendedMaterials::TerrainVT::Pool", true);
@@ -520,13 +520,13 @@ void TerrainVTPasses::Setup(TerrainPages& a_pages)
 	desc = base;
 	desc.Width = kBlocks * kMaxBakes;
 	desc.Height = kBlocks;
-	desc.ArraySize = kPoolSlices;
+	desc.ArraySize = kBlockSlices;
 	desc.Format = DXGI_FORMAT_R32G32B32A32_UINT;
 	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 	next->blocks = MakeTexture(desc, "ExtendedMaterials::TerrainVT::Blocks", Lifetime::Transient);
-	desc.ArraySize = 2;
+	desc.ArraySize = 1;
 	desc.Format = DXGI_FORMAT_R32G32_UINT;
-	next->smallBlocks = MakeTexture(desc, "ExtendedMaterials::TerrainVT::SmallBlocks", Lifetime::Transient);
+	next->heightBlocks = MakeTexture(desc, "ExtendedMaterials::TerrainVT::HeightBlocks", Lifetime::Transient);
 
 	desc = base;
 	desc.Width = desc.Height = kTile;

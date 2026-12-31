@@ -2,6 +2,7 @@
 
 #include "Simulation/Lane/Lane.h"
 
+#include "EngineFixes/LODBlendRingFix.h"
 #include "Features/SubsurfaceScattering.h"
 #include "Globals.h"
 #include "Snapshot/EngineReads.h"
@@ -618,6 +619,7 @@ namespace Snapshot::SideEffects
 		void WriteCsEngineState()
 		{
 			State::WriteCsEngineState();
+			LODBlendRingFix::GetInstance().Update();
 			auto& sss = globals::features::subsurfaceScattering;
 			if (sss.loaded)
 				sss.ApplyCharacterLight(sss.settings.EnableCharacterLighting.Adopted() != 0, sss.settings.CharacterLightingStrength.Adopted());

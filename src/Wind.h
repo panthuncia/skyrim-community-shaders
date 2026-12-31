@@ -1,11 +1,9 @@
 #pragma once
 
-#include "Snapshot/FrameSnapshot.h"
-
 /**
  * @brief Shared wind state, one value set per frame, for every feature that needs wind.
  *
- * Core service, not a toggleable feature. It computes the wind on the render thread from the adopted snapshot (Wind::Block) and
+ * Core service, not a toggleable feature. It computes the wind on the render thread from the adopted snapshot (Wind::Block, WindSky.h) and
  * publishes it through Wind::Get() for C++ callers. Shaders get it from the features that use it, in their own constant buffers.
  *
  * Direction convention: Sky::windAngle is counter-clockwise from +X, and the engine moves rain and snow
@@ -19,33 +17,6 @@
  */
 namespace Wind
 {
-	/** @brief The sky's wind and the two weathers' wind data, captured on the game thread. */
-	struct Block
-	{
-		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::Wind;
-
-		/** @brief What a weather's storminess depends on. */
-		struct Weather
-		{
-			bool present = false;
-			bool rainy = false;
-			bool snow = false;
-			bool cloudy = false;
-			std::uint8_t windSpeed = 0;  // TESWeather::data.windSpeed, 0-255
-			bool operator==(const Weather&) const = default;
-		};
-
-		float windSpeed = 0.0f;   // Sky::windSpeed, 0-1
-		float windAngle = 0.0f;   // Sky::windAngle, radians
-		float weatherPct = 1.0f;  // Sky::currentWeatherPct, clamped to 0-1
-		Weather current{};
-		Weather last{};
-		bool operator==(const Block&) const = default;
-	};
-
-	/** @brief Registered with Snapshot::RegisterCapture. Game thread. */
-	void Capture(Snapshot::Builder& a_builder);
-
 	struct Ambient
 	{
 		float2 direction{ 1.0f, 0.0f };  // unit vector, (cos a, sin a); shifted wind, smoothed
@@ -63,6 +34,29 @@ namespace Wind
 		float rawAngleOffset = 0.0f;        // radians from the base direction, unsmoothed
 		float rawSpeedScale = 1.0f;         // speed multiplier on the base speed, unsmoothed (can exceed 1/base)
 		float turn = 0.0f;                  // 0-1 envelope of the gust turn now (readout)
+	};
+
+	/** @brief One weather as the wind reads it. */
+	struct Weather
+	{
+		float windSpeed = 0.0f;  // 0-1
+		bool rainy = false;
+		bool snowy = false;
+		bool cloudy = false;
+
+		bool operator==(const Weather&) const = default;
+	};
+
+	/** @brief The game state one update reads. The host fills it (WindSky.cpp). */
+	struct SkyState
+	{
+		float windAngle = 0.0f;  // radians
+		float windSpeed = 0.0f;  // 0-1
+		std::optional<Weather> weather;
+		std::optional<Weather> lastWeather;  // set during a weather change
+		float weatherPct = 1.0f;             // 0-1: progress of that change
+
+		bool operator==(const SkyState&) const = default;
 	};
 
 	/** @brief How the weather maps to storminess. The defaults match Tree Wind's settings, which it sets here every render. */
@@ -120,8 +114,11 @@ namespace Wind
 	/** @brief The gust (0-1) at the camera now, in step with the grass around it. */
 	[[nodiscard]] float GetCameraGust();
 
-	/** @brief Refreshes the state when the game time shown has moved (every render with motion interpolation, else once per new snapshot), or when a tuning changed. Called by State::UpdateSharedData every frame and by any consumer that needs it first. Render thread. */
+	/** @brief Refreshes the state from the adopted snapshot, at the pause-aware game time shown. Called by State::UpdateSharedData every frame and by any consumer that needs it first. Render thread. */
 	void Update();
+
+	/** @brief Refreshes the state from a_sky at pause-aware a_seconds. Does nothing while the sky, the time and the tunings stay as they were. */
+	void Update(const SkyState& a_sky, double a_seconds);
 
 	/** @brief The pause-aware game time the state was computed for, in seconds. */
 	[[nodiscard]] double GetSeconds();
@@ -129,4 +126,6 @@ namespace Wind
 	/** @brief The state of the current frame. Zero wind (direction +X) before the first update or without a sky. */
 	[[nodiscard]] const Ambient& Get();
 
+	/** @brief How stormy a weather is, 0 calm to 1 storm: the larger of its type and its own wind speed. */
+	[[nodiscard]] float GetStorminess(const Weather& a_weather);
 }

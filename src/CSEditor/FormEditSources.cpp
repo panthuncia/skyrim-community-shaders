@@ -165,6 +165,17 @@ namespace FormEditSources
 		return !ScanKeys(GetPackFormsRoot(packRoot)).empty();
 	}
 
+	std::filesystem::path FindPackFile(const FormKey& key)
+	{
+		std::error_code ec;
+		for (const auto& root : UnifiedPresetCatalog::GetSingleton().GetActivePackRoots()) {
+			const auto path = GetFilePath(GetPackFormsRoot(root), key);
+			if (std::filesystem::is_regular_file(path, ec))
+				return path;
+		}
+		return {};
+	}
+
 	void RequestFiles()
 	{
 		static auto* lane = new Util::FileLane("CS Editor files");
@@ -244,19 +255,19 @@ namespace FormEditSources
 		return pack ? pack->name : catalog.GetActivePackId();
 	}
 
+	FormKeySet GetUserKeys() { return Current().userKeys; }
+
 	FormKeySet GetEffectiveKeys()
 	{
-		auto keys = Current().userKeys;
+		auto keys = GetUserKeys();
 		keys.insert(Current().packKeys.begin(), Current().packKeys.end());
 		return keys;
 	}
 
-	bool ReadEffectiveFormEdits(std::vector<FormEdit>& out)
+	bool ReadFormEdits(const FormKeySet& keys, std::vector<FormEdit>& out)
 	{
 		bool readAll = true;
 		const auto paths = CurrentPaths();
-		auto keys = ScanKeys(paths.userRoot);
-		keys.merge(ScanPacks(paths));
 		for (const auto& key : keys) {
 			const auto path = ResolveFile(paths, key);
 			if (auto edit = Util::FileHelpers::ReadJsonFile(path, "form edit"))

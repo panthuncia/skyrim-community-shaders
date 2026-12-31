@@ -10,7 +10,7 @@
 
 /**
  * @brief Landscape runtime virtual texture (sampling: ExtendedMaterialsTerrainVT.hlsli): a toroidal page table
- * over a tile pool (BC1, BC3 and BC4), filled from depth feedback under an LRU. This is the residency; TerrainVTPasses holds the GPU side.
+ * over a tile pool (BC7, height BC4), filled from depth feedback under an LRU. This is the residency; TerrainVTPasses holds the GPU side.
  */
 class TerrainVT
 {

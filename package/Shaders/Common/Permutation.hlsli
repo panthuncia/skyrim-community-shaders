@@ -91,6 +91,7 @@ namespace Permutation
 		static const uint IsSecunda = (1 << 14);
 		static const uint ProjectedTextureIsSRGB = (1 << 12);
 		static const uint HairNormalFlow = (1 << 16);
+		static const uint LeafCards = (1 << 17);
 	}
 
 	namespace ExtraFeatureFlags

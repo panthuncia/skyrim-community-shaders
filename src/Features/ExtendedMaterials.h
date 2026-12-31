@@ -45,9 +45,11 @@ struct ExtendedMaterials : Feature
 
 		uint EnableShadows = 1;
 		uint EnableParallaxWarpingFix = 1;
+		uint ExtendTerrainIntoLod = 1;
+		uint EnableExtendedTerrainLodNoise = 0;
 
 		uint EnableTerrainVT = 1;  // read once, at SetupResources
-		uint pad{};
+		uint pad[3]{};
 	};
 	STATIC_ASSERT_ALIGNAS_16(Settings);
 
@@ -79,7 +81,8 @@ struct ExtendedMaterials : Feature
 	virtual void ClearShaderCache() override;
 
 	/**
-	 * @brief Defines EM_TERRAIN_VT while TerrainVTActive(); without it landscape shaders blend their layers directly.
+	 * @brief Defines EM_TERRAIN_VT while TerrainVTActive(); without it landscape shaders blend their layers directly. Defines
+	 * EM_LOD_TERRAIN_LAYERS while ExtendsTerrainIntoLod(); without it loaded land fades to its LOD diffuse at the grid's edge.
 	 */
 	virtual std::vector<std::pair<std::string_view, std::string_view>> GetShaderDefineOptions() override;
 
@@ -93,6 +96,11 @@ struct ExtendedMaterials : Feature
 
 	/** @brief The view asks for more terrain pages than fit (TerrainVT::Crowded). Any thread. */
 	bool TerrainPagesCrowded() const;
+
+	/** @brief True while LOD terrain draws the landscape layers; otherwise it draws its LOD textures and loaded terrain fades to them. Render thread. */
+	bool ExtendsTerrainIntoLod() const { return loaded && settings.ExtendTerrainIntoLod && TerrainVTActive(); }
+	/** @brief Whether loaded terrain fades to its LOD textures, as of the last EarlyPrepass. Any thread. */
+	bool LoadedLandFades() const { return !loaded || landFades.load(std::memory_order_relaxed); }
 
 	/** @brief What the terrain virtual texture reads of the game. */
 	struct Block
@@ -113,8 +121,9 @@ struct ExtendedMaterials : Feature
 
 	bool terrainVTAtBoot = false;
 
-	/// TerrainVTActive() at the last EarlyPrepass; unset before the first.
-	std::optional<bool> terrainVTWasActive;
+	/// TerrainVTActive() and ExtendsTerrainIntoLod() at the last EarlyPrepass; unset before the first.
+	std::optional<std::pair<bool, bool>> lastDefines;
+	std::atomic<bool> landFades{ false };
 
 	/// Null without the terrain virtual texture.
 	std::shared_ptr<TerrainPages> terrainPages;

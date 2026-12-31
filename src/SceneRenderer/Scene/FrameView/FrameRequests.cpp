@@ -123,6 +123,15 @@ namespace SceneRenderer::Scene
 			return world ? world->portalGraph.get() : nullptr;
 		}
 
+		/** @brief The 3D of the worldspace's sky cell, which is not in the grid and holds thousands of objects. Null in an interior. */
+		RE::NiNode* SkyCell3D(const RE::TES& a_tes)
+		{
+			auto* world = a_tes.interiorCell ? nullptr : a_tes.GetRuntimeData2().worldSpace;
+			auto* cell = world ? world->GetSkyCell() : nullptr;
+			auto* loaded = cell ? cell->GetRuntimeData().loadedData : nullptr;
+			return loaded ? loaded->cell3D.get() : nullptr;
+		}
+
 		/** @brief The inputs cheap enough to compare every frame. */
 		std::uint64_t CategoryInputs()
 		{
@@ -215,6 +224,11 @@ namespace SceneRenderer::Scene
 				mix(tes->interiorCell);
 				mixGraph(WorldspaceGraph(*tes));
 				Engine::ForEachLoadedCell(*tes, mixCell);
+				if (auto* skyCell = SkyCell3D(*tes)) {
+					mix(skyCell);
+					hash.Mix(skyCell->GetChildren().size());
+					watch(skyCell);
+				}
 			}
 			if (const auto& unheld = Extensions::RegisteredUnheldRoots(); unheld.owner)
 				mix(unheld.owner());
@@ -292,15 +306,19 @@ namespace SceneRenderer::Scene
 					}
 				}
 			};
+			auto addMapHidden = [&](RE::NiNode& a_cell3D) {
+				auto& children = a_cell3D.GetChildren();
+				for (const auto index : MapScene::kHiddenCategories)
+					if (index < children.free_idx() && children[index])
+						a_capture.mapHidden.insert(children[index].get());
+			};
 			auto addCell = [&](RE::TESObjectCELL* a_cell) {
 				auto* loaded = a_cell ? a_cell->GetRuntimeData().loadedData : nullptr;
 				if (!loaded || !loaded->cell3D)
 					return;
 				auto& children = loaded->cell3D->GetChildren();
 				// Also for a cell that is not attached yet, whose land is in the scene through the cell's own node.
-				for (const auto index : MapScene::kHiddenCategories)
-					if (index < children.free_idx() && children[index])
-						a_capture.mapHidden.insert(children[index].get());
+				addMapHidden(*loaded->cell3D);
 				if (!a_cell->IsAttached())
 					return;
 				for (auto category : kDrawnCategories) {
@@ -332,6 +350,9 @@ namespace SceneRenderer::Scene
 				ForEachGatheredRoot([&current](RE::NiNode* a_root) { current.insert(a_root); });
 				addGraph(WorldspaceGraph(*tes));
 				Engine::ForEachLoadedCell(*tes, addCell);
+				// The map hides it too.
+				if (auto* skyCell = SkyCell3D(*tes))
+					addMapHidden(*skyCell);
 			}
 			// The first-person skeleton (PlayerCharacter +0x8F8) has no parent. As a category node its equipment's attaches come as events. Its
 			// kHidden is view-scoped, so ClassifyFrame stops at it.

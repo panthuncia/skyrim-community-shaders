@@ -423,8 +423,9 @@ namespace SceneRenderer::SceneCapture
 				r.emptyOverlay = ShowsEmptyOverlay(*material);
 				// Techniques 8 and 19, the landscape materials.
 				if (feature == RE::BSShaderMaterial::Feature::kMultiTexLand || feature == RE::BSShaderMaterial::Feature::kMultiTexLandLODBlend) {
-					const auto& blend = static_cast<const RE::BSLightingShaderMaterialLandscape*>(material)->landBlendParams;
-					r.landBlend = { blend.red, blend.green, blend.blue, blend.alpha };
+					const auto* land = static_cast<const RE::BSLightingShaderMaterialLandscape*>(material);
+					// The shaders take the grid's position from the frame, so z holds whether the land has a LOD diffuse to fade to.
+					r.landBlend = { land->landBlendParams.red, land->landBlendParams.green, land->terrainOverlayTexture ? 1.0f : 0.0f, 0.0f };
 				}
 			}
 		} else if (const std::uint8_t port = Extensions::PortOfRtti(r.rtti)) {

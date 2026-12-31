@@ -125,6 +125,8 @@ struct LinearLighting : Feature
 	RE::NiColor LightColorToWorking(const RE::NiLight* light, bool effect = false, const RE::NiColor* a_diffuse = nullptr) const;
 	bool IsSunlightOverridden(const RE::NiLight* light) const;
 	float GetSunlightScale(const RE::NiLight* light) const;
+	/** @brief The HDR image space's sunlight scale, on the game thread. */
+	static float GetSunlightScale();
 	/** @brief Puts a working-space colour into the light in place of the engine's own, which ClearSunlightColor gives back. */
 	void SetSunlightColor(RE::NiLight* light, RE::NiColor color);
 	void ClearSunlightColor(RE::NiLight* light);

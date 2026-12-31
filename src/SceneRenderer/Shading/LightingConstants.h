@@ -96,7 +96,7 @@ namespace SceneRenderer
 	/** @brief Per-frame inputs to the objects' extras. The vertex part goes to VS b13 c3-c7, the pixel part to PS b13 c16. */
 	struct ExtrasFrame
 	{
-		// The land blend position in xy.
+		// The land blend position in xy, and in z 1 while loaded land may fade to its LOD diffuse.
 		float landBlend[4]{};
 		// TextureProj's rows are the columns of World x this, or this alone for Envmap.
 		std::array<float, 16> projection = kProjectedUvProjection;
@@ -123,7 +123,7 @@ namespace SceneRenderer
 	LightingFramePixel SampleLightingFramePixel(const FrameFog& a_fog);
 
 	/** @brief Game side. */
-	void CaptureExtrasInputs(std::array<float, 2>& a_landBlend, std::array<float, 4>& a_projectedGlobals);
+	void CaptureExtrasInputs(std::array<float, 3>& a_landBlend, std::array<float, 4>& a_projectedGlobals);
 	/** @brief Render thread. */
 	ExtrasFrame SampleExtrasFrame();
 	/** @brief How TextureProj is made: World x projection, projection alone (Envmap), or the shape's materialProjection. Shares the land blend row's x. */

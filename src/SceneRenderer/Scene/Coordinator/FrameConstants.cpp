@@ -300,6 +300,7 @@ namespace SceneRenderer::Scene
 		if (object.flags & kObjectLandBlend) {
 			rows[kExtraRowLandBlend * 4 + 0] = property->landBlend[0];  // the landscape material's landBlendParams
 			rows[kExtraRowLandBlend * 4 + 1] = property->landBlend[1];
+			rows[kExtraRowLandBlend * 4 + 2] = property->landBlend[2];
 		}
 		if (object.flags & kObjectProjectedUV) {
 			const std::uint32_t technique = (tables.pipelines[object.pipelineIndex].passDescriptor >> 24) & 0x3f;

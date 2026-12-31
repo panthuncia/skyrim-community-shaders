@@ -2,6 +2,7 @@
 
 #include "GrassOptimizations.h"
 #include "I18n/I18n.h"
+#include "Utils/VertexView.h"
 
 #define I18N_KEY_PREFIX "feature.grass_lighting."
 
@@ -95,6 +96,23 @@ void GrassLighting::DrawSettings()
 }
 
 #undef I18N_KEY_PREFIX
+
+float GrassLighting::GetCanopyHeight(RE::BSTriShape* shape)
+{
+	// Flat ground cover sits around z = 0 and has no canopy.
+	const auto& bound = shape->GetModelData().modelBound;
+	if (bound.center.z <= 1.0f)
+		return -std::max(bound.center.z + bound.radius, 1.0f);
+
+	Util::VertexView vertices;
+	if (!Util::GetVertices(shape, vertices))
+		return 2.0f * bound.center.z;
+
+	float height = 1.0f;
+	for (uint32_t i = 0; i < vertices.count; ++i)
+		height = std::max(height, vertices(i).z);
+	return height;
+}
 
 void GrassLighting::LoadSettings(json& o_json)
 {

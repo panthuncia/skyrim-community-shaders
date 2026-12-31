@@ -98,7 +98,12 @@ calls `ExecuteCommandLists` itself, such as a library that is handed our queue, 
 NVIDIA with D3D12. The table, the descriptors and the textures were all right. Reading the indices again at the sample stopped it. That the driver's compiled
 code loses the value is inferred: nobody has read the machine code. It also happens with background compilation off, so it is not a replaced shader.
 
-**Rule.** Don't add such reads as a precaution. When a page fault stays at one sample and every input is proven right, try a fresh read of the index there. The example is
+**It is not a cure for every cloud shader.** The volcanic storm's shadow march (`renderShadowVolume` with `VOLCANIC_STORMS_ONLY`) loses the device in the same way, at a
+sample of a lookup table that is alive, and a fresh read of the index there does not stop it. The faulting address is the base of a streamed texture that was
+just freed. The cause is unknown.
+
+**Rule.** Don't add such reads as a precaution. When a page fault stays at one sample and every input is proven right, try a fresh read of the index there, and
+prove it with many runs. The example is
 `CirrusDensity` in `features/Physical Sky/Shaders/PhysicalSky/Volumetrics.cs.hlsl`. It needs the handle table as a raw buffer, so its programs stay
 out of `ReadsConstantTable` (`VolumetricCloudsPassesInternal.h`).
 

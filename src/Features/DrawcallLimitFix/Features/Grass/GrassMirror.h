@@ -71,6 +71,7 @@ namespace DCLF::Features::Grass
 		RE::NiPointer<RE::NiSourceTexture> diffuse, normal, rmaos, features0, features1, emissive, displacement;
 		float boundCenter[3]{};
 		float modelRadius = 0.0f;
+		float canopyHeight = 1.0f;  // GrassLighting::GetCanopyHeight
 		float wavePeriod = 1.0f;
 		std::uint32_t triangleCount = 0;
 		::TruePBR::GrassPBRConstants pbr{ .params5 = { -1.0f } };  // zero but for the fuzz roughness when the key is not pbr

@@ -71,8 +71,8 @@ namespace SceneRenderer
 		std::array<float, 3> eye{};
 		float lodAdjust = 0.0f;
 		std::shared_ptr<const GeometryPort::PipelineFrame> pipeline;
-		// For ExtrasFrame: the land blend position and ProjectedUVParams3.
-		std::array<float, 2> landBlend{};
+		// For ExtrasFrame: the land blend position with its switch, and ProjectedUVParams3.
+		std::array<float, 3> landBlend{};
 		std::array<float, 4> projectedGlobals{};
 		std::array<float, Extensions::kFrameGlobalsFloats> features{};
 		// Roots whose hidden bit the culls change around the scene's views, as each view sees it. Sorted.
