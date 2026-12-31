@@ -2,19 +2,17 @@
 
 #include "Features/Screenshot/BurstTaker.h"
 
-#if !defined(CS_RELEASE_PROFILE)
+#include "Features/DrawcallLimitFix.h"
+#include "Features/Screenshot/Burst.h"
+#include "Features/Upscaling.h"
+#include "Snapshot/FrameCamera.h"
+#include "Snapshot/Publication.h"
+#include "State.h"
 
-#	include "Features/DrawcallLimitFix.h"
-#	include "Features/Screenshot/Burst.h"
-#	include "Features/Upscaling.h"
-#	include "Snapshot/FrameCamera.h"
-#	include "Snapshot/Publication.h"
-#	include "State.h"
-
-#	include <algorithm>
-#	include <array>
-#	include <utility>
-#	include <vector>
+#include <algorithm>
+#include <array>
+#include <utility>
+#include <vector>
 
 namespace ScreenshotBurst
 {
@@ -36,7 +34,8 @@ namespace ScreenshotBurst
 		}
 	}
 
-	void Taker::RequestBurst(std::filesystem::path a_directory, std::uint32_t a_count, bool a_png, std::uint64_t a_minSnapshot, std::int32_t a_engineTarget)
+	std::weak_ptr<Burst> Taker::RequestBurst(std::filesystem::path a_directory, std::uint32_t a_count, bool a_png, std::uint64_t a_minSnapshot,
+		std::int32_t a_engineTarget, std::shared_ptr<const void> a_keep)
 	{
 		auto burst = std::make_shared<Burst>();
 		burst->directory = std::move(a_directory);
@@ -45,9 +44,17 @@ namespace ScreenshotBurst
 		burst->png = a_png;
 		burst->minSnapshot = a_minSnapshot;
 		auto& feature = globals::features::screenshotFeature;
-		burst->counted = feature.CountInFlight();
+		burst->counted = feature.CountInFlight(std::move(a_keep));
+		std::weak_ptr<Burst> asked = burst;
 		std::lock_guard lock(feature.requestedPathsMutex);
 		feature.requestedPaths.push({ .path = burst->directory, .minSnapshot = a_minSnapshot, .burst = std::move(burst) });
+		return asked;
+	}
+
+	void Taker::EndBurst(const std::weak_ptr<Burst>& a_burst)
+	{
+		if (const auto burst = a_burst.lock(); burst && burst->asked != burst->count)
+			burst->count = burst->asked;
 	}
 
 	void Taker::RequestWatch(std::filesystem::path a_directory, float a_threshold, bool a_record, std::uint64_t a_minSnapshot)
@@ -264,5 +271,3 @@ namespace ScreenshotBurst
 		RecordEvent(burst, *event);
 	}
 }
-
-#endif

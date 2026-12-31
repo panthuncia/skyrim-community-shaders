@@ -4,25 +4,26 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 
-/** @brief The bursts and flicker watches of test runs (Burst.h). Not in Release builds (CS_RELEASE_PROFILE). */
+/** @brief The bursts and flicker watches of test runs, and the diagnostic capture's burst (Burst.h). */
 namespace ScreenshotBurst
 {
 	/** @brief It shares the feature's request queue, readback and lane, so it is the feature's friend. */
 	struct Taker
 	{
-#if defined(CS_RELEASE_PROFILE)
-		static bool HoldsQueue(ScreenshotFeature&) { return false; }
-		static void Step(ScreenshotFeature&, bool) {}
-		static void LogShot(const std::filesystem::path&) {}
-		static bool Process(ScreenshotFeature::PendingScreenshot&) { return false; }
-#else
 		/**
 		 * @brief Any thread: captures a_count consecutive rendered frames into a_directory, from the first Present whose frame renders
-		 * a_minSnapshot or newer. It waits behind earlier requests and counts as one in ScriptedCapturesPending.
+		 * a_minSnapshot or newer. It waits behind earlier requests and counts as one in ScriptedCapturesPending. a_keep is held until the files
+		 * are written.
+		 * @return Expires once the files are written, or once the burst is dropped.
 		 */
-		static void RequestBurst(std::filesystem::path a_directory, std::uint32_t a_count, bool a_png, std::uint64_t a_minSnapshot, std::int32_t a_engineTarget = -1);
+		static std::weak_ptr<Burst> RequestBurst(std::filesystem::path a_directory, std::uint32_t a_count, bool a_png, std::uint64_t a_minSnapshot,
+			std::int32_t a_engineTarget = -1, std::shared_ptr<const void> a_keep = {});
+
+		/** @brief Ends a burst with the frames it has. Render thread. */
+		static void EndBurst(const std::weak_ptr<Burst>& a_burst);
 
 		/**
 		 * @brief Any thread: scores every rendered frame until the game exits; a spike over a_threshold is an event. With a_record, every frame's
@@ -48,6 +49,5 @@ namespace ScreenshotBurst
 		static bool Take(ScreenshotFeature& a_feature, const std::shared_ptr<Burst>& a_burst, std::string& a_why);
 		static void ProcessFrame(ScreenshotFeature::PendingScreenshot& a_screenshot);
 		static void ProcessWatchFrame(ScreenshotFeature::PendingScreenshot& a_screenshot);
-#endif
 	};
 }
