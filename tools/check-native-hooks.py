@@ -5,9 +5,13 @@ check-native-hooks.py — Every hook on the engine's rendering is a known one th
 CS drives the frame itself, so most of the engine's render functions, Main::RenderScene and what it calls among them, are never
 entered. A hook on one of those installs without an error and never runs: port its work and don't install it.
 
+The functions come from the table the game's check for other plugins' hooks uses (src/EnginePorts/ForeignHooks/NeverRun.cpp), which also has those
+that are not entered because none of their callers is. PARTLY_RUN adds the functions CS enters or that run in part.
+
 This check fails on a hook that RUNS does not name, on a shader, shader property's passes, image effect, accumulator, culling
-process, shadow light or cube camera vtable, or inside or on one of RENDER_FUNCTIONS. It also fails on a name in RUNS that no such
-hook has. Add a hook to RUNS once a log line in its thunk has shown that it runs.
+process, shadow light or cube camera vtable, or inside or on one of these functions. It also fails on a name in RUNS that no such
+hook has, on a function in both lists, and on a function in the table that SceneWriterFramework hooks, since its hooks have to run.
+Add a hook to RUNS once a log line in its thunk has shown that it runs.
 
 It sees a hook only when the install statement itself names the vtable or the RelocationID, not one kept in a variable first.
 
@@ -19,7 +23,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "re"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import address_audit  # noqa: E402
 from cpp_code import sources  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,33 +46,16 @@ RENDER_VTABLE_RE = re.compile(
 PASS_SLOTS = {"0x27", "0x2a", "0x2b", "0x2c", "0x2d"}
 PROPERTY_VTABLE_RE = re.compile(r"VTABLE_BS\w*ShaderProperty\[")
 
-# SE Address Library ids: the functions the frame draws with, and those whose call sites CS's driver runs. The post chain's call
-# sites (99023, 100430) are left out: only the ImageSpace port hooks them.
-RENDER_FUNCTIONS = {
-    "35560": "Main::RenderPlayerView",
-    "35561": "Main::RenderWaterEffects",
-    "75570": "Renderer::SetPerFrameBuffers",
-    "75580": "BSGraphics::SetDirtyStates",
-    "79947": "MenuManager::DrawInterface",
-    "99938": "Main::RenderWorld",
-    "100306": "VolumetricLighting::Render",
-    "100411": "Main::RenderFirstPersonView",
-    "100419": "CalculateActiveShadowCasterLights",
-    "100458": "BSShaderRenderTargets::Create",
-    "100475": "VolumetricLighting::Apply",
-    "100486": "VolumetricLighting::Blur",
-    "100565": "BSLightingShader::SetupGeometry",
-    "100847": "BSInstanceTriShape's draw",
-    "100852": "BSBatchRenderer's pass loop",
-    "100854": "BSBatchRenderer::RenderPassImmediately",
-    "100871": "BSBatchRenderer's pass loop",
-    "100877": "BSBatchRenderer's pass loop",
-    "100952": "BSImagespaceShader::DispatchComputeShader",
-    "101339": "BSShader::LoadShaders",
-    "101341": "BSShader::BeginTechnique",
-    "101495": "BSShadowDirectionalLight::RenderShadowmaps",
-    "101499": "BSShadowDirectionalLight::UpdateCamera",
-    "101633": "BSLightingShader::GetPixelTechnique",
+NEVER_RUN = "src/EnginePorts/ForeignHooks/NeverRun.cpp"
+NEVER_RUN_ROW = re.compile(r'^\s*\{ (\d+), (\d+), (\d+), Area::\w+, "([^"]*)"', re.M)
+
+# (SE, AE) Address Library ids.
+PARTLY_RUN = {
+    (75570, 77371): "Renderer::SetPerFrameBuffers",
+    (75580, 77386): "BSGraphics::SetDirtyStates",
+    (79947, 82084): "MenuManager::DrawInterface",
+    (100458, 107175): "BSShaderRenderTargets::Create",
+    (101339, 108326): "BSShader::LoadShaders",
 }
 
 # The hooks on the engine's rendering that run, and when.
@@ -86,10 +75,12 @@ RUNS = {
     "CreateRenderTarget_RefractionNormals": "startup",
     "CreateRenderTarget_SnowSwap": "startup",
     "CreateRenderTarget_UnderwaterMask": "startup",
+    "LocalMapRender": "the local map",
     "Main_Precipitation_RenderOcclusion": "each world frame",
     "Main_RenderFirstPersonView": "each world frame in first person",
     "Main_RenderShadowMaps": "each world frame",
     "Main_RenderWorld": "each world frame",
+    "Menu3DRender": "a menu's 3D scene",
 }
 
 INSTALL_RE = re.compile(r"\bstl::(write_vfunc|write_thunk_call|write_thunk_jmp|detour_thunk)\s*<")
@@ -133,15 +124,42 @@ def statement(text: str, start: int) -> str:
     return text[start : end if end >= 0 else len(text)]
 
 
-def draws(kind: str, args: list[str], call: str) -> bool:
+def never_run() -> list[tuple[dict[str, int], str]]:
+    """The table's rows: the id of each game version that has the function, and its name."""
+    rows = NEVER_RUN_ROW.findall((ROOT / NEVER_RUN).read_text(encoding="utf-8"))
+    return [({runtime: int(i) for runtime, i in zip(("se", "ae", "ae17"), row[:3]) if int(i)}, row[3]) for row in rows]
+
+
+def table_failures(table: list[tuple[dict[str, int], str]]) -> list[str]:
+    failures = [] if table else [f"{NEVER_RUN}: no rows read"]
+    uses, problems = address_audit.swf_uses(ROOT)
+    failures += [f"{file}:{line}: {text}" for file, line, text in problems]
+    swf = {(runtime, i) for use in uses for runtime, i in use.ids.items()}
+    partly = {(runtime, i) for pair in PARTLY_RUN for runtime, i in zip(("se", "ae"), pair)}
+    seen = set()
+    for ids, name in table:
+        for key in ids.items():
+            if key in seen:
+                failures.append(f"{NEVER_RUN}: {key[0]} id {key[1]} ({name}) is in the table twice")
+            if key in swf:
+                failures.append(f"{NEVER_RUN}: {key[0]} id {key[1]} ({name}) has a hook of SceneWriterFramework, which has to run")
+            if key in partly:
+                failures.append(f"{NEVER_RUN}: {key[0]} id {key[1]} ({name}) is also in PARTLY_RUN")
+            seen.add(key)
+    return failures
+
+
+def draws(kind: str, args: list[str], call: str, functions: set[tuple[str, int]]) -> bool:
     if kind == "write_vfunc":
         return bool(RENDER_VTABLE_RE.search(call)) or (args[0].lower() in PASS_SLOTS and bool(PROPERTY_VTABLE_RE.search(call)))
-    found = re.search(r"\bRelocationID\(\s*(\d+)", call)
-    return bool(found) and found.group(1) in RENDER_FUNCTIONS
+    found = re.search(r"\bRelocationID\(\s*(\d+)\s*,\s*(\d+)", call)
+    return bool(found) and (("se", int(found.group(1))) in functions or ("ae", int(found.group(2))) in functions)
 
 
 def main() -> int:
-    failures = []
+    table = never_run()
+    failures = table_failures(table)
+    functions = {key for ids, _ in table for key in ids.items()} | {(runtime, i) for pair in PARTLY_RUN for runtime, i in zip(("se", "ae"), pair)}
     found = set()
     for name, text in sources(ROOT, "src", suffixes=(".cpp", ".h")):
         if "stl::" not in text or name.startswith(EXCLUDED):
@@ -149,7 +167,7 @@ def main() -> int:
         text = strip_comments(text)
         for match in INSTALL_RE.finditer(text):
             args, end = template_args(text, match.end())
-            if not draws(match.group(1), args, statement(text, end)):
+            if not draws(match.group(1), args, statement(text, end), functions):
                 continue
             hook = short(args[-1] if match.group(1) == "write_vfunc" else args[0])
             found.add(hook)
@@ -162,7 +180,7 @@ def main() -> int:
     if failures:
         print(f"\n{len(failures)} problem(s). CS never enters most of these functions, and a hook on one never runs. See tools/check-native-hooks.py.")
         return 1
-    print(f"{len(found)} hooks on the engine's rendering are known to run.")
+    print(f"{len(found)} hooks on the engine's rendering are known to run; {len(table)} functions never do.")
     return 0
 
 
