@@ -55,7 +55,7 @@ public:
 		Deferred::DirectionalShadowLightData light{};
 		std::uint32_t lightCount = 0;
 		std::uint32_t clear = 0;
-		std::uint32_t pad[2]{};
+		std::uint32_t pad0 = 0, pad1 = 0;
 	};
 	static_assert(sizeof(ShadowLatch) == 368 && offsetof(ShadowLatch, lightCount) == 352, "PhysicalSky/ApShadow.hlsli's latch layout");
 

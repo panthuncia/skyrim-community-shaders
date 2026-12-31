@@ -30,7 +30,6 @@
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/Relocation/Holders.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 #include "Simulation/Step.h"
@@ -40,7 +39,6 @@
 #include "Utils/Game.h"
 #include "Utils/Logging.h"
 
-#include <Render/LatchBlock.h>
 #include <Resources/ExternalTextureResource.h>
 #include <rhi_helpers.h>
 
@@ -75,26 +73,9 @@ namespace
 	constexpr std::uint32_t kPreviousTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING_PREVIOUS;
 	constexpr std::uint32_t kSwapTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING_COPY;
 
-	// By output: 0 is kVolumetricTarget.
-	constexpr std::uint32_t kNoiseEntry = 0;
-	constexpr std::uint32_t kGenerateEntry = 1;
-	constexpr std::uint32_t ApplyEntry(std::uint32_t a_output) { return 2 + a_output; }
-	constexpr std::uint32_t BlurHEntry(std::uint32_t a_output) { return 4 + a_output; }
-	constexpr std::uint32_t BlurVEntry(std::uint32_t a_output) { return 6 + a_output; }
-	constexpr std::uint32_t kDepthCopyEntry = 8;
-	constexpr std::uint32_t kGateEntries = kDepthCopyEntry + 1;
+#include "Common/VolumetricLightingConstants.hlsli"
 
 	using Float4 = std::array<float, 4>;
-
-	struct LatchData
-	{
-		Float4 noise;  // the noise volume's size
-		std::array<std::int32_t, 4> blur;
-		Float4 applyIntensityTemporal;                   // g_IntensityX_TemporalY
-		Float4 applyRepartition;                         // x is the repartition exponent
-		std::array<Float4, kGenerateRows + 1> generate;  // the engine's block, then x is the inverse exponent
-	};
-	static_assert(offsetof(LatchData, applyIntensityTemporal) % 16 == 0 && offsetof(LatchData, generate) % 16 == 0 && sizeof(LatchData) % 16 == 0);
 
 	/** @brief An engine sampler's shadow state address and filter modes. */
 	struct SamplerModes
@@ -165,24 +146,26 @@ namespace
 	}
 
 	/** @brief The render size and its last pixel. */
-	std::array<std::int32_t, 4> BlurArea()
+	VolumetricLightingBlurConstants BlurArea()
 	{
 		const float2 size = Util::RenderSize();
 		const auto x = (std::max)(1, static_cast<std::int32_t>(size.x));
 		const auto y = (std::max)(1, static_cast<std::int32_t>(size.y));
-		return { x, y, x - 1, y - 1 };
+		return { { x, y }, { x - 1, y - 1 } };
 	}
 
 	// TG_DIM and WINDOW of ISVolumetricLightingBlurCS.
 	constexpr std::uint32_t kBlurGroup = 256;
 	constexpr std::uint32_t kBlurWindow = static_cast<std::uint32_t>(VolumetricLighting::BlurWindow);
 
-	/** @brief A run's values, from Run to the client's commit. */
+	/** @brief A run's values, from Run to the prepares. */
 	struct VLRun
 	{
-		std::uint32_t output = 0;
+		std::uint32_t output = 0;  // the target the apply writes: 0 is kVolumetricTarget
 		VolumeSize size;
-		LatchData data{};
+		VolumetricLightingGenerateConstants generate{};
+		VolumetricLightingApplyConstants apply{};
+		VolumetricLightingBlurConstants blur{};
 	};
 
 	using Block = VolumetricLightingPasses::Block;
@@ -364,8 +347,6 @@ struct VolumetricLightingPasses::Impl
 {
 	RenderGraph::Programs::Fixed<ComputeProgram> noise, generate, blurH, blurV;
 	RenderGraph::Programs::Fixed<RasterProgram> apply;
-	std::shared_ptr<org::LatchBlock> latch;
-	std::shared_ptr<RenderGraph::RunGate> gate;
 	std::unique_ptr<GraphResources::Texture3D> noiseVolume;
 	VolumeSize noiseSize;
 	bool noiseDone = false;
@@ -467,10 +448,21 @@ struct VolumetricLightingPasses::Impl
 
 		using AnchorPasses::Bind;
 		using AnchorPasses::Dispatch;
-		// Every step is gated, so the anchor can run in a frame phase.
-		AnchorPasses::Builder passes(kAnchor, kClientId, 0, latch, gate);
+		AnchorPasses::Builder passes(kAnchor, kClientId);
+		// Set only while Draw taps the client.
+		const auto frame = passes.EachRun([this] { return run; });
 		// Each list is its shader's resource list.
-		passes.Add(Dispatch{ .name = "noise", .program = noise.Get(), .bindings = { Bind::Uav(*noiseVolume), Bind::Latch(offsetof(LatchData, noise)) }, .gate = kNoiseEntry });
+		passes.Add(Dispatch{ .name = "noise", .program = noise.Get(), .bindings = { Bind::Uav(*noiseVolume), Bind::Latch<PerlinNoiseConstants>() }, .prepare = [this](AnchorPasses::Run<PerlinNoiseConstants>& a_run) {
+								if (noiseDone)
+									return;
+								a_run.Dispatch({ { static_cast<float>(noiseSize.width), static_cast<float>(noiseSize.height), static_cast<float>(noiseSize.depth), 0.0f } },
+									{ noiseSize.width >> 5, noiseSize.height >> 5, noiseSize.depth });
+								a_run.AfterSubmit([this] {
+									// The fill is its only write. From now on ORG may move the volume (ReadOnly).
+									if (!std::exchange(noiseDone, true))
+										::RenderGraph::Relocation::Seal(noiseVolume->Graph());
+								});
+							} });
 		// The maps are born neutral, and the shader tests each feature's switch in the shared constants. The clouds write theirs after the
 		// generate, so it reads last frame's.
 		const auto when = [this](const Feature& a_feature, std::string_view a_id) { return !vanilla && a_feature.loaded ? Bind::Published(a_id) : Bind::Unused(); };
@@ -484,7 +476,7 @@ struct VolumetricLightingPasses::Impl
 			Bind::SrvArray(shadowmapVL),
 			Bind::Srv(*noiseVolume),
 			Bind::Uav(*volume),
-			Bind::Latch(offsetof(LatchData, generate)),
+			Bind::Latch<VolumetricLightingGenerateConstants>(),
 			when(features::terrainShadows, TerrainShadowsPasses::kShadowHeightId),
 			when(features::cloudShadows, CloudShadowsPasses::kOcclusionId),
 			when(features::physicalSky, VolumetricCloudsPasses::kShadowVolumeId),
@@ -494,7 +486,10 @@ struct VolumetricLightingPasses::Impl
 		if (windows)
 			for (const auto id : WindowEntries::kEntryIds)
 				generateBindings.push_back(Bind::Published(id));
-		passes.Add(Dispatch{ .name = "generate", .program = generate.Get(), .bindings = std::move(generateBindings), .gate = kGenerateEntry });
+		passes.Add(Dispatch{ .name = "generate", .program = generate.Get(), .bindings = std::move(generateBindings), .prepare = [frame](AnchorPasses::Run<VolumetricLightingGenerateConstants>& a_run) {
+								// 32x32 threads a group, each walking its whole column of slices and accumulating it.
+								a_run.Dispatch(frame->generate, { frame->size.width >> 5, frame->size.height >> 5 });
+							} });
 		// The apply, then the blurs, so each frame's three steps are adjacent.
 		for (std::uint32_t o = 0; o < 2; ++o) {
 			const auto& output = outputs[o];
@@ -518,31 +513,37 @@ struct VolumetricLightingPasses::Impl
 					Sampler(kWrapPoint),
 					linear,
 					linear,
-					Bind::Latch(offsetof(LatchData, applyIntensityTemporal)),
+					Bind::Latch<VolumetricLightingApplyConstants>(),
 				},
 				.target = output,
-				.gate = ApplyEntry(o),
+				.prepare = [frame, o](AnchorPasses::DrawRun<VolumetricLightingApplyConstants>& a_run) {
+					if (frame->output == o)
+						a_run.Draw(frame->apply);
+				},
 			});
-			const auto blur = Bind::Latch(offsetof(LatchData, blur));
+			// One group per row or column, each covering kBlurGroup - 2 * kBlurWindow pixels.
+			constexpr std::uint32_t span = kBlurGroup - 2 * kBlurWindow;
+			const auto blur = Bind::Latch<VolumetricLightingBlurConstants>();
 			passes.Add(Dispatch{ .name = fmt::format("blur-h.{}", o),
 				.program = blurH.Get(),
 				.bindings = { Bind::Shared(), Bind::Srv(output), Bind::Srv(depth), Bind::Uav(swap), blur },
-				.gate = BlurHEntry(o) });
+				.prepare = [frame, o](AnchorPasses::Run<VolumetricLightingBlurConstants>& a_run) {
+					const auto& area = frame->blur.screenSize;
+					if (frame->output == o)
+						a_run.Dispatch(frame->blur, { Util::DivideRoundUp(static_cast<std::uint32_t>(area.x), span), static_cast<std::uint32_t>(area.y) });
+				} });
 			passes.Add(Dispatch{ .name = fmt::format("blur-v.{}", o),
 				.program = blurV.Get(),
 				.bindings = { Bind::Shared(), Bind::Srv(swap), Bind::Srv(depth), Bind::Uav(previous), blur },
-				.gate = BlurVEntry(o) });
+				.prepare = [frame, o](AnchorPasses::Run<VolumetricLightingBlurConstants>& a_run) {
+					const auto& area = frame->blur.screenSize;
+					if (frame->output == o)
+						a_run.Dispatch(frame->blur, { static_cast<std::uint32_t>(area.x), Util::DivideRoundUp(static_cast<std::uint32_t>(area.y), span) });
+				} });
 		}
 		// The main depth goes into kMAIN_COPY, which next frame's apply reads at t6.
-		passes.Add(AnchorPasses::Copy{ .name = "depth-copy", .source = depth, .target = previousDepth, .gate = kDepthCopyEntry });
-		a_client.id = kClientId;
-		a_client.passes = passes.TakeOrFatal("Volumetric Lighting");
-		a_client.registerResources = [this](org::RenderGraph& a_graph) {
-			noiseVolume->Register(a_graph);
-			volume->Register(a_graph);
-		};
-		a_client.commit = [this](const FrameAnchors::Point&) { Commit(); };
-		a_client.sharedConstants = true;
+		passes.Add(AnchorPasses::Copy{ .name = "depth-copy", .source = depth, .target = previousDepth, .prepare = [](AnchorPasses::CopyRun& a_run) { a_run.Copy(); } });
+		passes.Finish(a_client);
 		return true;
 	}
 
@@ -577,16 +578,15 @@ struct VolumetricLightingPasses::Impl
 		const float rangeFactor = settings.samplingRepartition.rangeFactor;
 		// The apply writes the target the counter's parity names once the run counts.
 		VLRun next{ .output = (counter + 1) & 1u, .size = a_size };
-		auto& data = next.data;
-		data.noise = { static_cast<float>(noiseSize.width), static_cast<float>(noiseSize.height), static_cast<float>(noiseSize.depth), 0.0f };
-		data.blur = BlurArea();
+		next.blur = BlurArea();
 		// The apply blends with the last render's result at the last render's camera, so only a run without a gap or a cut has a history.
-		const RenderGraph::Frame::TemporalHistory::Key historyKey{ static_cast<std::uint32_t>(data.blur[0]), static_cast<std::uint32_t>(data.blur[1]) };
-		data.applyIntensityTemporal = { settings.intensity / static_cast<float>(a_size.depth), history.Valid(historyKey) ? a_temporal : 0.0f, 0.0f, 0.0f };
-		data.applyRepartition = { rangeFactor, 0.0f, 0.0f, 0.0f };
+		const RenderGraph::Frame::TemporalHistory::Key historyKey{ static_cast<std::uint32_t>(next.blur.screenSize.x), static_cast<std::uint32_t>(next.blur.screenSize.y) };
+		next.apply.IntensityTemporal = float4{ settings.intensity / static_cast<float>(a_size.depth), history.Valid(historyKey) ? a_temporal : 0.0f, 0.0f, 0.0f };
+		next.apply.Repartition = float4{ rangeFactor, 0.0f, 0.0f, 0.0f };
 		const auto rows = GenerateRows(a_block, camera, a_size, counter);
-		std::copy(rows.begin(), rows.end(), data.generate.begin());
-		data.generate[kGenerateRows] = { rangeFactor != 0.0f ? 1.0f / rangeFactor : 0.0f, 0.0f, 0.0f, 0.0f };
+		static_assert(sizeof(next.generate) == sizeof(rows) + sizeof(float4));
+		std::memcpy(next.generate.Rows, rows.data(), sizeof(rows));
+		next.generate.Rows[kGenerateRows] = float4{ rangeFactor != 0.0f ? 1.0f / rangeFactor : 0.0f, 0.0f, 0.0f, 0.0f };
 		run = next;
 		const auto result = FrameAnchors::Tap(kClientId);
 		run.reset();
@@ -599,31 +599,6 @@ struct VolumetricLightingPasses::Impl
 			++counter;
 			drawn = true;
 		}
-	}
-
-	void Commit()
-	{
-		if (!run)
-			return;
-		latch->WriteValue(RenderGraph::RunGate::Current(), 0, run->data);
-		if (!noiseDone) {
-			gate->OpenDispatch(kNoiseEntry, noiseSize.width >> 5, noiseSize.height >> 5, noiseSize.depth);
-			FrameAnchors::AfterSubmit([this] {
-				// The fill is its only write. From now on ORG may move the volume (ReadOnly).
-				if (!std::exchange(noiseDone, true))
-					::RenderGraph::Relocation::Seal(noiseVolume->Graph());
-			});
-		}
-		const auto& size = run->size;
-		// 32x32 threads a group, each walking its whole column of slices and accumulating it.
-		gate->OpenDispatch(kGenerateEntry, size.width >> 5, size.height >> 5, 1);
-		gate->OpenDraw(ApplyEntry(run->output));
-		// One group per row or column, each covering kBlurGroup - 2 * kBlurWindow pixels.
-		const auto width = static_cast<std::uint32_t>(run->data.blur[0]), height = static_cast<std::uint32_t>(run->data.blur[1]);
-		constexpr std::uint32_t span = kBlurGroup - 2 * kBlurWindow;
-		gate->OpenDispatch(BlurHEntry(run->output), Util::DivideRoundUp(width, span), height, 1);
-		gate->OpenDispatch(BlurVEntry(run->output), width, Util::DivideRoundUp(height, span), 1);
-		gate->OpenDispatch(kDepthCopyEntry, 1);
 	}
 };
 
@@ -681,9 +656,6 @@ try {
 	apply.defines = defines;
 	apply.targets = { { .format = outputFormat } };
 	made->apply = RenderGraph::Programs::Queue("VolumetricLighting", std::move(apply));
-
-	made->latch = RenderGraph::MakeLatch("cs.volumetric-lighting.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
-	made->gate = RenderGraph::RunGate::Create("cs.volumetric-lighting.gate", kGateEntries);
 
 	// As the engine makes its own (AE 107023), filled once by ISPerlinNoiseCS.
 	made->noiseSize = NoiseSize();

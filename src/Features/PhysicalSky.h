@@ -6,6 +6,8 @@
 #include "Utils/ChangeKey.h"
 #include "Utils/Setting.h"
 
+#include "../../features/Physical Sky/Shaders/PhysicalSky/CloudConstants.hlsli"
+#include "../../features/Physical Sky/Shaders/PhysicalSky/DiskPhaseConstants.hlsli"
 #include "PhysicalSky/Aerosol.h"
 #include "PhysicalSky/AtmosphereLutCache.h"
 #include "PhysicalSky/CloudNoiseGenerator.h"
@@ -15,7 +17,6 @@
 #include "PhysicalSky/Ndf.h"
 #include "PhysicalSky/Storm.h"
 #include "PhysicalSky/VoxelCloud.h"
-#include "../../features/Physical Sky/Shaders/PhysicalSky/CloudConstants.hlsli"
 #include <ORGModuleServices/Async/PublishedValue.h>
 
 struct PhysicalSky final : public Feature
@@ -365,8 +366,13 @@ struct PhysicalSky final : public Feature
 	std::array<MoonPhotometry, 2> moonPhotometry;  // Masser, Secunda
 
 	constexpr static uint32_t kDiskPhaseLutSize = 2048;
-	/** @brief DiskPhaseLut.cs.hlsl's DiskPhaseConstants: finite-disc scattering, from the angular radii and the particle optics. */
-	std::array<float, 12> DiskPhaseParameters() const;
+	struct DiskPhaseConstants
+	{
+		DISK_PHASE_FIELDS(CONSTANT_FIELD, CONSTANT_FIELD_ARRAY)
+		bool operator==(const DiskPhaseConstants&) const = default;
+	};
+	/** @brief For DiskPhaseLut.cs.hlsl: finite-disc scattering, from the angular radii and the particle optics. */
+	DiskPhaseConstants DiskPhaseParameters() const;
 	PhysicalSkyLut::AtmosphereLutCache atmosphereLutCache;
 
 	// Volumetric cloud resources, which VolumetricCloudsPasses keeps for the session.

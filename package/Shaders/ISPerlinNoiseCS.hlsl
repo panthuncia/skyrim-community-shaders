@@ -1,10 +1,6 @@
 // Simplex noise into a 3D texture, dispatched by Features/VolumetricLighting/VolumetricLightingPasses.
 #include "Common/OrgResources.hlsli"
-
-struct PerlinNoiseConstants
-{
-	float4 Size;
-};
+#include "Common/VolumetricLightingConstants.hlsli"
 
 #define PERLIN_NOISE_RESOURCES(X) X(UAV, RWTexture3D<float4>, Output0, 0) X(LATCH, PerlinNoiseConstants, PerTechnique, 0)
 ORG_PUSH_BLOCK(PERLIN_NOISE_RESOURCES(ORG_HANDLE))

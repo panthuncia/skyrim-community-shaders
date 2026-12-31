@@ -1165,31 +1165,31 @@ std::optional<Effects11::SunRaysConstants> Effects11::SunRays()
 
 	SunRaysConstants passes{};
 	SunRaysData data{};
-	data.lightUV = float2{ lightNdc.x * 0.5f + 0.5f, 0.5f - lightNdc.y * 0.5f };
-	data.lightDirection = float3{ light.direction.x, light.direction.y, light.direction.z };
-	data.lightBillboardTan = light.billboardTan;
-	data.raysColor = GetSunRaysColor(light, lightPeak, perFrame.VolumetricRaysSkyColor);
-	data.maskBrightness = lightPeak;
-	data.maskExponent = light.maskExponent;
+	data.LightUV = float2{ lightNdc.x * 0.5f + 0.5f, 0.5f - lightNdc.y * 0.5f };
+	data.LightDirection = float3{ light.direction.x, light.direction.y, light.direction.z };
+	data.LightBillboardTan = light.billboardTan;
+	data.RaysColor = GetSunRaysColor(light, lightPeak, perFrame.VolumetricRaysSkyColor);
+	data.MaskBrightness = lightPeak;
+	data.MaskExponent = light.maskExponent;
 	passes[0] = data;
 
-	data.blurFactor = shortBlur[type];
-	data.stepCount = blurSteps[0][qualityIndex];
+	data.BlurFactor = shortBlur[type];
+	data.StepCount = blurSteps[0][qualityIndex];
 	passes[1] = data;
 
-	data.blurFactor = longBlur[type];
-	data.stepCount = blurSteps[1][qualityIndex];
-	data.weightedSteps = 1;
-	data.useNoise = 1;
+	data.BlurFactor = longBlur[type];
+	data.StepCount = blurSteps[1][qualityIndex];
+	data.WeightedSteps = 1;
+	data.UseNoise = 1;
 	passes[2] = data;
 
-	data.blurFactor = shortBlur[type];
-	data.stepCount = blurSteps[2][qualityIndex];
-	data.weightedSteps = 0;
+	data.BlurFactor = shortBlur[type];
+	data.StepCount = blurSteps[2][qualityIndex];
+	data.WeightedSteps = 0;
 	passes[3] = data;
 
-	data.stepCount = compositeSteps[qualityIndex];
-	data.useNoise = qualityIndex == 4;
+	data.StepCount = compositeSteps[qualityIndex];
+	data.UseNoise = qualityIndex == 4;
 	passes[4] = data;
 
 	return passes;

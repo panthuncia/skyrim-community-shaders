@@ -621,15 +621,15 @@ void PhysicalSky::UpdateCloudWind()
 	volWind.disturbance = std::lerp(volWind.disturbance, CloudUnitParameter(layer.wind.disturbance), static_cast<float>(-std::expm1(-elapsed / 2.0)));
 }
 
-std::array<float, 12> PhysicalSky::DiskPhaseParameters() const
+PhysicalSky::DiskPhaseConstants PhysicalSky::DiskPhaseParameters() const
 {
 	const auto& lighting = settings.cloudLayer.lighting;
 	const auto fit = CloudMiePhase(lighting.dropletDiameter).coefficients;
 	return {
-		fit.x, fit.y, fit.z, fit.w,
-		cbData.diskAngularRadius.x, cbData.diskAngularRadius.y, cbData.diskAngularRadius.z, 0.f,
-		std::clamp(lighting.phaseForwardG, 0.f, .95f), std::clamp(lighting.phaseBackwardG, -.95f, 0.f),
-		std::clamp(settings.aerosolPhaseG, -.999f, .999f), std::lerp(.82f, .94f, std::clamp(1.f - std::abs(settings.silverLiningSpread), 0.f, 1.f))
+		.DropletPhase = { fit.x, fit.y, fit.z, fit.w },
+		.DiskRadii = { cbData.diskAngularRadius.x, cbData.diskAngularRadius.y, cbData.diskAngularRadius.z, 0.f },
+		.PhaseParameters = { std::clamp(lighting.phaseForwardG, 0.f, .95f), std::clamp(lighting.phaseBackwardG, -.95f, 0.f),
+			std::clamp(settings.aerosolPhaseG, -.999f, .999f), std::lerp(.82f, .94f, std::clamp(1.f - std::abs(settings.silverLiningSpread), 0.f, 1.f)) }
 	};
 }
 

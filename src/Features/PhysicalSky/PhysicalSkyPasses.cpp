@@ -27,21 +27,17 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 #include "State.h"
 #include "Utils/Game.h"
 
-#include <Render/LatchBlock.h>
 #include <Resources/GloballyIndexedResource.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <optional>
-#include <span>
 #include <string>
-#include <type_traits>
 #include <utility>
 
 namespace
@@ -57,11 +53,6 @@ namespace
 	constexpr const char* kShadowAccumShader = "PhysicalSky/ShadowAccum.cs.hlsl";
 	constexpr const char* kApplyApShader = "PhysicalSky/ApplyAerialPerspectiveCS.hlsl";
 
-	// The Prepass gate's entries.
-	constexpr std::uint32_t kShadowFullEntry = 0;
-	constexpr std::uint32_t kShadowHalfEntry = 1;
-	constexpr std::uint32_t kSkyTailEntry = 2;
-	constexpr std::uint32_t kPrepassEntries = 3;
 	// The push blocks' words. ShadowAccum: the shared handles, depth, shadow map, light latch (two), heights, cloud shadow, shadow
 	// volume, output and sampler.
 	constexpr std::uint32_t kShadowAccumWords = SharedConstants::kWords + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1;
@@ -85,12 +76,8 @@ namespace
 
 	using Lut = PhysicalSkyPasses::Lut;
 	constexpr auto kLutCount = static_cast<std::size_t>(Lut::Count);
-	// The four LutGen dispatches in LUTGEN order, then the disk phase LUT.
-	constexpr std::uint32_t kLutGenEntries = 4;
-	constexpr std::uint32_t kDiskPhaseEntry = 4;
-	constexpr std::uint32_t kLutEntries = 5;
-	// DiskPhaseFrame, at the latch's start.
-	constexpr std::uint32_t kDiskPhaseBytes = 12 * sizeof(float);
+	// LutGen's dispatches, in LUTGEN and Lut order.
+	constexpr std::uint32_t kLutGens = 4;
 	// The shared handles, three SRVs, the output and three samplers. The sky view adds the sun's transmittance.
 	constexpr std::uint32_t kLutGenWords = SharedConstants::kWords + 3 + 1 + 3;
 	constexpr std::uint32_t kDiskPhaseWords = 1 + 2;
@@ -130,21 +117,21 @@ namespace
 		return options;
 	}
 
-	std::array<std::uint32_t, 3> LutGroups(Lut a_lut)
+	AnchorPasses::Groups LutGroups(Lut a_lut)
 	{
 		switch (a_lut) {
 		case Lut::Transmittance:
-			return { (PhysicalSky::kTrLutW + 7u) >> 3, (PhysicalSky::kTrLutH + 7u) >> 3, 1 };
+			return { (PhysicalSky::kTrLutW + 7u) >> 3, (PhysicalSky::kTrLutH + 7u) >> 3 };
 		case Lut::Multiscatter:
 			// Each group integrates sixteen directions for four LUT texels.
-			return { (PhysicalSky::kMsLutW + 1u) >> 1, (PhysicalSky::kMsLutH + 1u) >> 1, 1 };
+			return { (PhysicalSky::kMsLutW + 1u) >> 1, (PhysicalSky::kMsLutH + 1u) >> 1 };
 		case Lut::SkyView:
 			return { (PhysicalSky::kSvLutW + 7u) >> 3, (PhysicalSky::kSvLutH + 7u) >> 3, 1 };
 		case Lut::AerialPerspective:
 			// Two rays per group; all depth intervals are evaluated in parallel.
-			return { (PhysicalSky::kApLutW + 1u) >> 1, PhysicalSky::kApLutH, 1 };
+			return { (PhysicalSky::kApLutW + 1u) >> 1, PhysicalSky::kApLutH };
 		default:
-			return { 1, 1, 1 };
+			return { 1 };
 		}
 	}
 }
@@ -153,9 +140,7 @@ struct PhysicalSkyPasses::Impl
 {
 	using Bind = AnchorPasses::Bind;
 
-	std::shared_ptr<RenderGraph::RunGate> gate;
-	std::shared_ptr<org::LatchBlock> latch;
-	std::array<RenderGraph::Programs::Fixed<ComputeProgram>, kLutGenEntries> lutPrograms;
+	std::array<RenderGraph::Programs::Fixed<ComputeProgram>, kLutGens> lutPrograms;
 	RenderGraph::Programs::Fixed<ComputeProgram> diskPhaseProgram;
 	// By Sampler.
 	std::array<org::OwnedDescriptorBinding, 3> samplers;
@@ -163,66 +148,36 @@ struct PhysicalSkyPasses::Impl
 	// Set at the feature's EarlyPrepass, taken by the next commit.
 	bool luts = false;
 	RenderGraph::Frame::OneShot atmosphereShot{ "the sky's transmittance and multiscatter" };
-	RenderGraph::Frame::KeyedBake<std::array<float, 12>> diskPhase{ "the sun disk's phase" };
+	RenderGraph::Frame::KeyedBake<PhysicalSky::DiskPhaseConstants> diskPhase{ "the sun disk's phase" };
 
 	RenderGraph::Programs::Fixed<ComputeProgram> shadowFull, shadowHalf, applyAp, skyTail;
-	std::shared_ptr<RenderGraph::RunGate> prepassGate, compositeGate;
-	std::shared_ptr<org::LatchBlock> prepassLatch;
 
 	RenderGraph::Frame::DeclaredClient lutClient;
 	RenderGraph::Frame::DeclaredClient prepassClient, compositeClient;
 
+	struct ShadowRun
+	{
+		ShadowLatch constants;
+		bool half = false;
+		AnchorPasses::Groups groups;
+	};
 	// Set at the feature's Prepass, taken by the next commit.
-	std::optional<ShadowLatch> shadow;
-	std::uint32_t shadowEntry = kShadowFullEntry;
-	std::array<std::uint32_t, 2> shadowGroups{};
-	std::uint64_t compositeFrame = UINT64_MAX;  // by FrameClock
+	std::optional<ShadowRun> shadow;
 	bool tail = false;
+	std::uint64_t compositeFrame = UINT64_MAX;  // by FrameClock
 
-	void Commit()
-	{
-		if (!std::exchange(luts, false))
-			return;
-		const bool atmosphere = atmosphereShot.Due();
-		if (atmosphere)
-			atmosphereShot.Take();
-		const auto first = atmosphere ? 0u : static_cast<std::uint32_t>(Lut::SkyView);
-		for (std::uint32_t i = first; i < kLutGenEntries; ++i) {
-			const auto groups = LutGroups(static_cast<Lut>(i));
-			gate->OpenDispatch(i, groups[0], groups[1], groups[2]);
-		}
-		const auto parameters = globals::features::physicalSky.DiskPhaseParameters();
-		if (diskPhase.Due(parameters)) {
-			latch->Write(RenderGraph::RunGate::Current(), 0, std::as_bytes(std::span(parameters)));
-			gate->OpenDispatch(kDiskPhaseEntry, (PhysicalSky::kDiskPhaseLutSize + 63u) / 64u, 3, 1);
-			diskPhase.Take();
-		}
-	}
-
-	void CommitPrepass()
-	{
-		if (std::exchange(tail, false))
-			prepassGate->OpenDispatch(kSkyTailEntry, (PhysicalSky::kSvLutW + 7u) >> 3, (PhysicalSky::kSvLutH + 7u) >> 3, 1);
-		if (!shadow)
-			return;
-		prepassLatch->WriteValue(RenderGraph::RunGate::Current(), 0, *shadow);
-		prepassGate->OpenDispatch(shadowEntry, shadowGroups[0], shadowGroups[1], 1);
-		shadow.reset();
-	}
-
-	/** @brief Only when the graph composites this frame. */
-	void CommitComposite()
+	/** @brief The slot that the clouds wrote, only when the graph composites this frame. */
+	std::optional<std::uint32_t> CompositeSlot() const
 	{
 		if (compositeFrame != RenderGraph::FrameClock::BeginFrame())
-			return;
+			return std::nullopt;
 		// The sky may be forced on in interiors, which get no aerial perspective.
 		if (Util::IsInterior())
-			return;
+			return std::nullopt;
 		// Not in the composite's schedule yet.
 		if (!FrameAnchors::Place(kDeferredClientId, FrameAnchors::Anchor::DeferredComposite).draws)
-			return;
-		const auto groups = Util::RenderDispatchCount();
-		compositeGate->OpenDispatch(VolumetricCloudsPasses::WrittenSlot(), groups.x, groups.y, 1);
+			return std::nullopt;
+		return VolumetricCloudsPasses::WrittenSlot();
 	}
 
 	bool MakeLutClient(FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
@@ -231,13 +186,28 @@ struct PhysicalSkyPasses::Impl
 		const auto& ms = *TwinOf(Lut::Multiscatter);
 		const auto& diskPhaseLut = *TwinOf(Lut::DiskPhase);
 		const std::array samplerBinds{ Bind::Handle(samplers[0].Index()), Bind::Handle(samplers[1].Index()), Bind::Handle(samplers[2].Index()) };
-		AnchorPasses::Builder builder(FrameAnchors::Anchor::EarlyPrepass, kLutsClientId, -20, latch, gate);
+		AnchorPasses::Builder builder(FrameAnchors::Anchor::EarlyPrepass, kLutsClientId, -20);
+		// Whether this run makes the transmittance and the multiscatter too.
+		const auto atmosphere = builder.EachRun([state = a_self]() -> std::optional<bool> {
+			if (!std::exchange(state->luts, false))
+				return std::nullopt;
+			const bool due = state->atmosphereShot.Due();
+			if (due)
+				state->atmosphereShot.Take();
+			return due;
+		});
 		builder.Add(AnchorPasses::Dispatch{ .name = "disk-phase",
 			.program = diskPhaseProgram.Get(),
-			.bindings = { Bind::Uav(diskPhaseLut), Bind::Latch(0) },
-			.gate = kDiskPhaseEntry });
-		constexpr std::array<const char*, kLutGenEntries> names{ "transmittance", "multiscatter", "sky-view", "aerial-perspective" };
-		for (std::uint32_t i = 0; i < kLutGenEntries; ++i) {
+			.bindings = { Bind::Uav(diskPhaseLut), Bind::Latch<PhysicalSky::DiskPhaseConstants>() },
+			.prepare = [state = a_self](AnchorPasses::Run<PhysicalSky::DiskPhaseConstants>& a_run) {
+				const auto parameters = globals::features::physicalSky.DiskPhaseParameters();
+				if (!state->diskPhase.Due(parameters))
+					return;
+				a_run.Dispatch(parameters, { (PhysicalSky::kDiskPhaseLutSize + 63u) / 64u, 3 });
+				state->diskPhase.Take();
+			} });
+		constexpr std::array<const char*, kLutGens> names{ "transmittance", "multiscatter", "sky-view", "aerial-perspective" };
+		for (std::uint32_t i = 0; i < kLutGens; ++i) {
 			const auto lut = static_cast<Lut>(i);
 			const bool readsTr = lut != Lut::Transmittance;
 			const bool readsMs = lut == Lut::SkyView || lut == Lut::AerialPerspective;
@@ -246,18 +216,13 @@ struct PhysicalSkyPasses::Impl
 			bindings.insert(bindings.end(), samplerBinds.begin(), samplerBinds.end());
 			if (lut == Lut::SkyView)
 				bindings.push_back(Bind::Uav(*TwinOf(Lut::DirLightTransmittance)));
-			builder.Add(AnchorPasses::Dispatch{ .name = names[i], .program = lutPrograms[i].Get(), .bindings = std::move(bindings), .gate = i });
+			builder.Add(AnchorPasses::Dispatch{ .name = names[i], .program = lutPrograms[i].Get(), .bindings = std::move(bindings), .prepare = [atmosphere, lut](AnchorPasses::Run<>& a_run) {
+												   if (*atmosphere || lut == Lut::SkyView || lut == Lut::AerialPerspective)
+													   a_run.Dispatch(LutGroups(lut));
+											   } });
 		}
-		a_client.id = kLutsClientId;
-		a_client.sharedConstants = builder.ReadsSharedConstants();
-		a_client.passes = builder.TakeOrFatal("Physical Sky");
-		a_client.registerResources = [](org::RenderGraph& a_graph) {
-			for (std::size_t i = 0; i < kLutCount; ++i)
-				TwinOf(static_cast<Lut>(i))->Register(a_graph);
-		};
-		// Every run closes the gate first.
 		a_client.active = [state = a_self] { return state->luts; };
-		a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->Commit(); };
+		builder.Finish(a_client);
 		logger::info("[ORG] Physical Sky: the LUTs run on the render graph at the EarlyPrepass anchor ({})", kLutsClientId);
 		return true;
 	}
@@ -274,14 +239,26 @@ struct PhysicalSkyPasses::Impl
 		using Null = org::runtime::NullViewKind;
 		const auto null = [](Null a_kind) { return Bind::Handle(DCLF::GpuTextures::Get().NullIndex(a_kind)); };
 		// ShadowAccum's resource list order. The latch and the shared constants say which inputs hold this frame's shadows.
-		const std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(depth), shadowMap ? Bind::SrvArray(shadowMap) : null(Null::Texture2DArray), Bind::Latch(0),
+		const std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(depth), shadowMap ? Bind::SrvArray(shadowMap) : null(Null::Texture2DArray), Bind::Latch<ShadowLatch>(),
 			globals::features::terrainShadows.loaded ? Bind::Published(TerrainShadowsPasses::kShadowHeightId) : null(Null::Texture2D),
 			globals::features::cloudShadows.loaded ? Bind::Published(CloudShadowsPasses::kTotalId, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)) : null(Null::TextureCube),
 			Bind::Published(VolumetricCloudsPasses::kShadowVolumeId), Bind::Uav(output), Bind::Handle(samplers[0].Index()) };
-		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kPrepassClientId, kPrepassOrder, prepassLatch, prepassGate);
+		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kPrepassClientId, kPrepassOrder);
+		struct PrepassRun
+		{
+			std::optional<ShadowRun> shadow;
+			bool tail;
+		};
+		const auto run = builder.EachRun([state = a_self] { return PrepassRun{ std::exchange(state->shadow, std::nullopt), std::exchange(state->tail, false) }; });
+		const auto accumulates = [run](bool a_half) {
+			return [run, a_half](AnchorPasses::Run<ShadowLatch>& a_run) {
+				if (run->shadow && run->shadow->half == a_half)
+					a_run.Dispatch(run->shadow->constants, run->shadow->groups);
+			};
+		};
 		// Every version is born zero, which is no shadow.
-		builder.Add(AnchorPasses::Dispatch{ .name = "ap-shadow", .program = shadowFull.Get(), .bindings = bindings, .gate = kShadowFullEntry });
-		builder.Add(AnchorPasses::Dispatch{ .name = "ap-shadow.half", .program = shadowHalf.Get(), .bindings = bindings, .gate = kShadowHalfEntry });
+		builder.Add(AnchorPasses::Dispatch{ .name = "ap-shadow", .program = shadowFull.Get(), .bindings = bindings, .prepare = accumulates(false) });
+		builder.Add(AnchorPasses::Dispatch{ .name = "ap-shadow.half", .program = shadowHalf.Get(), .bindings = bindings, .prepare = accumulates(true) });
 		// LutGen's list order. The cloud diffuse transport is the second row of ViewAtmosphere's reflection sky SH. It is cleared when
 		// the reflection medium stops, and zero reads as no transport.
 		const auto& tailOutput = *SkyTextures().skyTail;
@@ -292,16 +269,12 @@ struct PhysicalSkyPasses::Impl
 				Bind::Handle(samplers[2].Index()), Bind::Published(VolumetricCloudsPasses::kShadowVolumeId),
 				Bind::Published(VolumetricCloudsPasses::kCloudShadowMeanId),
 				a_key.transport ? Bind::Published(ViewAtmosphereReflection::kSkySHId) : null(Null::Texture2D) },
-			.gate = kSkyTailEntry });
-		a_client.id = kPrepassClientId;
-		a_client.sharedConstants = builder.ReadsSharedConstants();
-		a_client.passes = builder.TakeOrFatal("Physical Sky");
-		a_client.registerResources = [](org::RenderGraph& a_graph) {
-			SkyTextures().apShadow->Register(a_graph);
-			SkyTextures().skyTail->Register(a_graph);
-		};
+			.prepare = [run](AnchorPasses::Run<>& a_run) {
+				if (run->tail)
+					a_run.Dispatch(LutGroups(Lut::SkyView));
+			} });
 		a_client.active = [state = a_self] { return state->shadow.has_value() || state->tail; };
-		a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->CommitPrepass(); };
+		builder.Finish(a_client);
 		logger::info("[ORG] Physical Sky: an AP shadow for the next revision ({}; shadow map {}, cloud transport {})", kPrepassClientId, a_key.cascades, a_key.transport);
 		return true;
 	}
@@ -321,15 +294,19 @@ struct PhysicalSkyPasses::Impl
 				Bind::Published(PhysicalSkyPasses::kApShadowId), Bind::Published(a_tr), Bind::Published(a_lum),
 				Bind::Published(VolumetricCloudsPasses::kLightningChannelsId), Bind::Handle(samplers[1].Index()) };
 		};
-		AnchorPasses::Builder builder(FrameAnchors::Anchor::DeferredComposite, kCompositeClientId, kCompositeOrder, {}, compositeGate);
-		builder.Add(AnchorPasses::Dispatch{ .name = "apply", .program = applyAp.Get(), .bindings = bindings(VolumetricCloudsPasses::kVolTrCurrentId, VolumetricCloudsPasses::kVolLumCurrentId), .gate = 0 });
+		AnchorPasses::Builder builder(FrameAnchors::Anchor::DeferredComposite, kCompositeClientId, kCompositeOrder);
+		const auto written = builder.EachRun([state = a_self] { return state->CompositeSlot(); });
+		const auto applies = [written](std::uint32_t a_slot) {
+			return [written, a_slot](AnchorPasses::Run<>& a_run) {
+				if (*written == a_slot)
+					a_run.Dispatch(Util::RenderDispatchCount());
+			};
+		};
+		builder.Add(AnchorPasses::Dispatch{ .name = "apply", .program = applyAp.Get(), .bindings = bindings(VolumetricCloudsPasses::kVolTrCurrentId, VolumetricCloudsPasses::kVolLumCurrentId), .prepare = applies(0) });
 		// The clouds write two sets of targets in turn.
-		builder.Add(AnchorPasses::Dispatch{ .name = "apply.1", .program = applyAp.Get(), .bindings = bindings(VolumetricCloudsPasses::kVolTrCurrent1Id, VolumetricCloudsPasses::kVolLumCurrent1Id), .gate = 1 });
-		a_client.id = kCompositeClientId;
-		a_client.sharedConstants = builder.ReadsSharedConstants();
-		a_client.passes = builder.TakeOrFatal("Physical Sky");
+		builder.Add(AnchorPasses::Dispatch{ .name = "apply.1", .program = applyAp.Get(), .bindings = bindings(VolumetricCloudsPasses::kVolTrCurrent1Id, VolumetricCloudsPasses::kVolLumCurrent1Id), .prepare = applies(1) });
 		a_client.active = [state = a_self] { return state->compositeFrame == RenderGraph::FrameClock::BeginFrame(); };
-		a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->CommitComposite(); };
+		builder.Finish(a_client);
 		logger::info("[ORG] Physical Sky: an aerial perspective after the graph composite for the next revision ({}; depth {})", kCompositeClientId,
 			readsDepth ? "the depth copy" : "none (no Dynamic Cubemaps)");
 		return true;
@@ -422,7 +399,7 @@ void PhysicalSkyPasses::Setup()
 	if (!BeginSetup())
 		return;
 	auto next = std::make_shared<Impl>();
-	for (std::uint32_t i = 0; i < kLutGenEntries; ++i) {
+	for (std::uint32_t i = 0; i < kLutGens; ++i) {
 		const auto value = std::to_wstring(i);
 		next->lutPrograms[i] = RenderGraph::Programs::Queue("PhysicalSky", ComputeProgram::Desc{ .source = kLutShader, .constantWords = kLutGenWords + (static_cast<Lut>(i) == Lut::SkyView ? 1u : 0u), .defines = { { L"LUTGEN", value } } });
 	}
@@ -432,8 +409,6 @@ void PhysicalSkyPasses::Setup()
 	skyView.addressU = rhi::AddressMode::Wrap;
 	next->samplers = { ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp), ShaderBindings::CreateSampler(skyView),
 		ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap) };
-	next->gate = RenderGraph::RunGate::Create("cs.physical-sky.luts.gate", kLutEntries);
-	next->latch = RenderGraph::MakeLatch("cs.physical-sky.luts.latch", kDiskPhaseBytes);
 	if (!std::ranges::all_of(next->samplers, [](const auto& a_sampler) { return static_cast<bool>(a_sampler); }))
 		Fatal("the LUT samplers could not be made");
 
@@ -443,9 +418,6 @@ void PhysicalSkyPasses::Setup()
 	next->applyAp = RenderGraph::Programs::Queue("PhysicalSky", ComputeProgram::Desc{ .source = kApplyApShader, .constantWords = kApplyApWords });
 	next->skyTail = RenderGraph::Programs::Queue("PhysicalSky",
 		ComputeProgram::Desc{ .source = kLutShader, .constantWords = kSkyTailWords, .defines = { { L"LUTGEN", L"2" }, { L"SKY_TAIL", L"" } } });
-	next->prepassGate = RenderGraph::RunGate::Create("cs.physical-sky.gate", kPrepassEntries);
-	next->compositeGate = RenderGraph::RunGate::Create("cs.physical-sky.composite.gate", 2);
-	next->prepassLatch = RenderGraph::MakeLatch("cs.physical-sky.latch", static_cast<std::uint32_t>(sizeof(ShadowLatch)));
 	impl = next;
 	next->DeclareClients(next);
 }
@@ -491,9 +463,7 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 		width = (width + 1u) / 2u;
 		height = (height + 1u) / 2u;
 	}
-	state.shadowEntry = half ? kShadowHalfEntry : kShadowFullEntry;
-	state.shadowGroups = { (width + 7u) >> 3, (height + 7u) >> 3 };
-	state.shadow = latch;
+	state.shadow = Impl::ShadowRun{ latch, half, { (width + 7u) >> 3, (height + 7u) >> 3 } };
 }
 
 void PhysicalSkyPasses::GenerateSkyTail()

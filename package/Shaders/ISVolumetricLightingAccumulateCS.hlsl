@@ -2,13 +2,8 @@
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"
+#include "Common/VolumetricLightingConstants.hlsli"
 #include "Common/VolumetricLightingRepartition.hlsli"
-
-// Rows 0-23: the engine's PerTechnique (0x180 bytes). Row 24: x the inverse repartition's exponent.
-struct VolumetricLightingGenerateConstants
-{
-	float4 Rows[25];
-};
 
 // Interior Sun's window entry maps, one per sun cascade (Common/WindowShadow.hlsli).
 #if defined(INTERIOR_SUN_WINDOWS)

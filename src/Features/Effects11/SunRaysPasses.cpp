@@ -19,14 +19,12 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RasterProgram.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 #include "SceneDepth.h"
 #include "Utils/D3D.h"
 #include "Utils/Game.h"
 
-#include <Render/LatchBlock.h>
 #include <rhi_helpers.h>
 
 #include <array>
@@ -43,13 +41,6 @@ namespace
 	constexpr const char* kClientId = "cs.e11-rays";
 	constexpr const char* kShaderDir = "Effects11/";
 	constexpr std::int32_t kOrder = 100;
-
-	// The commit opens the entries of the effects the frame draws.
-	constexpr std::uint32_t kVolumetricDraws = 0;  // the raymarch and the apply pass
-	constexpr std::uint32_t kBlurH = 1;
-	constexpr std::uint32_t kBlurV = 2;
-	constexpr std::uint32_t kSunDraws = 3;  // the mask, the blurs and the composite
-	constexpr std::uint32_t kGateEntries = 4;
 
 	using RenderGraph::AnchorPasses::Bind;
 	using ShaderBindings::Handle;
@@ -93,8 +84,6 @@ namespace
 	{
 		RenderGraph::Programs::Fixed<RasterProgram> raymarch, apply, sunMask, sunBlur, sunComposite;
 		RenderGraph::Programs::Fixed<ComputeProgram> blurH, blurV;
-		std::shared_ptr<org::LatchBlock> latch;  // the sun rays' constants, one entry for each pass
-		std::shared_ptr<RenderGraph::RunGate> gate;
 		FrameAnchors::Texture main;  // kMAIN's slot, stable for the session
 		org::OwnedDescriptorBinding linearSampler;
 		// Volumetric scattering, the blur's other half and the raymarch depth, then the sun rays' ping-pong pair.
@@ -165,22 +154,19 @@ namespace
 		a_fixed.sunComposite = draw(kSunShader, { { L"COMPOSITE", L"" } }, { additive }, kSunWords);
 	}
 
-	/** @brief The run's values. An effect that draws nothing this frame leaves its passes closed. */
-	void Commit(const Fixed& a_fixed)
+	/** @brief A run's values. An effect that draws nothing this frame leaves its passes out. */
+	struct Frame
+	{
+		bool volumetric = false;
+		std::optional<Effects11::SunRaysConstants> sun;
+		std::uint32_t halfWidth = 0, halfHeight = 0;
+	};
+
+	Frame FrameNow()
 	{
 		auto& effects11 = globals::features::effects11;
 		const auto size = Util::RenderSize();
-		const std::uint32_t halfWidth = (static_cast<std::uint32_t>(size.x) + 1) / 2, halfHeight = (static_cast<std::uint32_t>(size.y) + 1) / 2;
-		const auto& gate = *a_fixed.gate;
-		if (effects11.DrawsVolumetricRays()) {
-			gate.OpenDraw(kVolumetricDraws);
-			gate.OpenDispatch(kBlurH, Util::DivideRoundUp(halfWidth, kBlurGroupPixels), halfHeight);
-			gate.OpenDispatch(kBlurV, halfWidth, Util::DivideRoundUp(halfHeight, kBlurGroupPixels));
-		}
-		if (const auto sun = effects11.SunRays()) {
-			a_fixed.latch->WriteValue(RenderGraph::RunGate::Current(), 0, *sun);
-			gate.OpenDraw(kSunDraws);
-		}
+		return { effects11.DrawsVolumetricRays(), effects11.SunRays(), (static_cast<std::uint32_t>(size.x) + 1) / 2, (static_cast<std::uint32_t>(size.y) + 1) / 2 };
 	}
 
 	/** @brief The effects whose textures and passes exist. */
@@ -228,29 +214,40 @@ namespace
 		const auto shadowHeights = globals::features::terrainShadows.loaded ? Bind::Published(TerrainShadowsPasses::kShadowHeightId) : Bind::Unused();
 		const auto clouds = globals::features::cloudShadows.loaded ? Bind::Published(CloudShadowsPasses::kOcclusionId) : Bind::Unused();
 
-		AP::Builder builder(FrameAnchors::Anchor::PostComposite, kClientId, kOrder, a_fixed->latch, a_fixed->gate);
+		AP::Builder builder(FrameAnchors::Anchor::PostComposite, kClientId, kOrder);
+		const auto frame = builder.EachRun(&FrameNow);
 		// The half-size draws write every texel, so they load nothing. The last draw of each effect adds to kMAIN.
 		if (a_shape.volumetric) {
+			const auto draw = [frame](AP::DrawRun<>& a_run) {
+				if (frame->volumetric)
+					a_run.Draw();
+			};
 			builder.Add(AP::Draw{ .name = "volumetric.raymarch",
 				.program = a_fixed->raymarch.Get(),
 				.bindings = { Bind::Shared(), sampler, depth, shadowHeights, clouds },
 				.target = AP::TextureOf(*a_fixed->vlScattering),
 				.extraTargets = { AP::TextureOf(*a_fixed->vlDepth) },
 				.load = rhi::LoadOp::DontCare,
-				.gate = kVolumetricDraws });
+				.prepare = draw });
 			builder.Add(AP::Dispatch{ .name = "volumetric.blur-h",
 				.program = a_fixed->blurH.Get(),
 				.bindings = { Bind::Srv(*a_fixed->vlScattering), Bind::Srv(*a_fixed->vlDepth), Bind::Uav(*a_fixed->vlBlur) },
-				.gate = kBlurH });
+				.prepare = [frame](AP::Run<>& a_run) {
+					if (frame->volumetric)
+						a_run.Dispatch({ Util::DivideRoundUp(frame->halfWidth, kBlurGroupPixels), frame->halfHeight });
+				} });
 			builder.Add(AP::Dispatch{ .name = "volumetric.blur-v",
 				.program = a_fixed->blurV.Get(),
 				.bindings = { Bind::Srv(*a_fixed->vlBlur), Bind::Srv(*a_fixed->vlDepth), Bind::Uav(*a_fixed->vlScattering) },
-				.gate = kBlurV });
+				.prepare = [frame](AP::Run<>& a_run) {
+					if (frame->volumetric)
+						a_run.Dispatch({ frame->halfWidth, Util::DivideRoundUp(frame->halfHeight, kBlurGroupPixels) });
+				} });
 			builder.Add(AP::Draw{ .name = "volumetric.apply",
 				.program = a_fixed->apply.Get(),
 				.bindings = { Bind::Shared(), Bind::Srv(*a_fixed->vlScattering), Bind::Srv(*a_fixed->vlDepth), depth },
 				.target = a_fixed->main,
-				.gate = kVolumetricDraws });
+				.prepare = draw });
 		}
 		if (a_shape.sun) {
 			struct Step
@@ -272,24 +269,16 @@ namespace
 				const bool mask = i == 0, composite = i == Effects11::kSunRaysPasses - 1;
 				builder.Add(AP::Draw{ .name = steps[i].name,
 					.program = steps[i].program,
-					.bindings = { Bind::Shared(), sampler, steps[i].rays, Bind::Latch(static_cast<std::uint32_t>(i * sizeof(Effects11::SunRaysData))), mask ? depth : Bind::Unused(), mask ? clouds : Bind::Unused() },
+					.bindings = { Bind::Shared(), sampler, steps[i].rays, Bind::Latch<Effects11::SunRaysData>(), mask ? depth : Bind::Unused(), mask ? clouds : Bind::Unused() },
 					.target = steps[i].target,
 					.load = composite ? rhi::LoadOp::Load : rhi::LoadOp::DontCare,
-					.gate = kSunDraws });
+					.prepare = [frame, i](AP::DrawRun<Effects11::SunRaysData>& a_run) {
+						if (frame->sun)
+							a_run.Draw((*frame->sun)[i]);
+					} });
 			}
 		}
-		a_client.id = kClientId;
-		a_client.sharedConstants = builder.ReadsSharedConstants();
-		a_client.passes = builder.TakeOrFatal(SunRaysPasses::kName);
-		a_client.registerResources = [a_fixed, a_shape](org::RenderGraph& a_graph) {
-			if (a_shape.volumetric)
-				for (const auto* texture : { &a_fixed->vlScattering, &a_fixed->vlBlur, &a_fixed->vlDepth })
-					(*texture)->Register(a_graph);
-			if (a_shape.sun)
-				for (const auto* texture : { &a_fixed->sunA, &a_fixed->sunB })
-					(*texture)->Register(a_graph);
-		};
-		a_client.commit = [a_fixed](const FrameAnchors::Point&) { Commit(*a_fixed); };
+		builder.Finish(a_client);
 		logger::info("[ORG] Effects11 rays: client for the next revision (volumetric {}, sun {}, scene depth {})", a_shape.volumetric ? "on" : "off",
 			a_shape.sun ? "on" : "off", a_shape.depth);
 		return true;
@@ -312,8 +301,6 @@ void SunRaysPasses::Setup()
 	const auto switches = std::make_shared<ObservedSwitches>("Effects11.Rays.Switches");
 	switches->Observe(ReadSwitches());
 	auto fixed = std::make_shared<Fixed>();
-	fixed->latch = RenderGraph::MakeLatch("cs.e11-rays.latch", static_cast<std::uint32_t>(sizeof(Effects11::SunRaysConstants)));
-	fixed->gate = RenderGraph::RunGate::Create("cs.e11-rays.gate", kGateEntries);
 	fixed->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	if (!fixed->linearSampler)
 		Fatal("the sampler could not be made");
