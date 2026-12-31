@@ -27,6 +27,7 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
+#include "State.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Clocks.h"
 #include "Utils/CodeAddress.h"
