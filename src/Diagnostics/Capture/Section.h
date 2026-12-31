@@ -45,6 +45,7 @@ namespace Diagnostics::Capture
 		// Contents.
 		kOrderFrameContents = -5,  // takes the anchor frame, which the mesh section needs
 		kOrderMesh = 10,           // after frame/contents
+		kOrderFlicker = 20,        // after the sections of the anchor frame, so they take it close to the click
 		kOrderEngineWaits = 100,   // after every section that holds the window's start for seconds
 		kOrderGpuTiming = 1000,    // last: the window's frames are timed without the other sections' passes
 		// Window.
