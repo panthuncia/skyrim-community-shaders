@@ -26,7 +26,8 @@ namespace DCLF::Features::TreeLod
 		static const auto cosine = reinterpret_cast<float (*)(float)>(REL::Offset(kCos).address());
 		static const auto sine = reinterpret_cast<float (*)(float)>(REL::Offset(kSin).address());
 		const std::uint32_t count = std::min<std::uint32_t>(a_group.instances.size(), TreeInstances::kMaxGroupInstances);
-		const std::uint16_t one = toHalf(Engine::Global<float>(Engine::Address::kFadeSpecialB));
+		constexpr std::uint16_t opaque = 0x3C00;  // 1.0 as a half
+		const std::uint16_t ditherScale = toHalf(Engine::Global<float>(Engine::Address::kFadeSpecialB));
 		a_out.assign(count, {});
 		for (std::uint32_t i = 0; i < count; ++i) {
 			const auto& data = a_group.instances[i];
@@ -40,8 +41,8 @@ namespace DCLF::Features::TreeLod
 			s[4] = toHalf(cosine(toFloat(data.rotZ)));
 			s[5] = toHalf(sine(toFloat(data.rotZ)));
 			// The alpha is what the full tree's fade-in left. With allVisible there is no full tree, and nothing has set it back.
-			s[6] = a_allVisible ? one : data.alpha;
-			s[7] = one;
+			s[6] = a_allVisible ? opaque : data.alpha;
+			s[7] = ditherScale;  // -1.0: DistantTree.hlsl's depth pass multiplies its dither by it
 		}
 	}
 
