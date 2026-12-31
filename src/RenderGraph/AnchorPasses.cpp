@@ -17,6 +17,7 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
+#include <Render/RunSlots.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/Buffers/VersionedBuffer.h>
@@ -35,8 +36,107 @@
 
 namespace RenderGraph::AnchorPasses
 {
+	namespace Detail
+	{
+		struct PassState
+		{
+			std::string name;                              // "<prefix>.<pass>"
+			std::shared_ptr<const org::LatchBlock> latch;  // null when no pass of the builder takes constants
+			std::shared_ptr<const RunGate> gate;
+			std::shared_ptr<const org::RunSlots<void>> data;  // a Custom's with data
+			std::uint32_t offset = 0, stride = 0, bytes = 0;  // of the constants of each dispatch
+			std::uint32_t entry = 0, entries = 1;             // in the gate
+			std::uint32_t vertexCount = 3;
+		};
+
+		/** @brief A pass that Finish gives its place in the latch and the gate. */
+		struct PreparedPass
+		{
+			PassState state;
+			bool constantBuffer = false;  // the constants need a constant buffer's alignment
+			bool finishOnly = true;       // has a prepare. A pass of fixed size also works without Finish
+			std::function<void(const PassState&)> prepare;
+			std::function<void(const PassState&)> place;  // tells the pass's spec, before any graph makes the pass
+		};
+
+		struct Twin
+		{
+			std::string name;
+			std::shared_ptr<org::VersionedTexture> slot;
+			std::shared_ptr<org::VersionedBuffer> buffer;
+			std::shared_ptr<org::Resource> resource;
+		};
+
+		struct Prepared
+		{
+			std::vector<std::function<bool()>> eachRun;
+			std::vector<PreparedPass> passes;
+			std::vector<Twin> twins;
+		};
+
+		void RunBase::AfterSubmit(std::function<void()> a_done) const { FrameAnchors::AfterSubmit(std::move(a_done)); }
+
+		std::uint32_t RunBase::Next(const void* a_constants, std::uint32_t a_bytes)
+		{
+			if (used >= state.entries)
+				RenderGraph::Fatal(state.name, std::format("prepare asked for more work than the pass has room for ({}, Dispatch::steps)", state.entries));
+			const std::uint32_t index = used++;
+			if (a_constants)
+				state.latch->Write(RunGate::Current(), state.offset + index * state.stride, { static_cast<const std::byte*>(a_constants), a_bytes });
+			return state.entry + index;
+		}
+
+		void RunBase::OpenDispatch(const Groups& a_groups, const void* a_constants, std::uint32_t a_bytes)
+		{
+			state.gate->OpenDispatch(Next(a_constants, a_bytes), a_groups.x, a_groups.y, a_groups.z);
+		}
+
+		void RunBase::OpenDraw(const void* a_constants, std::uint32_t a_bytes)
+		{
+			state.gate->OpenDraw(Next(a_constants, a_bytes), state.vertexCount);
+		}
+
+		void RunBase::OpenOnce(std::shared_ptr<const void> a_data)
+		{
+			const auto entry = Next(nullptr, 0);
+			if (a_data)
+				state.data->Store(RunGate::Current(), std::move(a_data));
+			state.gate->OpenDispatch(entry, 1);
+		}
+	}
+
 	namespace
 	{
+		// What Packed accepts and refuses.
+		struct PackedSample
+		{
+			float3 a;
+			float b;
+			float4 rows[2];
+			float2 c;
+			uint d;
+		};
+		struct CrossesRow
+		{
+			float3 a;
+			float2 b;
+		};
+		struct SmallArray
+		{
+			float a[4];
+		};
+		struct NestedOffRow
+		{
+			float a[1];
+			PackedSample b;
+		};
+		struct WithBool
+		{
+			bool a;
+		};
+		static_assert(ConstantFields::Packed<PackedSample>() && !ConstantFields::Packed<CrossesRow>() && !ConstantFields::Packed<SmallArray>() &&
+					  !ConstantFields::Packed<NestedOffRow>() && !ConstantFields::Packed<WithBool>());
+
 		struct PushWords
 		{
 			std::array<std::uint32_t, ShaderBindings::kMaxPushWords> data{};
@@ -139,8 +239,9 @@ namespace RenderGraph::AnchorPasses
 			return *a_cache.block;
 		}
 
+		/** @brief a_own holds the entries that the pass's prepare gives, a_latch the others. */
 		PushWords FillWords(const std::vector<Bind>& a_bindings, const DeclaredBindings& a_declared, const org::LatchBlock* a_latch,
-			org::PassRecordContext& a_recording, const org::LatchBlock* a_table = nullptr, std::uint32_t a_step = 0)
+			const org::LatchBlock* a_own, org::PassRecordContext& a_recording, const org::LatchBlock* a_table = nullptr, std::uint32_t a_step = 0)
 		{
 			PushWords words;
 			std::size_t firstView = 0;
@@ -149,6 +250,7 @@ namespace RenderGraph::AnchorPasses
 				const auto& bind = perStep ? entry.perStep[a_step] : entry;
 				const auto view = firstView + (perStep ? a_step : 0);
 				firstView += perStep ? entry.perStep.size() : 1;
+				const auto* latchBlock = bind.constants ? a_own : a_latch;
 				switch (bind.kind) {
 				case Bind::Kind::Srv:
 				case Bind::Kind::Uav:
@@ -162,13 +264,13 @@ namespace RenderGraph::AnchorPasses
 				case Bind::Kind::Latch:
 					{
 						// Builder::Check refuses these entries without a latch, and a Table entry without a table.
-						const auto latch = ShaderBindings::LatchOf(*a_latch, a_recording.Run(), bind.value + a_step * bind.stride);
+						const auto latch = ShaderBindings::LatchOf(*latchBlock, a_recording.Run(), bind.value + a_step * bind.stride);
 						words.data[words.count++] = latch.handle;
 						words.data[words.count++] = latch.offset;
 						break;
 					}
 				case Bind::Kind::Constants:
-					words.data[words.count++] = ShaderBindings::ConstantsOf(*a_latch, a_recording.Run(), bind.value + a_step * bind.stride);
+					words.data[words.count++] = ShaderBindings::ConstantsOf(*latchBlock, a_recording.Run(), bind.value + a_step * bind.stride);
 					break;
 				case Bind::Kind::Shared:
 					{
@@ -201,6 +303,7 @@ namespace RenderGraph::AnchorPasses
 			Step step;
 			std::shared_ptr<const org::LatchBlock> latch;
 			std::shared_ptr<const RunGate> gate;
+			std::shared_ptr<const org::LatchBlock> own = {};  // what the pass's prepare writes
 			std::shared_ptr<TableCache> table = std::make_shared<TableCache>();
 		};
 
@@ -311,7 +414,7 @@ namespace RenderGraph::AnchorPasses
 				const auto& spec = *a_frame.spec;
 				const auto& draw = spec.step;
 				const auto* table = draw.table.empty() ? nullptr : &TableOf(draw.table, a_bindings.declared, *spec.table, draw.name, a_recording);
-				const auto words = FillWords(draw.bindings, a_bindings.declared, spec.latch.get(), a_recording, table);
+				const auto words = FillWords(draw.bindings, a_bindings.declared, spec.latch.get(), spec.own.get(), a_recording, table);
 				std::array<RasterProgram::Colour, 8> colours{};
 				std::size_t colourCount = 0;
 				for (const auto& target : a_bindings.targets)
@@ -390,7 +493,7 @@ namespace RenderGraph::AnchorPasses
 				const auto& dispatch = spec.step;
 				const auto* table = dispatch.table.empty() ? nullptr : &TableOf(dispatch.table, a_bindings.declared, *spec.table, dispatch.name, a_recording);
 				for (std::uint32_t i = 0; i < dispatch.steps; ++i) {
-					const auto words = FillWords(dispatch.bindings, a_bindings.declared, spec.latch.get(), a_recording, table, i);
+					const auto words = FillWords(dispatch.bindings, a_bindings.declared, spec.latch.get(), spec.own.get(), a_recording, table, i);
 					if (a_bindings.arguments)
 						dispatch.program->DispatchIndirect(a_recording, words.Span(), a_recording.Resolve(*a_bindings.arguments).GetHandle(), dispatch.argumentsOffset);
 					else if (dispatch.gate)
@@ -402,6 +505,59 @@ namespace RenderGraph::AnchorPasses
 
 		private:
 			std::shared_ptr<const Spec<Dispatch>> spec;
+		};
+
+		struct CustomSpec
+		{
+			Detail::CustomPass pass;
+			std::shared_ptr<const RunGate> gate;
+			std::uint32_t entry = 0;
+			std::shared_ptr<org::RunSlots<void>> data;
+		};
+
+		struct CustomFrame
+		{
+			std::shared_ptr<const CustomSpec> spec;
+		};
+
+		struct CustomBindings
+		{
+			std::shared_ptr<const void> declared;
+		};
+
+		/** @brief A Custom. With Kept, a late batch submits the pass's list again while its gate's answer holds. */
+		template <bool Kept>
+		class LambdaPass final : public org::TypedRenderGraphPass<LambdaPass<Kept>, CustomFrame, CustomBindings>
+		{
+		public:
+			explicit LambdaPass(std::shared_ptr<const CustomSpec> a_spec) :
+				spec(std::move(a_spec)) {}
+
+			CustomBindings Declare(org::PassBuilder& a_builder) { return { spec->pass.declare(a_builder) }; }
+
+			void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(reinterpret_cast<std::uintptr_t>(spec.get())); }
+
+			CustomFrame Prepare(const CustomBindings&, const org::PassPrepareContext&) const { return { spec }; }
+
+			static constexpr bool kRecordKeyedBySkip = Kept;
+			static constexpr bool kRecordOnWorker = true;
+
+			static bool SkipsAtExecution(const CustomBindings&, const CustomFrame& a_frame, const org::PassRecordContext& a_recording)
+			{
+				return !a_frame.spec->gate->IsOpen(a_recording.Run(), a_frame.spec->entry);
+			}
+
+			static void Record(const CustomBindings& a_bindings, const CustomFrame& a_frame, org::PassRecordContext& a_recording)
+			{
+				const auto& spec = *a_frame.spec;
+				const auto data = spec.data ? spec.data->Find(a_recording.Run()) : nullptr;
+				if (spec.data && !data)
+					RenderGraph::Fatal(spec.pass.name, "the pass was recorded for a run whose prepare gave it no data");
+				spec.pass.record(a_bindings.declared.get(), data.get(), a_recording);
+			}
+
+		private:
+			std::shared_ptr<const CustomSpec> spec;
 		};
 
 		struct LatchCopyBindings
@@ -693,12 +849,54 @@ namespace RenderGraph::AnchorPasses
 		};
 	}
 
+	namespace
+	{
+		/** @brief A dispatch or draw for Finish. a_fixed asks for its fixed size, when it has no prepare. */
+		template <class Step>
+		Detail::PreparedPass PreparedOf(const std::shared_ptr<Spec<Step>>& a_spec, std::string a_name, std::uint32_t a_entries,
+			std::function<void(const Detail::PassState&)> a_fixed)
+		{
+			const auto& step = a_spec->step;
+			Detail::PreparedPass pass{ .finishOnly = static_cast<bool>(step.prepare), .prepare = step.prepare ? step.prepare.call : std::move(a_fixed) };
+			pass.state.name = std::move(a_name);
+			pass.state.entries = a_entries;
+			pass.state.bytes = step.prepare.bytes;
+			if constexpr (std::same_as<Step, Draw>)
+				pass.state.vertexCount = step.vertexCount;
+			pass.constantBuffer = std::ranges::any_of(step.bindings, [](const Bind& a_bind) { return a_bind.constants && a_bind.kind == Bind::Kind::Constants; });
+			pass.place = [spec = a_spec](const Detail::PassState& a_state) {
+				spec->step.gate = a_state.entry;
+				spec->gate = a_state.gate;
+				spec->own = a_state.latch;
+				for (auto& bind : spec->step.bindings)
+					if (bind.constants) {
+						bind.value = a_state.offset;
+						bind.stride = a_state.stride;
+					}
+			};
+			return pass;
+		}
+
+		template <class RunType>
+		Detail::PreparedPass PreparedOnce(std::string a_name, std::function<void(RunType&)> a_prepare, std::function<void(const Detail::PassState&)> a_place)
+		{
+			Detail::PreparedPass pass{ .prepare = [prepare = std::move(a_prepare)](const Detail::PassState& a_state) {
+										  RunType run(a_state);
+										  prepare(run);
+									  },
+				.place = std::move(a_place) };
+			pass.state.name = std::move(a_name);
+			return pass;
+		}
+	}
+
 	Bind Bind::Srv(const GraphResources::Resource& a_twin, std::uint32_t a_mip)
 	{
 		const bool versioned = a_twin.Versioned() || a_twin.BufferVersions();
 		Bind bind = Srv(versioned ? std::shared_ptr<org::Resource>() : a_twin.Graph(), a_mip);
 		bind.slot = a_twin.Versioned();
 		bind.buffer = a_twin.BufferVersions();
+		bind.twin = a_twin.Name();
 		return bind;
 	}
 
@@ -712,8 +910,8 @@ namespace RenderGraph::AnchorPasses
 	FrameAnchors::Texture TextureOf(const GraphResources::Resource& a_twin)
 	{
 		if (const auto& slot = a_twin.Versioned())
-			return FrameAnchors::Texture(a_twin.Name(), slot);
-		return FrameAnchors::Texture(a_twin.Graph());
+			return FrameAnchors::Texture(a_twin.Name(), slot).Named(a_twin.Name());
+		return FrameAnchors::Texture(a_twin.Graph()).Named(a_twin.Name());
 	}
 
 	Clear ClearOf(std::string a_name, const GraphResources::Resource& a_twin, std::array<float, 4> a_value, std::optional<std::uint32_t> a_gate)
@@ -771,8 +969,11 @@ namespace RenderGraph::AnchorPasses
 
 	Builder::Builder(FrameAnchors::Anchor a_anchor, std::string a_prefix, std::int32_t a_orderBase, std::shared_ptr<const org::LatchBlock> a_latch,
 		std::shared_ptr<const RunGate> a_gate) :
-		anchor(a_anchor), prefix(std::move(a_prefix)), orderBase(a_orderBase), latch(std::move(a_latch)), gate(std::move(a_gate))
+		anchor(a_anchor), prefix(std::move(a_prefix)), orderBase(a_orderBase), latch(std::move(a_latch)), gate(std::move(a_gate)),
+		prepared(std::make_unique<Detail::Prepared>())
 	{}
+
+	Builder::~Builder() = default;
 
 	std::uint32_t WordCount(const std::vector<Bind>& a_bindings)
 	{
@@ -783,7 +984,7 @@ namespace RenderGraph::AnchorPasses
 	}
 
 	bool Builder::Check(std::string_view a_name, const std::vector<Bind>& a_bindings, std::uint32_t a_programWords, std::optional<std::uint32_t> a_gate,
-		const std::vector<Bind>& a_table, std::uint32_t a_steps)
+		const std::vector<Bind>& a_table, std::uint32_t a_steps, const std::type_info* a_constants)
 	{
 		const auto fail = [&](std::string_view a_why) {
 			Fail(std::format("{}: {}", a_name, a_why));
@@ -815,6 +1016,13 @@ namespace RenderGraph::AnchorPasses
 				return fail("an input is missing");
 			if (bind.kind == Bind::Kind::Published && !PublishedResources::IsRegistered(bind.id))
 				return fail(std::format("{} is not published", bind.id));
+			if (bind.constants) {
+				if (!a_constants)
+					return fail("a constants entry, and no prepare that gives constants");
+				if (*bind.constants != *a_constants)
+					return fail(std::format("the constants entry is a {}, prepare gives a {}", bind.constants->name(), a_constants->name()));
+				continue;
+			}
 			if ((bind.kind == Bind::Kind::Latch || bind.kind == Bind::Kind::Constants) && !latch)
 				return fail("a latch entry without the client's latch");
 			if (bind.kind == Bind::Kind::Latch && bind.value >= latch->Stride())
@@ -822,6 +1030,8 @@ namespace RenderGraph::AnchorPasses
 			if (bind.kind == Bind::Kind::Constants && (bind.value % org::ConstantViews::kAlignment || bind.value >= latch->Stride()))
 				return fail(std::format("a constant buffer cannot start at byte {} of the latch", bind.value));
 		}
+		if (a_constants && std::ranges::none_of(a_bindings, [](const Bind& a_bind) { return a_bind.constants != nullptr; }))
+			return fail(std::format("prepare gives a {}, and no Bind::Constants or Bind::Latch of it is among the bindings", a_constants->name()));
 		if (const auto words = WordCount(a_bindings); words != a_programWords)
 			return fail(std::format("{} push words, the program takes {}", words, a_programWords));
 		if (a_gate && (!gate || *a_gate >= gate->Entries()))
@@ -848,11 +1058,21 @@ namespace RenderGraph::AnchorPasses
 			return Fail(std::format("{}: {}", a_draw.name, a_draw.program->hasDepth ? "the program has a depth format and no depth target is given" : "a depth target is given and the program has no depth format"));
 		if (const auto targets = (a_draw.target ? 1u : 0u) + a_draw.extraTargets.size(); targets != a_draw.program->targetCount)
 			return Fail(std::format("{}: {} targets, the program has {}", a_draw.name, targets, a_draw.program->targetCount));
-		if (!Check(a_draw.name, a_draw.bindings, a_draw.program->constantWords, a_draw.gate, a_draw.table))
+		if (a_draw.prepare && (a_draw.gate || a_draw.arguments))
+			return Fail(std::format("{}: a pass with a prepare takes no gate and no arguments", a_draw.name));
+		if (!Check(a_draw.name, a_draw.bindings, a_draw.program->constantWords, a_draw.gate, a_draw.table, 1, a_draw.prepare.type))
 			return;
+		for (const auto* bindings : { &a_draw.bindings, &a_draw.table })
+			Name(*bindings);
+		for (const auto* target : { &a_draw.target, &a_draw.depth })
+			Name(*target);
+		for (const auto& target : a_draw.extraTargets)
+			Name(target);
 		const std::string step = a_draw.name;
 		a_draw.name = std::format("{}.{}", prefix, step);
-		auto spec = std::make_shared<const Spec<Draw>>(Spec<Draw>{ std::move(a_draw), latch, gate });
+		auto spec = std::make_shared<Spec<Draw>>(Spec<Draw>{ std::move(a_draw), latch, gate });
+		if (!spec->step.gate && !spec->step.arguments)
+			prepared->passes.push_back(PreparedOf(spec, spec->step.name, 1, [](const Detail::PassState& a_state) { DrawRun<>(a_state).Draw(); }));
 		Push(step, FrameAnchors::PassKind::Render, [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<FullscreenPass>(spec); });
 	}
 
@@ -860,12 +1080,20 @@ namespace RenderGraph::AnchorPasses
 	{
 		if (!a_dispatch.program)
 			return Fail(std::format("{}: a program is missing", a_dispatch.name));
-		if (!Check(a_dispatch.name, a_dispatch.bindings, a_dispatch.program->constantWords, a_dispatch.gate, a_dispatch.table, a_dispatch.steps))
+		if (a_dispatch.prepare && (a_dispatch.gate || a_dispatch.arguments))
+			return Fail(std::format("{}: a pass with a prepare takes no gate and no arguments", a_dispatch.name));
+		if (!Check(a_dispatch.name, a_dispatch.bindings, a_dispatch.program->constantWords, a_dispatch.gate, a_dispatch.table, a_dispatch.steps, a_dispatch.prepare.type))
 			return;
-		if (!a_dispatch.steps || (a_dispatch.steps > 1 && (!a_dispatch.gate || *a_dispatch.gate + a_dispatch.steps > gate->Entries())))
+		if (!a_dispatch.steps || (a_dispatch.steps > 1 && !a_dispatch.prepare && (!a_dispatch.gate || *a_dispatch.gate + a_dispatch.steps > gate->Entries())))
 			return Fail(std::format("{}: {} dispatches need as many gate entries", a_dispatch.name, a_dispatch.steps));
+		for (const auto* bindings : { &a_dispatch.bindings, &a_dispatch.table })
+			Name(*bindings);
 		const std::string step = a_dispatch.name;
-		auto spec = std::make_shared<const Spec<Dispatch>>(Spec<Dispatch>{ std::move(a_dispatch), latch, gate });
+		auto spec = std::make_shared<Spec<Dispatch>>(Spec<Dispatch>{ std::move(a_dispatch), latch, gate });
+		if (!spec->step.gate && !spec->step.arguments)
+			prepared->passes.push_back(PreparedOf(spec, std::format("{}.{}", prefix, step), spec->step.steps, [groups = spec->step.groups](const Detail::PassState& a_state) {
+				Run<>(a_state).Dispatch({ groups[0], groups[1], groups[2] });
+			}));
 		Push(step, FrameAnchors::PassKind::Compute, [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<DispatchPass>(spec); });
 	}
 
@@ -876,13 +1104,22 @@ namespace RenderGraph::AnchorPasses
 		for (const auto& entry : { a_copy.gate, a_copy.skipGate })
 			if (entry && (!gate || *entry >= gate->Entries()))
 				return Fail(std::format("{}: gate entry {} is not one of the client's gate", a_copy.name, *entry));
+		if (a_copy.prepare && (a_copy.gate || a_copy.skipGate))
+			return Fail(std::format("{}: a pass with a prepare takes no gate", a_copy.name));
+		Name(a_copy.source);
+		Name(a_copy.target);
 		const std::string step = a_copy.name;
 		// A copy cannot take its work from the gate, so a gated one is recorded at execution.
-		const bool atExecution = a_copy.gate || a_copy.skipGate;
+		const bool atExecution = a_copy.gate || a_copy.skipGate || a_copy.prepare;
 		const auto depthFormat = a_copy.depth == 1 && a_copy.slices == 1 && a_copy.mips == 1 ? DepthCopyFormat(a_copy.target) : rhi::Format::Unknown;
 		auto program = depthFormat != rhi::Format::Unknown && DepthCopyFormat(a_copy.source) == depthFormat ? DepthCopyProgram(depthFormat) :
 		                                                                                                      Programs::Fixed<RasterProgram>();
-		auto spec = std::make_shared<const Spec<Copy>>(Spec<Copy>{ std::move(a_copy), latch, gate });
+		auto spec = std::make_shared<Spec<Copy>>(Spec<Copy>{ std::move(a_copy), latch, gate });
+		if (spec->step.prepare)
+			prepared->passes.push_back(PreparedOnce<CopyRun>(std::format("{}.{}", prefix, step), spec->step.prepare, [spec](const Detail::PassState& a_state) {
+				spec->step.gate = a_state.entry;
+				spec->gate = a_state.gate;
+			}));
 		if (program) {
 			// The program is read at a graph build, after CS's setup built it.
 			Push(step, FrameAnchors::PassKind::Render, [spec, program, stencil = HasStencil(depthFormat)]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<DepthCopyPass>(DepthCopyFrame{ spec, program.Get(), stencil }); }, atExecution);
@@ -897,9 +1134,110 @@ namespace RenderGraph::AnchorPasses
 			return Fail(std::format("{}: the texture to clear is missing", a_clear.name));
 		if (a_clear.gate && (!gate || *a_clear.gate >= gate->Entries()))
 			return Fail(std::format("{}: gate entry {} is not one of the client's gate", a_clear.name, *a_clear.gate));
+		if (a_clear.prepare && a_clear.gate)
+			return Fail(std::format("{}: a pass with a prepare takes no gate", a_clear.name));
+		Name(a_clear.target);
 		const std::string step = a_clear.name;
-		const bool gated = a_clear.gate.has_value();
-		Push(step, FrameAnchors::PassKind::Compute, [clear = std::move(a_clear), gateRef = gate]() { return MakeClear(clear, gateRef); }, gated);
+		auto spec = std::make_shared<Spec<Clear>>(Spec<Clear>{ std::move(a_clear), nullptr, gate });
+		if (spec->step.prepare)
+			prepared->passes.push_back(PreparedOnce<ClearRun>(std::format("{}.{}", prefix, step), spec->step.prepare, [spec](const Detail::PassState& a_state) {
+				spec->step.gate = a_state.entry;
+				spec->gate = a_state.gate;
+			}));
+		Push(step, FrameAnchors::PassKind::Compute, [spec]() { return MakeClear(spec->step, spec->gate); }, spec->step.gate || spec->step.prepare);
+	}
+
+	void Builder::Add(Detail::CustomPass a_pass)
+	{
+		const std::string step = a_pass.name;
+		a_pass.name = std::format("{}.{}", prefix, step);
+		auto spec = std::make_shared<CustomSpec>(CustomSpec{ .pass = std::move(a_pass) });
+		if (spec->pass.hasData)
+			spec->data = std::make_shared<org::RunSlots<void>>();
+		Detail::PreparedPass pass{ .prepare = spec->pass.prepare, .place = [spec](const Detail::PassState& a_state) {
+									  spec->entry = a_state.entry;
+									  spec->gate = a_state.gate;
+								  } };
+		pass.state.name = spec->pass.name;
+		pass.state.data = spec->data;
+		prepared->passes.push_back(std::move(pass));
+		Push(
+			step, spec->pass.kind, [spec]() -> std::shared_ptr<org::RenderPass> {
+				if (spec->pass.kept)
+					return std::make_shared<LambdaPass<true>>(spec);
+				return std::make_shared<LambdaPass<false>>(spec);
+			},
+			true);
+	}
+
+	void Builder::AddEachRun(std::function<bool()> a_make) { prepared->eachRun.push_back(std::move(a_make)); }
+
+	void Builder::Name(const FrameAnchors::Texture& a_texture)
+	{
+		if (!a_texture.Twin().empty())
+			prepared->twins.push_back({ a_texture.Twin(), a_texture.Slot(), nullptr, a_texture.Plain() });
+	}
+
+	void Builder::Name(const std::vector<Bind>& a_bindings)
+	{
+		for (const auto& bind : a_bindings) {
+			if (!bind.twin.empty())
+				prepared->twins.push_back({ bind.twin, bind.slot, bind.buffer, bind.resource });
+			Name(bind.perStep);
+		}
+	}
+
+	void Builder::Finish(FrameAnchors::ClientDesc& a_client)
+	{
+		if (!prepared->passes.empty() && (a_client.repeats || a_client.maxInstances > 1))
+			Fail("a client that repeats or has instances takes no prepare: its commit writes each tap's entries itself");
+		if (Failed())
+			RenderGraph::Fatal(prefix, failure);
+
+		std::uint32_t bytes = 0, entries = 0;
+		for (auto& pass : prepared->passes) {
+			auto& state = pass.state;
+			state.entry = std::exchange(entries, entries + state.entries);
+			if (state.bytes) {
+				const std::uint32_t alignment = pass.constantBuffer ? org::ConstantViews::kAlignment : 16u;
+				const auto aligned = [alignment](std::uint32_t a_bytes) { return (a_bytes + alignment - 1) / alignment * alignment; };
+				state.stride = aligned(state.bytes);
+				state.offset = aligned(bytes);
+				bytes = state.offset + state.stride * state.entries;
+			}
+		}
+		const std::shared_ptr<const org::LatchBlock> ownLatch = bytes ? RenderGraph::MakeLatch(prefix + ".prepared", bytes) : nullptr;
+		const std::shared_ptr<const RunGate> ownGate = entries ? RunGate::Create(prefix + ".prepared", entries) : nullptr;
+		for (auto& pass : prepared->passes) {
+			pass.state.latch = ownLatch;
+			pass.state.gate = ownGate;
+			pass.place(pass.state);
+		}
+
+		if (a_client.id.empty())
+			a_client.id = prefix;
+		std::ranges::move(passes, std::back_inserter(a_client.passes));
+		a_client.sharedConstants = a_client.sharedConstants || sharedConstants;
+		if (!prepared->twins.empty())
+			a_client.registerResources = [first = std::move(a_client.registerResources), twins = std::move(prepared->twins)](org::RenderGraph& a_graph) {
+				if (first)
+					first(a_graph);
+				for (const auto& twin : twins)
+					GraphResources::Register(a_graph, twin.name, twin.slot, twin.buffer, twin.resource);
+			};
+		if (!prepared->passes.empty())
+			a_client.commit = [first = std::move(a_client.commit), at = anchor, shared = std::shared_ptr<const Detail::Prepared>(std::move(prepared))](const FrameAnchors::Point& a_point) {
+				if (first)
+					first(a_point);
+				// The passes of another anchor of the client have a run of their own.
+				if (a_point.anchor != at || !std::ranges::all_of(shared->eachRun, [](const auto& a_make) { return a_make(); }))
+					return;
+				for (const auto& pass : shared->passes)
+					pass.prepare(pass.state);
+			};
+		// A builder is used once.
+		prepared = std::make_unique<Detail::Prepared>();
+		passes.clear();
 	}
 
 	void Builder::Add(std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make, bool a_atExecution)
@@ -913,6 +1251,13 @@ namespace RenderGraph::AnchorPasses
 	{
 		if (failure.empty())
 			failure = std::format("{}: {}", prefix, a_reason);
+	}
+
+	std::vector<FrameAnchors::PassDesc> Builder::Take()
+	{
+		if (std::ranges::any_of(prepared->passes, &Detail::PreparedPass::finishOnly) || !prepared->eachRun.empty())
+			RenderGraph::Fatal(prefix, "a pass has a prepare, so the client needs Builder::Finish");
+		return std::move(passes);
 	}
 
 	std::vector<FrameAnchors::PassDesc> Builder::TakeOrFatal(std::string_view a_area)

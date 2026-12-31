@@ -81,6 +81,16 @@ namespace FrameAnchors
 		/** @brief a_id names the slot in the logs. */
 		Texture(std::string a_id, std::shared_ptr<org::VersionedTexture> a_slot);
 
+		/** @brief This texture as the graph resource "Feature::Name" that a client registers (AnchorPasses::TextureOf). */
+		Texture Named(std::string a_twin) &&
+		{
+			twin = std::move(a_twin);
+			return std::move(*this);
+		}
+
+		/** @brief The name to register it under; empty for an import, which the graph registers itself. */
+		const std::string& Twin() const { return twin; }
+
 		explicit operator bool() const { return slot || plain; }
 
 		friend bool operator==(const Texture& a_left, const Texture& a_right) { return a_left.slot == a_right.slot && a_left.plain == a_right.plain; }
@@ -123,6 +133,7 @@ namespace FrameAnchors
 
 	private:
 		std::string id;
+		std::string twin;
 		std::shared_ptr<org::VersionedTexture> slot;
 		std::shared_ptr<org::Resource> plain;
 	};

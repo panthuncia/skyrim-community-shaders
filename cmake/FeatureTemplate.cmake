@@ -14,6 +14,7 @@ if(CS_BUILD_TEMPLATE)
         NewFeatureTemplate
         PRIVATE
             ${CMAKE_SOURCE_DIR}/tests/NewFeatureTemplate
+            "${_cs_template}/New Feature/Shaders"
             $<TARGET_PROPERTY:${PROJECT_NAME},INCLUDE_DIRECTORIES>
     )
     target_compile_definitions(

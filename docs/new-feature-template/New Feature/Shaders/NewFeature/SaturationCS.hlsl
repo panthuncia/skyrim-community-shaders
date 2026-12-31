@@ -1,15 +1,10 @@
-// The resource list builds for every backend (Common/OrgResources.hlsli). Its order is SaturationBlock's in NewFeaturePasses.cpp.
+// The resource list builds for every backend (Common/OrgResources.hlsli). The pass's bindings in NewFeaturePasses.cpp have its order.
 #include "Common/OrgResources.hlsli"
-
-// Mirrors SaturationConstants in NewFeaturePasses.cpp.
-struct SaturationConstants
-{
-	float Saturation;
-};
+#include "NewFeature/SaturationConstants.hlsli"
 
 #define NEW_FEATURE_RESOURCES(X)              \
 	X(UAV, RWTexture2D<float4>, MainColor, 0) \
-	X(LATCH, SaturationConstants, Constants, 0)
+	X(CBUFFER, SaturationConstants, Constants, 0)
 ORG_PUSH_BLOCK(NEW_FEATURE_RESOURCES(ORG_HANDLE))
 
 #include "Common/Color.hlsli"
@@ -21,5 +16,5 @@ NEW_FEATURE_RESOURCES(ORG_RESOURCE)
 	const float4 color = MainColor[dispatchID.xy];
 	const float luminance = Color::RGBToLuminance(color.rgb);
 	// The colour is HDR, so only its negative side is clamped.
-	MainColor[dispatchID.xy] = float4(max(0.0, lerp(luminance.xxx, color.rgb, Constants.Saturation)), color.a);
+	MainColor[dispatchID.xy] = float4(max(0.0, lerp(luminance.xxx, color.rgb, ORG_CB(Constants).Saturation)), color.a);
 }
