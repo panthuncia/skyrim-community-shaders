@@ -5,7 +5,6 @@
 
 #include "../I18n/I18n.h"
 #include "Globals.h"
-#include "Menu.h"
 #include "Snapshot/Publication.h"
 #include "Utils/UI.h"
 #include "Wind.h"
@@ -50,7 +49,7 @@ namespace
 
 TreeWind::TreeWind()
 {
-	CS_BIND_SETTINGS("TreeWind", settings, Enabled);
+	CS_BIND_SETTINGS("TreeWind", settings, Enabled, TreeModSupport);
 }
 
 void TreeWind::DrawSettings()
@@ -107,13 +106,11 @@ void TreeWind::DrawSettings()
 		T(TKEY("gust_rarity_storm_tooltip"), "Higher = rarer, shorter gusts in storms."));
 
 	ImGui::SeparatorText(T(TKEY("tree_mods"), "Tree Mods"));
-	ImGui::Checkbox(T(TKEY("tree_mod_support"), "Tree Mod Support"), &settings.TreeModSupport);
+	Util::Checkbox(T(TKEY("tree_mod_support"), "Tree Mod Support"), settings.TreeModSupport);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("tree_mod_support_tooltip"),
 							  "Also sways 3D tree LOD from tree mods built differently from DynDOLOD's own models, such as Happy Little Trees, Nature of the Wild Lands and Ulvenwald."));
 	}
-	if (settings.TreeModSupport != treeModSupportAtBoot)
-		ImGui::TextColored(globals::menu->GetTheme().StatusPalette.RestartNeeded, "%s", T(TKEY("tree_mod_restart"), "Restart the game to apply this change."));
 
 	if (ImGui::CollapsingHeader(T(TKEY("advanced"), "Advanced: Distances and Weather Types"))) {
 		SliderWithTooltip(T(TKEY("near_scale"), "Near-Band Sway"), &settings.NearScale, 0.0f, 1.0f, "%.2f",
@@ -192,7 +189,6 @@ void TreeWind::ApplyPreset(Preset a_preset)
 
 void TreeWind::PostPostLoad()
 {
-	treeModSupportAtBoot = settings.TreeModSupport;
 	if (Compat::IsLoaded(Compat::Mod::WindsweptTreeLod)) {
 		loaded = false;
 		failedLoadedMessage = T(TKEY("old_plugin_installed"),
