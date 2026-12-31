@@ -15,7 +15,7 @@ world-ready+400  shot before
 +100             shot map
 +5               mark map-close
 +1               uievent MapMenu=Cancel
-+1               burst close:300
++1               burst close:200
 +500             shot after
 +20              exit
 """
