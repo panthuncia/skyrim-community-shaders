@@ -7,17 +7,19 @@ If you have a feature written for D3D11, read [porting-features.md](../developme
 
 Read [engine-rules.md](../development/engine-rules.md) first. [org-passes.md](../development/org-passes.md) explains every graph type used here.
 
-The ports in the tree are older than this template and differ in small ways. Copy the template, not a port. The smallest real port to read is
-IBL (`src/Features/IBL/`).
+Many ports in the tree write latches, run gates and a commit by hand ([org-passes.md](../development/org-passes.md), "Advanced"). Copy the template,
+not a port. Real ports in the template's form are Volumetric Shadows (`src/Features/VolumetricShadows/`) and Cloud Shadows
+(`src/Features/CloudShadows/`).
 
 ## What is in it
 
-| File                                               | What it does                                                                        |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `NewFeature.h`, `NewFeature.cpp`                   | Settings, menu, lifecycle. No GPU code                                              |
-| `NewFeature/NewFeaturePasses.h`, `.cpp`            | The port: program, latch, run gate and the client that puts the pass in the frame   |
-| `New Feature/Shaders/NewFeature/SaturationCS.hlsl` | The shader, written once for every backend                                          |
-| `New Feature/Shaders/Features/NewFeature.ini`      | The version and release stage. The file name must be the feature's `GetShortName()` |
+| File                                                         | What it does                                                                        |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `NewFeature.h`, `NewFeature.cpp`                             | Settings, menu, lifecycle. No GPU code                                              |
+| `NewFeature/NewFeaturePasses.h`, `.cpp`                      | The port: the program, and the client that puts the pass in the frame               |
+| `New Feature/Shaders/NewFeature/SaturationCS.hlsl`           | The shader, written once for every backend                                          |
+| `New Feature/Shaders/NewFeature/SaturationConstants.hlsli`   | The values the shader gets each frame. The shader and the port both include it      |
+| `New Feature/Shaders/Features/NewFeature.ini`                | The version and release stage. The file name must be the feature's `GetShortName()` |
 
 Don't create D3D11 resources or call the D3D11 context. There is no D3D11 device: the context drops every draw and dispatch.
 
@@ -33,7 +35,7 @@ Don't create D3D11 resources or call the D3D11 context. There is no D3D11 device
 | `New Feature`    | `Film Grain`       | Display name, feature folder               |
 | `newFeature`     | `filmGrain`        | The instance in `globals::features`        |
 | `new_feature`    | `film_grain`       | Translation keys                           |
-| `cs.new-feature` | `cs.film-grain`    | Client, latch and gate ids                 |
+| `cs.new-feature` | `cs.film-grain`    | The client's id                            |
 
 ## 2. Register it
 
@@ -53,18 +55,94 @@ A step holds at most `kMaxNames` clients. The compiler reports it when a step is
 
 Set Saturation to 0 and the world turns grey. Now you have a working starting point.
 
-## 4. Make it yours
+## 4. How the pass works
+
+`MakeClient` in `NewFeaturePasses.cpp` describes the pass with four things:
+
+- **`program`**: the shader, queued in `Setup`. Its `constantWords` is the size of the shader's resource list: one for each entry, but two for `LATCH`
+  and three for `SHARED`.
+- **`bindings`**: a resource for each entry of the shader's list, in the list's order. `Bind::Srv` is read and `Bind::Uav` is written. The render graph
+  orders the passes from this, so an entry that is wrong here is wrong on screen.
+- **`prepare`**: a function called every frame the feature is active. It gives the shader its constants and the number of thread groups. Call nothing in
+  it, and the pass does nothing on that frame.
+- **`active`** on the client: whether the feature has work at all.
+
+`MakeClient` itself doesn't run every frame. Read settings and game data in `prepare`.
+
+## 5. Add a second pass
+
+Say you want to darken the picture after the saturation. The steps are the same for any pass:
+
+1. **Write the constants**, `Shaders/NewFeature/DarkenConstants.hlsli`:
+
+    ```hlsl
+    // Included by DarkenCS.hlsl and NewFeaturePasses.cpp.
+    struct DarkenConstants
+    {
+    	float3 Tint;
+    	float Amount;
+    };
+    ```
+
+    No field may cross a 16-byte row (four floats). The C++ build stops with a message if one does.
+
+2. **Write the shader**, `Shaders/NewFeature/DarkenCS.hlsl`:
+
+    ```hlsl
+    #include "Common/OrgResources.hlsli"
+    #include "NewFeature/DarkenConstants.hlsli"
+
+    #define DARKEN_RESOURCES(X)                   \
+    	X(UAV, RWTexture2D<float4>, MainColor, 0) \
+    	X(CBUFFER, DarkenConstants, Constants, 0)
+    ORG_PUSH_BLOCK(DARKEN_RESOURCES(ORG_HANDLE))
+    DARKEN_RESOURCES(ORG_RESOURCE)
+
+    [numthreads(8, 8, 1)] void main(uint3 dispatchID : SV_DispatchThreadID) {
+    	MainColor[dispatchID.xy].rgb *= ORG_CB(Constants).Tint * (1.0 - ORG_CB(Constants).Amount);
+    }
+    ```
+
+3. **Include the constants** in `NewFeaturePasses.cpp`, below the other include in the unnamed namespace:
+
+    ```cpp
+    #include "NewFeature/DarkenConstants.hlsli"
+    ```
+
+4. **Queue the program.** Add `RenderGraph::Programs::Fixed<ComputeProgram> darken;` to `Impl`, and in `Setup`, before the client is declared:
+
+    ```cpp
+    state->darken = RenderGraph::Programs::Queue("NewFeature",
+    	ComputeProgram::Desc{ .source = "NewFeature/DarkenCS.hlsl", .constantWords = 2 });
+    ```
+
+5. **Add the pass** in `MakeClient`, after the first `builder.Add` and before `builder.Finish`:
+
+    ```cpp
+    builder.Add(Dispatch{ .name = "darken",
+    	.program = darken.Get(),
+    	.bindings = { Bind::Uav(main), Bind::Constants<DarkenConstants>() },
+    	.prepare = [](Run<DarkenConstants>& a_run) {
+    		a_run.Dispatch({ .Tint = { 1.0f, 0.9f, 0.8f }, .Amount = 0.5f }, Util::RenderDispatchCount());
+    	} });
+    ```
+
+That is all. Both passes write `MainColor`, so the graph runs them in the order you added them and places the barrier between them. To give the first
+pass's result to the second in a texture of its own, see org-passes.md, "Resources".
+
+## 6. Make it yours
 
 | You want to                                          | Do this                                                                                                                                                         |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Run at another point of the frame                    | Pick another anchor (`enum class Anchor` in `src/RenderGraph/FrameAnchors.h` lists them, each with where it runs). Change it in the `Builder` and in the recipe |
 | Read depth, normals or albedo                        | `Bind::Srv(FrameAnchors::EngineTexture(...))`. `src/Features/SubsurfaceScattering/SubsurfaceScatteringPasses.cpp` reads several                                 |
-| Keep a texture of your own                           | `Frame::DeclareTexture2D`, and register it in `registerResources` (org-passes.md, "Resources")                                                                  |
-| Use CS's camera and shared data                      | Add `Bind::Shared()` and set `sharedConstants`. `src/Features/IBL/IBLPasses.cpp` does                                                                           |
-| Use game data (weather, player, time)                | Capture it in a snapshot block (org-passes.md, "Game data for a pass"). Never read engine memory in `commit`                                                    |
-| Pick shaders or passes by a setting                  | Put the setting in `DependsOn` and the client's key. Never put a per-frame value there                                                                          |
-| Turn passes on and off with the weather or the place | A run gate, not the key (org-passes.md, "Conditions")                                                                                                           |
-| Change a value every frame                           | Add it to the latch struct, in C++ and HLSL                                                                                                                     |
+| Keep a texture of your own                           | `Frame::DeclareTexture2D`, and bind it with `Bind::Uav(*texture)` (org-passes.md, "Resources")                                                                 |
+| Use CS's camera and shared data                      | Add `SHARED` first in the shader's list and `Bind::Shared()` first in `bindings`, three words. `src/Features/IBL/IBLPasses.cpp` does                             |
+| Use game data (weather, player, time)                | Capture it in a snapshot block (org-passes.md, "Game data for a pass"). Never read engine memory in `prepare`                                                   |
+| Pick shaders or passes by a setting                  | Give the client a key (org-passes.md, "Keys"). Never put a per-frame value there                                                                                |
+| Turn passes on and off with the weather or the place | An `if` in `prepare`, not the key (org-passes.md, "Conditions")                                                                                                 |
+| Change a value every frame                           | Add it to the constants struct, and give it in `prepare`                                                                                                        |
+| Draw with a pixel shader, copy, clear                | `Draw`, `Copy`, `Clear`, or `Custom` for anything else (org-passes.md, "Writing a pass")                                                                        |
 | Draw scene objects                                   | A view set ([view-sets.md](../development/view-sets.md))                                                                                                        |
 | Explain it in a bug report                           | Keep `DescribeState` up to date (below)                                                                                                                         |
 
@@ -79,10 +157,10 @@ menu use, `Thread::Game` for engine data and what a game hook writes. It returns
 
 ## Rules the template already follows
 
-- **Settings are `CS::Setting<T>` and bound in the constructor.** The commit reads them with `.Adopted()`, which is the drawn frame's value.
+- **Settings are `CS::Setting<T>` and bound in the constructor.** `prepare` reads them with `.Adopted()`, which is the drawn frame's value.
 - **Settings are clamped when they load.** A broken settings file must not crash the game.
 - **All text goes through `T(...)`.** Then run `python tools/extract-i18n.py --write` and `python tools/sort-i18n.py --write --prune-extra`.
-- **A setup failure is fatal.** `BeginSetup`, `Queue`, `MakeLatch` and `RunGate::Create` stop the game with the port's name, so nothing checks them again.
+- **A setup failure is fatal.** `BeginSetup`, `Queue` and `Finish` stop the game with the port's name, so nothing checks them again.
 - **Switched off costs nothing.** `active` returns false and the pass does no work.
 - **New features start as `Alpha = True`, `Version = 0-1-0`.** The next stage is `Beta = True` with `0-2-0`. A change to the settings' structure needs a version bump.
 
