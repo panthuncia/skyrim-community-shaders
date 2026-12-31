@@ -3,6 +3,8 @@
 #include "EnginePorts/Targets/TargetRef.h"
 #include "RenderGraph/Frame/Placement.h"
 
+#include <ORGModuleServices/Passes/PassResource.h>
+
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -67,40 +69,19 @@ namespace FrameAnchors
 	}
 
 	/** @brief A graph texture as passes declare it: a slot with versions, or a plain resource. Declare this, never Current(). */
-	class Texture
+	class Texture : public org::services::passes::PassResource
 	{
 	public:
-		Texture() = default;
-		Texture(std::nullptr_t) {}
-
-		template <class T>
-		Texture(std::shared_ptr<T> a_resource) :
-			plain(std::move(a_resource))
-		{}
+		using PassResource::PassResource;
 
 		/** @brief a_id names the slot in the logs. */
 		Texture(std::string a_id, std::shared_ptr<org::VersionedTexture> a_slot);
 
-		/** @brief This texture as the graph resource "Feature::Name" that a client registers (AnchorPasses::TextureOf). */
-		Texture Named(std::string a_twin) &&
-		{
-			twin = std::move(a_twin);
-			return std::move(*this);
-		}
-
-		/** @brief The name to register it under; empty for an import, which the graph registers itself. */
-		const std::string& Twin() const { return twin; }
-
-		explicit operator bool() const { return slot || plain; }
-
-		friend bool operator==(const Texture& a_left, const Texture& a_right) { return a_left.slot == a_right.slot && a_left.plain == a_right.plain; }
-
-		const std::shared_ptr<org::VersionedTexture>& Slot() const { return slot; }
-
-		const std::shared_ptr<org::Resource>& Plain() const { return plain; }
+		explicit Texture(PassResource a_resource, std::string a_id = {}) :
+			PassResource(std::move(a_resource)), id(std::move(a_id)) {}
 
 		/** @brief Stays the same across versions, for a pass's Revision. */
-		const void* Key() const { return slot ? static_cast<const void*>(slot.get()) : static_cast<const void*>(plain.get()); }
+		const void* Key() const { return Slot() ? static_cast<const void*>(Slot().get()) : static_cast<const void*>(Plain().get()); }
 
 		/** @brief The import's graph id ("cs.engine.target.1"); empty for a plain resource. */
 		const std::string& Id() const { return id; }
@@ -118,24 +99,11 @@ namespace FrameAnchors
 		/** @brief The adopted version's number, 0 for a plain resource. Render thread. */
 		std::uint64_t Version() const;
 
-		struct Size
-		{
-			std::uint32_t width = 0, height = 0;
-		};
-
-		/** @brief In a pass's Prepare: the size of the version that ORG binds for it. Fatal without one. */
+		/** @brief SizeIn for a pass class of CS's own. Fatal without a size. */
 		Size PreparedSize(const org::FramePreparationContext& a_context) const;
-
-		/** @brief For ORG's SelfDeclaringResource: the slot, or null for a plain resource. */
-		const org::IResourceResolver* DeclaredResolver() const;
-
-		std::shared_ptr<org::Resource> DeclaredResource() const { return plain; }
 
 	private:
 		std::string id;
-		std::string twin;
-		std::shared_ptr<org::VersionedTexture> slot;
-		std::shared_ptr<org::Resource> plain;
 	};
 
 	/** @brief In the order a frame reaches them, with the code that runs each in brackets. Frame/RecipeTable.h has every client. */
@@ -176,12 +144,7 @@ namespace FrameAnchors
 		Count
 	};
 
-	enum class PassKind : std::uint8_t
-	{
-		Compute,
-		Copy,
-		Render,
-	};
+	using org::services::passes::PassKind;
 
 	/** @brief Where Run was called from. The engine targets are -1 where the hook has none. */
 	struct Point

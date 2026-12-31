@@ -354,7 +354,7 @@ namespace
 		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kBakeClientId, kBakeOrder, a_impl.bakeLatch, a_impl.bakeGate);
 		const Impl* impl = &a_impl;
 		builder.Add("upload", FrameAnchors::PassKind::Copy, [impl]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<UploadPass>(*impl, true); }, true);
-		std::vector<FrameAnchors::Texture> extra;
+		std::vector<AnchorPasses::PassResource> extra;
 		for (std::uint32_t slice = 1; slice < kSlices; ++slice)
 			extra.push_back(AnchorPasses::TextureOf(*a_impl.scratch[slice]));
 		builder.Add(AnchorPasses::Draw{ .name = "lod-background",

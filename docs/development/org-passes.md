@@ -47,7 +47,9 @@ changes. The builder of section 3 takes care of this: what a pass's `prepare` gi
 
 ## 3. Writing a pass
 
-`src/RenderGraph/AnchorPasses.h` makes passes from descriptions. In the client's make (section 4), fill a `Builder` and call `Finish` last:
+`src/RenderGraph/AnchorPasses.h` makes passes from descriptions. The kinds of passes, `Bind` and what a `prepare` takes come from the submodule
+`extern/ORGModuleServices` (OMS), and each field is explained there: `Passes/PassList.h` and `Passes/PassRuns.h`. CS's `Builder` gives the result to
+a frame anchor's client. In the client's make (section 4), fill a `Builder` and call `Finish` last:
 
 ```cpp
 using namespace RenderGraph::AnchorPasses;

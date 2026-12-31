@@ -28,9 +28,9 @@ namespace
 	bool MakeClient(FrameAnchors::ClientDesc& a_client)
 	{
 		using namespace RenderGraph::AnchorPasses;
-		std::vector<FrameAnchors::Texture> targets;
+		std::vector<PassResource> targets;
 		for (const auto target : kTargets) {
-			targets.push_back(FrameAnchors::EngineTexture(FrameAnchors::Colour(target)));
+			targets.emplace_back(FrameAnchors::EngineTexture(FrameAnchors::Colour(target)));
 			if (!targets.back())
 				RenderGraph::Fatal(DeferredClears::kName, fmt::format("GBuffer target {} cannot be imported", static_cast<std::uint32_t>(target)));
 		}

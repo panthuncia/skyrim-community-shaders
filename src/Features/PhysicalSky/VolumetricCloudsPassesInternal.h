@@ -340,8 +340,7 @@ namespace VolumetricCloudsPassesDetail
 				if (bind.kind != Bind::Kind::Srv)
 					continue;
 				const bool written = std::ranges::any_of(a_outputs, [&](const auto& a_output) {
-					const auto& output = a_output.second;
-					return (bind.resource && bind.resource == output.resource) || (bind.slot && bind.slot == output.slot);
+					return bind.resource && bind.resource == a_output.second.resource;
 				});
 				if (written)
 					bind = NullOf(static_cast<Slot>(i));

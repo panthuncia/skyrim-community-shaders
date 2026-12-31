@@ -439,6 +439,14 @@ namespace GraphResources
 		NoteTwin(*this, slot ? slot->SlotID() : 0, true);
 	}
 
+	Resource::operator org::services::passes::PassResource() const
+	{
+		using org::services::passes::PassResource;
+		return (slot ? PassResource(slot) : bufferSlot ? PassResource(bufferSlot) :
+														 PassResource(graph))
+		    .Named(name);
+	}
+
 	void Resource::Register(org::RenderGraph& a_graph) const
 	{
 		std::shared_lock lock(RegisterMutex());
