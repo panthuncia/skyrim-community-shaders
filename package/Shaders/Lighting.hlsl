@@ -87,6 +87,8 @@ void DCLFPermutationStatics()
 #	undef EM_TERRAIN_VT
 #endif
 // Where LOD terrain draws its LOD textures, loaded land fades to them over the grid's outer ring. Only DCLF's rows hold the ring.
+// The engine's technique 19 sets the define too, also for the menu build, which has no ring.
+#undef LOD_LAND_BLEND
 #if defined(LANDSCAPE) && defined(DCLF_BINDLESS) && !defined(EM_LOD_TERRAIN_LAYERS) && !defined(EM_VT_BAKE)
 #	define LOD_LAND_BLEND
 #endif
