@@ -1,16 +1,24 @@
 """memory: who holds the process's memory in a capture, and how it grew over the session.
 
-It also reads what a test run's memory-json steps leave: CommunityShaders-Memory-<time>.json and .csv.
+It also reads what a test run's memory-json steps leave: CommunityShaders-Memory-<time>.json, .csv and, with CS_MEMORY_PROFILE=1, .tsv.
 
     python tools/capture/memory.py owners <json> [json]...          the owners side by side, in MB
+    python tools/capture/memory.py profile <tsv> [tsv] [--symbols DIR]... [--by function|stack|module] [--owner DLL] [--most N]
+                                                                    whose code allocated it. With two files, what the second has more of
 """
 
 import argparse
+import collections
 import json
 import pathlib
+import subprocess
 import sys
 
+MB = 1024 * 1024
 SHORT_COMMIT_MB = 4096
+# Functions that allocate for whoever called them: a row is named by the first one that is none of these.
+PLUMBING = ("operator new", "std::", "eastl::", "fmt::", "nlohmann::", "spdlog::", "ankerl::", "boost::", "tbb::", "malloc", "_malloc", "__std", "`std::", "rpmalloc", "RE::malloc", "RE::MemoryManager",
+            "RE::BSTArray", "RE::BSTHeap", "rhi::memory", "absl::", "phmap::", "oneapi::", "void std::", "static ", "flecs_", "ecs_")
 
 
 def table(rows, head):
@@ -64,6 +72,10 @@ def summary(capture):
         lines.append("The capture has no end/memory-owners.json: it is from a version without one, or the walk failed (see the manifest).")
     if "history/memory.csv" in capture:
         lines += ["", "Over the session (history/memory.csv, MB; seconds from the window's start):", *("  " + line for line in history(capture.table("history/memory.csv")))]
+    if "end/memory-profile.tsv" in capture:
+        lines += ["", "By module (end/memory-profile.tsv; memory.py profile names the functions):"]
+        parsed = parse(capture.bytes("end/memory-profile.tsv").decode("utf-8", "replace"))
+        lines += ["  " + line for line in by_module([parsed], 20)]
     return lines
 
 
@@ -76,13 +88,109 @@ def problems(capture):
     return []
 
 
+def parse(text):
+    """memory-profile.tsv's stack rows: (source, bytes, owner, frames)."""
+    rows = []
+    for line in text.splitlines():
+        cells = line.split("\t")
+        if cells[0] == "stack" and len(cells) >= 6:
+            rows.append((cells[1], float(cells[2]), cells[4], tuple(cells[5].split(";")) if cells[5] else ()))
+    return rows
+
+
+def differences(files, key):
+    sums = [collections.Counter() for _ in files]
+    for total, rows in zip(sums, files):
+        for row in rows:
+            total[key(row)] += row[1]
+    names = {name for total in sums for name in total}
+    change = (lambda name: sums[-1][name] - sums[0][name]) if len(files) > 1 else (lambda name: sums[0][name])
+    return sorted(((name, [total[name] for total in sums], change(name)) for name in names), key=lambda row: -row[2])
+
+
+def by_module(files, most):
+    rows = [[f"{owner} ({source})", *(round(value / MB) for value in values), *([f"{change / MB:+.0f}"] if len(files) > 1 else [])]
+            for (owner, source), values, change in differences(files, lambda row: (row[2], row[0]))[:most]]
+    return table(rows, ["module", *("MB" for _ in files), *(["change"] if len(files) > 1 else [])])
+
+
+class Symbols:
+    """Names frames of modules whose DLL and PDB lie in one of the folders, with llvm-symbolizer."""
+
+    def __init__(self, folders):
+        self.files = {}
+        for folder in folders:
+            for file in pathlib.Path(folder).iterdir():
+                if file.suffix.lower() in (".dll", ".exe") and file.with_suffix(".pdb").exists():
+                    self.files.setdefault(file.name.lower(), file)
+        self.names = {}
+
+    def load(self, files):
+        wanted = collections.defaultdict(set)
+        for rows in files:
+            for row in rows:
+                for frame in row[3]:
+                    module, _, offset = frame.rpartition("+")
+                    if module.lower() in self.files:
+                        wanted[module.lower()].add((frame, int(offset, 16)))
+        for module, frames in wanted.items():
+            frames = sorted(frames)
+            # A return address belongs to the call before it.
+            text = "".join(f"{offset - 1:#x}\n" for _, offset in frames)
+            run = subprocess.run(["llvm-symbolizer", f"--obj={self.files[module]}", "--relative-address", "--output-style=JSON", "--no-inlines"], input=text, capture_output=True, text=True, check=True)
+            for (frame, _), line in zip(frames, run.stdout.splitlines()):
+                symbol = (json.loads(line).get("Symbol") or [{}])[0]
+                if symbol.get("FunctionName"):
+                    self.names[frame] = f"{symbol['FunctionName']} [{pathlib.PurePath(symbol.get('FileName', '')).name}:{symbol.get('Line', 0)}]"
+
+    def __call__(self, frame):
+        return self.names.get(frame, frame)
+
+
+def profile(args):
+    files = [parse(pathlib.Path(name).read_text("utf-8")) for name in args.files]
+    if args.owner:
+        files = [[row for row in rows if row[2].lower() == args.owner.lower()] for rows in files]
+    if args.by == "module":
+        return by_module(files, args.most)
+    symbols = Symbols(args.symbols)
+    symbols.load(files)
+
+    def function(row):
+        first = ""
+        for frame in row[3]:
+            if frame.rpartition("+")[0].lower() != row[2].lower():
+                continue
+            name = symbols(frame)
+            first = first or name
+            if not name.startswith(PLUMBING):
+                return f"{name} ({row[0]})"
+        return f"{first or row[2]} ({row[0]})"
+
+    lines = []
+    for name, values, change in differences(files, function if args.by == "function" else lambda row: (row[0], row[2], row[3]))[:args.most]:
+        numbers = " ".join(f"{value / MB:8.1f}" for value in values) + (f" {change / MB:+8.1f}" if len(files) > 1 else "")
+        if args.by == "function":
+            lines.append(f"{numbers}  {name}")
+        else:
+            lines.append(f"{numbers}  {name[1]} ({name[0]})")
+            lines += [f"{'':12}{symbols(frame)}" for frame in name[2]]
+    return lines
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="memory.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     sub = commands.add_parser("owners")
     sub.add_argument("files", nargs="+")
+    sub = commands.add_parser("profile")
+    sub.add_argument("files", nargs="+")
+    sub.add_argument("--symbols", action="append", default=[], metavar="DIR", help="a folder with a module's DLL and PDB, such as build/Dev-Fast")
+    sub.add_argument("--by", choices=("function", "stack", "module"), default="function")
+    sub.add_argument("--owner", metavar="DLL", help="only what this module allocated")
+    sub.add_argument("--most", type=int, default=60, metavar="N")
     args = parser.parse_args(argv)
-    print("\n".join(owners([json.loads(pathlib.Path(name).read_text("utf-8")) for name in args.files])))
+    print("\n".join(profile(args) if args.command == "profile" else owners([json.loads(pathlib.Path(name).read_text("utf-8")) for name in args.files])))
     return 0
 
 

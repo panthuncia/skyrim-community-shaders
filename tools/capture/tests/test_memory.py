@@ -42,3 +42,11 @@ def test_little_left_is_a_finding(tmp_path):
     assert not memory.problems(Capture.open(make(tmp_path / "a")))
     found, lines = checks.summary(Capture.open(make(tmp_path / "b", left=900)))
     assert found and any("900 MB left" in line for line in lines)
+
+
+def test_profiles_are_compared():
+    before = memory.parse("# note\nkind\tsource\tbytes\tsamples\towner\tstack\nmodule\twindows-heap\t1\t1\ta.dll\t\nstack\twindows-heap\t1048576\t4\ta.dll\tntdll.dll+0x1;a.dll+0x10\n")
+    after = memory.parse("stack\twindows-heap\t3145728\t12\ta.dll\tntdll.dll+0x1;a.dll+0x10\nstack\tgame-heap\t1048576\t4\tb.dll\tb.dll+0x10\n")
+    lines = memory.by_module([before, after], 10)
+    assert lines[1].split() == ["a.dll", "(windows-heap)", "1", "3", "+2"]
+    assert lines[2].split() == ["b.dll", "(game-heap)", "0", "1", "+1"]

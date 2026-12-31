@@ -141,7 +141,7 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
 
 - A diagnostic capture's `memory.json` says whether it is video memory, shared memory or the process's own.
 - The process's own: `capture.py memory` names the owners and the growth over the session ([system memory](./diagnostic-capture.md#system-memory)).
-  To find a leak, take a `memory-json` step at the same place after two loads, and compare them with `memory.py owners`.
+  To find a leak, run with `CS_MEMORY_PROFILE=1`, take a `memory-json` step at the same place after two loads, and compare them with `memory.py profile`.
 - Video memory over budget makes passes slow without any error. The cost follows how much a resource is read and written each frame, not
   its size: small targets that a ray march or a multi-tap filter samples many times per pixel cost most, sampled textures little.
 - `[Memory]` lines in the log: a load or a preparation was refused memory, waited, and got it or gave up. BasicRHI's `refusal` warnings name

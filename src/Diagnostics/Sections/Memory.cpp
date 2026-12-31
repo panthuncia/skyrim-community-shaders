@@ -2,6 +2,7 @@
 #include "SectionsInternal.h"
 
 #include "Diagnostics/Memory/AddressSpace.h"
+#include "Diagnostics/Memory/HeapProfile.h"
 #include "Globals.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/Native/Native.h"
@@ -77,6 +78,8 @@ namespace Diagnostics::Sections
 					const auto space = Memory::WalkAddressSpace();
 					a_answer.File("end/memory-owners.json", Memory::OwnersJson(space, Memory::SumHeaps()));
 					a_answer.File("end/address-space.csv", Memory::AddressSpaceCsv(space));
+					if (Memory::Profile::On())
+						a_answer.File("end/memory-profile.tsv", Memory::Profile::Tsv());
 				});
 			}
 		};

@@ -120,7 +120,7 @@ GAME_DIR = re.compile(r"Applied user settings from: (?P<dir>.+?)\\Data\\SKSE\\")
 SKSE_FILES = [
     (re.compile(r"^CS-AB-memory\.csv$"), "copy"),
     (re.compile(r"^CommunityShaders-VRAM-\d+\.json$"), "move"),
-    (re.compile(r"^CommunityShaders-Memory-[\d-]+\.(json|csv)$"), "move"),
+    (re.compile(r"^CommunityShaders-Memory-[\d-]+\.(json|csv|tsv)$"), "move"),
     # The holder table's census (holders-json), read by expect.holders (holders.py).
     (re.compile(r"^CommunityShaders-Holders-\d+\.json$"), "move"),
     # The streamed textures' windows (dclf:tex-dump=<name>), read by expect.streaming (streaming.py).

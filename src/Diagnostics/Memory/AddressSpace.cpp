@@ -1,6 +1,7 @@
 #include "Diagnostics/Memory/AddressSpace.h"
 
 #include "Diagnostics/Capture/Helpers.h"
+#include "Diagnostics/Memory/HeapProfile.h"
 #include "Utils/Clocks.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
@@ -43,7 +44,7 @@ namespace Diagnostics::Memory
 			std::vector<Owner> owners(kFixedRules);
 			owners[kVideo] = { .name = "video memory", .note = "write-combined: what Windows keeps ready to move video memory to, and upload buffers. It is commit, not RAM in use" };
 			owners[kGameHeap] = { .name = "TBB allocator", .note = "the game's own allocations with Engine Fixes, free memory it keeps included" };
-			owners[kProcessHeap] = { .name = "process heap", .note = "malloc and new of CS, most plugins, drivers and the C++ runtime" };
+			owners[kProcessHeap] = { .name = "process heap", .note = "malloc and new of CS, most plugins, drivers and the C++ runtime. The switch CS_MEMORY_PROFILE splits it" };
 			owners[kOtherHeaps] = { .name = "other Windows heaps", .note = "heaps a module made for itself" };
 			owners[kLargeBlocks] = { .name = "large heap blocks", .note = "single blocks of half a megabyte and more of any Windows heap" };
 			owners[kStacks] = { .name = "thread stacks", .note = "" };
@@ -327,6 +328,8 @@ namespace Diagnostics::Memory
 		const auto json = *directory / (stem + ".json");
 		const bool written = Util::FileHelpers::WriteFileAtomically(json, OwnersJson(space, SumHeaps()), "memory owners") &&
 		                     Util::FileHelpers::WriteFileAtomically(*directory / (stem + ".csv"), AddressSpaceCsv(space), "address space");
+		if (written && Profile::On())
+			Util::FileHelpers::WriteFileAtomically(*directory / (stem + ".tsv"), Profile::Tsv(), "memory profile");
 		return written ? Util::PathHelpers::ToUtf8(json) : std::string{};
 	}
 }
