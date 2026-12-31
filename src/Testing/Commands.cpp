@@ -1789,7 +1789,7 @@ namespace Testing
 				const auto* tasks = SKSE::GetTaskInterface();
 				if (a_arg.empty() || !tasks)
 					return Refuse(a_error, "no console command or no SKSE tasks");
-				tasks->AddTask([a_arg] { RE::Console::ExecuteCommand(a_arg.c_str()); });
+				tasks->AddTask([a_arg] { RE::Console::ExecuteCommand(a_arg.c_str()); });  // game-write: SKSE runs it on the main thread
 				return true;
 			});
 			// "msgbox": <button index>, pressed on the open message box through its buttonPress callback, so the box closes as for a player.

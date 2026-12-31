@@ -512,7 +512,7 @@ namespace DCLF::Features::TreeWind
 		}
 
 		// Main thread. Never destroyed, because nothing may release engine objects while the process is torn down.
-		auto& recapture = *new std::vector<RE::NiPointer<RE::BSGeometry>>();
+		auto& recapture = *new std::vector<RE::NiPointer<RE::BSGeometry>>();  // holder: DCLF.TreeLodWind.Recapture
 		// A world's end dropped shapes still waiting, but LOD stays attached across it, so the next frame start asks for them again.
 		bool recaptureAgain = false;
 		[[maybe_unused]] const bool g_recaptureHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeLodWind.Recapture", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = recapture.size() }; }, .holds = "an attached LOD shape waiting to be captured under the changed settings", .end = [] { recaptureAgain = recaptureAgain || !std::exchange(recapture, {}).empty(); } });
