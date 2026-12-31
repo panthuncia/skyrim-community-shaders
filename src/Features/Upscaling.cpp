@@ -331,13 +331,6 @@ void Upscaling::DrawSettings()
 void Upscaling::SaveSettings(json& o_json)
 {
 	o_json = settings;
-	auto iniSettingCollection = CS_ENGINE_READ(Ini, globals::game::iniPrefSettingCollection);
-	if (iniSettingCollection) {
-		auto setting = iniSettingCollection->GetSetting("bUseTAA:Display");
-		if (setting) {
-			iniSettingCollection->WriteSetting(setting);
-		}
-	}
 }
 
 void Upscaling::LoadSettings(json& o_json)
@@ -380,13 +373,6 @@ void Upscaling::LoadSettings(json& o_json)
 	if (settings.presetDLSS > 4) {
 		logger::warn("[Upscaling] Loaded presetDLSS {} out of range, using the default", settings.presetDLSS);
 		settings.presetDLSS = 0;
-	}
-	auto iniSettingCollection = CS_ENGINE_READ(Ini, globals::game::iniPrefSettingCollection);
-	if (iniSettingCollection) {
-		auto setting = iniSettingCollection->GetSetting("bUseTAA:Display");
-		if (setting) {
-			iniSettingCollection->ReadSetting(setting);
-		}
 	}
 	ApplyHardwareDefaults();
 }
