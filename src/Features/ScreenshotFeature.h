@@ -3,9 +3,12 @@
 #include "Feature.h"
 #include "Features/Screenshot/ScreenshotPasses.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/HostCopy.h"
 #include "Utils/Subrect.h"
 #include <DirectXTex.h>
+#include <array>
 #include <atomic>
+#include <deque>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -33,9 +36,9 @@ struct ScreenshotFeature : public Feature
 	virtual void PostPostLoad() override;
 	virtual void SetupResources() override;
 
-	/** @brief Takes a pending capture, then hands finished readbacks to the lane. Render thread, once a Present. */
+	/** @brief Once the frame is submitted, before its present: copies it for a pending capture, and hands finished copies to the lane. Render thread. */
 	void ProcessCaptureRequest();
-	/** @brief After the ImageSpace chain, before the UI: copies the clean scene for a user's pending SDR capture or the crop preview. */
+	/** @brief After the ImageSpace chain, before the UI: copies the clean scene for a user's pending capture or the crop preview. */
 	void SnapshotCleanSceneOnGraph();
 	/**
 	 * @brief Drops a queued vanilla Multi-Screenshot (Ctrl+PrintScreen) while vanilla screenshots are disabled.
@@ -43,11 +46,11 @@ struct ScreenshotFeature : public Feature
 	 */
 	void SuppressVanillaMultiScreenshot() const;
 	/**
-	 * @brief Any thread: saves the next Present's back buffer to a_outputPath (with the format's extension). Requests are taken in order,
-	 * without the user's crop. a_engineTarget (RE::RENDER_TARGETS) copies that target instead of the frame, from a later Present, since a
-	 * change of source waits for the copy's registration. a_keep is let go once the file is saved or the capture failed.
+	 * @brief Any thread: saves the back buffer of the next Present whose frame renders snapshot a_minSnapshot or newer to a_outputPath (with the
+	 * format's extension), for scripted runs. Requests are taken in order, without the user's crop. a_engineTarget (RE::RENDER_TARGETS)
+	 * copies that target instead of the frame, as the frame left it. a_keep is let go once the file is saved or the capture failed.
 	 */
-	void RequestCapture(std::filesystem::path a_outputPath, std::int32_t a_engineTarget = -1, std::shared_ptr<const void> a_keep = {});
+	void RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot = 0, std::int32_t a_engineTarget = -1, std::shared_ptr<const void> a_keep = {});
 	/** @brief Render thread: the user's capture is asked for and not taken yet. */
 	bool UserCapturePending() const;
 	/** @brief Any thread: a RequestCapture capture is still to be saved. */
@@ -89,12 +92,12 @@ private:
 		bool copyToClipboard = true;
 		bool notify = true;  // the in-game "saved" message
 		// The whole source, which the lane crops at cropX, cropY.
-		ScreenshotPasses::Pixels readback;
+		std::shared_ptr<const RenderGraph::HostCopy> copy;
 		uint32_t cropX = 0;
 		uint32_t cropY = 0;
 		std::shared_ptr<const void> keep;  // RequestCapture's
 
-		/** @brief Copies the crop into image and frees the readback buffer. */
+		/** @brief Copies the crop into image and lets go of copy. */
 		bool CropReadback();
 	};
 
@@ -107,27 +110,22 @@ private:
 	// Taken in order, one a Present.
 	struct RequestedCapture
 	{
-		std::filesystem::path path;
+		std::filesystem::path path;  // empty: the user's
+		std::uint64_t minSnapshot = 0;
 		std::int32_t engineTarget = -1;
 		std::shared_ptr<const void> keep = {};  // counted in scriptedInFlight while anything holds it
 	};
 	std::mutex requestedPathsMutex;
 	std::queue<RequestedCapture> requestedPaths;
-	// Render thread, from here to previewVisible. The capture being taken; an empty path is the user's.
-	std::filesystem::path captureOutputPath;
-	std::shared_ptr<const void> captureKeep;
-	std::int32_t captureEngineTarget = -1;
-	// A request already waited a frame for the scene without the interface.
+	// Render thread, from here to previewVisible. The captures whose copy the GPU has not finished, oldest first.
+	std::deque<PendingScreenshot> copying;
+	// The user's request already waited a frame for the scene without the interface.
 	bool captureDeferred = false;
-	// The graph was busy, so the capture is tried again at the next capture point.
-	bool captureWaiting = false;
 	// The crop preview is drawn, so the next frame copies the clean scene.
 	bool previewVisible = false;
 
-	/** @brief Takes the pending capture. Tells the player, or a scripted run's log, when it is lost. */
-	void Capture();
-	/** @brief False, with a_why, when there is no capture. When the graph is only too busy for it, captureWaiting is set. */
-	bool TakeCapture(std::string& a_why);
+	/** @brief Submits the copy of the frame just drawn. Tells the player, or a scripted run's log, when there is none. */
+	void Capture(RequestedCapture&& a_request);
 	/** @brief Fills in the crop, the format and the path. False, with a_why, when there is no source or its format cannot be saved. */
 	bool Prepare(PendingScreenshot& a_screenshot, const ScreenshotPasses::Source& a_source, const std::filesystem::path& a_outputPath, std::string& a_why);
 
@@ -135,6 +133,8 @@ private:
 	void ApplyVanillaScreenshotSetting();
 	/** @brief Any thread. False, with an error logged, when the lane stopped. */
 	bool EnqueueScreenshot(PendingScreenshot&& screenshot);
+	/** @brief Any thread. ScriptedCapturesPending counts a capture while anything holds this, which also holds a_keep. */
+	std::shared_ptr<const void> CountInFlight(std::shared_ptr<const void> a_keep = {});
 	/** @brief The lane's job. */
 	void ProcessScreenshot(PendingScreenshot& a_screenshot);
 	static void ShowInGameNotification(std::string message);

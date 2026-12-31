@@ -6,8 +6,8 @@
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
-#include "SceneRenderer/Runtime/OnceGate.h"
 
+#include <ORGModuleServices/Async/OnceGate.h>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -72,7 +72,6 @@ namespace DCLF::Features::RayScene
 		float windReach = 0.0f, windFadeStart = 0.0f;
 		std::uint64_t windFades = 0;  // the count for trees whose clocks stand
 		std::uint32_t stamp = 0;
-		std::uint32_t mostTriangles = kBodyTriangles;
 
 		// The objects whose vertices' weights this run looks at, which needs no choice. ~0: no region of the readback, and none.
 		std::uint32_t weightsRegion = ~0u;
@@ -80,11 +79,10 @@ namespace DCLF::Features::RayScene
 		// kWeightValues results each, in this order. Weak: a pose names the run that makes it, which can be this one.
 		std::vector<std::weak_ptr<BodyPose>> weighed;
 
-		OnceGate chosen;  // what follows is there
+		org::async::OnceGate chosen;  // what follows is there
 		std::vector<DeformJob> deforms;
 		std::vector<BodyBuild> builds;  // by wave
 		std::vector<rhi::RayTracingGeometryDesc> geometries;
-		bool late = false;  // some object keeps an older pose, or has no structure yet, because of the run's limit
 	};
 
 	/** @brief One job per vertex buffer. */

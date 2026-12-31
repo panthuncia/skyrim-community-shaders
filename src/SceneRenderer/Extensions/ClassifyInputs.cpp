@@ -13,31 +13,19 @@ namespace SceneRenderer::Extensions
 		if (snapshot)
 			return *snapshot;
 		ClassifyInputSet set;
-		const auto inputs = RegisteredClassifyInputs();
+		const auto& inputs = RegisteredClassifyInputs();
 		for (std::size_t i = 0; i < inputs.size(); ++i)
-			if (inputs[i].sample())
+			if (inputs[i] && inputs[i]())
 				set.bits |= static_cast<std::uint8_t>(1u << i);
 		return set;
 	}
 
-	bool ClassifyInputOn(Api::ClassifyInputId a_input)
+	bool ClassifyInputOn(Api::ClassifyInput a_input)
 	{
 		if (snapshot)
 			return snapshot->On(a_input);
-		const auto input = ResolvedClassifyInput(a_input);
-		const auto inputs = RegisteredClassifyInputs();
-		return input.index < inputs.size() && inputs[input.index].sample();
-	}
-
-	void BindClassifyInputNeeds(std::span<const std::string> a_needs)
-	{
-		const auto inputs = RegisteredClassifyInputs();
-		for (std::size_t n = 0; n < a_needs.size() && n < kClassifyInputNeedSlots; ++n)
-			for (std::size_t i = 0; i < inputs.size(); ++i)
-				if (inputs[i].name == a_needs[n]) {
-					Detail::boundClassifyInputNeeds[n] = static_cast<std::uint32_t>(i);
-					break;
-				}
+		const auto sample = RegisteredClassifyInputs()[static_cast<std::size_t>(a_input)];
+		return sample && sample();
 	}
 
 	ClassifyInputsScope::ClassifyInputsScope(const ClassifyInputSet* a_inputs) :

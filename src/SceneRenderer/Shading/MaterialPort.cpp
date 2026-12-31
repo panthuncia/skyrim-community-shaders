@@ -5,11 +5,10 @@
 
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
-#include "Snapshot/CopyGroup.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
-#include "SceneRenderer/Gpu/WriterPublish.h"
+#include "SceneRenderer/Gpu/TexcoordWrites.h"
+#include "Snapshot/Retire.h"
 
 namespace SceneRenderer::MaterialPort
 {
@@ -42,7 +41,6 @@ namespace SceneRenderer::MaterialPort
 
 	bool Capture(const RE::BSShaderMaterial& a_material, MaterialSnapshot& a_out, TextureOwners* a_owners)
 	{
-		Snapshot::CopyGroup::Touch("MaterialPort::Capture");
 		a_out.key = &a_material;
 		a_out.vtable = *reinterpret_cast<const void* const*>(&a_material);
 		a_out.materialClass = Extensions::MaterialClassOf(a_out.vtable);
@@ -153,7 +151,7 @@ namespace SceneRenderer::MaterialPort
 		auto held = std::make_unique<HeldSnapshot>();
 		held->reference = a_referenced;
 		held->sequence = a_sequence;
-		WriterPublish::NoteTexcoords(a_referenced);
+		TexcoordWrites::Note(a_referenced);
 		Capture(*a_referenced, held->snapshot, &held->owners);  // uncovered, the scene work leaves it undrawn, by its reason
 		for (std::uint32_t i = 0; i < held->snapshot.textureCount; ++i) {
 			auto& field = held->snapshot.textures[i];
@@ -179,7 +177,7 @@ namespace SceneRenderer::MaterialPort
 			return;
 		}
 		if (TakeCount(material)) {
-			WriterPublish::HoldTexcoords(material);
+			TexcoordWrites::Hold(material);
 			PushHeldCapture(material);
 		}
 	}
@@ -189,7 +187,7 @@ namespace SceneRenderer::MaterialPort
 		auto* material = const_cast<RE::BSShaderMaterial*>(a_material);
 		if (!material || Freed(material) || !TakeCount(material))
 			return nullptr;
-		WriterPublish::HoldTexcoords(material);
+		TexcoordWrites::Hold(material);
 		return material;
 	}
 
@@ -252,12 +250,12 @@ namespace SceneRenderer::MaterialPort
 			if (!a_expected || taken.material == a_expected)
 				taken.referenced = TakeCount(taken.material);
 			if (taken.referenced)
-				WriterPublish::HoldTexcoords(taken.material);
+				TexcoordWrites::Hold(taken.material);
 			return taken;
 		}
 		const auto taken = TakeOwnMaterial(a_property, a_expected);
 		if (taken.referenced)
-			WriterPublish::HoldTexcoords(taken.material);
+			TexcoordWrites::Hold(taken.material);
 		return taken;
 	}
 
@@ -265,13 +263,13 @@ namespace SceneRenderer::MaterialPort
 	{
 		if (!a_referenced)
 			return;
-		WriterPublish::ReleaseTexcoords(a_referenced);
+		TexcoordWrites::Records().Release(a_referenced);
 		// A property-snapshot port's key is an NiRefObject, not a database material. Its last release runs the engine's destructor, so the count goes
 		// to the engine lane. The NiPointer takes its own count first, so dropping the held one here never reaches zero.
 		if (Extensions::PortSnapshotsProperty(Extensions::PortOfVtable(*reinterpret_cast<const void* const*>(a_referenced)))) {
 			RE::NiPointer<RE::NiRefObject> property(reinterpret_cast<RE::NiRefObject*>(a_referenced));  // lifetime-ok: the count taken on it holds it
 			property->DecRefCount();
-			EngineReleases::Push(std::move(property));
+			Snapshot::Retire::Release(std::move(property));
 			return;
 		}
 		ReleaseMaterial(a_referenced);
@@ -286,26 +284,19 @@ namespace SceneRenderer::MaterialPort
 		return true;
 	}
 
-	SnapshotChange SnapshotChangeOf(const MaterialSnapshot& a_held, const MaterialSnapshot& a_new)
+	bool FieldsChanged(const MaterialSnapshot& a_held, const MaterialSnapshot& a_new)
 	{
-		// The frame-owned bytes are compared apart from the rest.
 		constexpr std::size_t kCount = 0x8, kFields = 0xc;
 		if (a_held.key != a_new.key || a_held.vtable != a_new.vtable || a_held.feature != a_new.feature || a_held.materialClass != a_new.materialClass ||
 			a_held.port != a_new.port || a_held.size != a_new.size || a_held.textureCount != a_new.textureCount)
-			return SnapshotChange::Fields;
+			return true;
 		for (std::uint32_t i = 0; i < a_new.textureCount && i < kMaxTextureFields; ++i)
 			if (a_held.textures[i].offset != a_new.textures[i].offset || a_held.textures[i].view != a_new.textures[i].view)
-				return SnapshotChange::Fields;
+				return true;
 		const std::size_t size = std::min<std::size_t>(a_new.size, kMaxMaterialBytes);
 		if (std::memcmp(a_held.bytes.data(), a_new.bytes.data(), std::min(kCount, size)) != 0)
-			return SnapshotChange::Fields;
-		if (size <= kFields)
-			return SnapshotChange::None;
-		const auto* held = a_held.bytes.data() + kFields;
-		const auto* now = a_new.bytes.data() + kFields;
-		if (Extensions::DifferOutsideFrameSpans(a_new.port, held, now, kFields, size))
-			return SnapshotChange::Fields;
-		return Extensions::DifferInFrameSpans(a_new.port, held, now, kFields, size) ? SnapshotChange::Transforms : SnapshotChange::None;
+			return true;
+		return size > kFields && Extensions::DifferOutsideFrameSpans(a_new.port, a_held.bytes.data() + kFields, a_new.bytes.data() + kFields, kFields, size);
 	}
 
 	FrameComponentsWitness WitnessOf(const VanillaFrame& a_vanilla, const Extensions::MaterialContributorSamples& a_contributors)
@@ -316,12 +307,8 @@ namespace SceneRenderer::MaterialPort
 		auto put = [&](std::uint32_t a_word) { w.words[at++] = a_word; };
 		auto bits = [](float a_value) { return std::bit_cast<std::uint32_t>(a_value); };
 		const auto& v = a_vanilla;
-		put(std::uint32_t(v.sampled) | std::uint32_t(v.shaderKnown) << 1 | std::uint32_t(v.lodTexParamsZ != 0) << 2 | std::uint32_t(v.landSnowZ != 0) << 3 |
-			std::uint32_t(v.snowRimW != 0) << 5 | std::uint32_t(v.fullBright != 0) << 6 | std::uint32_t(v.plainSnowSparkle) << 7 |
+		put(std::uint32_t(v.sampled) | std::uint32_t(v.fullBright != 0) << 1 |
 			std::uint32_t(v.techniqueByte12) << 16 | std::uint32_t(v.techniqueByte7) << 24);
-		put(static_cast<std::uint32_t>(v.landSnowDivisor));
-		for (const float c : v.snowRim)
-			put(bits(c));
 		for (const float c : v.characterLight)
 			put(v.fullBright ? bits(c) : 0u);
 		// Advanced Skin's words are its table's identity, shared between frames while unchanged.
@@ -372,13 +359,12 @@ namespace SceneRenderer::MaterialPort
 		// Its material belongs to its shader, which no Community Shaders hook touches.
 		if (a_snapshot.port)
 			return Extensions::EvaluatePort(a_snapshot.port, a_snapshot, a_passDescriptor, a_frame, a_out);
-		// After contributors around the Replace around vanilla. A Replace hands back passes it does not draw. An After contributor whose input is not
-		// ready makes the material uncovered for now.
+		// After contributors around the Replace around vanilla. A Replace hands back passes it does not draw.
 		const Extensions::MaterialContributorInputs inputs{ a_snapshot, a_snapshot.materialClass, a_passDescriptor, a_frame.vanilla, a_frame.contributors };
 		const auto outcome = Extensions::EvaluateReplace(inputs, a_out);
 		const bool covered = outcome == Api::MaterialOutcome::Made ||
 		                     (outcome == Api::MaterialOutcome::HandBack && EvaluateVanilla(a_snapshot, a_passDescriptor, a_frame.vanilla, a_out));
-		if (!covered || Extensions::MaterialRetryable(inputs))
+		if (!covered)
 			return false;
 		Extensions::EvaluateAfter(inputs, a_out);
 		return true;

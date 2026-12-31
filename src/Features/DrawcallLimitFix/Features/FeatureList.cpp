@@ -9,9 +9,7 @@
 #include "Features/DrawcallLimitFix/Features/Fades/Fades.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/Foliage/Foliage.h"
-#include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
 #include "Features/DrawcallLimitFix/Features/Grass/Grass.h"
-#include "Features/DrawcallLimitFix/Features/HiddenNodes/HiddenNodes.h"
 #include "Features/DrawcallLimitFix/Features/Landscape/Landscape.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalLights.h"
 #include "Features/DrawcallLimitFix/Features/Lod/Lod.h"
@@ -25,10 +23,7 @@
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/Reflection.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Local/Local.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Sun/Sun.h"
-#include "Features/DrawcallLimitFix/Features/Skins/Skins.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Shadows.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
 #include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransforms.h"
@@ -58,11 +53,7 @@ namespace DCLF::Features
 			{ "actors", "tree-wind", "actors reserves its move writers before any other feature, which gives them slots 2-4" },
 			{ "actors", "particles", "actors reserves its move writers before any other feature, which gives them slots 2-4" },
 			{ "tree-wind", "texture-transforms", "tree wind's seed pool runs before the texture transforms' pool" },
-			{ "forward", "effects", "the effects' registrations follow the forward passes'" },
 			{ "effects", "particles", "the particles' registrations follow the effects'" },
-			{ "effects", "billboards", "the billboards' registrations follow the effects'" },
-			{ "skins", "effects", "the effects read skins" },
-			{ "skins", "first person", "the first person's registrations follow the skins'" },
 			{ "actors", "first person", "the first person's registrations follow the actors'" },
 			{ "tree-wind", "tree-lod", "tree LOD's table uploads run after tree wind's" },
 			{ "tree-lod", "grass", "grass's scene resources and commit hook run after tree LOD's" },
@@ -97,28 +88,21 @@ namespace DCLF::Features
 		// Requests made by name, such as Actors needing the Fades amounts channel, are bound after every install, so they set no order here.
 		static const std::array kFeatures{
 			Portals::Feature(),
-			Shadows::Engine::Feature(),
+			Shadows::Feature(),
 			OcclusionMaps::Feature(),
-			Shadows::Local::Feature(),
-			Shadows::Sun::Feature(),
 			LocalLights::Feature(),
 			Reflection::Feature(),
-			Skins::Feature(),
 			Actors::Feature(),
 			TreeWind::Feature(),
 			TextureTransforms::Feature(),
 			MainView::Feature(),
-			Forward::Feature(),
 			Effects::Feature(),
 			Particles::Feature(),
-			Billboards::Feature(),
-			SwitchNodes::Feature(),
 			Lod::Feature(),
 			TreeLod::Feature(),
 			Grass::Feature(),
 			Foliage::Feature(),
 			GpuOcclusion::Feature(),
-			HiddenNodes::Feature(),
 			Decals::Feature(),
 			Landscape::Feature(),
 			Streaming::Feature(),

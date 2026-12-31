@@ -65,7 +65,7 @@ namespace DCLF::Features::Effects
 	inline constexpr std::array<std::uint8_t, kEffectVSVariables> kEffectVSPlaces{ 0, 12, 0, 48, 0, 4, 8, 8, 4, 0, 56, 0, 52, 24 };
 	inline constexpr std::array<std::uint8_t, kEffectPSVariables> kEffectPSPlaces{ 32, 36, 40, 44, 0, 4, 8, 12, 16, 20, 24, 28, 4, 0, 6, 0, 4, 8, 0 };
 
-	/** @brief The first port registered, after Core's Lighting at 0. */
+	/** @brief The Effect port's material kind. */
 	inline constexpr std::uint8_t kMaterialKindEffect = 1;
 
 	// GetRenderPasses' descriptor build (AE 106881), named as ShaderCache.h's EffectShaderFlags.
@@ -101,11 +101,9 @@ namespace DCLF::Features::Effects
 	}
 	inline constexpr std::uint32_t kEffectPassEnumBase = 0x4000002Cu;
 
-	// In PS b13. Effect.hlsl reads them as DCLFEffectCamera, DCLFEffectDLightColor, DCLFEffectBlood and DCLFEffectCloudLightColor.
+	// In PS b13. Effect.hlsl reads them as DCLFEffectCamera and DCLFEffectBlood.
 	inline constexpr std::uint32_t kEffectCameraFrameRow = 17;
-	inline constexpr std::uint32_t kEffectLightFrameRow = 18;
 	inline constexpr std::uint32_t kEffectBloodFrameRow = 19;
-	inline constexpr std::uint32_t kEffectCloudLightFrameRow = 20;
 	/** @brief The engine binds the depth copy at t3 for a Soft pass. */
 	inline constexpr std::uint32_t kSoftDepthRegister = 118;
 

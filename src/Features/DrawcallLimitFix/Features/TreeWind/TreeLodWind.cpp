@@ -91,6 +91,8 @@ namespace DCLF::Features::TreeWind
 			bool posted = false, built = false, followsCards = false, waits = false;
 			std::vector<std::uint32_t> slots;  // the residents that draw it, one per drawn index range
 			std::uint32_t first = kNoRows;     // its rows in the family
+
+			std::atomic<bool> listed{ false };  // slots is not empty. The scene lane writes it, the build lane reads it
 		};
 
 		struct ShapeCopy final : Api::GeometryCopy
@@ -164,6 +166,7 @@ namespace DCLF::Features::TreeWind
 		{
 			std::shared_ptr<LodShape> shape;
 			std::uint32_t blockGeneration = 0;  // the block's after this build
+			bool skipped = false;               // no resident drew the shape when its build came up
 			TreeShapes::Built built = TreeShapes::Built::Still;
 			bool followsCards = false;
 			std::size_t unitBytes = 0;
@@ -199,6 +202,12 @@ namespace DCLF::Features::TreeWind
 			ZoneScopedN("TreeWind::BuildLodBendData");
 			auto& shape = *a_shape;
 			BuildResult result{ .shape = a_shape };
+			// Its cell has gone while it waited. Fast travel queues thousands of these, each with a copy of its vertices.
+			if (!shape.listed.load(std::memory_order_acquire)) {
+				result.skipped = true;
+				results.Push(std::move(result));
+				return;
+			}
 			auto data = std::make_shared<TreeShapes::BendRows>();
 			if (shape.positions.empty()) {
 				result.built = TreeShapes::BuildCrown(a_block->cards, shape.units, *data);
@@ -268,7 +277,7 @@ namespace DCLF::Features::TreeWind
 				return;
 			columns.retiring[first] = it->second.rows;
 			columns.shapes.erase(it);
-			a_context.tables.Retire(SceneTables::kRetiredFamilyRow, first, lodFamily.index);
+			a_context.tables.Retire(LiveTables::kRetiredFamilyRow, first, lodFamily.index);
 			a_context.tables.families.Mutable(lodFamily).NoteWrite();
 		}
 
@@ -303,8 +312,10 @@ namespace DCLF::Features::TreeWind
 			state.bySlot.erase(it);
 			std::erase(shape->slots, a_slot);
 			SetRow(a_context, a_slot, Extensions::kNoFamilyRow);
-			if (shape->slots.empty())
+			if (shape->slots.empty()) {
+				shape->listed.store(false, std::memory_order_release);
 				FreeRows(a_context, *shape);
+			}
 		}
 
 		void ListShape(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot)
@@ -324,6 +335,7 @@ namespace DCLF::Features::TreeWind
 			const auto& shape = copy->shape;
 			state.bySlot.emplace(a_slot, shape);
 			shape->slots.push_back(a_slot);
+			shape->listed.store(true, std::memory_order_release);
 			if (!shape->block) {
 				auto& known = state.blocks[{ shape->blockKey, shape->treeMods }];
 				shape->block = known.lock();
@@ -344,6 +356,7 @@ namespace DCLF::Features::TreeWind
 			auto& state = a_context.State<LodComponent>();
 			for (const auto& [slot, shape] : state.bySlot) {
 				shape->slots.clear();
+				shape->listed.store(false, std::memory_order_release);
 				shape->first = kNoRows;
 			}
 			state.bySlot.clear();
@@ -355,6 +368,9 @@ namespace DCLF::Features::TreeWind
 			const auto taken = results.Drain([&](BuildResult&& a_result) {
 				auto& shape = *a_result.shape;
 				shape.posted = false;
+				// Listed again since, it is still stale, and goes back in the queue below.
+				if (a_result.skipped)
+					return;
 				shape.built = true;
 				shape.blockGeneration = a_result.blockGeneration;
 				shape.followsCards = a_result.followsCards;
@@ -420,43 +436,18 @@ namespace DCLF::Features::TreeWind
 			Draws::Versioned rows;
 		};
 
-		std::shared_ptr<void> LodSetup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> LodSetup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto scene = std::make_shared<LodWindScene>();
 			// The whole buffer is sent again when it grows, so it starts with the wind's rows and grows rarely.
 			scene->rows = Draws::MakeVersioned(a_setup.StructuredBuffer(64u, kRowBytes, "cs.dclf.tree-lod-wind"),
 				{ .extent = { 0, kRowBytes, kRowBytes }, .policy = org::services::GrowthPolicy::Headroom(25, 64) });
+			a_setup.PerFamily(lodFamily, { scene->rows }, kLodWindRows);
+			a_setup.Latched(scene->rows, sizeof(::TreeWind::WindCB));
 			return scene;
 		}
 
-		void LodRegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			if (const auto& scene = a_graph.State<LodWindScene>(); scene.rows)
-				Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-lod-wind"), scene.rows);
-		}
-
 		const LodWindColumns* ColumnsOf(const SceneTables& a_tables) { return a_tables.families.Columns<LodWindColumns>(lodFamily); }
-
-		void LodRequire(const Api::SceneResourcesRequirements& a_requirements)
-		{
-			const auto& scene = a_requirements.State<LodWindScene>();
-			const auto* columns = ColumnsOf(a_requirements.tables);
-			if (scene.rows)
-				Draws::UnitGroup{}.Add(scene.rows).Require(a_requirements.build, columns ? columns->end : kLodWindRows);
-		}
-
-		void LodFit(Api::SceneResourcesFit& a_fit)
-		{
-			const auto& scene = a_fit.State<LodWindScene>();
-			if (scene.rows)
-				a_fit.fit.familyRows[lodFamily.index] = static_cast<std::uint32_t>(std::min<std::uint64_t>(Draws::NamedUnits(a_fit.sealed, scene.rows), UINT32_MAX));
-		}
-
-		void LodLatched(Api::SceneResourcesLatch& a_latch)
-		{
-			if (const auto& scene = a_latch.State<LodWindScene>(); scene.rows)
-				a_latch.Latch(scene.rows, sizeof(::TreeWind::WindCB));
-		}
 
 		LodWindScene* LodSceneOf(const Draws::SceneBuffers& a_scene) { return Extensions::SceneResourcesOf<LodWindScene>(a_scene, lodSceneId); }
 
@@ -521,7 +512,7 @@ namespace DCLF::Features::TreeWind
 		}
 
 		// Main thread. Never destroyed, because nothing may release engine objects while the process is torn down.
-		auto& recapture = *new std::vector<RE::NiPointer<RE::BSGeometry>>();
+		auto& recapture = *new std::vector<RE::NiPointer<RE::BSGeometry>>();  // holder: DCLF.TreeLodWind.Recapture
 		// A world's end dropped shapes still waiting, but LOD stays attached across it, so the next frame start asks for them again.
 		bool recaptureAgain = false;
 		[[maybe_unused]] const bool g_recaptureHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeLodWind.Recapture", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = recapture.size() }; }, .holds = "an attached LOD shape waiting to be captured under the changed settings", .end = [] { recaptureAgain = recaptureAgain || !std::exchange(recapture, {}).empty(); } });
@@ -535,7 +526,7 @@ namespace DCLF::Features::TreeWind
 			const bool again = std::exchange(recaptureAgain, false);
 			if (captureMode.exchange(mode, std::memory_order_acq_rel) != mode || again) {
 				recapture.clear();
-				if (const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton()); tes && tes->lodLandRoot)
+				if (const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton()); tes && tes->lodLandRoot)
 					RE::BSVisit::TraverseScenegraphGeometries(tes->lodLandRoot, [&](RE::BSGeometry* a_geometry) {
 						if (a_geometry->GetType() == RE::BSGeometry::Type::kSubIndexTriShape)
 							recapture.emplace_back(a_geometry);
@@ -555,7 +546,7 @@ namespace DCLF::Features::TreeWind
 	std::shared_ptr<const Api::GeometryCopy> CopyLodShape(const void* a_geometry)
 	{
 		const std::uint32_t mode = captureMode.load(std::memory_order_acquire);
-		if (!a_geometry || !(mode & kModeSways) || !Extensions::ObjectClassOn(Api::ObjectClass::LodObjects))
+		if (!a_geometry || !(mode & kModeSways))
 			return nullptr;
 		const auto& geometry = *static_cast<const RE::BSGeometry*>(a_geometry);  // lifetime-ok: in a_geometry's capture
 		const auto& data = geometry.GetGeometryRuntimeData();
@@ -579,7 +570,7 @@ namespace DCLF::Features::TreeWind
 		if (stride < 16 || desc.GetAttributeOffset(RE::BSGraphics::Vertex::Attribute::VA_TEXCOORD0) != 16)
 			return nullptr;
 		// Only object LOD. The world is made from the locals, because the world update may not have run yet.
-		const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+		const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 		RE::NiTransform world;
 		if (!tes || !tes->lodLandRoot || !ChainTransform(geometry, tes->lodLandRoot, world))
 			return nullptr;
@@ -630,7 +621,7 @@ namespace DCLF::Features::TreeWind
 			.commit = { .take = &TakeBuilds },
 			.adoption = { .adopt = &Adopt } });
 		lodSceneId = a_context.RegisterSceneResources(
-			{ .name = "tree-lod-wind", .setup = &LodSetup, .registerGraph = &LodRegisterGraph, .require = &LodRequire, .fit = &LodFit, .latched = &LodLatched });
+			{ .name = "tree-lod-wind", .setup = &LodSetup });
 		a_context.RegisterCommitHook({ .name = "tree-lod-wind", .commit = &LodCommit });
 		a_context.RegisterFrameBinding({ .name = "tree LOD wind SRV", .textureRegister = kLodWindRegister, .select = &Select });
 	}

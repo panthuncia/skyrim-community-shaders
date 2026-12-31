@@ -34,38 +34,6 @@ namespace Diagnostics::Capture
 			const std::function<std::string(std::string_view)> read;
 		};
 
-		class RecorderSection final : public Contributor
-		{
-		public:
-			explicit RecorderSection(Recorder a_recorder) :
-				calls(std::move(a_recorder)) {}
-
-			std::string Unavailable() const override { return calls.unavailable ? calls.unavailable() : std::string{}; }
-			void Begin(Context& a_context) override
-			{
-				files = {};
-				if (calls.begin)
-					calls.begin(a_context);
-			}
-			void End(Context& a_context) override
-			{
-				if (calls.end)
-					files = calls.end(a_context);
-			}
-			void Cancel() override
-			{
-				if (calls.cancel)
-					calls.cancel();
-				files = {};
-			}
-			bool Armed() const override { return calls.armed && calls.armed(); }
-			void Write(Writer& a_writer) override { WriteFiles(a_writer, std::exchange(files, {})); }
-
-		private:
-			const Recorder calls;
-			Files files;
-		};
-
 		class RingSection final : public Contributor
 		{
 		public:
@@ -90,7 +58,7 @@ namespace Diagnostics::Capture
 	void WriteFiles(Writer& a_writer, Files a_files)
 	{
 		for (auto& file : a_files)
-			if (file.binary ? a_writer.Binary(file.name, file.text) : a_writer.Text(file.name, std::move(file.text)))
+			if (a_writer.Text(file.name, std::move(file.text)))
 				a_writer.Note(file.name, file.state);
 	}
 
@@ -99,8 +67,6 @@ namespace Diagnostics::Capture
 		Section section{ .name = a_file, .stage = a_moment == Moment::End ? Stage::Finish : Stage::Window, .order = a_order };
 		Register(std::move(section), std::make_unique<SnapshotSection>(std::move(a_file), a_thread, a_moment, std::move(a_read)));
 	}
-
-	void RegisterRecorder(Section a_section, Recorder a_recorder) { Register(std::move(a_section), std::make_unique<RecorderSection>(std::move(a_recorder))); }
 
 	void RegisterRing(Section a_section, std::function<Files(const Keys&, const Keys&)> a_read)
 	{
@@ -146,19 +112,7 @@ namespace Diagnostics::Capture
 		}
 	}
 
-	std::optional<std::size_t> FrameTable::Column(std::string_view a_name)
-	{
-		std::size_t at = 0;
-		for (const auto& columns : AllColumns())
-			for (const auto& name : columns.names) {
-				if (name == a_name)
-					return at;
-				++at;
-			}
-		return std::nullopt;
-	}
-
-	std::string FrameTable::Csv(std::string_view a_moreNames, const std::function<void(std::string& a_out, std::size_t a_row)>& a_more) const
+	std::string FrameTable::Csv() const
 	{
 		std::string out;
 		for (const auto& columns : AllColumns())
@@ -167,7 +121,7 @@ namespace Diagnostics::Capture
 					out += ',';
 				out += name;
 			}
-		out.append(a_moreNames).append("\n");
+		out += '\n';
 		for (std::size_t row = 0; row < Rows(); ++row) {
 			for (std::size_t column = 0; column < width; ++column) {
 				if (column)
@@ -175,8 +129,6 @@ namespace Diagnostics::Capture
 				if (const auto& cell = cells[row * width + column]; cell.decimals >= 0)
 					std::format_to(std::back_inserter(out), "{:.{}f}", cell.value, static_cast<int>(cell.decimals));
 			}
-			if (a_more)
-				a_more(out, row);
 			out += '\n';
 		}
 		return out;

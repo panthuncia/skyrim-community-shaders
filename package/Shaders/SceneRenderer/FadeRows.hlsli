@@ -45,4 +45,26 @@ uint FadeSeedRow(uint a_root, uint a_bits) { return 2u * a_root + ((a_bits & kFa
 // No fade update has reached the row's node. The first one decides its fade from the distance, so it reads as faded out.
 bool FadeUnreached(float a_fade, uint a_flags) { return a_fade >= 1.0 && (a_flags & (kFadeFlagFadedIn | kFadeFlagSettled)) == 0; }
 
+// The seed of a root's row. False when there is none of the row's generation yet, with a_seed the row itself.
+bool FadeSeedOf(StructuredBuffer<FadeRootStatic> a_seeds, uint a_root, FadeRootStatic a_row, out FadeRootStatic a_seed)
+{
+	a_seed = a_row;
+	uint count, stride;
+	a_seeds.GetDimensions(count, stride);
+	const uint at = FadeSeedRow(a_root, a_row.Bits);
+	if (at >= count || a_seeds[at].Generation != a_row.Generation)
+		return false;
+	a_seed = a_seeds[at];
+	return true;
+}
+
+// The state of a root with neither an update nor a seed.
+FadeNodeState FadeUnseededState(FadeRootStatic a_row)
+{
+	FadeNodeState state = a_row.Initial;
+	if (FadeUnreached(state.CurrentFade, state.Flags))
+		state.CurrentFade = 0;
+	return state;
+}
+
 #endif

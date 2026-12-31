@@ -12,7 +12,7 @@ namespace SceneRenderer::Draws
 {
 	std::shared_ptr<DepthPyramid> MakeDepthPyramid(std::string_view a_name, const org::services::HzbLayout& a_layout)
 	{
-		if (!Extensions::DepthPyramidOf() || !a_layout.width || !a_layout.height || !a_layout.mips)
+		if (!a_layout.width || !a_layout.height || !a_layout.mips)
 			return nullptr;
 		auto pyramid = std::make_shared<DepthPyramid>();
 		pyramid->layout = a_layout;

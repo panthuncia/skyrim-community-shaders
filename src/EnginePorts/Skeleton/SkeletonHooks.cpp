@@ -29,9 +29,9 @@ namespace RenderGraph::Engine::Skeleton
 		{
 			static void thunk(RE::BSGraphics::Renderer* a_renderer)
 			{
-				if (a_renderer && CS_ENGINE_READ(ShadowState, CapturePoint, globals::game::shadowState)) {
+				if (a_renderer && CS_ENGINE_READ(ShadowState, globals::game::shadowState)) {
 					// As the original reads it (AE 77450). kNONE is left to it.
-					const auto index = static_cast<std::uint32_t>(CS_ENGINE_READ(ShadowState, CapturePoint, globals::game::shadowState)->GetRuntimeData().renderTargets[0]);
+					const auto index = static_cast<std::uint32_t>(CS_ENGINE_READ(ShadowState, globals::game::shadowState)->GetRuntimeData().renderTargets[0]);
 					if (index < RE::RENDER_TARGET::kTOTAL) {
 						auto* view = REX::W32::AsReal(a_renderer->GetRuntimeData().renderTargets[index].RTV);
 						if (view && Sites::TakeColourClear(view, a_renderer->GetRendererData().clearColor))

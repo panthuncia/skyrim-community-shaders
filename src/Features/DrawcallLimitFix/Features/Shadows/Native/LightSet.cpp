@@ -1,22 +1,22 @@
 // The capture itself is in NativeCasters.cpp, next to the selection.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
+#include "Diagnostics/Capture/Rows.h"
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
-#include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
-#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
-#include "SceneRenderer/Handoff/ShadowViews.h"
+#include "Features/LightLimitFix.h"
+#include "Globals.h"
+#include "SceneRenderer/Extensions/ShadowViews.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/ShadowCameras.h"
-#include "Utils/Switches.h"
 
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "State.h"
 
@@ -201,29 +201,31 @@ namespace DCLF::Features::Shadows::Native
 
 	namespace
 	{
-		namespace History = DCLF::Features::Portals::History;
-
 		/** @brief The shadow mask channel each local light took at the last render's pick. Render thread. */
 		std::vector<std::pair<const RE::BSShadowLight*, std::uint32_t>> channels;
 
-		/** @brief This render's pick for NotePicks, while a capture records. Render thread. */
-		std::vector<History::ShadowPick> pickNotes;
+		::Diagnostics::Capture::Rows pickRows{ "lights/shadow-picks.csv", "render_frame,scene_frame,drawn,picked,light,kind,mask,x,y,z,radius,fade,slices,reason",
+			"  The render side's shadow lights per render frame: candidates, which were picked and why, mask and slices (target:slice), and whether\n"
+			"  DCLF drew their maps." };
 
-		History::ShadowPick PickNote(const ShadowLight& a_light, bool a_picked, std::string a_reason)
+		struct PickNote
 		{
-			History::ShadowPick pick;
-			pick.light = a_light.light;
-			pick.kind = a_light.kind == LightKind::Directional ? "directional" : a_light.kind == LightKind::Parabolic ? "point" :
-			                                                                                                            "spot";
-			pick.picked = a_picked;
-			pick.maskIndex = a_picked ? a_light.maskIndex : 0xFF;
-			pick.reason = std::move(a_reason);
-			pick.position = a_light.position;
-			pick.radius = a_light.radius;
-			pick.fade = a_light.fade;
+			const RE::BSShadowLight* light;  // a key
+			bool picked;
+			std::string row;  // the columns after drawn
+		};
+		/** @brief This render's pick for NotePicks, while a capture records. Render thread. */
+		std::vector<PickNote> pickNotes;
+
+		void AddPickNote(const ShadowLight& a_light, bool a_picked, std::string_view a_reason)
+		{
+			const char* kind = a_light.kind == LightKind::Directional ? "directional" : a_light.kind == LightKind::Parabolic ? "point" :
+			                                                                                                                   "spot";
+			std::string slices;
 			for (const auto& map : a_light.descriptors)
-				pick.slices += fmt::format("{}{}:{}", pick.slices.empty() ? "" : " ", map.target, map.slice);
-			return pick;
+				slices += fmt::format("{}{}:{}", slices.empty() ? "" : " ", map.target, map.slice);
+			const auto& at = a_light.position;
+			pickNotes.push_back({ a_light.light, a_picked, fmt::format("{},{},{},{},{:.0f},{:.0f},{:.0f},{:.0f},{:.2f},{},{}", a_picked ? 1 : 0, fmt::ptr(a_light.light), kind, a_picked && a_light.maskIndex != 0xFF ? std::to_string(a_light.maskIndex) : std::string(), at[0], at[1], at[2], a_light.radius, a_light.fade, slices, a_reason) });
 		}
 
 		/** @brief Whether the drawn view meets a_light: a spot light's frustum, a point light's sphere. */
@@ -242,36 +244,53 @@ namespace DCLF::Features::Shadows::Native
 			}
 		}
 
-		/** @brief CS_DCLF_STATS: how often a render's view meets a spot light the candidates' cap left out, or more lights than the masks hold. */
-		void CountPick(const LightSelection::Frame& a_selection, const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world, bool a_overflow,
-			bool a_unseen)
+		constexpr std::uint32_t kNone = ~0u;
+
+		/** @brief A local light the drawn camera sees, and what the pick gives it. */
+		struct Pick
 		{
-			static const bool on = ::Switches::On("CS_DCLF_STATS");
-			if (!on)
-				return;
-			static std::uint32_t renders = 0, missed = 0, overflow = 0, unseen = 0;
-			const auto meets = [&](const auto& a_spot) { return DCLF::ShadowCameras::FrustaIntersect(a_frustum, a_world, a_spot.frustum, a_spot.world); };
-			missed += std::ranges::any_of(a_selection.missedSpots, meets) ? 1u : 0u;
-			overflow += a_overflow ? 1u : 0u;
-			unseen += a_unseen ? 1u : 0u;
-			if (++renders < 600)
-				return;
-			logger::info("[DCLF] shadow light pick: {} of {} renders drew a view that meets a spot light with no shadow map (left out of the candidates); {} saw more lights than the masks hold; {} kept a light the game camera did not see",
-				missed, renders, overflow, unseen);
-			renders = missed = overflow = unseen = 0;
+			const ShadowLight* light;
+			std::uint32_t channel = kNone;  // of the shadow mask
+			std::uint32_t slice = kNone;    // of kSHADOWMAPS
+			const char* left = nullptr;     // why it is not drawn, or null
+		};
+
+		/**
+		 * @brief Gives each pick one of a_free's bits as its a_out: the one a_wanted names if that is free, else the lowest free one. A pick
+		 * gets none when a_wanted says kNone or no bit is left.
+		 */
+		template <class F>
+		void Give(std::span<Pick> a_picks, std::uint32_t a_free, F&& a_wanted, std::uint32_t Pick::* a_out)
+		{
+			for (auto& pick : a_picks)
+				if (const std::uint32_t wanted = a_wanted(*pick.light); wanted < 32 && (a_free & (1u << wanted))) {
+					a_free &= ~(1u << wanted);
+					pick.*a_out = wanted;
+				}
+			for (auto& pick : a_picks)
+				if (pick.*a_out == kNone && a_free && a_wanted(*pick.light) != kNone) {
+					pick.*a_out = static_cast<std::uint32_t>(std::countr_zero(a_free));
+					a_free &= a_free - 1;
+				}
+		}
+
+		/** @brief The kSHADOWMAPS slice the game half gave a_light, or kNone. */
+		std::uint32_t SliceOf(const ShadowLight& a_light)
+		{
+			constexpr auto kShadowMaps = static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS);
+			return !a_light.descriptors.empty() && a_light.descriptors[0].target == kShadowMaps ? a_light.descriptors[0].slice : kNone;
 		}
 
 		/**
 		 * @brief Keeps the candidates the drawn camera sees: at most four lights with the sun, in the engine's order (activeShadowLights), or
-		 * those Light Limit Fix's caster rotation picks. The rest leave the set, the selection's board and the view list.
+		 * those Light Limit Fix's caster rotation picks.
 		 *
 		 * A light keeps its last render's mask channel while it stays kept, and a new one takes the lowest free channel. The kSHADOWMAPS slices
 		 * are given out again, since the game half gave them to more lights than the target holds.
 		 */
 		void PickLights(LightSet& a_set, const ::Snapshot::CameraView& a_drawn)
 		{
-			const auto* selection = a_set.boards.selection.get();
-			if (!selection || !a_set.boards.views)
+			if (!a_set.selection)
 				return;
 			RE::NiTransform world;
 			world.rotate = a_drawn.rotation;
@@ -280,184 +299,118 @@ namespace DCLF::Features::Shadows::Native
 			DCLF::ShadowCameras::Planes planes;
 			DCLF::ShadowCameras::FrustumPlanes(a_drawn.frustum, world, planes);
 			const auto* sun = a_set.sun.light ? a_set.Find(a_set.sun.light) : nullptr;
-			std::vector<const ShadowLight*> seen;
+			std::vector<Pick> seen;
 			for (const auto& light : a_set.lights)
 				if (&light != sun && (!a_drawn.valid || a_drawn.frustum.bOrtho || Sees(light, a_drawn.frustum, world, planes)))
-					seen.push_back(&light);
-			std::ranges::stable_sort(seen, {}, &ShadowLight::order);
+					seen.push_back({ &light });
+			std::ranges::stable_sort(seen, {}, [](const Pick& a_pick) { return a_pick.light->order; });
 			const std::uint32_t room = LightSelection::kMaxLights - (sun ? 1u : 0u);
-			const bool overflow = seen.size() > room;
-			// The lights Light Limit Fix's rotation picks lead, best first, and only they draw.
-			std::size_t keep = room;
-			std::vector<const RE::BSShadowLight*> seenKeys, rotated;
-			seenKeys.reserve(seen.size());
-			for (const auto* light : seen)
-				seenKeys.push_back(light->light);
-			// The focus host always draws, as in the engine: the focus marks and the masks' focus test read its focus views.
-			std::vector<const RE::BSShadowLight*> hosts;
-			for (const auto* host : selection->focusHosts)
-				if (host != selection->sun && std::ranges::find(seenKeys, host) != seenKeys.end())
-					hosts.push_back(host);
-			const bool rotation = Integrations::LightLimitFix::PickRotatedShadowLights(seenKeys, hosts, selection->refused, room, rotated);
-			if (rotation) {
-				std::ranges::stable_partition(seen, [&](const ShadowLight* a_light) { return std::ranges::find(rotated, a_light->light) != rotated.end(); });
-				std::stable_sort(seen.begin(), seen.begin() + static_cast<std::ptrdiff_t>(rotated.size()), [&](const ShadowLight* a_left, const ShadowLight* a_right) {
-					return std::ranges::find(rotated, a_left->light) < std::ranges::find(rotated, a_right->light);
-				});
-				keep = rotated.size();
+			std::size_t keep = (std::min<std::size_t>)(room, seen.size());
+			const char* past = "past the limit";
+			{
+				std::vector<const RE::BSShadowLight*> keys, hosts, rotated;
+				for (const auto& pick : seen) {
+					keys.push_back(pick.light->light);
+					// The focus host always draws, as in the engine: the focus marks and the masks' focus test read its focus views.
+					if (pick.light->focusHost)
+						hosts.push_back(pick.light->light);
+				}
+				// The lights Light Limit Fix's rotation picks lead, best first, and only they draw.
+				if (globals::features::lightLimitFix.PickDCLFLocalShadowLights(keys, hosts, a_set.selection->refused, room, rotated)) {
+					std::ranges::stable_sort(seen, {}, [&](const Pick& a_pick) { return std::ranges::find(rotated, a_pick.light->light) - rotated.begin(); });
+					keep = (std::min)(rotated.size(), seen.size());
+					past = "left out by the rotation";
+				}
 			}
-			// Keys, not pointers: the drop below moves the set's lights.
-			std::vector<const RE::BSShadowLight*> inView, pastLimit;
+			const std::span kept(seen.data(), keep);
+			Give(
+				kept, 0xFu & ~(sun && sun->maskIndex < 4 ? 1u << sun->maskIndex : 0u),
+				[](const ShadowLight& a_light) {
+					const auto last = std::ranges::find(channels, a_light.light, &std::pair<const RE::BSShadowLight*, std::uint32_t>::first);
+					return last != channels.end() ? last->second : 32u;
+				},
+				&Pick::channel);
+			Give(kept, a_set.freeSlices, &SliceOf, &Pick::slice);
 			for (std::size_t i = 0; i < seen.size(); ++i)
-				(i < keep ? inView : pastLimit).push_back(seen[i]->light);
-			if (seen.size() > keep)
-				seen.resize(keep);
-			if (a_drawn.valid) {
-				const bool unseen = std::ranges::any_of(seen, [&](const ShadowLight* a_light) {
-					const auto kept = std::ranges::find(selection->locals, a_light->light, &LightSelection::Selected::light);
-					return kept != selection->locals.end() && !kept->seen;
-				});
-				CountPick(*selection, a_drawn.frustum, world, overflow, unseen);
-			}
-			std::vector<std::pair<const RE::BSShadowLight*, std::uint32_t>> picked;
-			std::uint32_t usedChannels = sun && sun->maskIndex < 4 ? 1u << sun->maskIndex : 0u;
-			for (const auto* light : seen)
-				if (const auto last = std::ranges::find(channels, light->light, &std::pair<const RE::BSShadowLight*, std::uint32_t>::first);
-					last != channels.end() && !(usedChannels & (1u << last->second))) {
-					usedChannels |= 1u << last->second;
-					picked.emplace_back(light->light, last->second);
-				}
-			for (const auto* light : seen) {
-				if (std::ranges::find(picked, light->light, &std::pair<const RE::BSShadowLight*, std::uint32_t>::first) != picked.end())
-					continue;
-				const auto channel = static_cast<std::uint32_t>(std::countr_zero(~usedChannels & 0xFu));
-				if (channel >= 4)
-					continue;
-				usedChannels |= 1u << channel;
-				picked.emplace_back(light->light, channel);
-			}
-			constexpr auto kShadowMaps = static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS);
-			const auto sliceOf = [&](const ShadowLight& a_light) {
-				return !a_light.descriptors.empty() && a_light.descriptors[0].target == kShadowMaps ? a_light.descriptors[0].slice : ~0u;
-			};
-			std::vector<std::pair<const RE::BSShadowLight*, std::uint32_t>> slices;  // a picked light that draws into kSHADOWMAPS: its new slice
-			std::uint32_t usedSlices = 0;
-			for (const auto* light : seen)
-				if (const auto slice = sliceOf(*light); slice < 32 && (a_set.freeSlices & (1u << slice)) && !(usedSlices & (1u << slice))) {
-					usedSlices |= 1u << slice;
-					slices.emplace_back(light->light, slice);
-				}
-			for (const auto* light : seen) {
-				if (sliceOf(*light) == ~0u || std::ranges::find(slices, light->light, &std::pair<const RE::BSShadowLight*, std::uint32_t>::first) != slices.end())
-					continue;
-				const std::uint32_t free = a_set.freeSlices & ~usedSlices;
-				if (!free) {
-					std::erase_if(picked, [&](const auto& a_entry) { return a_entry.first == light->light; });
-					continue;
-				}
-				const auto slice = static_cast<std::uint32_t>(std::countr_zero(free));
-				usedSlices |= 1u << slice;
-				slices.emplace_back(light->light, slice);
-			}
-			channels = picked;
-			const auto pickOf = [&](const RE::BSShadowLight* a_light) {
-				return std::ranges::find(picked, a_light, &std::pair<const RE::BSShadowLight*, std::uint32_t>::first);
-			};
-			auto views = std::make_shared<ShadowViews>(*a_set.boards.views);
-			auto frame = std::make_shared<LightSelection::Frame>(*selection);
-			const bool notes = History::Active();
+				if (i >= keep)
+					seen[i].left = past;
+				else if (seen[i].channel == kNone || (seen[i].slice == kNone && SliceOf(*seen[i].light) != kNone))
+					seen[i].left = "no mask channel or shadow map slice left";
+			channels.clear();
+			for (const auto& pick : seen)
+				if (!pick.left)
+					channels.emplace_back(pick.light->light, pick.channel);
+			const bool notes = pickRows.Active();
 			pickNotes.clear();
 			const char* tested = !a_drawn.valid ? "picked (no drawn camera to test)" : a_drawn.frustum.bOrtho ? "picked (orthographic drawn view)" :
 			                                                                                                    "picked (in the drawn frustum)";
-			for (auto it = a_set.lights.begin(); it != a_set.lights.end();) {
-				if (&*it == sun) {
-					if (notes)
-						pickNotes.push_back(PickNote(*it, true, "the sun"));
-					++it;
-					continue;
-				}
-				const auto pick = pickOf(it->light);
-				if (pick == picked.end()) {
-					if (notes) {
-						const bool met = std::ranges::find(inView, it->light) != inView.end();
-						const bool past = std::ranges::find(pastLimit, it->light) != pastLimit.end();
-						const char* pastReason = rotation ? "left out by the rotation" : "past the limit";
-						pickNotes.push_back(PickNote(*it, false, !met && !past ? "outside the drawn frustum" : past ? pastReason :
-																													  "no mask channel or shadow map slice left"));
+			std::vector<ShadowLight> lights;
+			for (auto& light : a_set.lights) {
+				const auto pick = std::ranges::find(seen, &light, &Pick::light);
+				const char* left = &light == sun ? nullptr : pick == seen.end() ? "outside the drawn frustum" :
+				                                                                  pick->left;
+				if (!left && &light != sun) {
+					light.maskIndex = pick->channel;
+					if (pick->slice != kNone) {
+						const std::uint32_t from = SliceOf(light);
+						const std::int32_t target = light.descriptors[0].target;
+						for (auto& map : light.descriptors)
+							if (map.target == target && map.slice == from)
+								map.slice = pick->slice;
+						for (auto& view : light.views)
+							if (!view.focus && view.target == target)
+								view.slice = pick->slice;
 					}
-					views->DropLight(it->light);
-					it = a_set.lights.erase(it);
-					sun = a_set.sun.light ? a_set.Find(a_set.sun.light) : nullptr;
-					continue;
-				}
-				it->maskIndex = pick->second;
-				const std::uint32_t from = sliceOf(*it);
-				if (const auto slice = std::ranges::find(slices, it->light, &std::pair<const RE::BSShadowLight*, std::uint32_t>::first);
-					slice != slices.end() && slice->second != from) {
-					for (auto& descriptor : it->descriptors)
-						if (descriptor.target == kShadowMaps && descriptor.slice == from)
-							descriptor.slice = slice->second;
-					for (auto& draw : it->draws)
-						if (draw.target == kShadowMaps && draw.slice == from)
-							draw.slice = slice->second;
-					views->MoveSlice(it->light, from, slice->second);
 				}
 				if (notes)
-					pickNotes.push_back(PickNote(*it, true, tested));
-				++it;
+					AddPickNote(light, !left, left ? left : &light == sun ? "the sun" :
+																			tested);
+				if (!left)
+					lights.push_back(std::move(light));
 			}
-			std::erase_if(frame->locals, [&](const LightSelection::Selected& a_selected) { return a_selected.light != frame->sun && pickOf(a_selected.light) == picked.end(); });
-			for (auto& selected : frame->locals)
-				if (const auto pick = pickOf(selected.light); pick != picked.end())
-					selected.maskIndex = pick->second;
-			std::erase_if(frame->focusHosts, [&](const RE::BSShadowLight* a_host) { return a_host != frame->sun && pickOf(a_host) == picked.end(); });
-			for (auto& slot : frame->slots)
-				if (slot && slot != frame->sun && pickOf(slot) == picked.end())
-					slot = nullptr;
-			a_set.boards.views = std::move(views);
-			a_set.boards.selection = std::move(frame);
-		}
-
-		/** @brief The sun refits' counts under CS_DCLF_STATS. Render thread. */
-		struct RefitStats
-		{
-			std::uint64_t renders = 0, same = 0, refitted = 0, moved = 0, grown = 0, mismatched = 0;
-			double shift = 0.0, growth = 1.0;
-		};
-		constexpr std::uint64_t kRefitLogEvery = 1800;
-
-		void NoteRefit(const SunRefit& a_refit, std::uint32_t a_resolution)
-		{
-			if (a_refit.mismatched) {
-				static bool told = false;
-				if (!std::exchange(told, true))
-					logger::warn("[DCLF] sun refit: a cascade's light transform is not the one its fitted box makes (cascades {:03b}, map size {}): its box is not moved",
-						a_refit.mismatched, a_resolution);
-			}
-			static const bool on = ::Switches::On("CS_DCLF_STATS");
-			if (!on)
-				return;
-			static RefitStats stats;
-			stats.same += a_refit.same ? 1 : 0;
-			stats.refitted += a_refit.refitted ? 1 : 0;
-			stats.moved += a_refit.moved;
-			stats.grown += a_refit.grown;
-			stats.mismatched += std::popcount(a_refit.mismatched);
-			stats.shift = (std::max)(stats.shift, a_refit.shift);
-			stats.growth = (std::max)(stats.growth, a_refit.growth);
-			if (++stats.renders < kRefitLogEvery)
-				return;
-			logger::info(
-				"[DCLF] sun refit: {} renders: {} at the fitted camera, {} refitted, {} moved a cascade box ({} grew one), {} kept a box for a transform "
-				"mismatch; largest move {:.0f} texels, growth x{:.3f}",
-				stats.renders, stats.same, stats.refitted, stats.moved, stats.grown, stats.mismatched, stats.shift, stats.growth);
-			stats = {};
+			a_set.lights = std::move(lights);
 		}
 
 		/**
-		 * @brief a_set as this render frame draws it, with the drawn camera (Snapshot::FrameCamera::View): the sun's cascades refitted to it
-		 * (RefitSun), a far cascade whose map is reused given that map's camera and transform (ReuseSun), and only the candidates it sees
-		 * (PickLights). Every reader of the frame reads the one copy.
+		 * @brief Fits the sun's cascades to a_drawn, and gives a far cascade whose map is reused that map's camera and transform (ReuseSun).
+		 */
+		void DrawSun(LightSet& a_set, const ::Snapshot::CameraView& a_drawn)
+		{
+			static HeldBoxes held;
+			const auto& fitted = a_set.sunFit;
+			if (!fitted || !fitted->valid || !a_set.sun.light || !a_drawn.valid || !::FrameAnchors::IsRenderOwner()) {
+				ForgetSunMaps();
+				return;
+			}
+			auto board = std::make_shared<Sun::SunFrame>(FitSun(fitted->inputs, a_drawn, held));
+			board->sceneFrame = fitted->sceneFrame;
+			SunReuse reuse;
+			const auto light = std::ranges::find(a_set.lights, a_set.sun.light, &ShadowLight::light);
+			const auto place = [&](std::vector<MapValues>& a_descriptors) {
+				for (std::uint32_t i = 0; i < board->count && i < a_descriptors.size(); ++i)
+					a_descriptors[i].lightTransform = board->transforms[i];
+			};
+			if (light != a_set.lights.end()) {
+				reuse = ReuseSun(a_set.sun.light, a_drawn, *board);
+				place(light->descriptors);
+				for (auto& view : light->views) {
+					if (view.focus || view.descriptor >= board->count)
+						continue;
+					view.camera = board->cascades[view.descriptor];
+					view.reused = view.target == RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM && reuse.reused[view.descriptor];
+				}
+			} else {
+				ForgetSunMaps();
+			}
+			place(a_set.sun.descriptors);
+			// The next update's animation rates test the cascades this render draws (ActorRate.cpp).
+			Actors::PostDrawnSun(*board);
+			a_set.sunFit = std::move(board);
+		}
+
+		/**
+		 * @brief a_set as this render frame draws it, with the drawn camera (Snapshot::FrameCamera::View): the sun's cascades fitted to it
+		 * (DrawSun) and only the candidates it sees (PickLights). Every reader of the frame reads the one copy.
 		 */
 		std::shared_ptr<const LightSet> Drawn(std::shared_ptr<const LightSet> a_set)
 		{
@@ -465,45 +418,7 @@ namespace DCLF::Features::Shadows::Native
 				return a_set;
 			const auto& drawn = Snapshot::FrameCamera::View();
 			auto set = std::make_shared<LightSet>(*a_set);
-			if (a_set->boards.sun && a_set->boards.sun->fit.valid && a_set->sun.light && ::FrameAnchors::IsRenderOwner()) {
-				CascadeTransforms fitted{};
-				const auto transforms = static_cast<std::uint32_t>((std::min)(a_set->sun.descriptors.size(), fitted.size()));
-				for (std::uint32_t i = 0; i < transforms; ++i)
-					fitted[i] = a_set->sun.descriptors[i].lightTransform;
-				auto board = std::make_shared<Sun::SunFrame>();
-				CascadeTransforms refitted{};
-				std::array<bool, 3> moved{};
-				const SunRefit result = RefitSun(*a_set->boards.sun, drawn, fitted, transforms, *board, refitted, moved);
-				NoteRefit(result, a_set->boards.sun->fit.resolution);
-				if (!result.refitted)
-					*board = *a_set->boards.sun;
-				SunReuse reuse;
-				using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
-				if (const auto* sun = a_set->Find(a_set->sun.light))
-					reuse = ReuseSun(a_set->sun.light, drawn, *board, refitted, transforms,
-						std::ranges::any_of(sun->draws, [](const auto& a_draw) { return a_draw.target == T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM; }));
-				else
-					ForgetSunMaps();
-				if (result.refitted || reuse.Any()) {
-					// The next update's animation rates test the cascades this render draws (ActorRate.cpp).
-					Actors::PostDrawnSun(*board);
-					set->boards.sun = std::move(board);
-					const auto sunLight = std::ranges::find(set->lights, set->sun.light, &ShadowLight::light);
-					for (std::uint32_t i = 0; i < transforms; ++i) {
-						if (!moved[i] && !reuse.placed[i] && !reuse.reused[i])
-							continue;
-						set->sun.descriptors[i].lightTransform = refitted[i];
-						if (sunLight != set->lights.end() && i < sunLight->descriptors.size())
-							sunLight->descriptors[i].lightTransform = refitted[i];
-					}
-					if (sunLight != set->lights.end())
-						for (auto& draw : sunLight->draws)
-							draw.reused = (draw.target == T::kSHADOWMAPS_ESRAM || draw.target == T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM) &&
-							              draw.slice < reuse.reused.size() && reuse.reused[draw.slice];
-				}
-			} else {
-				ForgetSunMaps();
-			}
+			DrawSun(*set, drawn);
 			PickLights(*set, drawn);
 			return set;
 		}
@@ -516,13 +431,12 @@ namespace DCLF::Features::Shadows::Native
 
 	void NotePicks()
 	{
-		if (pickNotes.empty() || !History::Active())
+		if (pickNotes.empty())
 			return;
-		auto notes = std::exchange(pickNotes, {});
-		for (auto& note : notes)
-			note.drawn = note.picked && DrewMaps(static_cast<const RE::BSShadowLight*>(note.light));  // lifetime-ok: a key, which DrewMaps only compares
 		const std::uint64_t renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
-		History::NoteShadowPicks(renderFrame, Scene::FrameView::Get().SceneStep(), "render pick", notes);
+		const std::uint32_t step = Scene::FrameView::Get().SceneStep();
+		for (const auto& note : std::exchange(pickNotes, {}))
+			pickRows.Add(fmt::format("{},{},{},{}", renderFrame, step, note.picked && DrewMaps(note.light) ? 1 : 0, note.row));
 	}
 
 	const LightSet* RenderSet()
@@ -530,10 +444,22 @@ namespace DCLF::Features::Shadows::Native
 		return adopted.get();
 	}
 
-	const CasterBoards* AdoptedBoards()
+	bool DrewLocalMap(const ShadowLight& a_light)
 	{
-		if (Scene::FrameView::InGameHalf() || !adopted || !adopted->boards.views || !::FrameAnchors::IsRenderOwner())
-			return nullptr;
-		return &adopted->boards;
+		const auto& draws = SceneRenderer::IndirectDraws::Get();
+		return a_light.kind != LightKind::Directional && !a_light.views.empty() && draws.DrawsShadowViews() &&
+		       draws.DrewShadowSlice(a_light.views.front().target, a_light.views.front().slice);
+	}
+}
+
+namespace SceneRenderer::Api
+{
+	void SampleFocusTargets(ShadowFocusTargets& a_targets)
+	{
+		a_targets.count = 0;
+		if (const auto* set = DCLF::Features::Shadows::Native::RenderSet()) {
+			a_targets.count = set->focusTargetCount;
+			std::ranges::copy(set->focusTargets, a_targets.targets.begin());
+		}
 	}
 }

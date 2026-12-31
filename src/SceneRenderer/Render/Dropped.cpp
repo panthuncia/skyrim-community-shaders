@@ -1,5 +1,8 @@
 #include "SceneRenderer/Render/Dropped.h"
 
+#include "RenderGraph/Frame/TapErrors.h"
+#include "Utils/Switches.h"
+
 #include <algorithm>
 #include <array>
 #include <map>
@@ -23,7 +26,7 @@ namespace SceneRenderer
 
 		// The render thread takes it too, so what allocates, frees or logs runs outside it.
 		std::mutex lock;
-		std::map<std::string, Reason, std::less<>> reasons;  // keyed "family: reason"
+		std::map<std::string, Reason, std::less<>> reasons;  // keyed "family: reason", those of hidden objects apart
 
 		bool PowerOfTen(std::uint64_t a_value)
 		{
@@ -32,10 +35,10 @@ namespace SceneRenderer
 		}
 	}
 
-	void NoteDropped(std::string_view a_family, std::string_view a_reason, std::string_view a_name)
+	void NoteDropped(std::string_view a_family, std::string_view a_reason, std::string_view a_name, bool a_hidden)
 	{
 		decltype(reasons) noted;
-		noted.try_emplace(fmt::format("{}: {}", a_family, a_reason));
+		noted.try_emplace(fmt::format("{}: {}{}", a_family, a_reason, a_hidden ? " (hidden)" : ""));
 		auto entry = noted.extract(noted.begin());
 		std::string name(a_name);
 		std::uint64_t count = 0;
@@ -53,9 +56,9 @@ namespace SceneRenderer
 			}
 		}
 		if (named)
-			logger::warn("[DCLF] {}: '{}' is not drawn: {}{}", a_family, a_name, a_reason,
+			logger::warn("[DCLF] {}: '{}' {}: {}{}", a_family, a_name, a_hidden ? "is hidden now and would not be drawn" : "is not drawn", a_reason,
 				named == kNamesPerReason ? " (further ones of this reason are counted, not named)" : "");
-		else if (PowerOfTen(count) && count >= 10)
+		else if (!a_hidden && PowerOfTen(count) && count >= 10)
 			logger::warn("[DCLF] {}: {} objects not drawn so far: {}", a_family, count, a_reason);
 	}
 }

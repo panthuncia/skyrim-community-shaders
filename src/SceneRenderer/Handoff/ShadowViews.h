@@ -1,18 +1,12 @@
 #pragma once
 
 #include <cstdint>
-#include <span>
-#include <string>
 #include <vector>
-
-#include <ankerl/unordered_dense.h>
 
 namespace RE
 {
 	class BSGeometry;
 	class BSShaderProperty;
-	class BSShadowLight;
-	class BSShaderAccumulator;
 }
 
 namespace SceneRenderer::SceneCapture
@@ -37,14 +31,11 @@ namespace SceneRenderer
 		// A DecalNoZWrite decal without bit 18. By AE 106576 a paraboloid light would cast it, but DCLF does not draw it, and
 		// Features/Shadows/Local reports one if a scene ever registers it.
 		DecalPointLight,
-		// A multi-index shape's layer. Shadow modes register only the main property's passes (AE 106576).
-		Layer,
 		// Object and terrain LOD. No shadow cull reaches the LOD root.
 		Lod,
 		Lines,  // a line list. The shadow pipelines draw triangles
 		Count
 	};
-	const char* ShadowRejectName(ShadowReject a_reason);
 
 	/** @brief A BSSubIndexTriShape whose Lighting property has the LOD object flags. */
 	inline bool IsLodObject(std::uint64_t a_flags, std::uint8_t a_type)
@@ -70,13 +61,13 @@ namespace SceneRenderer
 	}
 
 	/**
-	 * @brief The previous transform BSLightingShader::SetupGeometry (AE 107300) draws with. LOD techniques use the current one, since a
-	 * placed terrain LOD chunk keeps the previousWorld it was loaded with, the origin.
+	 * @brief Whether a geometry draws with no motion of its own. BSLightingShader::SetupGeometry (AE 107300) takes the current transform for the
+	 * previous one in the LOD techniques, since a placed terrain LOD chunk keeps the previousWorld it was loaded with, the origin.
 	 */
-	inline const RE::NiTransform& DrawnPreviousWorld(const RE::BSGeometry& a_geometry)
+	inline bool DrawnWithoutMotion(const RE::BSGeometry& a_geometry)
 	{
 		const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(a_geometry.GetGeometryRuntimeData().shaderProperty.get());
-		return lighting && (IsLodObject(*lighting, a_geometry) || IsLodLand(*lighting, a_geometry)) ? a_geometry.world : a_geometry.previousWorld;
+		return lighting && (IsLodObject(*lighting, a_geometry) || IsLodLand(*lighting, a_geometry));
 	}
 
 	/** @brief The engine's verdict on whether an object casts. Faded reads the material's alpha alone; the fade node's share is FadeStateCS's. */
@@ -99,127 +90,4 @@ namespace SceneRenderer
 	std::uint32_t ShadowModeBits(std::uint32_t a_renderMode);
 	/** @brief The shadow views' render modes: 0xD plain, 0xE clamped, 0xF paraboloid. */
 	inline constexpr std::uint32_t kFirstShadowMode = 0xD, kShadowModes = 3;
-
-	/**
-	 * @brief The shadow light selection's slots, as the array GetShadowCasterLightArrayEntry indexes, plus the focus shadow hosts. Game
-	 * thread, in the game half. Invalid from the selection's start to its end, so an early return leaves it invalid. The spans last until
-	 * the next selection.
-	 */
-	struct LightSlotFrame
-	{
-		std::uint32_t sceneFrame = ~0u;
-		std::span<const RE::BSShadowLight* const> slots;
-		std::span<const RE::BSShadowLight* const> focusHosts;
-		std::uint32_t focusCount = 0;  // at most 4
-		bool valid = false;
-
-		void Invalidate() { *this = {}; }
-		void Publish(std::uint32_t a_sceneFrame, std::span<const RE::BSShadowLight* const> a_slots, std::span<const RE::BSShadowLight* const> a_focusHosts,
-			std::uint32_t a_focusCount)
-		{
-			*this = { a_sceneFrame, a_slots, a_focusHosts, a_focusCount, true };
-		}
-		/** @brief This frame's slots, or null before the selection has run this frame. */
-		const LightSlotFrame* Current(std::uint32_t a_sceneFrame) const { return valid && sceneFrame == a_sceneFrame ? this : nullptr; }
-	};
-
-	/**
-	 * @brief The frame's shadow views, one per ShadowmapDescriptor: a sun cascade, a spot light frustum, a paraboloid hemisphere or a
-	 * focus shadow. A view is identified by its accumulator.
-	 *
-	 * The game half's instance lists the views once CS has selected the casters (Rebuild), and the light set carries a copy. The render
-	 * half adopts it at the shadow maps and decides which views it draws.
-	 */
-	class ShadowViews
-	{
-	public:
-		enum class Kind : std::uint8_t
-		{
-			Directional,
-			Frustum,
-			Parabolic,  // point lights, two hemispheres in one slice
-			Other,
-			Count
-		};
-		static constexpr std::uint32_t kKindCount = static_cast<std::uint32_t>(Kind::Count);
-		static const char* KindName(Kind a_kind);
-
-		struct View
-		{
-			const RE::BSShadowLight* light = nullptr;
-			Kind kind = Kind::Other;
-			std::uint32_t descriptor = 0;  // index in the light's descriptor array
-			bool focus = false;
-			/** @brief The render mode of the view's last draw (0xD plain, 0xE clamped, 0xF paraboloid), stable per descriptor. 0 before the first. */
-			std::uint32_t renderMode = 0;
-			/** @brief Whether DCLF draws this view this frame. Only then is it captured. */
-			bool covered = false;
-			/** @brief The shadow epoch that draws it was submitted this render. */
-			bool drawn = false;
-			/** @brief DCLF's prediction of the depth target and slice. A sun cascade with volumetricCopy is drawn twice, the copy first. */
-			std::uint32_t drawTarget = ~0u;
-			std::uint32_t drawSlice = 0;
-			bool volumetricCopy = false;
-			bool dropped = false;  // render side: its light is not drawn this render
-		};
-
-		/** @brief The game half's list in the game half, else the render side's. */
-		static ShadowViews& Get();
-		/** @brief The render side's list. Render thread, also while the game half runs. */
-		static const ShadowViews& Rendered();
-		/** @brief Game thread, in the game half. */
-		static LightSlotFrame& LightSlots();
-
-		/** @brief How many shadow views DCLF may draw this frame: all, or 0. Call before CoverAdopted. */
-		void SetViewCapacity(std::uint32_t a_views) { viewCapacity = a_views; }
-		/** @brief The frame's views DCLF can draw, whatever the capacity. Its slots grow to this. */
-		std::uint32_t Candidates() const { return candidates; }
-
-		/** @brief After AdoptList. Whether DCLF draws the frame's views, or none. */
-		void SetDrawable(bool a_drawable) { drawable = a_drawable; }
-		bool DclfDraws() const { return drawable && viewCapacity != 0; }
-		/** @brief Game half, from this frame's selection. */
-		void Rebuild();
-		void Clear();
-		/** @brief Render side: copies the game half's list, without coverage. Call SetViewCapacity next. */
-		void AdoptList(const ShadowViews& a_list);
-		/** @brief Render side, after AdoptList, SetViewCapacity and SetDrawable. */
-		void CoverAdopted();
-		/** @brief Render side: view a_id's shadow epoch was submitted. */
-		void NoteDrawn(std::uint32_t a_id);
-		/** @brief Render side: a_light's views are not drawn this render. */
-		void DropLight(const RE::BSShadowLight* a_light);
-		/** @brief Render side: a_light's views that draw into kSHADOWMAPS slice a_from draw into a_to instead. */
-		void MoveSlice(const RE::BSShadowLight* a_light, std::uint32_t a_from, std::uint32_t a_to);
-		/** @brief The list has views DCLF would draw, but not this frame. */
-		bool Unrecorded() const { return unrecorded; }
-
-		std::span<const View> All() const { return views; }
-		bool Valid() const { return valid; }
-
-		/** @brief The view an accumulator belongs to, or ~0u. */
-		std::uint32_t ViewOfAccumulator(const void* a_accumulator) const;
-
-		const View* At(std::uint32_t a_id) const { return a_id < views.size() ? &views[a_id] : nullptr; }
-		/** @brief The view's captures so far this frame, then counts this one. A cascade with a volumetric copy captures the copy first. */
-		std::uint32_t NextCapture(std::uint32_t a_id)
-		{
-			if (a_id >= captures.size())
-				return 0;
-			return captures[a_id]++;
-		}
-
-	private:
-		std::vector<View> views;
-		std::vector<std::uint32_t> captures;
-		void PredictTargets();
-		/** @brief A light's descriptor views, then its focus views. */
-		void AddLightViews(RE::BSShadowLight& a_light, std::uint32_t a_focusCount);
-		ankerl::unordered_dense::map<const void*, std::uint32_t> accumulatorToView;
-		bool valid = false;
-		std::uint32_t viewCapacity = UINT32_MAX;
-		std::uint32_t candidates = 0;
-		bool drawable = true;
-		bool unrecorded = false;  // a view would be covered but the frame's shadow epoch is not recorded
-	};
 }

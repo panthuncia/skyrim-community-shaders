@@ -1,7 +1,7 @@
 #include "ViewAtmosphereVolume.h"
 
 #include "Deferred.h"
-#include "EnginePorts/Textures/NullTextures.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/DynamicCubemaps.h"
@@ -17,22 +17,22 @@
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 #include "Features/Skylighting.h"
 #include "Features/Skylighting/SkylightingPasses.h"
-#include "Features/TerrainBlending.h"
-#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "Features/ViewAtmosphere/ViewAtmosphereReflection.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/DepthViewSource.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/Observed.h"
-#include "RenderGraph/FrameClock.h"
+#include "RenderGraph/Frame/Declare.h"
+#include "RenderGraph/Frame/TemporalHistory.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
+#include "SceneDepth.h"
 #include "State.h"
 #include "Utils/Game.h"
 
@@ -47,6 +47,7 @@
 #include <cstddef>
 #include <cstring>
 #include <format>
+#include <optional>
 
 namespace
 {
@@ -57,9 +58,9 @@ namespace
 	constexpr const char* kPyramidBaseShader = "Common/HiZ/FarthestDepth4x4CS.hlsl";
 	constexpr const char* kPyramidMipsShader = "Common/HiZ/SPD.hlsl";
 	// LightScattering.cs.hlsl: the shared handles, the table, two latches, the grid, the parameters and the shadow light.
-	constexpr std::uint32_t kInjectWords = 4 + 2 + 2 + 2 + 1 + 1 + 1;
+	constexpr std::uint32_t kInjectWords = SharedConstants::kWords + 2 + 2 + 2 + 1 + 1 + 1;
 	// Integrate.cs.hlsl: the shared handles, the table, the grid and the parameters.
-	constexpr std::uint32_t kIntegrateWords = 4 + 2 + 1 + 1;
+	constexpr std::uint32_t kIntegrateWords = SharedConstants::kWords + 2 + 1 + 1;
 	constexpr std::uint32_t kGrids = 3;
 
 	// FarthestDepth4x4CS.hlsl's HIZ_DOWNSAMPLE_FACTOR, and SPD.hlsl's outputs: a group covers 64x64 texels down to one.
@@ -141,64 +142,34 @@ namespace
 	constexpr std::uint32_t kPyramidMips = kPyramidBase + 1;
 	constexpr std::uint32_t kEntries = kPyramidMips + 1;
 
-	/** @brief What the last Prepass found that is not a frame variable. */
-	struct Seen
+	/** @brief The grids and the atlas, whether the fog is on, and the shadow inputs. A history of other ones does not fit. */
+	constexpr std::size_t kLayoutWords = offsetof(ViewAtmosphere::Parameters, flags) / sizeof(std::uint32_t);
+	using HistoryKey = std::array<std::uint32_t, kLayoutWords + 2>;
+
+	HistoryKey HistoryKeyOf(const ViewAtmosphere::Parameters& a_parameters)
 	{
-		RenderGraph::DepthViewSource shadowMap;
-		RenderGraph::DepthViewSource engineShadows;
-		std::string terrain;
-		std::string cloudLayer;
-		bool clouds = false;
-		bool localShadows = false;
-
-		bool operator==(const Seen&) const = default;
-	};
-
-	struct Staged
-	{
-		ViewAtmosphere::Parameters parameters{};
-		LatchData latch{};
-		std::uint32_t history = 0;  // the texture of the pair the run reads
-		bool map = false;           // its result is not the next frame's history
-		bool consecutive = false;   // the last run was the last frame's
-	};
-}
-
-std::uint32_t ViewAtmosphereVolume::Inputs::Bound() const
-{
-	return ViewAtmosphere::InputFlags{ .directionalShadow = static_cast<bool>(shadowMap),
-		.ibl = ibl,
-		.probes = probes,
-		.localLights = lights,
-		.localShadows = lights && localShadows,
-		.engineShadows = static_cast<bool>(engineShadows),
-		.terrain = !terrain.empty(),
-		.cloudLayer = !cloudLayer.empty(),
-		.environment = environment }
-	    .Bits();
+		HistoryKey key{};
+		std::memcpy(key.data(), &a_parameters, kLayoutWords * sizeof(std::uint32_t));
+		key[kLayoutWords] = a_parameters.flags.y;
+		key[kLayoutWords + 1] = a_parameters.flags.z & (std::uint32_t{ ExponentialHeightFog::kFogDirectionalShadowMap } | ViewAtmosphere::kTerrainShadows);
+		return key;
+	}
 }
 
 struct ViewAtmosphereVolume::Impl
 {
 	RenderGraph::Programs::Fixed<ComputeProgram> inject, integrate, pyramidBase, pyramidMips;
-	RenderGraph::Frame::DeclaredTransient2D depthPyramid;
+	RenderGraph::Frame::DeclaredTexture2D depthPyramid;
 	org::OwnedDescriptorBinding linearSampler, shadowSampler;
-	DCLF::NullTextures nulls{ kName };
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	// Each version is born zero, which Written keeps from being read as history.
 	std::array<RenderGraph::Frame::DeclaredTexture3D, 2> pair;
 
-	RenderGraph::Frame::Observed<Seen> observed{ "ViewAtmosphere.Volume" };
-	std::optional<Staged> staged;
-	// Of the last committed run.
-	std::uint32_t written = 0;
+	RenderGraph::Frame::TemporalHistoryOf<HistoryKey> history;
+	std::uint32_t written = 0;  // the texture of the pair that the last committed run wrote
 	const void* committedVersion = nullptr;
 	std::optional<std::uint32_t> committedWritten;
-	std::uint64_t lastFrame = UINT64_MAX;
-	bool heldAcrossMap = false;  // it was the world map's and kept the world's history
-	ViewAtmosphere::Parameters last{};
-	std::uint32_t lastShadowBits = 0;
 
 	[[noreturn]] static void Fatal(std::string_view a_reason) { RenderGraph::Fatal(kName, a_reason); }
 };
@@ -227,7 +198,7 @@ void ViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 	state->pyramidMips = RenderGraph::Programs::Queue("ViewAtmosphere",
 		ComputeProgram::Desc{ .source = kPyramidMipsShader, .constantWords = ShaderBindings::Words<PyramidMipsBlock>() });
 	namespace Vars = RenderGraph::Frame::Vars;
-	state->depthPyramid = RenderGraph::Frame::DeclareTransient2D("ViewAtmosphere::FarthestDepth",
+	state->depthPyramid = RenderGraph::Frame::DeclareTexture2D("ViewAtmosphere::FarthestDepth",
 		RenderGraph::Frame::SizedDesc2D{ RenderGraph::Frame::DependsOn(Vars::RenderSize()),
 			[](const RenderGraph::Frame::Inputs& a_in) {
 				const auto render = a_in.Get(Vars::RenderSize());
@@ -241,7 +212,7 @@ void ViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 					.Usage = D3D11_USAGE_DEFAULT,
 					.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 			} },
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient }, a_atlas.exists);
 	state->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	state->shadowSampler = ShaderBindings::CreateSamplerFromD3D11(ExponentialHeightFog::ShadowSamplerDesc());
 	if (!state->linearSampler || !state->shadowSampler)
@@ -257,81 +228,73 @@ void ViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 	impl = std::move(state);
 }
 
-RenderGraph::Frame::Dependencies ViewAtmosphereVolume::Dependencies() const
+RenderGraph::Frame::Dependencies ViewAtmosphereVolume::Dependencies()
 {
-	return RenderGraph::Frame::DependsOn(impl->observed.Var(), globals::features::ibl.settings.EnableIBL, RenderGraph::Frame::Vars::RenderSize(),
-		globals::features::terrainBlending.settings.Enabled, TerrainBlendingPasses::PagesVar());
+	namespace Vars = RenderGraph::Frame::Vars;
+	return SceneDepth::PrepassDependencies(RenderGraph::Frame::DependsOn(Vars::ShadowCascades(), Vars::EngineShadowMap()));
 }
 
-ViewAtmosphereVolume::Inputs ViewAtmosphereVolume::KeyAt(const RenderGraph::Frame::Inputs& a_in) const
+ViewAtmosphereVolume::Key ViewAtmosphereVolume::KeyAt(const RenderGraph::Frame::Inputs& a_in)
 {
-	Inputs inputs;
-	if (const auto* seen = impl->observed.Get(a_in)) {
-		inputs.shadowMap = seen->shadowMap.Resolve("cs.view-atmosphere.directional-shadow-map");
-		inputs.engineShadows = seen->engineShadows.Resolve("cs.view-atmosphere.engine-shadow-maps");
-		inputs.terrain = seen->terrain;
-		inputs.cloudLayer = seen->cloudLayer;
-		inputs.clouds = seen->clouds;
-		inputs.localShadows = seen->localShadows;
-	}
-	// Published for the session.
-	inputs.lights = globals::features::lightLimitFix.loaded;
-	const auto& ibl = globals::features::ibl;
-	inputs.ibl = ibl.loaded && a_in.Get(ibl.settings.EnableIBL) != 0;
-	inputs.probes = globals::features::skylighting.loaded;
-	inputs.environment = globals::features::dynamicCubemaps.loaded;
-	inputs.depth = ScreenSpaceShadowsDetail::DepthFor(a_in);
-	if (!inputs.depth)
-		Impl::Fatal("the z-prepass copy has no slot");
-	inputs.depthPyramid = impl->depthPyramid.ExtentAt(a_in);
-	return inputs;
+	namespace Vars = RenderGraph::Frame::Vars;
+	return { a_in.Get(Vars::ShadowCascades()).size.width != 0, a_in.Get(Vars::EngineShadowMap()).size.width != 0, SceneDepth::PrepassBind(a_in) };
 }
 
-std::shared_ptr<GraphResources::Texture2D> ViewAtmosphereVolume::AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
+void ViewAtmosphereVolume::AddPasses(const Key& a_key, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
 	const GraphResources::Resource& a_transmittance, const GraphResources::Resource& a_parameters)
 {
-	using Null = DCLF::NullTextures::Kind;
-	const auto null = [&](Null a_kind) { return Bind::Handle(impl->nulls(a_kind)); };
-	const auto published = [&](bool a_bound, std::string_view a_id, Null a_kind) { return a_bound ? Bind::Published(a_id) : null(a_kind); };
+	using Null = org::runtime::NullViewKind;
+	const auto null = [](Null a_kind) { return Bind::Handle(DCLF::GpuTextures::Get().NullIndex(a_kind)); };
+	// A loaded feature publishes for the session. The shaders ask the flags and the shared data whether an input holds anything yet.
+	const auto published = [&](bool a_loaded, std::string_view a_id, Null a_kind) { return a_loaded ? Bind::Published(a_id) : null(a_kind); };
+	const auto view = [&](bool a_loaded, std::string_view a_id, org::SRVViewType a_view, Null a_kind) {
+		return a_loaded ? Bind::Published(a_id, static_cast<std::uint32_t>(a_view)) : null(a_kind);
+	};
+	const auto shadowMap = [&](bool a_made, std::uint32_t a_target) {
+		if (!a_made)
+			return null(Null::Texture2DArray);
+		const auto map = FrameAnchors::EngineTexture(FrameAnchors::Depth(a_target));
+		if (!map)
+			Impl::Fatal("a shadow map has no graph slot");
+		return Bind::SrvArray(map);
+	};
+	namespace features = globals::features;
+	const bool lights = features::lightLimitFix.loaded;
+	const bool localShadows = lights && LocalShadowsPasses::Get().IsActive();
 
 	// The pair's entries are set per direction.
 	std::vector<Bind> injectTable(InjectSlot::Count, Bind::Unused());
 	injectTable[InjectSlot::LinearSampler] = Bind::Handle(impl->linearSampler.Index());
 	injectTable[InjectSlot::ShadowSampler] = Bind::Handle(impl->shadowSampler.Index());
-	injectTable[InjectSlot::DirectionalShadowMap] = a_inputs.shadowMap ? Bind::SrvArray(a_inputs.shadowMap) : null(Null::Texture2DArray);
+	injectTable[InjectSlot::DirectionalShadowMap] = shadowMap(a_key.cascades, RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM);
 	injectTable[InjectSlot::MediumMsLut] = Bind::Published(PhysicalSkyPasses::kMultiscatterLutId);
-	const std::shared_ptr<GraphResources::Texture2D> pyramid = impl->depthPyramid.Make(a_inputs.depthPyramid);
-	injectTable[InjectSlot::FarthestDepth] = Bind::Srv(*pyramid);
+	const auto& pyramid = *impl->depthPyramid;
+	injectTable[InjectSlot::FarthestDepth] = Bind::Srv(pyramid);
 	injectTable[InjectSlot::ViewAtmosphereData] = Bind::Srv(a_parameters);
 	injectTable[InjectSlot::TexTrLut] = Bind::Published(PhysicalSkyPasses::kTransmittanceLutId);
 	injectTable[InjectSlot::TexDiskPhaseLut] = Bind::Published(PhysicalSkyPasses::kDiskPhaseLutId);
-	// Once a cloud run wrote them.
-	injectTable[InjectSlot::TexShadowVolume] = published(a_inputs.clouds, VolumetricCloudsPasses::kShadowVolumeId, Null::Texture3D);
-	injectTable[InjectSlot::MeanProfile] = published(a_inputs.clouds, VolumetricCloudsPasses::kCloudShadowMeanId, Null::Texture2D);
+	injectTable[InjectSlot::TexShadowVolume] = Bind::Published(VolumetricCloudsPasses::kShadowVolumeId);
+	injectTable[InjectSlot::MeanProfile] = Bind::Published(VolumetricCloudsPasses::kCloudShadowMeanId);
 	// The reflection sky SH's second row. Zero reads as no transport.
-	injectTable[InjectSlot::TexCloudDiffuseTransport] =
-		ViewAtmosphereReflection::Get().TransportPublished() ? Bind::Published(ViewAtmosphereReflection::kSkySHId) : null(Null::Texture2D);
-	injectTable[InjectSlot::ShadowHeightTexture] = a_inputs.terrain.empty() ? null(Null::Texture2D) : Bind::Published(a_inputs.terrain);
-	injectTable[InjectSlot::CloudShadowsTexture] =
-		a_inputs.cloudLayer.empty() ? null(Null::TextureCube) : Bind::Published(a_inputs.cloudLayer, static_cast<std::uint32_t>(org::SRVViewType::TextureCube));
-	injectTable[InjectSlot::EnvIBLTexture] = published(a_inputs.ibl, IBLPasses::kEnvId, Null::Texture2D);
-	injectTable[InjectSlot::SkyIBLTexture] = published(a_inputs.ibl, IBLPasses::kSkyId, Null::Texture2D);
-	injectTable[InjectSlot::MediumEnvironment] = published(a_inputs.environment, DynamicCubemapsPasses::kEnvBC6HId, Null::TextureCube);
-	injectTable[InjectSlot::SkylightingProbeArray] = published(a_inputs.probes, SkylightingPasses::kProbeArrayId, Null::Texture3D);
-	injectTable[InjectSlot::lights] = published(a_inputs.lights, LightCulling::kLightsId, Null::StructuredBuffer);
-	injectTable[InjectSlot::lightList] = published(a_inputs.lights, LightCulling::kLightIndexListId, Null::StructuredBuffer);
-	injectTable[InjectSlot::lightGrid] = published(a_inputs.lights, LightCulling::kLightGridId, Null::StructuredBuffer);
-	injectTable[InjectSlot::LocalShadows] = published(a_inputs.lights && a_inputs.localShadows, LocalShadowsPasses::kDataId, Null::StructuredBuffer);
-	injectTable[InjectSlot::LocalShadowMaps] = a_inputs.lights && a_inputs.localShadows ?
-	                                               Bind::Published(LocalShadowsPasses::kCacheId, static_cast<std::uint32_t>(org::SRVViewType::Texture2DArrayFull)) :
-	                                               null(Null::Texture2DArray);
-	injectTable[InjectSlot::EngineLocalShadowMaps] = a_inputs.engineShadows ? Bind::SrvArray(a_inputs.engineShadows) : null(Null::Texture2DArray);
+	injectTable[InjectSlot::TexCloudDiffuseTransport] = Bind::Published(ViewAtmosphereReflection::kSkySHId);
+	injectTable[InjectSlot::ShadowHeightTexture] = published(features::terrainShadows.loaded, TerrainShadowsPasses::kShadowHeightId, Null::Texture2D);
+	injectTable[InjectSlot::CloudShadowsTexture] = view(features::cloudShadows.loaded, CloudShadowsPasses::kTotalId, org::SRVViewType::TextureCube, Null::TextureCube);
+	injectTable[InjectSlot::EnvIBLTexture] = published(features::ibl.loaded, IBLPasses::kEnvId, Null::Texture2D);
+	injectTable[InjectSlot::SkyIBLTexture] = published(features::ibl.loaded, IBLPasses::kSkyId, Null::Texture2D);
+	injectTable[InjectSlot::MediumEnvironment] = published(features::dynamicCubemaps.loaded, DynamicCubemapsPasses::kEnvBC6HId, Null::TextureCube);
+	injectTable[InjectSlot::SkylightingProbeArray] = published(features::skylighting.loaded, SkylightingPasses::kProbeArrayId, Null::Texture3D);
+	injectTable[InjectSlot::lights] = published(lights, LightCulling::kLightsId, Null::StructuredBuffer);
+	injectTable[InjectSlot::lightList] = published(lights, LightCulling::kLightIndexListId, Null::StructuredBuffer);
+	injectTable[InjectSlot::lightGrid] = published(lights, LightCulling::kLightGridId, Null::StructuredBuffer);
+	injectTable[InjectSlot::LocalShadows] = published(localShadows, LocalShadowsPasses::kDataId, Null::StructuredBuffer);
+	injectTable[InjectSlot::LocalShadowMaps] = view(localShadows, LocalShadowsPasses::kCacheId, org::SRVViewType::Texture2DArrayFull, Null::Texture2DArray);
+	injectTable[InjectSlot::EngineLocalShadowMaps] = shadowMap(lights && a_key.engineShadows, ExponentialHeightFog::kEngineLocalShadowMaps);
 
 	std::vector<Bind> integrateTable(IntegrateSlot::Count, Bind::Unused());
 	integrateTable[IntegrateSlot::IntegratedLuminance] = Bind::Uav(a_luminance);
 	integrateTable[IntegrateSlot::IntegratedTransmittance] = Bind::Uav(a_transmittance);
 	integrateTable[IntegrateSlot::ViewAtmosphereData] = Bind::Srv(a_parameters);
-	integrateTable[IntegrateSlot::SkylightingProbeArray] = published(a_inputs.probes, SkylightingPasses::kProbeArrayId, Null::Texture3D);
+	integrateTable[IntegrateSlot::SkylightingProbeArray] = injectTable[InjectSlot::SkylightingProbeArray];
 
 	const auto constants = Bind::Constants(static_cast<std::uint32_t>(offsetof(LatchData, parameters)));
 	const std::vector<Bind> integratePush{ Bind::Shared(), Bind::Table(), Bind::Step(), constants };
@@ -339,12 +302,12 @@ std::shared_ptr<GraphResources::Texture2D> ViewAtmosphereVolume::AddPasses(const
 	const auto integrateProgram = impl->integrate.Get();
 	a_builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "farthest-depth",
 		.program = impl->pyramidBase.Get(),
-		.bindings = { a_inputs.depth.resource ? Bind::Srv(a_inputs.depth.resource) : Bind::Published(a_inputs.depth.published), Bind::Uav(*pyramid, 0),
+		.bindings = { a_key.depth, Bind::Uav(pyramid, 0),
 			Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, pyramidBase))) },
 		.gate = kPyramidBase });
-	std::vector<Bind> mips{ Bind::Srv(*pyramid, 0) };
+	std::vector<Bind> mips{ Bind::Srv(pyramid, 0) };
 	for (std::uint32_t mip = 1; mip <= kPyramidOutputs; ++mip)
-		mips.push_back(Bind::Uav(*pyramid, mip));
+		mips.push_back(Bind::Uav(pyramid, mip));
 	mips.push_back(Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, pyramidMips))));
 	a_builder.Add(RenderGraph::AnchorPasses::Dispatch{
 		.name = "farthest-depth-mips",
@@ -378,7 +341,6 @@ std::shared_ptr<GraphResources::Texture2D> ViewAtmosphereVolume::AddPasses(const
 			.steps = kGrids,
 			.table = std::move(integrate) });
 	}
-	return pyramid;
 }
 
 std::shared_ptr<const org::LatchBlock> ViewAtmosphereVolume::Latch() const
@@ -391,131 +353,60 @@ std::shared_ptr<RenderGraph::RunGate> ViewAtmosphereVolume::Gate() const
 	return impl->gate;
 }
 
-void ViewAtmosphereVolume::RegisterResources(org::RenderGraph& a_graph, const GraphResources::Texture2D* a_depthPyramid) const
+void ViewAtmosphereVolume::RegisterResources(org::RenderGraph& a_graph) const
 {
 	impl->pair[0]->Register(a_graph);
 	impl->pair[1]->Register(a_graph);
-	if (a_depthPyramid)
-		RenderGraph::Frame::RegisterTransients(a_graph, { a_depthPyramid });
+	impl->depthPyramid->Register(a_graph);
 }
 
-void ViewAtmosphereVolume::Observe()
-{
-	Seen seen;
-	seen.shadowMap = RenderGraph::DepthViewSource::Of(Deferred::LatchDirectionalShadow().map);
-	auto& lights = globals::features::lightLimitFix;
-	if (lights.loaded) {
-		seen.localShadows = lights.IsLocalShadowCacheActive() && lights.LocalShadowsOnGraph();
-		seen.engineShadows = RenderGraph::DepthViewSource::Of(ExponentialHeightFog::EngineLocalShadowMaps());
-	}
-	if (globals::features::terrainShadows.IsShadowMapReady())
-		seen.terrain = TerrainShadowsPasses::kShadowHeightId;
-	if (globals::features::cloudShadows.loaded)
-		seen.cloudLayer = CloudShadowsPasses::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
-	seen.clouds = VolumetricCloudsPasses::OutputsWritten();
-	impl->observed.Observe(seen);
-}
-
-ViewAtmosphere::Parameters ViewAtmosphereVolume::Stage()
+ViewAtmosphere::Parameters ViewAtmosphereVolume::Commit()
 {
 	auto& state = *impl;
-	auto& atmosphere = globals::features::viewAtmosphere;
+	const auto& atmosphere = globals::features::viewAtmosphere;
+	const auto& fog = globals::features::exponentialHeightFog;
+	const auto& cubemaps = globals::features::dynamicCubemaps;
 	const auto& adopted = RenderGraph::Frame::Revision::Adopted();
-	const auto& s = atmosphere.settings;
-	// The adopted revision's, so the grids fit the bound versions. They cover the whole view, so dynamic resolution needs no other size.
-	const auto display = adopted.Get(RenderGraph::Frame::Vars::DisplaySize());
-	const auto layout = ViewAtmosphere::LayoutFor(float2{ static_cast<float>(display.width), static_cast<float>(display.height) }, adopted.Get(s.nearPixelSize),
-		adopted.Get(s.middlePixelSize), adopted.Get(s.distantPixelSize), adopted.Get(s.nearSlices), adopted.Get(s.middleSlices), adopted.Get(s.distantSlices));
-	auto& fog = globals::features::exponentialHeightFog;
 	const bool useFog = fog.IsActive();
-
-	Staged staged;
-	staged.history = state.written;
-	auto parameters = atmosphere.ParametersFor(layout, useFog);
-	const bool changed = std::memcmp(state.last.grids, parameters.grids, sizeof(parameters.grids)) != 0 ||
-	                     std::memcmp(&state.last.atlas, &parameters.atlas, sizeof(parameters.atlas)) != 0 || state.last.flags.y != parameters.flags.y;
-	const auto frame = RenderGraph::FrameClock::BeginFrame();
-	const bool consecutive = state.lastFrame != UINT64_MAX && state.lastFrame + 1u == frame && adopted.Written(state.pair[staged.history]);
-	// The world map's frames run without history or jitter and keep the world's history, so the medium is converged when the map closes.
-	staged.map = globals::state->isMapMenuOpen;
-	staged.consecutive = consecutive;
-	// Fast travel from the map: the history describes the old location.
-	const bool travelled = !staged.map && std::exchange(state.heldAcrossMap, false) && globals::state->IsMainOrLoadingMenuOpen();
-	if (staged.map)
+	const auto lights = ExponentialHeightFog::ReadLightInputs(useFog && fog.settings.volumetricFogEnabled);
+	// The adopted revision's, so the grids fit the bound versions.
+	auto parameters = atmosphere.ParametersFor(atmosphere.LayoutAt(adopted.Values()), useFog);
+	parameters.flags.z = lights.flags | (globals::features::terrainShadows.IsShadowMapReady() ? ViewAtmosphere::kTerrainShadows : 0u) |
+	                     (cubemaps.loaded && cubemaps.cubemapValid[0] ? ViewAtmosphere::kEnvironment : 0u);
+	const auto from = state.written;
+	if (globals::state->isMapMenuOpen) {
+		// The world map's frames have neither history nor jitter. Closing the map is a camera cut, so the world starts again.
 		parameters.history = float4{};
-	else if (!consecutive || changed || travelled)
-		parameters.history.x = 0.0f;
-
-	auto& lights = globals::features::lightLimitFix;
-	auto& ibl = globals::features::ibl;
-	auto& cubemaps = globals::features::dynamicCubemaps;
-	const auto shadow = Deferred::LatchDirectionalShadow();
-	staged.latch.light = shadow.light;
-	const bool localLights = useFog && fog.settings.volumetricFogEnabled && lights.loaded;
-	const bool engineShadows = localLights && ExponentialHeightFog::EngineLocalShadowMaps() != nullptr;
-	if (engineShadows)
-		staged.latch.engineShadows = lights.DrawnShadowLights();
-	parameters.flags.z = ViewAtmosphere::InputFlags{ .directionalShadow = shadow.map != nullptr,
-		.ibl = useFog && ibl.loaded && ibl.settings.EnableIBL && !ibl.IsDisabledForCurrentScene(),
-		.probes = globals::features::skylighting.loaded,
-		.localLights = localLights,
-		.localShadows = localLights && lights.IsLocalShadowCacheActive() && lights.LocalShadowsOnGraph(),
-		.engineShadows = engineShadows,
-		.terrain = globals::features::terrainShadows.IsShadowMapReady(),
-		.cloudLayer = globals::features::cloudShadows.loaded,
-		.environment = cubemaps.loaded && cubemaps.cubemapValid[0] }
-	                         .Bits();
-	staged.parameters = parameters;
-	state.staged = staged;
-	return parameters;
-}
-
-void ViewAtmosphereVolume::Commit(const Inputs* a_held, ViewAtmosphere::Parameters& a_parameters)
-{
-	auto& state = *impl;
-	auto staged = std::exchange(state.staged, std::nullopt);
-	if (!a_held || !staged) {
-		a_parameters = {};
-		return;
+		state.history.Clear();
+	} else {
+		const auto key = HistoryKeyOf(parameters);
+		if (!state.history.Valid(key) || !adopted.Written(state.pair[from]))
+			parameters.history.x = 0.0f;
+		state.history.Written(key);
 	}
-	a_parameters = staged->parameters;
-	a_parameters.flags.z &= a_held->Bound();
-	const auto shadowBits = a_parameters.flags.z & ViewAtmosphere::kShadowInputBits;
-	if (shadowBits != state.lastShadowBits)
-		a_parameters.history.x = 0.0f;
-	if (!staged->map)
-		state.lastShadowBits = shadowBits;
 	// On every run, so the inject pass never binds texels nothing wrote.
 	const auto render = Util::RenderSize();
 	const auto width = static_cast<std::uint32_t>(std::lround(render.x)), height = static_cast<std::uint32_t>(std::lround(render.y));
 	const auto pyramid = PyramidSize(width, height);
-	auto& data = staged->latch;
+	LatchData data{ .light = Deferred::Sun().light, .engineShadows = lights.engineShadows, .parameters = parameters };
 	// Fractional texels keep the cells aligned with the depth.
-	data.farthestDepth = { .mips = a_parameters.history.x > 0.0f ? kPyramidOutputs + 1 : 0u,
+	data.farthestDepth = { .mips = parameters.history.x > 0.0f ? kPyramidOutputs + 1 : 0u,
 		.size = { static_cast<float>(width) / kPyramidFactor, static_cast<float>(height) / kPyramidFactor } };
 	data.pyramidBase = { width, height, pyramid[0], pyramid[1] };
 	data.pyramidMips = { pyramid[0], pyramid[1], kPyramidOutputs, 0 };
-	data.parameters = a_parameters;
 	state.latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
 	state.gate->OpenDispatch(kPyramidBase, pyramid[0] / 8, pyramid[1] / 8);
 	state.gate->OpenDispatch(kPyramidMips, pyramid[0] / kPyramidTile, pyramid[1] / kPyramidTile);
 	for (std::uint32_t grid = 0; grid < kGrids; ++grid) {
-		const auto size = a_parameters.grids[grid].size;
-		state.gate->OpenDispatch(Entry(staged->history, false, grid), (size.x + 7u) / 8u, (size.y + 7u) / 8u, (size.z + 3u) / 4u);
-		state.gate->OpenDispatch(Entry(staged->history, true, grid), (size.x + 7u) / 8u, (size.y + 7u) / 8u, 1);
+		const auto size = parameters.grids[grid].size;
+		state.gate->OpenDispatch(Entry(from, false, grid), (size.x + 7u) / 8u, (size.y + 7u) / 8u, (size.z + 3u) / 4u);
+		state.gate->OpenDispatch(Entry(from, true, grid), (size.x + 7u) / 8u, (size.y + 7u) / 8u, 1);
 	}
 	// The next frame reads it once this run is submitted (Executed).
-	const auto source = 1u - staged->history;
-	state.committedWritten = source;
-	state.committedVersion = RenderGraph::Frame::Revision::Adopted().Version(state.pair[source]);
-	if (staged->map) {
-		state.heldAcrossMap = staged->consecutive;
-		state.lastFrame = staged->consecutive ? RenderGraph::FrameClock::BeginFrame() : UINT64_MAX;
-	} else {
-		state.written = source;
-		state.lastFrame = RenderGraph::FrameClock::BeginFrame();
-		state.last = a_parameters;
-	}
+	state.written = 1u - from;
+	state.committedWritten = state.written;
+	state.committedVersion = adopted.Version(state.pair[state.written]);
+	return parameters;
 }
 
 void ViewAtmosphereVolume::Executed()

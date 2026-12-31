@@ -4,12 +4,10 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
@@ -20,7 +18,6 @@
 #include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/Retire.h"
-#include "Utils/AtomicStats.h"
 #include "Utils/MenuState.h"
 #include "Utils/Zones.h"
 
@@ -49,14 +46,10 @@ namespace SceneRenderer::Scene
 	void FrameView::BeginFrame()
 	{
 		gameStep = stepCounter.fetch_add(1, std::memory_order_acq_rel) + 1;
-		const auto captureStart = std::chrono::steady_clock::now();
 		// The Lighting shader first, since the globals' material sources read it.
 		CaptureLightingShader();
 		CaptureProjectedTextures();
 		frameGlobals = FrameGlobals::Capture();
-		SceneCapture::SetMainThread(::GetCurrentThreadId());
-		captureNs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - captureStart).count());
-		++captureFrames;
 		PostFrameInputs();
 	}
 
@@ -92,8 +85,6 @@ namespace SceneRenderer::Scene
 		inputs->frame = gameStep;
 		// The game half has bound none yet here, and the render owner's latest moves on its thread.
 		inputs->membershipWitness = frameGlobals->membershipWitness;
-		inputs->toggles = Toggles::Get().Active();
-		inputs->togglesGeneration = Toggles::Get().Generation();
 		inputs->verdictsGeneration = verdictsRequested;
 		channels.frameInputs.Post(std::move(inputs));
 		postedStep.store(gameStep, std::memory_order_release);
@@ -120,9 +111,8 @@ namespace SceneRenderer::Scene
 		frame->lookups = frameLookups;
 		frame->catalog = frameCatalog;
 		frame->tablesGeneration = frameTablesGeneration;
-		frame->entryCandidates = frameEntryCandidates;
+		frame->entryRoots = frameEntryRoots;
 		frame->claims = frameClaims.Load();
-		frame->toggles = installed ? installed->toggles : Toggles::Get().Active();
 		frame->notDrawing = NotDrawingYet();
 		frame->stops = stopsApplied;
 		return frame;
@@ -134,7 +124,6 @@ namespace SceneRenderer::Scene
 			return;
 		renderClaims.Publish(a_frame->claims);
 		DrawPipelines::Get().HoldCatalog(a_frame->catalog, false);
-		Toggles::Get().InstallFrame(a_frame->toggles);
 		// The replaced frame may hold the last reference to a publication: it goes through the frame lane, like the tickets.
 		if (renderFrame)
 			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, renderFrame.Take());
@@ -152,8 +141,6 @@ namespace SceneRenderer::Scene
 		using Log = org::async::PublicationLog<PublicationDeltas>;
 		Log::Node* at = deltasCursor ? deltasCursor : channels.publicationLog.First();
 		const std::uint64_t upTo = fresh ? adopted->sequence : (installed ? installed->sequence : 0);
-		std::uint64_t oldestNs = 0;
-		std::uint32_t oldestFrame = 0;
 		auto append = [](auto& a_to, auto& a_from) {
 			a_to.insert(a_to.end(), std::make_move_iterator(a_from.begin()), std::make_move_iterator(a_from.end()));
 			a_from.clear();
@@ -162,8 +149,8 @@ namespace SceneRenderer::Scene
 			at = next;
 			auto& deltas = at->value;
 			if (!::Snapshot::Holders::Current(deltas.stamp)) {
-				// An ended world's entry, published after its end: unread, and let go on the engine lane, since its plans hold engine references.
-				SceneRenderer::EngineReleases::PushOwner(std::make_shared<PublicationDeltas>(std::move(deltas)));
+				// An ended world's entry, published after its end: unread. Frames in flight may still read its retired imports.
+				Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::make_shared<PublicationDeltas>(std::move(deltas)));
 				continue;
 			}
 			append(framePlans, deltas.plans);
@@ -172,8 +159,6 @@ namespace SceneRenderer::Scene
 				frameComponentSeeds.resize(deltas.componentSeeds.size());
 			for (std::size_t c = 0; c < deltas.componentSeeds.size(); ++c)
 				append(frameComponentSeeds[c], deltas.componentSeeds[c]);
-			append(frameSwitchChanges, deltas.switches);
-			frameSwitchResync = frameSwitchResync || std::exchange(deltas.switchResync, false);
 			if (!deltas.retiredImports.empty()) {
 				retiredImportCount.fetch_add(deltas.retiredImports.size(), std::memory_order_relaxed);
 				retiredImports.Push(new RetiredImports{ .imports = std::exchange(deltas.retiredImports, {}) });
@@ -183,32 +168,18 @@ namespace SceneRenderer::Scene
 					Extensions::ForwardClassMembers(static_cast<Api::EntryClass>(c), deltas.classMembers[c]);
 				deltas.classMembers[c].clear();
 			}
-			installNotes.push_back(std::move(deltas.joined));
 			if (frameComponentDeltas.size() < deltas.componentDeltas.size())
 				frameComponentDeltas.resize(deltas.componentDeltas.size());
 			for (std::size_t c = 0; c < deltas.componentDeltas.size(); ++c)
 				append(frameComponentDeltas[c], deltas.componentDeltas[c]);
-			if (deltas.eventNs && (!oldestNs || deltas.eventNs < oldestNs)) {
-				oldestNs = deltas.eventNs;
-				oldestFrame = deltas.eventFrame;
-			}
 		}
 		deltasCursor = at;
-		frameSwitchResync = frameSwitchResync || std::exchange(switchResyncNext, false);
 		if (fresh) {
-			if (oldestNs) {
-				const auto nowNs = Util::SteadyNowNs();
-				IndirectDraws::Get().NoteEventAdoption(nowNs > oldestNs ? static_cast<double>(nowNs - oldestNs) / 1.0e6 : 0.0, SceneStep() >= oldestFrame ? SceneStep() - oldestFrame : 0u);
-			}
 			channels.publicationLog.Release(at);
 			TracyPlot("CS.DCLF.InstallDelayFrames", static_cast<std::int64_t>(SceneStep() - adopted->commitFrame));
-			publicationStats.skipped += installed ? adopted->sequence - installed->sequence - 1 : 0;
 			ReturnPublication(installed.Take());
 			installed = std::move(adopted);
 			installPending = true;
-			++publicationStats.installed;
-		} else {
-			++publicationStats.kept;
 		}
 		// All from one publication, so indices match the set versions it binds.
 		acceptedTables = installed ? installed->tables : nullptr;
@@ -216,45 +187,31 @@ namespace SceneRenderer::Scene
 		frameCatalog = installed ? installed->catalog : nullptr;
 		frameTablesGeneration = installed ? installed->tablesGeneration : 0u;
 		DrawPipelines::Get().HoldCatalog(frameCatalog, t_gameHalf);
-		// A toggle takes effect for the frames with the first publication committed under it.
-		if (installed) {
-			Toggles::Get().InstallFrame(installed->toggles);
-			frameEntryCandidates = installed->entryCandidates;
-		}
+		if (installed)
+			frameEntryRoots = installed->entryRoots;
 	}
 
 	void FrameView::InstallClaims()
 	{
 		if (!installed)
 			return;
-		// No claim is withdrawn while DCLF draws. The first installation, and the first after a stop, install the claims whole.
-		const bool whole = !drawingStarted.exchange(true, std::memory_order_acq_rel) || std::exchange(stopped, false);
-		if (!whole && !installPending)
+		// No claim is withdrawn while DCLF draws. The first installation, and the first after a stop, need no new publication.
+		const bool first = !drawingStarted.exchange(true, std::memory_order_acq_rel) || std::exchange(stopped, false);
+		if (!first && !installPending)
 			return;
 		installPending = false;
-		auto& ownership = EntryOwnership::Get();
 		PublishFrameClaims(installed->claims);
-		if (whole) {
-			std::vector<const RE::BSGeometry*> joined;
-			for (const auto& [geometry, phases] : installed->claims->phases)
-				if (phases & kSetMain)
-					joined.push_back(geometry);
-			ownership.NoteJoined(joined);
-		} else {
-			for (const auto& joined : installNotes)
-				ownership.NoteJoined(joined);
-		}
-		installNotes.clear();
 	}
 
 	void FrameView::StopDrawing()
 	{
 		// The render side stops now, and the game half withdraws the claims at its next frame start. Asked even while this side does not draw, since
-		// a ticket made meanwhile may install the claims again. Off the render side the stop applies here.
+		// a ticket made meanwhile may install the claims again. On the main thread off the render side the stop applies here. A loading screen's
+		// thread that has no adopted frame leaves it to the game half, which owns that state.
 		const bool renderSide = RenderSide();
 		renderClaims.Publish(nullptr);
 		stopsAsked.fetch_add(1, std::memory_order_acq_rel);
-		if (!renderSide)
+		if (!renderSide && FrameAnchors::IsMainThread())
 			ApplyAskedStops();
 	}
 
@@ -265,18 +222,16 @@ namespace SceneRenderer::Scene
 		acceptedTables.reset();
 		frameLookups.reset();
 		frameCatalog.reset();
-		frameEntryCandidates.reset();
+		frameEntryRoots.reset();
 		// The plans no frame took name the world's geometries and roots. The engine lane lets go of them on the main thread.
 		for (auto& plan : std::exchange(framePlans, {}))
-			SceneRenderer::EngineReleases::PushOwner(std::move(plan));
+			Snapshot::Retire::PushOwner(std::move(plan));
 		// Frames in flight may still read the retired imports.
 		if (auto imports = TakeRetiredImports(); !imports.empty())
 			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::make_shared<const std::vector<std::shared_ptr<const void>>>(std::move(imports)));
 		frameShading.clear();
 		frameComponentSeeds.clear();
 		frameComponentDeltas.clear();
-		frameSwitchChanges.clear();
-		installNotes.clear();
 		LeaveWorldCategories();
 		frameTablesGeneration = 0;
 		PublishFrameClaims(nullptr);
@@ -290,15 +245,15 @@ namespace SceneRenderer::Scene
 
 	void FrameView::DropLeftWorldDeltas()
 	{
-		if (const auto world = ::Snapshot::Holders::Epoch(::Snapshot::Holders::Scope::World); !world || (world & 1))
+		if (!::Snapshot::Holders::WorldLeft())
 			return;
 		using Log = org::async::PublicationLog<PublicationDeltas>;
 		Log::Node* at = deltasCursor ? deltasCursor : channels.publicationLog.First();
 		bool dropped = false;
 		for (Log::Node* next = Log::Next(at); next; next = Log::Next(at)) {
 			at = next;
-			// The plans' last references run the engine's destructors, so the engine lane lets go of the whole entry.
-			SceneRenderer::EngineReleases::PushOwner(std::make_shared<PublicationDeltas>(std::move(at->value)));
+			// The plans' last references run the engine's destructors, and frames in flight may still read the retired imports.
+			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::make_shared<PublicationDeltas>(std::move(at->value)));
 			dropped = true;
 		}
 		if (!dropped)
@@ -321,7 +276,6 @@ namespace SceneRenderer::Scene
 			return;
 		stopped = true;
 		PublishFrameClaims(nullptr);
-		installNotes.clear();
 	}
 
 	void FrameView::PublishFrameClaims(std::shared_ptr<const SetSnapshot> a_claims)
@@ -346,34 +300,25 @@ namespace SceneRenderer::Scene
 		return Util::MenuState::Open(Util::MenuState::Menu::Loading);
 	}
 
-	bool FrameView::LoadingMenuIn(const Snapshot::FrameSnapshot* a_frame)
+	namespace
 	{
-		return a_frame && a_frame->menus.loading;
+		LoadPhase PhaseOf(bool a_menuOpen)
+		{
+			const bool menuHeld = LoadHold::MenuHeld();
+			return a_menuOpen && !menuHeld        ? LoadPhase::Loading :
+			       menuHeld || LoadHold::Active() ? LoadPhase::Held :
+			                                        LoadPhase::None;
+		}
 	}
 
-	bool FrameView::IsLoadingScreenUp()
+	LoadPhase FrameView::LoadPhaseNow()
 	{
-		return LoadingMenuOpen() && !LoadHold::MenuHeld();
+		return PhaseOf(LoadingMenuOpen());
 	}
 
-	bool FrameView::LoadingScreenInFrame()
+	LoadPhase FrameView::LoadPhaseIn(const Snapshot::FrameSnapshot* a_frame)
 	{
-		return LoadingScreenIn(Snapshot::Current().get());
-	}
-
-	bool FrameView::LoadingScreenIn(const Snapshot::FrameSnapshot* a_frame)
-	{
-		return LoadingMenuIn(a_frame) && !LoadHold::MenuHeld();
-	}
-
-	bool FrameView::LoadShownIn(const Snapshot::FrameSnapshot* a_frame)
-	{
-		return LoadingScreenIn(a_frame) || LoadHold::Active() || LoadHold::MenuHeld();
-	}
-
-	bool FrameView::LoadShownNow()
-	{
-		return IsLoadingScreenUp() || LoadHold::Active() || LoadHold::MenuHeld();
+		return PhaseOf(a_frame && a_frame->menus.loading);
 	}
 
 	bool FrameView::NoteLoadingScreen(bool a_loading)
@@ -397,7 +342,6 @@ namespace SceneRenderer::Scene
 			loadSinceCapture = true;
 			categoryCapturePending = true;
 			channels.worldCatchUpWanted.store(true, std::memory_order_release);
-			switchResyncNext = true;
 		}
 		// The set names geometry from the cell being torn down. The first frame after the load installs the claims again, also when no newer
 		// publication came.
@@ -444,9 +388,9 @@ namespace SceneRenderer::Scene
 		endedByGame({ .name = "DCLF.FrameView.Installed", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = Get().installed ? 1u : 0u }; }, .holds = "the installed scene publication" });
 		endedByGame({ .name = "DCLF.FrameView.Tables", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
 						 const auto& v = Get();
-						 return H::Count{ .items = (v.acceptedTables ? 1u : 0u) + (v.frameLookups ? 1u : 0u) + (v.frameCatalog ? 1u : 0u) + (v.frameEntryCandidates ? 1u : 0u) };
+						 return H::Count{ .items = (v.acceptedTables ? 1u : 0u) + (v.frameLookups ? 1u : 0u) + (v.frameCatalog ? 1u : 0u) + (v.frameEntryRoots ? 1u : 0u) };
 					 },
-			.holds = "the frame's accepted tables, lookups, catalog and entry candidates" });
+			.holds = "the frame's accepted tables, lookups, catalog and entry roots" });
 		endedByGame({ .name = "DCLF.FrameView.Deltas", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
 						 const auto& v = Get();
 						 std::size_t seeds = 0;

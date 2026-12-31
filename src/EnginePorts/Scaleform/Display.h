@@ -76,7 +76,7 @@ namespace RenderGraph::Engine::Scaleform
 	};
 	static_assert(sizeof(DrawRecord) == 192);
 
-	/** @brief A filter draw's bytes for Scaleform/Filter.hlsli. */
+	/** @brief A colour matrix draw's bytes for Scaleform/Filter.hlsli. */
 	struct FilterRecord
 	{
 		float vertices[6][6];
@@ -89,14 +89,40 @@ namespace RenderGraph::Engine::Scaleform
 	inline constexpr std::uint32_t kFilterConstantsOffset = 208;
 	static_assert(offsetof(FilterRecord, mvp) == kFilterMatrixOffset && offsetof(FilterRecord, cxadd) == kFilterConstantsOffset);
 
+	/** @brief ScaleformBlurConstants in Scaleform/FilterPS.hlsl. */
+	struct BlurConstants
+	{
+		float cxadd[4];
+		float cxmul[4];
+		float halfSize[2];  // texels
+		float unused;
+		float weight;
+		float offset[2];
+		float texelSize[2];
+		float color[4];
+		float color2[4];
+		float sourceScale[2];
+		float padding[2];
+	};
+	static_assert(sizeof(BlurConstants) == 112);
+
+	/** @brief A blur, shadow, glow or bevel draw's bytes for Scaleform/Filter.hlsli. */
+	struct BlurRecord
+	{
+		float vertices[6][6];
+		float mvp[4][4];
+		BlurConstants constants;
+	};
+	static_assert(offsetof(BlurRecord, mvp) == kFilterMatrixOffset && offsetof(BlurRecord, constants) == kFilterConstantsOffset);
+
 	struct Display
 	{
 		std::vector<std::byte> staging;
 		std::vector<Command> commands;
 		std::vector<ID3D11ShaderResourceView*> textures;  // each holds a reference
 		float viewport[4] = {};                           // x, y, width, height in pixels
-		// The buffer size GFx laid the display out for, or zero for a render texture. The draw stretches it onto the target, whose size
-		// differs after a window resize until the movie is loaded again.
+		// The buffer size GFx laid the display out for. The draw stretches it onto the target, whose size differs after a window resize until
+		// the movie is loaded again.
 		float layout[2] = {};
 		ID3D11Texture2D* target = nullptr;               // referenced
 		DXGI_FORMAT targetFormat = DXGI_FORMAT_UNKNOWN;  // its RTV's format

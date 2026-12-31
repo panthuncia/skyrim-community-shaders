@@ -5,7 +5,6 @@
 #include "EnginePorts/Textures/HeightBounds.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/ExtendedMaterials/TerrainPages.h"
-#include "Features/ExtendedMaterials/TerrainVTPasses.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 
@@ -48,22 +47,22 @@ void ExtendedMaterials::GenerateShaderPermutations(RE::BSShader* shader)
 	constexpr auto projectedMLP = (static_cast<uint32_t>(multilayer) << 24) | projectedUV;
 	constexpr auto vc = static_cast<uint32_t>(LightingFlags::VC);
 	for (auto vertex : { projectedMLP, projectedMLP | vc })
-		globals::shaderCache->QueueStages(*shader, SIE::ShaderClass::Vertex, vertex);
+		DrawcallLimitFix::QueueStartupStages(*shader, false, vertex);
 
 	// Lighting pixel descriptors always carry VC, even when the vertex shader supplies white.
 	for (auto pixel : { projectedMLP | vc, projectedMLP | vc | static_cast<uint32_t>(LightingFlags::DoAlphaTest) }) {
 		auto vertex = projectedMLP;
 		globals::state->ModifyShaderLookup(*shader, vertex, pixel);
-		globals::shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, pixel);
+		DrawcallLimitFix::QueueStartupStages(*shader, true, pixel);
 		globals::state->ModifyShaderLookup(*shader, vertex, pixel, true);
-		globals::shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, pixel);
+		DrawcallLimitFix::QueueStartupStages(*shader, true, pixel);
 	}
 }
 
 void ExtendedMaterials::DataLoaded()
 {
 	if (settings.EnableTerrain) {
-		if (auto bLandSpecular = CS_ENGINE_READ(Ini, Other, globals::game::iniSettingCollection)->GetSetting("bLandSpecular:Landscape"); bLandSpecular) {
+		if (auto bLandSpecular = CS_ENGINE_READ(Ini, globals::game::iniSettingCollection)->GetSetting("bLandSpecular:Landscape"); bLandSpecular) {
 			if (!bLandSpecular->data.b) {
 				logger::info("[CPM] Changing bLandSpecular from {} to {} to support Terrain Parallax", bLandSpecular->data.b, true);
 				bLandSpecular->data.b = true;
@@ -138,7 +137,7 @@ void ExtendedMaterials::DrawDebugSection()
 	ImGui::Text(T(TKEY("vt_window"), "Last window: %u frames, %u readbacks, %u pages requested, %u pending"), k.frames, k.readbacks, k.requested, k.pending);
 	ImGui::Text(T(TKEY("vt_bakes"), "Bakes: %u taken, %u finished, %u incomplete, %u skipped, %u allocation failures"), k.taken, k.finished, k.incomplete, k.skipped, k.allocFailed);
 	ImGui::Text(T(TKEY("vt_evictions"), "Evictions: %u LRU, %u stale by rectangle, %u by reset, %u live entries cleared"), k.lruEvicted, k.rectEvicted, k.allEvicted, k.entriesCleared);
-	ImGui::Text(T(TKEY("vt_cells"), "Loaded-cell changes: %u, LOD cell uploads: %u"), k.cellChanges, k.lodUploads);
+	ImGui::Text(T(TKEY("vt_cells"), "LOD cell uploads: %u"), k.lodUploads);
 	std::string perMip;
 	for (const uint32_t n : k.requestedPerMip)
 		perMip += std::to_string(n) + " ";
@@ -170,7 +169,7 @@ void ExtendedMaterials::PostPostLoad()
 void ExtendedMaterials::Capture(Snapshot::Builder& a_builder)
 {
 	const auto& feature = globals::features::extendedMaterials;
-	if (!feature.loaded || !feature.terrainVT.Enabled())
+	if (!feature.terrainPages)
 		return;
 	Block block{};
 	if (const auto* worldSpace = LodTerrain::CurrentLandWorldSpace()) {
@@ -192,9 +191,7 @@ void ExtendedMaterials::SetupResources()
 		logger::info("[Extended Materials] terrain pages: not made, exteriors are not drawn by Drawcall Limit Fix's GPU pipeline");
 		return;
 	}
-	TerrainVTPasses::Get().Setup();
-	terrainPages = std::make_shared<TerrainPages>(terrainVT, terrainVTBake, lodTerrain);
-	terrainPages->Setup();
+	terrainPages = std::make_shared<TerrainPages>();
 }
 
 uint64_t ExtendedMaterials::TerrainVTContentKey() const
@@ -226,21 +223,18 @@ void ExtendedMaterials::EarlyPrepass()
 	DCLF::HeightBounds::Get().SetWanted(settings.EnableParallax != 0, settings.EnableComplexMaterial != 0);
 	if (terrainPages) {
 		DCLF_ZONE("CS.TerrainVT.EarlyPrepass");
-		static const std::vector<LandCell> kNoCells;
-		const auto* block = Snapshot::CurrentBlock<Block>();
-		// No land to page in an interior or outside the world, nor behind a loading screen, where no land is drawn.
-		terrainPages->BeginFrame(block ? block->landCells : kNoCells, block ? block->seams : nullptr, TerrainVTContentKey(), block && block->landWorldSpace && !globals::state->IsMainOrLoadingMenuOpen());
+		terrainPages->BeginFrame(Snapshot::CurrentBlock<Block>(), TerrainVTContentKey(), globals::state->IsMainOrLoadingMenuOpen());
 	}
-	// The draw-time shader caches key on the descriptor alone, so a gate change must drop the variants compiled
-	// with the other EM_TERRAIN_VT state.
+	// Lighting.hlsl reads EM_TERRAIN_VT, so a gate change builds what is made from it again.
 	const bool vtActive = TerrainVTActive();
-	if (terrainVTWasActive && *terrainVTWasActive != vtActive) {
-		globals::shaderCache->Clear(RE::BSShader::Type::Lighting);
-		globals::shaderCache->Clear(RE::BSShader::Type::Utility);
-		// Drawcall Limit Fix's programs are kept until their shader files are reloaded.
+	if (terrainVTWasActive && *terrainVTWasActive != vtActive)
 		RenderGraphRuntime::RequestShaderReload("Data/Shaders/Lighting.hlsl");
-	}
 	terrainVTWasActive = vtActive;
+}
+
+bool ExtendedMaterials::TerrainPagesCrowded() const
+{
+	return terrainPages && terrainPages->Crowded();
 }
 
 void ExtendedMaterials::ClearShaderCache()
@@ -259,7 +253,12 @@ std::vector<std::pair<std::string_view, std::string_view>> ExtendedMaterials::Ge
 
 bool ExtendedMaterials::TerrainVTActive() const
 {
-	return terrainVT.Enabled() && globals::features::drawcallLimitFix.DrawsExteriorsOnGpu();
+	return terrainPages && globals::features::drawcallLimitFix.DrawsExteriorsOnGpu();
+}
+
+bool ExtendedMaterials::TerrainVTActiveIn(const RenderGraph::Frame::Inputs& a_in) const
+{
+	return terrainPages && globals::features::drawcallLimitFix.DrawsExteriorsOnGpuIn(a_in);
 }
 
 bool ExtendedMaterials::HasShaderDefine(RE::BSShader::Type shaderType)

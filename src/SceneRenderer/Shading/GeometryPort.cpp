@@ -5,7 +5,6 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "Snapshot/CopyGroup.h"
 
 #include "Features/LinearLighting.h"
 #include "Globals.h"
@@ -29,45 +28,14 @@ namespace SceneRenderer::GeometryPort
 		constexpr Engine::Offset kSsrX{ { 391427 }, { 513554 } };                // Setting values (ConfigureR)
 		constexpr Engine::Offset kSsrY{ { 391430 }, { 513556 } };
 		constexpr Engine::Offset kSsrAuxiliary{ { 415095 }, { 528149 } };
-		constexpr Engine::Offset kWorldMapVS{ { 414639 }, { 527677 } };
 		constexpr Engine::Offset kWorldMapPS{ { 414642 }, { 527680 } };
-		constexpr Engine::Offset kAmbientSpecularGlobal{ { 390997 }, { 513256 } };  // BSShaderManager::State+0xfc: tint xyz, Fresnel power w
 
-		/**
-		 * @brief Whether SSE Engine Fixes' BSLightingAmbientSpecular fix is in SetupGeometry. It jmp5s over the Specular test
-		 * `test dword [r13+0x94], 0x200` (41 F7 85 94 00 00 00 00 02 00 00), at a build-dependent offset (AE 107300 + 0x1271 on 1.6.1170), and
-		 * copies AE 390997 into PerGeometry PS 6. The whole test means absent, a jmp5 plus the test's last six bytes means present. Checked
-		 * after load, since SKSE plugins patch at load.
-		 */
-		bool AmbientSpecularFixInstalled()
-		{
-			static const bool installed = [] {
-				constexpr std::uint8_t kTest[] = { 0x41, 0xf7, 0x85, 0x94, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00 };
-				const std::size_t kScan = REL::Module::IsSE() ? 0xc66 : 0x1600;  // SetupGeometry's length. SE outlines much of it
-				const auto* code = reinterpret_cast<const std::uint8_t*>(REL::RelocationID(100565, 107300).address());
-				int vanilla = 0, patched = 0;
-				for (std::size_t i = 0; i + sizeof(kTest) <= kScan; ++i) {
-					if (std::memcmp(code + i, kTest, sizeof(kTest)) == 0)
-						++vanilla;
-					else if (code[i] == 0xE9 && std::memcmp(code + i + 5, kTest + 5, sizeof(kTest) - 5) == 0)
-						++patched;
-				}
-				logger::info("[DCLF] Engine Fixes' ambient specular in SetupGeometry: {} ({} Specular tests whole, {} patched)",
-					patched ? "installed" : "absent", vanilla, patched);
-				return patched > 0;
-			}();
-			return installed;
-		}
-
-		constexpr std::uint32_t kVSWorldMapOverlay = VSVariable("WorldMapOverlayParameters");
 		constexpr std::uint32_t kPSDirLightColor = PSVariable("DirLightColor");
 		constexpr std::uint32_t kPSDirectionalAmbient = PSVariable("DirectionalAmbient");
 		constexpr std::uint32_t kPSWorldMapOverlay = PSVariable("WorldMapOverlayParametersPS");
-		constexpr std::uint32_t kPSAmbientSpecular = PSVariable("AmbientSpecularTintAndFresnelPower");
 
 		// ShaderCache.h LightingShaderFlags.
 		constexpr std::uint32_t kSpecular = 1u << 9;
-		constexpr std::uint32_t kAmbientSpecular = 1u << 17;
 		constexpr std::uint32_t kWorldMap = 1u << 18;
 		constexpr std::uint32_t kEyeFlags = 0x21c00u;  // SoftLighting, RimLighting, BackLighting, AmbientSpecular
 
@@ -100,29 +68,20 @@ namespace SceneRenderer::GeometryPort
 			std::memcpy(VariableAt(a_out.ps, psLayout, kPSDirectionalAmbient), a_frame.directionalAmbient, sizeof(a_frame.directionalAmbient));
 			if (WritesEye(a_raw))
 				std::memcpy(VariableAt(a_out.vs, vsLayout, kVSEyePosition), a_frame.eyePosition, sizeof(a_frame.eyePosition));
-			if ((a_raw & kAmbientSpecular) && a_frame.ambientSpecularFix)
-				std::memcpy(VariableAt(a_out.ps, psLayout, kPSAmbientSpecular), a_frame.ambientSpecular, sizeof(a_frame.ambientSpecular));
 		}
-	}
-
-	bool PipelineFrame::SamePipelineInputs(const PipelineFrame& a_other) const
-	{
-		return std::memcmp(ssrParams, a_other.ssrParams, sizeof(ssrParams)) == 0 && std::memcmp(worldMapVS, a_other.worldMapVS, sizeof(worldMapVS)) == 0 &&
-		       std::memcmp(worldMapPS, a_other.worldMapPS, sizeof(worldMapPS)) == 0;
 	}
 
 	PipelineFrame SamplePipelineFrame()
 	{
 		// SetupGeometry reads it through BSLight+0x48.
-		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 		auto* sceneNode = shaderState ? shaderState->shadowSceneNode[0] : nullptr;
 		return SamplePipelineFrame(sceneNode ? sceneNode->GetRuntimeData().sunLight : nullptr);
 	}
 
 	PipelineFrame SamplePipelineFrame(const RE::BSLight* a_sun, const float* a_hdr, Units a_units)
 	{
-		Snapshot::CopyGroup::Touch("SamplePipelineFrame");
-		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
+		CS_ENGINE_READ_MARK(ShaderManagerState);
 		PipelineFrame frame;
 		const RE::BSLight* sun = a_sun;
 		const auto* light = sun ? At<const std::byte* const>(sun, kBSLightNiLight) : nullptr;
@@ -169,23 +128,17 @@ namespace SceneRenderer::GeometryPort
 		frame.ssrParams[1] = Global<const float>(kSsrY) + Global<const float>(kSsrX);
 		frame.ssrParams[2] = Global<const float>(kSsrAuxiliary);
 
-		// AE 77477: a float4 copy each.
-		std::memcpy(frame.worldMapVS, &Global<const float>(kWorldMapVS), sizeof(frame.worldMapVS));
+		// AE 77477: a float4 copy.
 		std::memcpy(frame.worldMapPS, &Global<const float>(kWorldMapPS), sizeof(frame.worldMapPS));
-
-		// Engine Fixes' patch copies the 16 bytes as they are (movups).
-		frame.ambientSpecularFix = AmbientSpecularFixInstalled();
-		std::memcpy(frame.ambientSpecular, engineAmbient ? &engineAmbient->specular.red : &Global<const float>(kAmbientSpecularGlobal), sizeof(frame.ambientSpecular));
 		return frame;
 	}
 
-	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, const PipelineFrame& a_frame, GeometryConstants& a_out, bool a_forward)
+	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, const PipelineFrame& a_frame, GeometryConstants& a_out)
 	{
 		a_out.vs.Reset();
 		a_out.ps.Reset();
 		if (!a_frame.sun)
 			return false;
-		const auto& vsLayout = LightingVSLayout();
 		const auto& psLayout = LightingPSLayout();
 		const std::uint32_t raw = RawTechniqueOf(a_passDescriptor);
 
@@ -200,27 +153,21 @@ namespace SceneRenderer::GeometryPort
 			std::fill_n(VariableAt(a_out.ps, psLayout, v), psLayout.size[v], 0.0f);
 
 		// AE 107300 + 0x1071.
-		if (raw & kWorldMap) {
-			std::memcpy(VariableAt(a_out.vs, vsLayout, kVSWorldMapOverlay), a_frame.worldMapVS, sizeof(a_frame.worldMapVS));
+		if (raw & kWorldMap)
 			std::memcpy(VariableAt(a_out.ps, psLayout, kPSWorldMapOverlay), a_frame.worldMapPS, sizeof(a_frame.worldMapPS));
-		}
 
 		// For every pass. w is the object's specular LOD fade.
 		float* ssr = VariableAt(a_out.ps, psLayout, kPSSSRParams);
 		std::memcpy(ssr, a_frame.ssrParams, sizeof(a_frame.ssrParams));
-		if (a_forward)
-			ssr[2] = 1.0f;
 		return true;
 	}
 
 	void WriteFrameLighting(const PipelineFrame& a_frame, std::array<float, 24>& a_out)
 	{
-		// FrameLighting's rows: DirLightDirection (0), DirLightColor (1), DirectionalAmbient (2-4), AmbientSpecularTintAndFresnelPower (5).
+		// FrameLighting's rows: DirLightDirection (0), DirLightColor (1), DirectionalAmbient (2-4). No stage reads row 5.
 		std::ranges::copy(a_frame.dirLightDirection, a_out.begin());
 		std::ranges::copy(a_frame.dirLightColor, a_out.begin() + 4);
 		std::ranges::copy(a_frame.directionalAmbient, a_out.begin() + 8);
-		if (a_frame.ambientSpecularFix)
-			std::ranges::copy(a_frame.ambientSpecular, a_out.begin() + 20);
 	}
 
 }

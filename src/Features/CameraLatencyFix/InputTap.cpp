@@ -1,7 +1,9 @@
 #include "Features/CameraLatencyFix/InputTap.h"
 
+#include "EnginePorts/CodeCheck.h"
 #include "Features/CameraLatencyFix.h"
 #include "Globals.h"
+#include "Input/CursorGate.h"
 #include "Input/InputThread.h"
 #include "Input/Seqlock.h"
 #include "Snapshot/EngineReads.h"
@@ -43,8 +45,6 @@ namespace CameraLatency::InputTap
 		{
 			GameSide writer;  // the poll's copy
 			Input::Seqlock<GameSide> published;
-			std::atomic<std::uint64_t> gameReads{ 0 }, renderReads{ 0 }, padPolls{ 0 };
-			std::atomic<bool> installed{ false };
 		};
 
 		Tap& Get()
@@ -58,19 +58,14 @@ namespace CameraLatency::InputTap
 			return static_cast<std::int32_t>(std::clamp<std::int64_t>(a_value, std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::max()));
 		}
 
-		/** @brief The game's window, whether the cursor may be confined to it (not with bBackgroundMouse), and the mouse source. Game poll. */
+		/** @brief Whether the cursor may be confined to the window (not with bBackgroundMouse), and the mouse source. Game poll. */
 		void PublishGameState()
 		{
 			static RE::Setting* backgroundMouse = [] {
 				auto* ini = RE::INISettingCollection::GetSingleton();
 				return ini ? ini->GetSetting("bBackgroundMouse:Controls") : nullptr;
 			}();
-			static void* window = nullptr;
-			if (!window)
-				if (auto* renderer = CS_ENGINE_READ(Renderer, Other, RE::BSGraphics::Renderer::GetSingleton()))
-					window = reinterpret_cast<void*>(renderer->GetRuntimeData().renderWindows[0].hWnd);
-			const bool background = CS_ENGINE_READ(Ini, Other, backgroundMouse && backgroundMouse->GetBool());
-			Input::Thread::SetGameState(window, !background);
+			Input::CursorGate::AllowClip(!CS_ENGINE_READ(Ini, backgroundMouse && backgroundMouse->GetBool()));
 			Input::Thread::SetRawInput(globals::features::cameraLatencyFix.settings.RawInput.Adopted());
 		}
 
@@ -100,7 +95,6 @@ namespace CameraLatency::InputTap
 				game.givenY = sample.y;
 				game.givenZ = sample.wheel;
 				tap.published.Store(game);
-				tap.gameReads.fetch_add(1, std::memory_order_relaxed);
 				std::memcpy(a_state, &out, sizeof(out));
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -115,26 +109,18 @@ namespace CameraLatency::InputTap
 
 	bool SiteIsEngines()
 	{
-		return LookHooks::IsEngineBranch("the mouse poll's device read", MouseReadSite(), 0xE8);
+		return RenderGraph::Engine::CodeCheck::IsEngineBranch("CameraLatencyFix", "the mouse poll's device read", MouseReadSite(), 0xE8);
 	}
 
 	void Install()
 	{
 		Input::Thread::Start();
 		stl::write_thunk_call<MouseRead>(MouseReadSite());
-		Get().installed.store(true, std::memory_order_release);
 		logger::info("[CameraLatencyFix] input tap: the mouse poll's device read is served by the input thread");
-	}
-
-	bool Installed()
-	{
-		return Get().installed.load(std::memory_order_acquire);
 	}
 
 	std::vector<LookHooks::OwnHook> OwnHooks()
 	{
-		if (!Installed())
-			return {};
 		const auto site = MouseReadSite();
 		return { { "BSWin32MouseDevice::Poll's device read (call)", site, false, MouseRead::func.address() } };
 	}
@@ -164,10 +150,8 @@ namespace CameraLatency::InputTap
 
 	TapCounts Read()
 	{
-		auto& tap = Get();
 		const auto sample = Input::Thread::Read();
-		const auto game = tap.published.Load();
-		tap.renderReads.fetch_add(1, std::memory_order_relaxed);
+		const auto game = Get().published.Load();
 		TapCounts counts{ static_cast<double>(sample.x - game.droppedX) + game.virtualX, static_cast<double>(sample.y - game.droppedY) + game.virtualY };
 		if (game.padValid && sample.padConnected) {
 			double x, y;
@@ -204,13 +188,5 @@ namespace CameraLatency::InputTap
 		game.padIntegralY = y;
 		game.padValid = sample.padConnected;
 		tap.published.Store(game);
-		if (game.padGainX != 0.0 || game.padGainY != 0.0)
-			tap.padPolls.fetch_add(1, std::memory_order_relaxed);
-	}
-
-	TapStats GetStats()
-	{
-		const auto& tap = Get();
-		return { tap.gameReads.load(std::memory_order_relaxed), tap.renderReads.load(std::memory_order_relaxed), tap.padPolls.load(std::memory_order_relaxed) };
 	}
 }

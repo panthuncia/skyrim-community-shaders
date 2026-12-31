@@ -2,6 +2,7 @@
 
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "Utils/D3D.h"
+#include "Utils/PrivateData.h"
 
 #include "EnginePorts/CodeCheck.h"
 
@@ -45,7 +46,7 @@ namespace RenderGraph::Engine::Native
 			const auto count = RtlCaptureStackBackTrace(1, static_cast<ULONG>(std::size(frames)), frames, nullptr);
 			std::uintptr_t caller = 0;
 			for (USHORT i = 0; i < count && !caller; ++i)
-				if (const auto at = reinterpret_cast<std::uintptr_t>(frames[i]); !CodeCheck::InModule(at, CodeCheck::OwnModule()))
+				if (const auto at = reinterpret_cast<std::uintptr_t>(frames[i]); !CodeCheck::IsOwnCode(at))
 					caller = at;
 			static std::mutex lock;
 			static std::set<HMODULE> seen;
@@ -136,41 +137,11 @@ namespace RenderGraph::Engine::Native
 		constexpr GUID kStreamGoneGuid = { 0x7d1e2c44, 0x9b3a, 0x4f61, { 0x8e, 0x25, 0x3c, 0x6a, 0x0b, 0x9d, 0x4f, 0x12 } };
 
 		/** @brief Held as a shell SRV's private data, so releasing the view runs the streamer's gone callback. */
-		class StreamGoneTag final : public IUnknown
+		struct StreamGoneTag
 		{
-		public:
-			StreamGoneTag(void (*a_gone)(std::uint64_t), std::uint64_t a_user) :
-				gone(a_gone), user(a_user) {}
-			~StreamGoneTag()
-			{
-				if (gone)
-					gone(user);
-			}
-			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_riid, void** a_out) override
-			{
-				if (!a_out)
-					return E_POINTER;
-				if (a_riid == __uuidof(IUnknown)) {
-					AddRef();
-					*a_out = static_cast<IUnknown*>(this);
-					return S_OK;
-				}
-				*a_out = nullptr;
-				return E_NOINTERFACE;
-			}
-			ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
-			ULONG STDMETHODCALLTYPE Release() override
-			{
-				const ULONG left = --refs;
-				if (!left)
-					delete this;
-				return left;
-			}
-
-		private:
-			std::atomic<ULONG> refs{ 1 };
-			void (*gone)(std::uint64_t) = nullptr;
-			std::uint64_t user = 0;
+			void (*gone)(std::uint64_t);
+			std::uint64_t user;
+			~StreamGoneTag() { gone(user); }
 		};
 
 		/** @brief Vulkan views for external commands. */
@@ -334,6 +305,9 @@ namespace RenderGraph::Engine::Native
 		const auto record = g_device ? ImageRecordOf(a_object) : nullptr;
 		if (!record || record->ownership != NativeResource::Ownership::Exempt || !record->promoted.load(std::memory_order_acquire))
 			return nullptr;
+		// ImmutableTextureOf would wait. Until then the texture still rests untracked in shader-read, for readers on the graphics queue.
+		if (!g_device->creations.Done(record->readyValue))
+			return nullptr;
 		return ImmutableTextureOf(a_object, DXGI_FORMAT_UNKNOWN);
 	}
 
@@ -358,7 +332,7 @@ namespace RenderGraph::Engine::Native
 		a_out.dimension = static_cast<std::uint32_t>(record->dimension);
 		a_out.initialData = record->initialData;
 		a_out.written = record->written.load(std::memory_order_relaxed);
-		a_out.ownership = static_cast<std::uint8_t>(record->ownership);
+		a_out.ownership = static_cast<std::uint8_t>(record->ownership.load());
 		a_out.promoted = record->promoted.load(std::memory_order_relaxed);
 		a_out.graphOwned = record->graphOwned != nullptr;
 		if (record->kind == NativeResource::Kind::Image) {
@@ -514,7 +488,7 @@ namespace RenderGraph::Engine::Native
 	{
 		if (!g_device || !a_texture)
 			return nullptr;
-		// The texture may move. FollowGraphTextures points the record at the new image, which ORG leaves in Common.
+		// The texture may move. FollowRelocations points the record at the new image, which ORG leaves in Common.
 		const bool deferred = a_flags == WrapFlags::DeferInitialize;
 		const auto wrapped = DescribeWrapped(a_texture->GetAPIResource(), a_wrap, nullptr, a_name, true);
 		if (!wrapped)
@@ -527,7 +501,6 @@ namespace RenderGraph::Engine::Native
 			LogOnce(loggedImport, request.name, "the ORG texture's image could not be imported for the context");
 			return nullptr;
 		}
-		// graphOwned first: FollowRelocations reads them in that order.
 		record->graphOwned = a_texture;
 		record->ownership = NativeResource::Ownership::Tracked;
 		if (!deferred) {
@@ -537,11 +510,6 @@ namespace RenderGraph::Engine::Native
 				LogOnce(loggedInitialize, request.name, "the ORG texture's first layout could not be written");
 				return nullptr;
 			}
-		}
-		{
-			auto& textures = GraphTextures();
-			std::lock_guard guard(textures.lock);
-			textures.records.push_back(record);
 		}
 		a_info = { .kind = NativeResourceKind::Image, .image = record->image };
 		return WrapHandle(record, request);
@@ -557,20 +525,6 @@ namespace RenderGraph::Engine::Native
 		return reinterpret_cast<std::uint64_t>(record->image.image);
 	}
 
-	winrt::com_ptr<ID3D11Buffer> WrapBuffer(const rhi::Resource& a_buffer, const D3D11_BUFFER_DESC& a_desc, const char* a_name)
-	{
-		if (!g_device)
-			return nullptr;
-		// Filled through ORG, where no census sees it, so it counts as made without data.
-		const auto record = MakeWrapRecord(a_name, a_desc);
-		if (!NativeState::DescribeBuffer(*record, a_buffer)) {
-			static std::atomic<bool> logged = false;
-			LogOnce(logged, a_name ? a_name : "a buffer", "BasicRHI did not describe the buffer to wrap");
-			return nullptr;
-		}
-		return Tripwire::CreateBuffer(a_desc, { .name = record->name, .owner = record });
-	}
-
 	winrt::com_ptr<ID3D11Buffer> WrapGeometry(std::shared_ptr<org::RangeItem> a_item, const D3D11_BUFFER_DESC& a_desc, const char* a_name)
 	{
 		if (!g_device || !a_item)
@@ -582,7 +536,8 @@ namespace RenderGraph::Engine::Native
 
 	bool CreateStreamShell(const D3D11_TEXTURE2D_DESC& a_desc, ID3D11Texture2D** a_texture, ID3D11ShaderResourceView** a_view)
 	{
-		if (!g_device || !g_device->deviceHandle || !a_texture || !a_view)
+		auto* const device = Tripwire::EngineDevice();
+		if (!device || !a_texture || !a_view)
 			return false;
 		*a_texture = nullptr;
 		*a_view = nullptr;
@@ -594,7 +549,7 @@ namespace RenderGraph::Engine::Native
 			desc.MipLevels = FullMipCount(desc.Width, desc.Height, 1);
 		auto texture = Tripwire::CreateTexture2D(desc, { .name = record->name, .owner = record });
 		winrt::com_ptr<ID3D11ShaderResourceView> view;
-		if (!texture || FAILED(g_device->deviceHandle->CreateShaderResourceView(texture.get(), nullptr, view.put())) || !view)
+		if (!texture || FAILED(device->CreateShaderResourceView(texture.get(), nullptr, view.put())) || !view)
 			return false;
 		*a_texture = texture.detach();
 		*a_view = view.detach();
@@ -611,9 +566,7 @@ namespace RenderGraph::Engine::Native
 			if (std::exchange(record->streamEnabled, true))
 				return E_FAIL;  // already enabled
 		}
-		winrt::com_ptr<IUnknown> tag;
-		tag.attach(new StreamGoneTag(a_gone, a_user));
-		return a_shell->SetPrivateDataInterface(kStreamGoneGuid, tag.get());
+		return Util::PrivateData<StreamGoneTag>::Make(a_gone, a_user)->Attach(a_shell, kStreamGoneGuid);
 	}
 
 	void StreamSetWindow(ID3D11ShaderResourceView* a_shell, ID3D11ShaderResourceView* a_window)
@@ -622,14 +575,6 @@ namespace RenderGraph::Engine::Native
 			std::lock_guard guard(record->windowLock);
 			record->window.copy_from(a_window);
 		}
-	}
-
-	ID3D11ShaderResourceView* StreamGetWindow(ID3D11ShaderResourceView* a_shell)
-	{
-		const auto record = Resolve(a_shell);
-		if (!record || record->kind != NativeResource::Kind::Shell)
-			return nullptr;
-		return record->Window().detach();
 	}
 
 	bool DescribeForCommands(rhi::CommandList& a_list, const std::string& a_work, std::span<const rhi::Resource> a_images, void*& a_nativeList, std::vector<ExternalImageInfo>& a_infos,

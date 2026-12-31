@@ -3,8 +3,8 @@
 // The CPU-driven pipeline's draw sites. An epoch still commits on the render thread, but its site culls the views on DCLF's pool, and
 // the epoch's late pass records direct draws, on the render thread or a late recording worker.
 //
-// Everything a frame's sites make belongs to its frame slot until the frame's signal on DCLF's CPU-frame timeline completes. The slot's
-// next frame waits for it. The ORG latch regions the commits write are in an external run that retires with the same signal.
+// Everything a frame's sites make belongs to its frame slot, which is taken again only once the graph host has retired every submission
+// up to the frame's end.
 
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Api/Passes.h"
@@ -41,24 +41,16 @@ namespace SceneRenderer::Direct
 	/** @brief The draw sites' late passes, last in each site's epoch, in the CPU pipeline's graph only. */
 	std::span<const Api::PassDef> SitePassDefs();
 
-	/** @brief Any thread. Whether the frame draws through the direct sites. */
-	bool CpuFrame();
-
 	/**
-	 * @brief Render thread, frame start, after adoption and before coverage and FrameValues::Kick. In CPU mode takes the frame's slot and
-	 * waits for its last signal. Otherwise releases CPU slots as they complete.
+	 * @brief Render thread, frame start, after adoption and before coverage and FrameValues::Kick. Releases the finished slots and takes one
+	 * for a CPU frame, or for a GPU-driven frame whose a_set holds the forward family. Never waits.
 	 */
 	void FrameStart(std::shared_ptr<const ViewBatchSet> a_set);
-
-	/** @brief Render thread, outside a CPU frame. Releases finished slots, whose batch sets lease backings a new payload version may need. */
-	void ReleaseCompletedSlots();
 
 	/** @brief Render thread. The frame's view batches, null in GPU mode. */
 	const ViewBatchSet* FrameBatches();
 
-	/** @brief Render thread, before Present. Queues the frame's signal behind its site epochs, once a frame. */
-	void QueueFrameSignal();
-	/** @brief Render thread, after Present. Queues the signal if QueueFrameSignal did not, and takes the report counters. */
+	/** @brief Render thread, after Present, in menus too. The frame's slot retires with every submission made so far. */
 	void EndFrame();
 
 	/** @brief Render thread, end of a site epoch's commit. Keeps the run the commit opened, or was handed, for the late pass. */
@@ -88,7 +80,8 @@ namespace SceneRenderer::Direct
 	/** @brief Render thread. Whether a run handed off this frame draws the refraction normals. */
 	bool RefractionBegun();
 
-	struct WaterTarget
+	/** @brief An image a pass draws into, with the view its graph resolved for the recording. */
+	struct Attachment
 	{
 		rhi::DescriptorSlot view{};
 		rhi::ResourceHandle resource{};
@@ -104,13 +97,14 @@ namespace SceneRenderer::Direct
 	/** @brief Render thread, once the anchor pass's run holds a_run. Calls a_ready when a_run's culls are in: at once, or on the thread that finishes the last. */
 	void WhenWaterRunRecordable(const detail::SiteRun& a_run, std::function<void()> a_ready);
 
-	/** @brief The thread recording the anchor pass. Records a_run's water draws into a rendering of a_colours and the main depth. False with nothing to draw. */
-	bool RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const WaterTarget> a_colours, const WaterTarget& a_depth);
+	/** @brief The thread recording the anchor pass. Records a_run's water draws into a rendering of a_colours and the main depth. */
+	void RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const Attachment> a_colours, const Attachment& a_depth);
 
 	/** @brief Whether a view's site draws in CPU mode. An epoch whose site is not live is not covered. */
 	bool ViewSiteLive(std::uint32_t a_view);
 
-	// The GPU-driven graph's forward family also goes through these sites, because ForwardSortCS can only order draws within a pipeline.
+	// The GPU-driven graph's forward family also goes through these sites, since a bucket's draws share one pipeline and forward draws need
+	// one order across pipelines.
 	// Its root states come from the CPU fade stage as an observer, and the GPU's events keep reporting visibility.
 	/** @brief Render thread. The frame's batches in either mode. Without them a GPU-driven forward epoch is not covered. */
 	const ViewBatchSet* ForwardBatches();
@@ -122,13 +116,9 @@ namespace SceneRenderer::Direct
 	{
 		FrameCounters sum;
 		std::uint32_t frames = 0;
-		std::array<std::uint32_t, static_cast<std::size_t>(Site::kCount)> siteRuns{}, siteEmpty{};  // siteEmpty: recorded sites that drew nothing
-		std::uint32_t slotWaits = 0;
-		std::uint32_t unsortedForward = 0;  // forward sorts whose upload job failed
-		std::uint32_t forwardSkipped = 0;   // GPU-driven frames whose forward draws had no cull frame
+		std::uint32_t forwardSkipped = 0;  // GPU-driven frames whose forward draws had no cull frame
 		// Depth commits with focus targets, their mark views, and GPU-driven frames whose marks had no cull frame.
 		std::uint32_t focusMarkFrames = 0, focusMarkViews = 0, focusMarksSkipped = 0;
-		double slotWaitMs = 0.0;
 		// CPU time of the render thread from FrameStart to FrameStart, and wall time.
 		double renderBusyUs = 0.0, wallUs = 0.0;
 	};

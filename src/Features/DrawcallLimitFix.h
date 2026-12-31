@@ -1,7 +1,18 @@
 #pragma once
 
 #include "Feature.h"
+#include "SceneRenderer/Api/PipelineProgress.h"
 #include "SceneRenderer/Api/RayScene.h"
+
+namespace org::async
+{
+	struct ForegroundBuildProgress;
+}
+namespace RenderGraph::Frame
+{
+	struct Dependency;
+	class Inputs;
+}
 
 /**
  * @brief Drawcall Limit Fix, Community Shaders' scene renderer: draws what the engine would draw per object, with GPU-driven indirect draws or a
@@ -35,16 +46,6 @@ struct DrawcallLimitFix : Feature
 	virtual void DataLoaded() override;
 	virtual void GameReset() override;
 
-	/** @brief For the startup gate and the overlay. */
-	struct PipelinePrecompileProgress
-	{
-		bool pending = false;  // the startup gate holds while set, unless shader compilation went to the background
-		std::uint32_t total = 0;
-		std::uint32_t finished = 0;
-		bool preparing = false;  // the pipelines' shader stages are being read or compiled, and none of the pipelines has finished
-		std::uint32_t stages = 0;
-		std::uint32_t stagesFinished = 0;
-	};
 	/**
 	 * @brief Any thread, when a batch of Community Shaders' startup compile ends. Starts on the shader stages the listed pipelines need.
 	 */
@@ -55,32 +56,24 @@ struct DrawcallLimitFix : Feature
 	 */
 	void StartPipelinePrecompile();
 	/** @brief Any thread. */
-	PipelinePrecompileProgress GetPipelinePrecompileProgress() const;
-
-	/** @brief The pipeline builds and shader stages play asked for, for the overlay. */
-	struct PlayPipelineProgress
-	{
-		bool active = false;  // builds queued or running
-		std::uint64_t total = 0;
-		std::uint64_t finished = 0;
-		double seconds = 0.0;  // since the batch started
-	};
-	/** @brief Any thread. */
-	PlayPipelineProgress GetPlayPipelineProgress() const;
+	static SceneRenderer::Api::PrecompileProgress GetPipelinePrecompileProgress();
+	/** @brief Any thread. The pipeline builds and shader stages play asked for. */
+	static org::async::ForegroundBuildProgress GetPlayPipelineProgress();
 
 	/**
 	 * @brief Any thread. Whether DCLF draws an exterior's loaded land on the GPU, so it can also draw it into the terrain virtual
 	 * texture's pages. False on a device or with a setting that draws exteriors CPU-driven, which records no view epochs.
 	 */
 	bool DrawsExteriorsOnGpu() const;
+	/** @brief DrawsExteriorsOnGpu in a_in's revision, for a declaration that depends on PipelineDependency(). */
+	bool DrawsExteriorsOnGpuIn(const RenderGraph::Frame::Inputs& a_in) const;
+	static RenderGraph::Frame::Dependency PipelineDependency();
 	/** @brief XSE load, before Main's init: the actor, object and scene publishers' hooks on the game's writers. */
 	static void InstallPublishers();
 	/** @brief PostPostLoad, whether or not the feature loaded: its sections of the diagnostic capture. */
 	static void InstallCaptureSections();
 	/** @brief Whether the load hold keeps Present from showing the world. */
 	static bool PresentsHeld();
-	/** @brief TESWaterReflections::Update of a reflection CS owns, which no hooked call runs. */
-	static void UpdateWaterReflection(RE::TESWaterReflections* a_reflection);
 	/** @brief The Lighting technique the engine's GetRenderPasses selects from a property's flags. */
 	static std::uint32_t SelectLightingTechnique(std::uint64_t a_flags);
 	virtual void SetupResources() override;
@@ -90,8 +83,6 @@ struct DrawcallLimitFix : Feature
 	virtual bool IsAlwaysEnabled() const override { return true; }
 	virtual BootToggleLock GetBootToggleLock() const override;
 	virtual void Reset() override;
-	/** @brief The Present hook, before the present. */
-	void BeforePresent();
 	virtual void Prepass() override;
 	virtual void EarlyPrepass() override;
 	virtual void DrawSettings() override;
@@ -155,23 +146,10 @@ struct DrawcallLimitFix : Feature
 	static void WriteHidden(RE::NiAVObject* a_object, bool a_hidden);
 	static void WriteShaderProperty(RE::BSGeometry* a_geometry, RE::BSShaderProperty* a_property);
 	static void WriteAlphaFlags(RE::NiAlphaProperty* a_alpha, std::uint16_t a_flags);
-	struct StageOutcome
-	{
-		bool built = true, fromStore = false;  // fromStore: every stage came from the shader store
-	};
-	/** @brief Whether PrecompileShader builds stages for a_shader's descriptors and waits for them. */
-	static bool HasShaderStages(const RE::BSShader& a_shader);
-	/** @brief ShaderCache's precompile of a permutation, for the shaders HasShaderStages names. */
-	static StageOutcome PrecompileShader(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
-	/** @brief A descriptor the engine loaded for a_shader. Builds the engine draw families' ORG stages and keeps the shader object for their defines. */
-	static void PrecompileFamilyStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
-	/**
-	 * @brief Queues DCLF's Lighting and Utility stages for a descriptor no Community Shaders compile task hands to PrecompileShader
-	 * (background compilation on, or no disk cache).
-	 */
-	static void QueueProgramStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
-	/** @brief The shadow, occlusion and refraction techniques DCLF composes from the engine's Utility shader. */
-	static void PrecompileDerivedStages(const RE::BSShader& a_utility);
+	/** @brief Any thread. Asks for every stage DCLF draws a descriptor of a_shader with, before the first world (StartupStages). */
+	static void QueueStartupStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
+	/** @brief The engine loaded a_shader. Keeps it for its family's pipelines, and asks for the techniques DCLF composes from the Utility shader. */
+	static void NoteShaderLoaded(const RE::BSShader& a_shader);
 	/**
 	 * @brief Render thread. The ray scene, for a pass outside DCLF that traces it (docs/development/ray-scene.md). Ask at setup whether
 	 * there is one, and in the pass's commit whether this frame has built it.
@@ -230,6 +208,4 @@ private:
 	};
 
 	bool installed = false;
-	json savedSettings;  // applied once the toggles are seeded, and again at each load
-	void ApplySavedSettings();
 };

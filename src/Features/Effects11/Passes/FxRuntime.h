@@ -19,8 +19,8 @@ namespace RenderGraph::Engine
 * tonemap. See docs/development/org-fx-runtime.md.
 *
 * Prepare observes what the chain is planned from. The chain is one declared program on that: the programs lane plans it and builds
-* every program the plan names. The client's key is the built plan, and its make only looks up the images' textures, so a plan and
-* its programs cannot disagree and the render thread never compiles.
+* every program the plan names. The plan is the finished list of passes and the client's key, so a plan and its programs cannot
+* disagree, and the render thread never compiles. Its textures are slots and its sizes are read at each commit, so a resize keeps it.
 * A .fx file the graph cannot run is skipped, and GraphSkips lists it. Any other plan or build failure is fatal.
 * Render thread, except the program builds.
 */

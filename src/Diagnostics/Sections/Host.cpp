@@ -5,6 +5,7 @@
 #include "Recovery.h"
 
 #include "Diagnostics/Capture/Capture.h"
+#include "Diagnostics/Capture/Rows.h"
 #include "Diagnostics/History/History.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
@@ -115,7 +116,6 @@ namespace Diagnostics::Sections
 		++presents;
 		History::OnPresent();
 		Capture::OnPresent();
-		ReleaseFrameCapture();
 	}
 
 	void Install()
@@ -131,6 +131,7 @@ namespace Diagnostics::Sections
 		Radeon::Register();
 		Intel::Register();
 		RegisterLogs();
+		Capture::RegisterRows();
 		History::Register();
 	}
 }

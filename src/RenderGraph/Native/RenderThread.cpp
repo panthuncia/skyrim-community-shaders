@@ -2,23 +2,25 @@
 
 #include "RenderGraph/Native/RenderThread.h"
 
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/Upscaling.h"
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/EndWaitMover.h"
 #include "RenderGraph/Native/EngineAccess.h"
+#include "RenderGraph/Native/FrameLimiter.h"
 #include "RenderGraph/Native/FreeSlice.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/ParkGate.h"
 #include "RenderGraph/Native/PluginPresents.h"
+#include "RenderGraph/Native/PresentTrace.h"
+#include "RenderGraph/Native/Presentation.h"
 #include "RenderGraph/Native/SceneClient.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/FaceTint.h"
@@ -27,6 +29,7 @@
 #include "Snapshot/Publication.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Clocks.h"
+#include "Utils/CodeAddress.h"
 #include "Utils/Switches.h"
 
 #include "Globals.h"
@@ -136,13 +139,10 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 			std::uintptr_t Site() { return REL::RelocationID(75461, 77246).address() + 0x9; }
 
-			/** @brief Looks past an SKSE trampoline's jmp [rip+0] into the hook. */
+			/** @brief Looks past an SKSE trampoline into the hook. */
 			std::string Owner(std::uintptr_t a_target)
 			{
-				const auto* code = reinterpret_cast<const std::uint8_t*>(a_target);
-				if (code[0] == 0xFF && code[1] == 0x25)
-					a_target = *reinterpret_cast<const std::uintptr_t*>(code + 6 + *reinterpret_cast<const std::int32_t*>(code + 2));
-				return RenderGraph::Engine::Tripwire::DescribeCaller(reinterpret_cast<const void*>(a_target));
+				return Util::CodeAddress::Describe(Util::CodeAddress::PastStubs(reinterpret_cast<const void*>(a_target)));
 			}
 
 			struct TimerStart
@@ -300,7 +300,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			bool On()
 			{
 				static const bool s_on = !Switches::Off("CS_NATIVE_MOVE_END_WAIT");
-				return s_on;
+				return s_on && !FrameLimiter::TookOver();
 			}
 
 			void Sleep()
@@ -319,6 +319,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 				}
 				Util::SleepUntil(until);
 				FrameTiming::AddWaitMs(sleepMs);
+				PresentTrace::Current().movedSleepMs = static_cast<float>(sleepMs);
 			}
 
 			void Entered()
@@ -409,7 +410,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		*/
 		namespace Bodies
 		{
-			bool& InFrame() { return Global<bool>(525009, 411490); }
+			bool& InFrame() { return Global<bool>(REL::RelocationID(525009, 411490)); }
 
 			/**
 			* @brief Left out: the context's ClearState and its constant buffer 12, as nothing is drawn through the engine's context, and the window
@@ -466,7 +467,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		using ReuseGroupSlots = void (*)();
 		static REL::Relocation<ReuseGroupSlots> reuseGroupSlots{ REL::RelocationID(100856, 107646) };
 		reuseGroupSlots();
-		Global<bool>(516934, 403436) = false;  // gIsInMenuMode2
+		Global<bool>(REL::RelocationID(516934, 403436)) = false;  // gIsInMenuMode2
 		{
 			const ScrapHeapScope scrap;
 			// WorldPtToScreenPt3's camera.
@@ -476,9 +477,9 @@ namespace RenderGraph::Engine::Native::RenderThread
 			payload->prepared = Scene::PrepareRouted(a_main, a_snapshot);
 		}
 		// The console's TVL flags. The render half draws it.
-		if (Global<const bool>(528190, 415135) && Global<const bool>(528189, 415134)) {
+		if (Global<const bool>(REL::RelocationID(528190, 415135)) && Global<const bool>(REL::RelocationID(528189, 415134))) {
 			payload->volumetricLighting = true;
-			payload->volumetricTarget = Global<const std::int32_t>(513720, 391674) == 0 ? 0x4D : 0x4F;
+			payload->volumetricTarget = Global<const std::int32_t>(REL::RelocationID(513720, 391674)) == 0 ? 0x4D : 0x4F;
 		}
 		// The UI jobs' wait. servingStateIs compares its whole argument with the serving thread's state (1: the frame jobs run).
 		using ServingStateIs = bool (*)(std::uint32_t);
@@ -539,20 +540,33 @@ namespace RenderGraph::Engine::Native::RenderThread
 		// game-thread code that takes the lock does not wait too.
 		{
 			const auto paceStart = std::chrono::steady_clock::now();
-			Native::PacePresent();
-			FrameTiming::AddWaitMs(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - paceStart).count());
+			// A frame's first call comes before its thread takes rendering over.
+			if (FrameAnchors::IsRenderOwner()) {
+				Presentation::Get().Pace(FreeSlice::On());
+				RenderGraphRuntime::Get().WaitFrameSlot(FrameClock::BeginFrame() + 1);
+			}
+			const double waitedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - paceStart).count();
+			FrameTiming::AddWaitMs(waitedMs);
+			PresentTrace::Current().gpuWaitMs = static_cast<float>(waitedMs);
 		}
-		// Reflex's sleep comes before the adoption too. Other limiters' waits, moved here from End, come first: Reflex marks the frame's start
-		// after its sleep.
+		// The frame-rate limit's wait comes before the adoption too, and only one limiter waits: Reflex while it sleeps, else CS's. Waits that
+		// other plugins keep inside End, moved here, come first: Reflex marks the frame's start after its sleep.
 		if (t_renderThread) {
 			EndWait::Sleep();
+			// Read once: the game thread can turn Reflex on or off meanwhile, and then both would wait, or neither.
+			const bool reflex = FrameLimiter::ReflexPaces();
+			FrameLimiter::Pace(reflex);
 			// Reflex's wake time is absolute, so queued driver frees run first, in a budget under the sleeps it predicts.
-			const bool slice = FreeSlice::On() && Streamline::GetSingleton()->ReflexSleepsRender();
+			const bool slice = FreeSlice::On() && reflex;
 			if (slice) {
 				FreeSlice::Begin(FreeSlice::Window::Reflex);
 				FreeSlice::Run();
 			}
-			Streamline::GetSingleton()->ReflexSleepRender();
+			const auto reflexStart = std::chrono::steady_clock::now();
+			Streamline::GetSingleton()->ReflexSleepRender(reflex);
+			if (reflex)
+				FrameLimiter::NoteStart();
+			PresentTrace::Current().reflexSleepMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - reflexStart).count();
 			if (slice)
 				FreeSlice::End();
 		}
@@ -576,6 +590,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 					::Sleep(static_cast<DWORD>(rest));
 			}
 		}
+		PresentTrace::Current().startNs = Util::ClockNs();
 		using End = void (*)(RE::BSGraphics::Renderer*);
 		static REL::Relocation<End> end{ REL::RelocationID(75461, 77246) };
 		// No lock is needed: other producers park the render thread before they begin a frame.
@@ -637,6 +652,12 @@ namespace RenderGraph::Engine::Native::RenderThread
 			sceneClient.ticketSuperseded(old->prepared.sceneTicket, fresh ? fresh->prepared.sceneTicket : nullptr);
 	}
 
+	namespace
+	{
+		// The newest client size that ApplyWindowResize has not taken: the width in the low word, 0 for none.
+		std::atomic<std::uint64_t> g_windowSize{ 0 };
+	}
+
 	void NoteWindowResize(RE::BSGraphics::Renderer* a_renderer)
 	{
 		RECT client{};
@@ -651,14 +672,18 @@ namespace RenderGraph::Engine::Native::RenderThread
 			std::uint32_t width, height, format;
 			bool flag;
 		};
-		Global<ScreenSize>(524970, 411451) = { width, height, 0x1C, false };
-		Snapshot::NoteWindowResize(width, height);
+		Global<ScreenSize>(REL::RelocationID(524970, 411451)) = { width, height, 0x1C, false };
+		g_windowSize.store(std::uint64_t(width) | (std::uint64_t(height) << 32), std::memory_order_release);
 	}
 
-	void ApplyWindowResize(std::uint32_t a_width, std::uint32_t a_height)
+	void ApplyWindowResize()
 	{
-		if (Targets::Resize(a_width, a_height))
-			ResizeSwapChain(a_width, a_height);
+		const auto size = g_windowSize.exchange(0, std::memory_order_acquire);
+		if (!size)
+			return;
+		const auto width = static_cast<std::uint32_t>(size), height = static_cast<std::uint32_t>(size >> 32);
+		if (Targets::Resize(width, height))
+			Presentation::Get().ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN);
 	}
 
 	void OnAdopted()
@@ -680,7 +705,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			static void thunk(RE::BSGraphics::State* a_state)
 			{
 				func(a_state);
-				Snapshot::FrameCamera::BeginRender(Frame::PostChain::UpdateJitter(a_state));
+				Snapshot::FrameCamera::BeginRender(Engine::PostChain::UpdateJitter(a_state));
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -775,9 +800,9 @@ namespace RenderGraph::Engine::Native::RenderThread
 	{
 		if (t_renderThread || t_routedRender)
 			return false;
-		// GameFrame's redirect call is never inside a frame of this thread. Elsewhere a producer that presents its own frame has parked the
-		// render thread and owns rendering.
-		return t_interfaceRedirect || (Running() && !FrameAnchors::IsRenderOwner());
+		// GameFrame's redirect call is never inside a frame of this thread. Elsewhere a producer that presents its own frame owns rendering
+		// since the frame began.
+		return t_interfaceRedirect || !FrameAnchors::IsRenderOwner();
 	}
 
 	void ServeForeignPresent()
@@ -805,6 +830,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		const auto entered = std::exchange(EndWait::g_entered, {});
 		const double waitMs = std::chrono::duration<double, std::milli>(EndWait::Clock::now() - entered).count();
 		TracyPlot("CS.Native.EndWaitMs", waitMs);
+		PresentTrace::Current().endWaitMs = static_cast<float>(waitMs);
 		if (EndWait::On())
 			EndWait::g_mover.OnFrame(waitMs);
 	}

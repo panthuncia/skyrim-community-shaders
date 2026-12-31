@@ -12,8 +12,7 @@
 // LightingConstants.h, BindlessObject.
 struct DCLFObjectRecord
 {
-	// Light Limit Fix's room index, and the alpha test reference, which an engine draw takes from constant buffers (b3 and b11). Only read
-	// with DCLF_BINDLESS_DRAW.
+	// Light Limit Fix's room index, and the alpha test reference, which an engine draw takes from constant buffers (b3 and b11).
 	int RoomIndex;
 	uint DCLFRecordFlags;  // kDCLFRecord* bits, by the kind of draw
 	float AlphaTestRef;
@@ -37,12 +36,11 @@ struct DCLFShadingRow
 {
 	float4 MaterialData;
 	float4 EmitColor;  // emissive in xyz, the per-object w of SSRParams in w
-	// Advanced Skin's SkinPerGeometry (b7): the owning actor's wetness, zero for everything else. Only read with DCLF_BINDLESS_DRAW.
+	// Advanced Skin's SkinPerGeometry (b7): the owning actor's wetness, zero for everything else.
 	float4 SkinPerGeometry;
 	uint DCLFShadingWritten;  // the CPU's (which components the pass writes)
 	uint SkinMaterial;        // Advanced Skin's material table row (Skin.hlsli), 0 for the disabled profile
-	uint WaterMaterial;       // the water material pool's row (DCLF Features/Water/Scene), 0 for none
-	uint DCLFShadingPadding;
+	uint2 DCLFShadingPadding;
 	// TreeParams and WindTimers (xy) for a TreeAnim property, from its tree node: drawn with until TreeWindCS has the entry of its tree's
 	// listing (DCLFTreeParamsOf).
 	float4 DCLFShadingTreeParams;
@@ -54,7 +52,7 @@ struct DCLFShadingRow
 #	include "SceneRenderer/FadeRows.hlsli"
 
 #	if defined(DCLF_PULLED)
-// A plain indirect draw's push data (DrawPipelines.h, kZDrawPush* and kDirectDrawPush*): pushed once per draw call, so nothing in it is a
+// A plain indirect draw's push data (DrawLayout.h, kZDrawPush* and kDirectDrawPush*): pushed once per draw call, so nothing in it is a
 // draw's own. The first words are the first sequence's buffer view ref, indexed by the draw's instance. The second pair is a device
 // address the layout reads: the shadow views' material rows. The CPU-driven pipeline's direct draws (one draw a sequence) also push
 // their object word and a flag to use it (DCLFSequenceObjectWord); the GPU path's draws push both 0.
@@ -78,9 +76,7 @@ static const uint2 DCLFVertexLayout = uint2(0, 0);
 static const uint DCLFObjectWordOverride = 0;
 static const uint DCLFDirectFlags = 0;
 static const uint4 DCLFRowBases = uint4(0, 0, 0, 0);
-static const uint2 DCLFAnimatedRows = uint2(0, 0);
 static const uint2 DCLFDrawRecords = uint2(0, 0);
-static const uint DCLFAnimatedRowCount = 0;
 static const uint DCLFInstanceWord = 0;
 #		else
 cbuffer DCLFPushData : register(b190)
@@ -89,11 +85,9 @@ cbuffer DCLFPushData : register(b190)
 	uint2 DCLFMaterialRowsAddress : packoffset(c0.z);
 	uint2 DCLFVertexLayout : packoffset(c1.x);
 	uint DCLFObjectWordOverride : packoffset(c1.z);
-	uint DCLFDirectFlags : packoffset(c1.w);       // bit 0: kDirectFlagObjectWord; bit 1: kDirectFlagRelativeRows; bit 2: kDirectFlagDrawRecords
-	uint4 DCLFRowBases : packoffset(c2);           // kDirectFlagRelativeRows: the rows' bases' refs (xy: the pipeline rows', zw: the material rows')
-	uint2 DCLFAnimatedRows : packoffset(c3.x);     // kDirectFlagRelativeRows: the frame's copy of the animated material rows' ref (null: none)
-	uint2 DCLFDrawRecords : packoffset(c3.z);      // kDirectFlagDrawRecords: the frame's draw buffer's ref
-	uint DCLFAnimatedRowCount : packoffset(c4.x);  // kDirectFlagRelativeRows: the rows DCLFAnimatedRows holds
+	uint DCLFDirectFlags : packoffset(c1.w);   // bit 0: kDirectFlagObjectWord; bit 1: kDirectFlagRelativeRows; bit 2: kDirectFlagDrawRecords
+	uint4 DCLFRowBases : packoffset(c2);       // kDirectFlagRelativeRows: the rows' bases' refs (xy: the pipeline rows', zw: the material rows')
+	uint2 DCLFDrawRecords : packoffset(c3.x);  // kDirectFlagDrawRecords: the frame's draw buffer's ref
 #			if !defined(__spirv__) && !defined(DCLF_START_INSTANCE)
 	// D3D12's SV_InstanceID does not count the draw's first instance, so the plain draws' command signature writes the instance into this
 	// word (kDrawPushInstance). With Shader Model 6.8 (DCLF_START_INSTANCE) the vertex stage adds SV_StartInstanceLocation instead.
@@ -108,7 +102,7 @@ static uint DCLFObjectWord;
 #		define DCLFLocalShadowMask ((DCLFObjectWord >> 26) & 0xFu)
 #		define DCLFSunMiss ((DCLFObjectWord & 0x80000000u) != 0)
 #	else
-// The indirect draw's push data (DrawPipelines.h, kDrawPushWords): its sequence's bytes 4-99 (Records.h, DrawSequence). The pipeline
+// The indirect draw's push data (DrawLayout.h, kDrawPushWords): its sequence's bytes 4-75 (Records.h, DrawSequence). The pipeline
 // layout resolves the draw's buffers and descriptors from the first four words, the rows' device addresses. Only it reads the words that
 // are not declared here.
 cbuffer DCLFPushData : register(b190)
@@ -133,18 +127,26 @@ static const bool DCLFSunMiss = (DCLFObjectWord & 0x80000000u) != 0;
 // By the draw's object index. A structured buffer, because a per-draw constant buffer address reads no faster on NVIDIA
 // (dclf-architecture.md, "Object rows").
 StructuredBuffer<DCLFObjectRecord> DCLFObjects : register(t127);
-// DrawPipelines.h: kPlacementBufferRegister.
+// DrawLayout.h: kPlacementBufferRegister.
 StructuredBuffer<DCLFPlacement> DCLFPlacements : register(t123);
-// DrawPipelines.h: kPaletteBufferRegister. A skinned object's current palette, then the previous frame's.
+// DrawLayout.h: kPaletteBufferRegister. A skinned object's current palette, then the previous frame's.
 StructuredBuffer<float4> DCLFPalettes : register(t122);
-// DrawPipelines.h: kExtrasBufferRegister, at DCLFExtraOffset.
+// DrawLayout.h: kExtrasBufferRegister, at DCLFExtraOffset.
 StructuredBuffer<float4> DCLFExtras : register(t126);
-// DrawPipelines.h: kShadingBufferRegister. The vertex stage reads a tree's wind from it until the tree's entry is made.
+// DrawLayout.h: kShadingBufferRegister. The vertex stage reads a tree's wind from it until the tree's entry is made.
 StructuredBuffer<DCLFShadingRow> DCLFShading : register(t121);
 // The trees' wind (TreeWindCS.hlsl) as made the frame before: three rows an entry, TreeParams, WindTimers and the listing's generation
 // (x), the nodeless entry first and tree slot s at entry s + 1. An entry is the object's only for the listing its record names
 // (DCLFWindTimers.zw: the tree slot and the generation, never 0). Otherwise the record's own values are drawn.
 StructuredBuffer<float4> DCLFTreeWind : register(t124);
+// A material's values that change without a write of its row: its texture transform, then its port's frame variables in order (MaterialFrameRow
+// in Features/TextureTransforms/TextureTransforms.h). By material slot (DCLFMaterialFrame).
+struct DCLFMaterialFrameRow
+{
+	float4 TexcoordOffset;
+	float4 Variables[3];
+};
+StructuredBuffer<DCLFMaterialFrameRow> DCLFMaterialFrameRows : register(t100);
 
 // Runs a_statement with drawInstance set to a_instance, for the lanes of one draw at a time, so that the draw's rows, statics and object
 // are scalar. a_statement is an assignment from the stage's one function.
@@ -169,7 +171,7 @@ StructuredBuffer<float4> DCLFTreeWind : register(t124);
 // draws (DCLF_PULLED_VERTICES) through their push data.
 #		include "Common/DCLFVertexPull.hlsli"
 #		if defined(DCLF_PULLED)
-static const uint kDCLFSequenceStride = 136;  // Mirrors sizeof(DrawSequence). BuildDrawsCS's DrawSequence
+static const uint kDCLFSequenceStride = 112;  // Mirrors sizeof(DrawSequence). BuildDrawsCS's DrawSequence
 
 // a_instance is the vertex stage's SV_InstanceID, or the pixel stage's flat copy of it.
 // An indirect run's draw (kDirectFlagDrawRecords; Direct/Recorder.h, IndirectDraw) names its record in the frame's draw buffer, which
@@ -218,18 +220,10 @@ DCLFStream DCLFSequenceStream(DeviceRef a_sequence, uint a_stream)
 uint4 DCLFSequenceRows(DeviceRef a_sequence)
 {
 	const uint4 rows = DeviceLoad(uint4, DeviceRefAdd(a_sequence, 4));
-	if ((DCLFDirectFlags & 2u) != 0) {
-		// An offset is under 4 GiB: its low word.
-		const DeviceRef pipelineRow = DeviceRefAdd(DCLFRowBases.xy, rows.x);
-		DeviceRef materialRow = DeviceRefAdd(DCLFRowBases.zw, rows.z);
-		// A row a frame patch writes is drawn from the frame's copy, as in BuildDrawsCS's MaterialRowAddress (kMaterialRowBytes 1024 a row). The
-		// no-row value 0xFFFFFFFF is past every count, and a null copy pushes count 0.
-		const uint animatedRow = DeviceLoad(uint, DeviceRefAdd(materialRow, 768), 4);
-		if (animatedRow < DCLFAnimatedRowCount)
-			materialRow = DeviceRefAdd(DCLFAnimatedRows, animatedRow * 1024);
-		return uint4(pipelineRow, materialRow);
-	}
-	return uint4(DCLFRefFromBacking(kDCLFBackingPipelineRows, rows.xy), DCLFMaterialRowRef(rows.zw));
+	// An offset is under 4 GiB: its low word.
+	if ((DCLFDirectFlags & 2u) != 0)
+		return uint4(DeviceRefAdd(DCLFRowBases.xy, rows.x), DeviceRefAdd(DCLFRowBases.zw, rows.z));
+	return uint4(DCLFRefFromBacking(kDCLFBackingPipelineRows, rows.xy), DCLFRefFromBacking(kDCLFBackingMaterialRows, rows.zw));
 }
 // A shadow sequence's: its key slot's vertex layout, then its material row's ref (relative as in DCLFSequenceRows, else from a device
 // address into the shadow rows).
@@ -245,7 +239,7 @@ uint4 DCLFSequenceShadowRows(DeviceRef a_sequence)
 // PipelineRowHeader::vertexLayout (at kPipelineRowHeader + 56), as DCLFPipelineVertexLayout reads it in a pulled build.
 uint2 DCLFPushedVertexLayout()
 {
-	return DeviceLoad(uint2, DeviceRefAdd(DCLFRefFromBacking(kDCLFBackingPipelineRows, DCLFPipelineRowAddress), 1536 + 56), 8);
+	return DeviceLoad(uint2, DeviceRefAdd(DCLFRefFromBacking(kDCLFBackingPipelineRows, DCLFPipelineRowAddress), 768 + 56), 8);
 }
 #		endif
 #	endif  // DCLF_PULLED || DCLF_PULLED_VERTICES
@@ -255,7 +249,7 @@ uint2 DCLFPushedVertexLayout()
 // rows are types whose value is unused: they pick the accessors' overloads, and differ in shape because HLSL converts between equal ones.
 cbuffer DCLFBoundPipelineRow : register(b0, space12)
 {
-	uint4 DCLFPipelineRowWords[128];  // kPipelineRowBytes
+	uint4 DCLFPipelineRowWords[64];  // kPipelineRowBytes
 };
 cbuffer DCLFBoundMaterialRow : register(b1, space12)
 {
@@ -289,55 +283,29 @@ DCLF_BOUND_ROW_ACCESSORS(DCLFMaterialRow, DCLFMaterialRowWords)
 #	endif
 
 #	if defined(DCLF_PULLED)
-// The rows (DrawPipelines.h, kMaterialRow*, kPipelineRow*) a pulled Lighting stage reads itself: the material row's PerMaterial block
-// (b1), textures and samplers, and the pipeline row's PerTechnique (b0), PerGeometry template (b2) and permutation (b4) blocks and its
+// The rows (DrawLayout.h, kMaterialRow*, kPipelineRow*) a pulled Lighting stage reads itself: the material row's PerMaterial block
+// (b1), textures and samplers, and the pipeline row's permutation (b4) and all-zero PerTechnique (b0) and PerGeometry (b2) blocks and its
 // shadow mask (t14, s14). PulledSource.cpp turns Lighting.hlsl's declarations into these reads.
-// The material row's ref is a type of its own so that its loads differ from the other refs' (DCLFMaterialBuffer).
 #		if !defined(DCLF_BOUND_ROWS)
-struct DCLFMaterialRow
-{
-	DeviceRef ref;
-};
 #			define DCLFPipelineRow DeviceRef
-static DCLFMaterialRow DCLFMaterialRowAddress;
-static DeviceRef DCLFPipelineRowAddress;  // a ref
-// A material row is in the installed rows or in the frame's copy of the animated ones, and a wave can hold lanes of draws of both. So the
-// buffer's index is non-uniform, even where DEVICE_REF_ASSUME_UNIFORM makes other refs uniform. A stage that shades one draw of the
-// wave at a time defines DCLF_KEYED_DRAWS or DCLF_KEYED_MATERIAL_ROWS.
-ByteAddressBuffer DCLFMaterialBuffer(DCLFMaterialRow a_row)
-{
-#			if defined(DCLF_KEYED_DRAWS) || defined(DCLF_KEYED_MATERIAL_ROWS)
-	return DeviceRefBuffer(a_row.ref);
-#			else
-	return ResourceDescriptorHeap[NonUniformResourceIndex(a_row.ref.x)];
-#			endif
-}
-#			define DCLFMaterialLoad(T, a_row, a_offset) DCLFMaterialBuffer(a_row).Load<T>((a_row).ref.y + (a_offset))
+static DeviceRef DCLFPipelineRowAddress, DCLFMaterialRowAddress;  // refs
 float4 DCLFRowFloat4(DeviceRef a_row, uint a_offset) { return asfloat(DeviceLoad(uint4, DeviceRefAdd(a_row, a_offset), 4)); }
 float3 DCLFRowFloat3(DeviceRef a_row, uint a_offset) { return asfloat(DeviceLoad(uint3, DeviceRefAdd(a_row, a_offset), 4)); }
 float2 DCLFRowFloat2(DeviceRef a_row, uint a_offset) { return asfloat(DeviceLoad(uint2, DeviceRefAdd(a_row, a_offset), 4)); }
 float DCLFRowFloat(DeviceRef a_row, uint a_offset) { return asfloat(DeviceLoad(uint, DeviceRefAdd(a_row, a_offset), 4)); }
 uint DCLFRowUint(DeviceRef a_row, uint a_offset) { return DeviceLoad(uint, DeviceRefAdd(a_row, a_offset), 4); }
-float4 DCLFRowFloat4(DCLFMaterialRow a_row, uint a_offset) { return asfloat(DCLFMaterialLoad(uint4, a_row, a_offset)); }
-float3 DCLFRowFloat3(DCLFMaterialRow a_row, uint a_offset) { return asfloat(DCLFMaterialLoad(uint3, a_row, a_offset)); }
-float2 DCLFRowFloat2(DCLFMaterialRow a_row, uint a_offset) { return asfloat(DCLFMaterialLoad(uint2, a_row, a_offset)); }
-float DCLFRowFloat(DCLFMaterialRow a_row, uint a_offset) { return asfloat(DCLFMaterialLoad(uint, a_row, a_offset)); }
-uint DCLFRowUint(DCLFMaterialRow a_row, uint a_offset) { return DCLFMaterialLoad(uint, a_row, a_offset); }
-uint3 DCLFRowUint3(DCLFMaterialRow a_row, uint a_offset) { return DCLFMaterialLoad(uint3, a_row, a_offset); }
+uint3 DCLFRowUint3(DeviceRef a_row, uint a_offset) { return DeviceLoad(uint3, DeviceRefAdd(a_row, a_offset), 4); }
 #		endif
-static const uint kDCLFMaterialRowHeader = 768;   // Mirrors kMaterialRowHeader
-static const uint kDCLFPipelineRowHeader = 1536;  // Mirrors kPipelineRowHeader
-static const uint kDCLFPermutationBlock = 1280;   // Mirrors kPipelineRowPermutation. One block, both stages
+static const uint kDCLFMaterialRowHeader = 768;  // Mirrors kMaterialRowHeader
+static const uint kDCLFPipelineRowHeader = 768;  // Mirrors kPipelineRowHeader
+static const uint kDCLFPermutationBlock = 512;   // Mirrors kPipelineRowPermutation. One block, both stages
+static const uint kDCLFEmptyBlock = 0;           // The technique and geometry blocks, all zero (DrawLayout.h, kPipelineRowPermutation)
 // The reflection view's bit in a view's bits (the frame lighting block's c14.x).
 static const uint kDCLFViewReflection = 1u << 7;  // Mirrors Reflection::kViewReflection
 #		if defined(VSHADER)
-static const uint kDCLFMaterialBlock = 0;    // Mirrors kMaterialRowVS
-static const uint kDCLFTechniqueBlock = 0;   // Mirrors kPipelineRowTechniqueVS
-static const uint kDCLFGeometryBlock = 512;  // Mirrors kPipelineRowGeometryVS
+static const uint kDCLFMaterialBlock = 0;  // Mirrors kMaterialRowVS
 #		else
-static const uint kDCLFMaterialBlock = 256;   // Mirrors kMaterialRowPS
-static const uint kDCLFTechniqueBlock = 256;  // Mirrors kPipelineRowTechniquePS
-static const uint kDCLFGeometryBlock = 768;   // Mirrors kPipelineRowGeometryPS
+static const uint kDCLFMaterialBlock = 256;  // Mirrors kMaterialRowPS
 #		endif
 #		if defined(DCLF_DEPTH_TEX) && defined(PSHADER)
 // The diffuse texture's and sampler's heap indices, a flat attribute from the vertex stage, so that the sample does not wait on the row's
@@ -351,13 +319,15 @@ static uint2 DCLFDepthTexIndices;
 #		else
 #			define DCLF_ROW_INDEX(a_index) NonUniformResourceIndex(a_index)
 #		endif
+// MaterialRowHeader's second word.
+uint DCLFMaterialSlot() { return DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialRowHeader + 4); }
 uint DCLFMaterialTextureIndex(uint a_register)
 {
 #		if defined(DCLF_DEPTH_TEX) && defined(PSHADER)
 	if (a_register == 0)
 		return DCLFDepthTexIndices.x;
 #		endif
-	// MaterialRowHeader: four words (the animated row, reserved), textures[16], samplers[16], features (TruePBR's t80-t91: Manifest.cpp).
+	// MaterialRowHeader: four words (the slot in the second), textures[16], samplers[16], features (TruePBR's t80-t91: Manifest.cpp).
 	const uint slot = a_register >= 80 ? 32 + (a_register - 80) : a_register;
 	return DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialRowHeader + 16 + 4 * slot);
 }
@@ -421,6 +391,7 @@ float3x3 DCLFRowFloat3x3(DCLFPipelineRow a_row, uint a_offset)
 {
 	return float3x3(DCLFRowFloat3(a_row, a_offset), DCLFRowFloat3(a_row, a_offset + 16), DCLFRowFloat3(a_row, a_offset + 32));
 }
+#		if defined(DCLF_BOUND_ROWS)
 float3x4 DCLFRowFloat3x4(DCLFMaterialRow a_row, uint a_offset)
 {
 	return float3x4(DCLFRowFloat4(a_row, a_offset), DCLFRowFloat4(a_row, a_offset + 16), DCLFRowFloat4(a_row, a_offset + 32));
@@ -433,7 +404,12 @@ float3x3 DCLFRowFloat3x3(DCLFMaterialRow a_row, uint a_offset)
 {
 	return float3x3(DCLFRowFloat3(a_row, a_offset), DCLFRowFloat3(a_row, a_offset + 16), DCLFRowFloat3(a_row, a_offset + 32));
 }
-#	endif                                          // DCLF_PULLED
+#		endif
+#	else
+uint DCLFMaterialSlot() { return DeviceLoad(uint, DeviceRefAdd(DCLFRefFromBacking(kDCLFBackingMaterialRows, DCLFMaterialRowAddress), 768 + 4), 4); }
+#	endif  // DCLF_PULLED
+// The draw's row of the materials' frame values.
+DCLFMaterialFrameRow DCLFMaterialFrame() { return DCLFMaterialFrameRows[DCLFMaterialSlot()]; }
 static const uint kDCLFNodelessTree = 0xFFFFFFFEu;  // Mirrors TreeWind::kNodelessTree
 
 // The LOD fade word (LightingDescriptors.h): the fade node's LOD type (bits 0-3) and the fades its pass applies. 0 when nothing fades and
@@ -520,14 +496,10 @@ float DCLFAlphaFadeFrom(StructuredBuffer<DCLFObjectRecord> a_objects, Structured
 		return 1;
 	FadeNodeState state = a_states[root - 1];
 	if (state.Generation != row.Generation) {
-		state = row.Initial;
-		uint seeds, stride;
-		a_seeds.GetDimensions(seeds, stride);
-		const uint at = FadeSeedRow(root - 1, row.Bits);
-		if (at < seeds && a_seeds[at].Generation == row.Generation)
-			state = a_seeds[at].Initial;
-		else if (FadeUnreached(state.CurrentFade, state.Flags))
-			state.CurrentFade = 0;
+		state = FadeUnseededState(row);
+		FadeRootStatic seed;
+		if (FadeSeedOf(a_seeds, root - 1, row, seed))
+			state = seed.Initial;
 	}
 	return a_copy ? state.Blend : state.CurrentFade;
 }
@@ -616,7 +588,7 @@ DCLFPixelObjectRow DCLFPixelObjectRowOf(StructuredBuffer<DCLFObjectRecord> a_obj
 }
 
 #	if defined(PSHADER)
-// DrawPipelines.h, kFadeStatesRegister and kFadeRootsRegister.
+// DrawLayout.h, kFadeStatesRegister and kFadeRootsRegister.
 StructuredBuffer<FadeNodeState> DCLFFadeStates : register(t120);
 StructuredBuffer<FadeRootStatic> DCLFFadeRoots : register(t119);
 // Features/Fades' "fade-seeds" pool, two rows a root slot (FadeSeedRow).
@@ -625,7 +597,7 @@ float DCLFAlphaFade(uint a_object, bool a_copy)
 {
 	return DCLFAlphaFadeFrom(DCLFObjects, DCLFFadeRoots, DCLFFadeStates, DCLFFadeSeeds, a_object, a_copy);
 }
-// DrawPipelines.h, kPixelObjectsRegister. A frame binding of Features/Fades' pool.
+// DrawLayout.h, kPixelObjectsRegister. A frame binding of Features/Fades' pool.
 StructuredBuffer<DCLFPixelObjectRow> DCLFPixelObjects : register(t116);
 #	endif  // PSHADER
 

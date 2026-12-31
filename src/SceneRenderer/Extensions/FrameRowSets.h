@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace SceneRenderer
@@ -82,9 +83,6 @@ namespace SceneRenderer::Api
 		{
 			return static_cast<const T*>(input ? input->get() : nullptr);
 		}
-		// Whether this producer's kick is still the newest. Only then may a copy group member read engine pointers its publication holds,
-		// which is released no earlier than the next frame's start.
-		bool Newest() const { return kickedSeq && kickedSeq->load(std::memory_order_acquire) == seq; }
 		// Sample. Opens a_rows' build at the job's floor. Changes are forgotten when no backing holds content.
 		template <class Row>
 		void BeginBuild(KeptWholeArray<Row>& a_rows) const
@@ -99,20 +97,12 @@ namespace SceneRenderer::Api
 				static_cast<const KeptWholeArray<Row>*>(a_view)->Emit(a_contentEpoch, a_sink, static_cast<std::size_t>(a_target.capacityUnits));
 			});
 		}
-		// Sample. Counts rows seeded from frame-start engine reads.
-		void NoteSeeded(std::uint64_t a_rows) const
-		{
-			if (seeded && a_rows)
-				seeded->fetch_add(a_rows);
-		}
 
 		// Set by FrameValues.
 		std::optional<std::uint64_t> oldestContentEpoch;
-		const std::atomic<std::uint64_t>* kickedSeq = nullptr;
 		SendRowsFn send = nullptr;
 		void* owner = nullptr;
 		std::size_t pool = 0;
-		std::atomic<std::uint64_t>* seeded = nullptr;
 	};
 }
 
@@ -122,4 +112,8 @@ namespace SceneRenderer::Extensions
 	std::uint32_t FrameRowSetIndex(Api::FrameRowSetId a_pool);
 	// Render thread. By registration, 0 without a postRows.
 	void PostFrameRowSetRows(std::vector<std::uint32_t>& a_out);
+	// Render thread. The posted rows that the adopted scene's buffers were sized from.
+	void AdoptFrameRowSetRows(std::span<const std::uint32_t> a_rows);
+	// Any thread. The last adopted scene's posted rows of a_pool. While postRows never falls, every scene adopted later holds them too.
+	std::uint32_t FrameRowSetRoom(Api::FrameRowSetId a_pool);
 }

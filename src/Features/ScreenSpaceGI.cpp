@@ -10,7 +10,6 @@
 #include "State.h"
 #include "Util.h"
 #include "Utils/GameThread.h"
-#include "Utils/GameWrites.h"
 
 #include <string_view>
 
@@ -46,13 +45,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 ScreenSpaceGI::ScreenSpaceGI()
 {
-	historyResets.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.historyResets"));
-	settings.Enabled.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.Enabled"));
-	settings.EnableGI.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.EnableGI"));
-	settings.EnableExperimentalSpecularGI.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.EnableExperimentalSpecularGI"));
-	settings.ResolutionMode.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.ResolutionMode"));
-	settings.EnableTemporalDenoiser.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.EnableTemporalDenoiser"));
-	settings.EnableBlur.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.EnableBlur"));
+	CS_BIND_SETTINGS("ScreenSpaceGI", settings, Enabled, EnableGI, EnableExperimentalSpecularGI, ResolutionMode, EnableTemporalDenoiser, EnableBlur);
 }
 
 void ScreenSpaceGI::RestoreDefaultSettings()
@@ -350,31 +343,8 @@ void ScreenSpaceGI::SaveSettings(json& o_json)
 	o_json = settings;
 }
 
-RE::BSEventNotifyControl ScreenSpaceGI::MenuOpenCloseEventHandler::ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*)
-{
-	if (a_event->menuName == RE::LoadingMenu::MENU_NAME && !a_event->opening)
-		globals::features::screenSpaceGI.queuedResetHistory = true;
-
-	return RE::BSEventNotifyControl::kContinue;
-}
-
-bool ScreenSpaceGI::MenuOpenCloseEventHandler::Register()
-{
-	static MenuOpenCloseEventHandler singleton;
-	auto ui = CS_ENGINE_READ(UI, Other, globals::game::ui);
-
-	if (!ui) {
-		logger::error("UI event source not found");
-		return false;
-	}
-
-	ui->GetEventSource<RE::MenuOpenCloseEvent>()->AddEventSink(&singleton);
-	return true;
-}
-
 void ScreenSpaceGI::PostPostLoad()
 {
-	MenuOpenCloseEventHandler::Register();
 	Diagnostics::Capture::RegisterSnapshot("ssgi.json", Diagnostics::Capture::Thread::Render, Diagnostics::Capture::Moment::StartAndEnd,
 		[](std::string_view) { return globals::features::screenSpaceGI.DescribeState(); });
 }
@@ -392,8 +362,6 @@ std::string ScreenSpaceGI::DescribeState() const
 	// A flat world map turns the effect off.
 	const auto& snapshot = Snapshot::Current();
 	j["flatWorldMap"] = snapshot && snapshot->menus.map && globals::state->flatWorldMapLoaded;
-	j["historyResets"] = historyResets.Get();
-	j["historyResetQueued"] = queuedResetHistory.load();
 	return j.dump(1);
 }
 
@@ -413,13 +381,14 @@ void ScreenSpaceGI::Prepass()
 
 void ScreenSpaceGI::ClearShaderCache()
 {
-	queuedResetHistory = true;
+	globals::state->RequestHistoryReset();
 }
 
-ScreenSpaceGI::SSGICB ScreenSpaceGI::BuildConstants(float2 a_texDim, float2 a_frameDim, bool a_historyValid)
+ScreenSpaceGI::SSGICB ScreenSpaceGI::BuildConstants(float2 a_frameDim, bool a_historyValid)
 {
-	float2 res = a_texDim;
-	float2 dynres = a_frameDim;
+	// The textures hold exactly the frame.
+	const float2 res = a_frameDim;
+	const float2 dynres = a_frameDim;
 
 	SSGICB data;
 	{
@@ -471,9 +440,9 @@ ScreenSpaceGI::SSGICB ScreenSpaceGI::BuildConstants(float2 a_texDim, float2 a_fr
 
 void ScreenSpaceGI::ApplyVanillaSSAO()
 {
-	GameThread::Write(GameWrite::kVanillaSSAO, [on = settings.EnableVanillaSSAO] {
+	GameThread::Write("Screen Space GI: the vanilla SSAO's toggle", [on = settings.EnableVanillaSSAO] {
 		// The toggle is on the ImageSpace manager's SAO blur shader.
-		auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, Other, globals::game::imageSpaceManager);
+		auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, globals::game::imageSpaceManager);
 		if (auto* saoBlur = imageSpaceManager ? imageSpaceManager->GetRuntimeData().BSImagespaceShaderISSAOBlurH : nullptr)
 			saoBlur->enableSAO = on;
 	});

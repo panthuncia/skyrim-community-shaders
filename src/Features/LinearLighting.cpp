@@ -8,17 +8,16 @@
 #include "Util.h"
 
 #include "Effects11.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
 #include "InteriorSun.h"
 #include "LightLimitFix/Common.h"
 #include "PostProcessing.h"
 #include "PostProcessingMode.h"
+#include "RenderGraph/Native/WaterEffects.h"
 #include "ShaderCache.h"
 #include "Snapshot/CoreFrame.h"
 #include "Utils/ColorSpace.h"
 #include "Utils/Game.h"
-#include "Utils/NativeHooks.h"
 
 #define I18N_KEY_PREFIX "feature.linear_lighting."
 
@@ -168,15 +167,10 @@ void LinearLighting::ApplyGameGamma()
 
 void LinearLighting::ClearShaderCache()
 {
-	if (!globals::d3d::context || !CS_ENGINE_READ(Renderer, Other, globals::game::renderer))
+	if (!globals::d3d::context)
 		return;
 	globals::state->RequestHistoryReset();
-	const float clear[4]{};
-	auto& reflections = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS];
-	// The faces can be tripwire handles: the real context takes the objects they wrap.
-	for (auto* rtv : reflections.cubeSideRTV)
-		if (rtv)
-			globals::d3d::context->ClearRenderTargetView(RenderGraph::Engine::Tripwire::Unwrap(rtv), clear);
+	RenderGraph::Engine::Native::WaterEffects::ClearReflectionCube();
 }
 
 std::vector<std::pair<std::string_view, std::string_view>> LinearLighting::GetCommonShaderDefines()
@@ -335,7 +329,7 @@ float LinearLighting::GetSunlightScale(const RE::NiLight* light) const
 {
 	if (IsSunlightOverridden(light))
 		return 1.0f;
-	const auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, RecordTime, globals::game::imageSpaceManager);
+	const auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, globals::game::imageSpaceManager);
 	return imageSpaceManager ? imageSpaceManager->GetRuntimeData().data.baseData.hdr.sunlightScale : 1.0f;
 }
 
@@ -370,8 +364,8 @@ namespace
 {
 	LinearLighting::EngineAmbient ReadShaderManagerAmbient()
 	{
-		const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
-		return { state->directionalAmbientTransform, state->ambientSpecular };
+		const auto* state = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
+		return { state->directionalAmbientTransform };
 	}
 }
 
@@ -386,7 +380,6 @@ namespace
 	{
 		static void thunk(Effects11::DirectionalAmbientColors& DirectionalAmbientColors, RE::NiColor* AmbientSpecularTint, float AmbientSpecularFresnel)
 		{
-			NativeHooks::Fired<SetDirectionalAmbientColors>();
 			auto& linearLighting = globals::features::linearLighting;
 			if (linearLighting.IsLinearLightingActive()) {
 				// The engine's own transform for what shades in its units; the converted one replaces it in the shader manager below.
@@ -424,7 +417,6 @@ void LinearLighting::Load()
 
 	// Installed regardless of the toggle so Reset() can enable Linear Lighting without a restart.
 	stl::detour_thunk<SetDirectionalAmbientColors>(REL::RelocationID(98989, 105643));
-	NativeHooks::Reached<SetDirectionalAmbientColors>("a cell with a sky");
 }
 
 #undef I18N_KEY_PREFIX

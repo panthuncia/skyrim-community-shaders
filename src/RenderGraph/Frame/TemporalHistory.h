@@ -22,16 +22,16 @@ namespace RenderGraph::Frame
 	* @brief Whether what a temporal pass wrote in its last run can be blended into this one: not before the first run, after a step of its
 	* clock without a run, after a history break (State::HistoryBreaks) or when the key changed. The producer asks Valid before its run and
 	* calls Written once the run is sure to write. It says nothing about the memory: a resource that got a new version also needs
-	* Revision::Adopted().Written. Render owner.
+	* Revision::Adopted().Written. Render owner. K is what else must be the same for the history to fit.
 	*/
-	class TemporalHistory
+	template <class K>
+	class TemporalHistoryOf
 	{
 	public:
-		/** @brief What else must be the same for the history to fit. */
-		using Key = std::array<std::uint32_t, 4>;
+		using Key = K;
 
-		TemporalHistory() = default;
-		explicit TemporalHistory(HistoryClock a_clock) :
+		TemporalHistoryOf() = default;
+		explicit TemporalHistoryOf(HistoryClock a_clock) :
 			clock(a_clock) {}
 
 		bool Valid(const Key& a_key = {}) const
@@ -57,4 +57,6 @@ namespace RenderGraph::Frame
 		HistoryClock clock = HistoryClock::Render;
 		std::optional<Stamp> written;
 	};
+
+	using TemporalHistory = TemporalHistoryOf<std::array<std::uint32_t, 4>>;
 }

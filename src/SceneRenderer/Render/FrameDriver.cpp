@@ -1,17 +1,15 @@
 #include "SceneRenderer/Render/FrameDriver.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/Native/DeviceLoss.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
-#include "SceneRenderer/Render/CameraCuts.h"
 #include "SceneRenderer/Render/FrameTicket.h"
 #include "SceneRenderer/Render/LoadHold.h"
+#include "SceneRenderer/Render/ScenePost.h"
 #include "Snapshot/Holders.h"
 #include "Utils/Zones.h"
 
 #include "Deferred.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -21,22 +19,16 @@
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
-#include "SceneRenderer/Extensions/PrimaryView.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
-#include "SceneRenderer/Extensions/ShadowEpochs.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
-#include "SceneRenderer/Extensions/Triggers.h"
 #include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Gpu/FrameData.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/ReportEvents.h"
@@ -51,7 +43,6 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "Snapshot/CopyGroup.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/Retire.h"
@@ -68,33 +59,6 @@ namespace SceneRenderer
 		std::uint64_t s_buildPointFrame = 0;
 		// Render owner: IndirectDraws::SceneRecordedFrames at the last Begin.
 		std::uint64_t s_sceneRecordedSeen = 0;
-
-		/** @brief The scene source's stale path, for a scene of an ended world. */
-		void StaleScene(RenderGraph::Frame::Revision::Fragment&& a_fragment)
-		{
-			FrameDriver::Get().PassOver(std::move(a_fragment));
-		}
-
-		/**
-		 * @brief The newest scene serial a Begin took, and the scenes retired tickets returned to the post or let go. Never destroyed: a
-		 * ticket can retire during process teardown.
-		 */
-		struct SceneReturns
-		{
-			std::atomic<std::uint64_t> taken{ 0 }, returned{ 0 }, released{ 0 };
-		};
-		SceneReturns& Returns()
-		{
-			static auto* returns = new SceneReturns;
-			return *returns;
-		}
-
-		void NoteTaken(std::uint64_t a_serial)
-		{
-			auto& taken = Returns().taken;
-			for (std::uint64_t seen = taken.load(std::memory_order_acquire); a_serial > seen && !taken.compare_exchange_weak(seen, a_serial, std::memory_order_acq_rel);) {
-			}
-		}
 	}
 
 	FrameTicket::~FrameTicket()
@@ -102,66 +66,12 @@ namespace SceneRenderer
 		// The game half took the scene out of the post, but no Begin was handed it. The builder makes the next scene only once this one was
 		// taken, and a frame revision with DCLF's epochs waits for a fragment recorded for it, so dropping it would leave both waiting forever.
 		// It goes back to the post, unless a newer scene was taken or posted.
-		if (!scene || sceneHanded.exchange(true, std::memory_order_acq_rel))
-			return;
-		auto& returns = Returns();
-		const bool returned = scene->serial > returns.taken.load(std::memory_order_acquire) &&
-		                      RenderGraph::Frame::Revision::ReturnPostedFragment(std::move(*scene));
-		(returned ? returns.returned : returns.released).fetch_add(1, std::memory_order_relaxed);
-	}
-
-	FrameDriver::TicketCounts FrameDriver::TakeTicketCounts()
-	{
-		auto& returns = Returns();
-		return { ticketsMade.exchange(0), ticketsUnrendered.exchange(0), ticketsUnpaired.exchange(0), ticketScenesCarried.exchange(0),
-			returns.returned.exchange(0), returns.released.exchange(0) };
+		if (scene && !sceneHanded.exchange(true, std::memory_order_acq_rel))
+			ScenePost::Return(std::move(*scene));
 	}
 
 	// Defined in Scene/FrameView/FrameView.cpp. Whether DCLF's first claims are installed. Render thread.
 	bool DrawsWorld();
-
-	namespace
-	{
-		/**
-		 * @brief Render thread, inside a revision's adoption point, after its versions. A resize gives the engine's target views new versions
-		 * but keeps the views, so DCLF's imports of them still name the old images. Marks them changed, so every binding looks them up again.
-		 */
-		void FollowEngineTargetVersions()
-		{
-			namespace Vars = RenderGraph::Frame::Vars;
-			namespace Targets = RenderGraph::Engine::Targets;
-			static Targets::ShapeTable s_seen{};
-			const auto table = Vars::Adopted(Vars::EngineTargetShapes());
-			// A frame placement's layout replaces a target at the same shape, so each target's current texture counts too.
-			static std::array<std::uint64_t, Targets::kColourSlots> s_colours{}, s_copies{};
-			static std::array<std::uint64_t, Targets::kDepthSlots> s_depths{};
-			const auto changed = [](std::uint64_t& a_seen, const Targets::TargetRef& a_ref) {
-				const auto texture = Targets::Unbacked(a_ref) ? FrameAnchors::Texture() : Targets::Slot(a_ref);
-				const auto current = texture ? texture.Current() : nullptr;
-				const auto id = current ? current->GetGlobalResourceID() : 0;
-				return std::exchange(a_seen, id) != id;
-			};
-			if (auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)) {
-				auto& textures = DCLF::GpuTextures::Get();
-				auto& colours = renderer->GetRuntimeData().renderTargets;
-				for (std::size_t i = 0; i < std::size(colours) && i < table.colours.size(); ++i) {
-					const bool shape = !(table.colours[i] == s_seen.colours[i]);
-					const auto index = static_cast<std::uint32_t>(i);
-					if (changed(s_colours[i], Targets::Colour(index)) || shape)
-						textures.NoteViewChanged(REX::W32::AsReal(colours[i].SRV));
-					if (changed(s_copies[i], Targets::ColourCopy(index)) || shape)
-						textures.NoteViewChanged(REX::W32::AsReal(colours[i].SRVCopy));
-				}
-				auto& depths = renderer->GetDepthStencilData().depthStencils;
-				for (std::size_t i = 0; i < std::size(depths) && i < table.depths.size(); ++i)
-					if (changed(s_depths[i], Targets::Depth(static_cast<std::uint32_t>(i))) || !(table.depths[i] == s_seen.depths[i])) {
-						textures.NoteViewChanged(REX::W32::AsReal(depths[i].depthSRV));
-						textures.NoteViewChanged(REX::W32::AsReal(depths[i].stencilSRV));
-					}
-			}
-			s_seen = table;
-		}
-	}
 
 	void RegisterSceneSource()
 	{
@@ -174,10 +84,7 @@ namespace SceneRenderer
 			{ "CS DCLF: Z-prepass", "CS DCLF: Z-prepass inputs" },
 			{ "CS DCLF: main opaque", "CS DCLF: main opaque inputs" },
 			{ "CS DCLF: shadow view", "CS DCLF: shadow view inputs" },
-			{ "CS DCLF: Skylighting occlusion", "CS DCLF: Skylighting occlusion inputs" },
-			{ "CS DCLF: reflection faces", "CS DCLF: reflection faces inputs" },
 			{ "CS DCLF: forward", "CS DCLF: forward inputs" },
-			{ "CS DCLF: first-person depth", "CS DCLF: first-person depth inputs" },
 			{ "CS DCLF: first person", "CS DCLF: first-person inputs" },
 			{ "CS DCLF: terrain bake", "CS DCLF: terrain bake inputs" },
 		};
@@ -186,15 +93,13 @@ namespace SceneRenderer
 			source.segments.push_back(segment);
 			source.labels.emplace_back(kLabels[segment]);
 		}
-		source.taken = [](const std::shared_ptr<const void>& a_scene) {
-			IndirectDraws::Get().SceneTaken(a_scene);
-			NoteTaken(IndirectDraws::SerialOf(a_scene));
-		};
+		source.atBegin = [] { return FrameDriver::Get().SceneAtBegin(); };
+		source.takeBack = [](std::optional<Revision::Fragment>& a_held) { return ScenePost::PassOverEnded(a_held); };
 		source.adopt = [](const std::shared_ptr<const void>& a_scene) { IndirectDraws::Get().InstallScene(a_scene); };
 		source.drop = [](const std::shared_ptr<const void>& a_scene, Revision::FragmentDrop a_why, std::string_view a_text, std::span<const std::uint32_t> a_epochs) {
 			IndirectDraws::Get().DropScene(a_scene, a_why, a_text, a_epochs);
 		};
-		// Whether a frame ran a DCLF epoch since the last Begin. A menu without a scene pass or a load screen posts no scene, so a revision
+		// Whether a frame ran a DCLF epoch since the last Begin, which holds as every Begin asks. A menu without a scene pass or a load screen posts no scene, so a revision
 		// with DCLF's epochs then adopts without one, and DCLF stops (left).
 		source.drawing = [] {
 			const std::uint64_t runs = IndirectDraws::Get().SceneRecordedFrames();
@@ -209,9 +114,6 @@ namespace SceneRenderer
 			view.StopDrawing();
 			FrameDriver::Get().NoteStoppedDrawing();
 		};
-		source.take = [](std::optional<Revision::Fragment>& a_given) { return FrameDriver::Get().TakeAtBegin(a_given); };
-		source.current = [](std::uint64_t a_stamp) { return ::Snapshot::Holders::Current(a_stamp); };
-		source.stale = &StaleScene;
 		source.afterAdoption = [] {
 			TracyCZoneN(afterScene, "CS.DCLF.AfterSceneStep", true);
 			FrameDriver::Get().NoteAdopted(IndirectDraws::Get().AdoptedPublication());
@@ -226,7 +128,6 @@ namespace SceneRenderer
 		};
 		source.drawsWorld = [] { return DrawsWorld(); };
 		Revision::RegisterFragmentSource(std::move(source));
-		Revision::OnVersionsAdopted([] { FollowEngineTargetVersions(); });
 	}
 
 	namespace
@@ -292,22 +193,26 @@ namespace SceneRenderer
 		}
 	}
 
-	RenderGraph::Frame::Revision::FragmentTake FrameDriver::TakeAtBegin(std::optional<RenderGraph::Frame::Revision::Fragment>& a_given)
+	RenderGraph::Frame::Revision::FragmentOffer FrameDriver::SceneAtBegin()
 	{
-		using Take = RenderGraph::Frame::Revision::FragmentTake;
+		RenderGraph::Frame::Revision::FragmentOffer offer{ .runs = true };
 		if (expected) {
 			// A repeat of the ticket takes nothing.
 			if (!expected->sceneHanded.exchange(true, std::memory_order_acq_rel))
-				a_given = std::exchange(expected->scene, std::nullopt);
-			return Take::Given;
+				offer.fragment = std::exchange(expected->scene, std::nullopt);
+			(void)ScenePost::PassOverEnded(offer.fragment);
+		} else {
+			const auto& snapshot = Snapshot::Current();
+			if (snapshot && (snapshot->kind == Snapshot::FrameKind::Loading || snapshot->kind == Snapshot::FrameKind::Movie))
+				return {};
+			// A scene posted before the world ended would bring it back. The next world update's ticket takes it.
+			if (OutOfWorld())
+				return {};
+			offer.fragment = ScenePost::Take();
 		}
-		const auto& snapshot = Snapshot::Current();
-		if (snapshot && (snapshot->kind == Snapshot::FrameKind::Loading || snapshot->kind == Snapshot::FrameKind::Movie))
-			return Take::Skip;
-		// A scene posted before the world ended would bring it back. The next world update's ticket takes it.
-		if (OutOfWorld())
-			return Take::Skip;
-		return Take::Newest;
+		if (offer.fragment)
+			IndirectDraws::Get().SceneTaken(offer.fragment->value);
+		return offer;
 	}
 
 	void FrameDriver::NoteAdopted(std::shared_ptr<const void> a_publication)
@@ -329,10 +234,11 @@ namespace SceneRenderer
 
 	void FrameDriver::SceneFrameStart()
 	{
+		const TimedPoint timed(frameUs);
 		// The posts below wake the coordinator once, at the scope's end.
 		ScenePassWakeBatch wakes;
 		// A frame on one thread, after its Begin.
-		MakeTicket(Snapshot::LastGameId(), TicketScene::Adopted);
+		MakeTicket(TicketScene::Adopted);
 		EndWorldBefore(*gameTicket);
 		RenderTicket(gameTicket);
 		// The rest of the game half reads the update's globals, not the render side's adopted ones.
@@ -343,7 +249,7 @@ namespace SceneRenderer
 	void FrameDriver::SceneGameStart()
 	{
 		ScenePassWakeBatch wakes;
-		MakeTicket(Snapshot::LastGameId(), TicketScene::Taken);
+		MakeTicket(TicketScene::Taken);
 		FrameGlobals::BeginGameHalf(gameTicket->globals);
 	}
 
@@ -369,17 +275,15 @@ namespace SceneRenderer
 		// it when it brought none.
 		if (a_old.sceneHanded.exchange(true, std::memory_order_acq_rel) || !a_old.scene)
 			return;
-		if (!a_fresh->scene) {
+		if (!a_fresh->scene)
 			a_fresh->scene = std::exchange(a_old.scene, std::nullopt);
-			ticketScenesCarried.fetch_add(1, std::memory_order_relaxed);
-		}
 	}
 
 	void FrameDriver::EndWorldBefore(const FrameTicket& a_ticket)
 	{
 		namespace H = ::Snapshot::Holders;
-		if (H::EndsDue(H::Scope::World, H::Side::Render) && H::Current(a_ticket.world))
-			H::RunEnds(H::Scope::World, H::Side::Render);
+		if (H::EndsDue(H::Side::Render) && H::Current(a_ticket.world))
+			H::RunEnds(H::Side::Render);
 	}
 
 	void FrameDriver::ExpectTicket(std::shared_ptr<const FrameTicket> a_ticket)
@@ -392,6 +296,7 @@ namespace SceneRenderer
 
 	void FrameDriver::SceneRenderStart()
 	{
+		const TimedPoint timed(frameUs);
 		if (!expected)
 			::RenderGraph::Fatal("Drawcall Limit Fix", "a routed render's frame start without its ticket");
 		RenderTicket(std::exchange(expected, nullptr));
@@ -408,65 +313,55 @@ namespace SceneRenderer
 		ticket = std::move(a_ticket);
 	}
 
-	void FrameDriver::MakeTicket(std::uint64_t a_snapshot, TicketScene a_scene)
+	void FrameDriver::MakeTicket(TicketScene a_scene)
 	{
-		::Snapshot::Holders::Begin(::Snapshot::Holders::Scope::World);
+		::Snapshot::Holders::BeginWorld();
 		auto previous = std::move(gameTicket);
-		gameTicket = GameFrameStart(a_snapshot, a_scene);
-		ticketsMade.fetch_add(1, std::memory_order_relaxed);
+		{
+			gameTicket = GameFrameStart(a_scene);
+		}
 		if (!previous)
 			return;
 		if (previous->partsLeft.exchange(false, std::memory_order_acq_rel))
 			FoldTicketParts(*previous, *gameTicket);
 		// It may hold a publication's last reference, so it goes after the newest frame that may have rendered it.
-		if (!previous->rendered.load(std::memory_order_acquire))
-			ticketsUnrendered.fetch_add(1, std::memory_order_relaxed);
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::move(previous));
 	}
 
-	std::shared_ptr<const FrameTicket> FrameDriver::GameFrameStart(std::uint64_t a_snapshot, TicketScene a_scene)
+	std::shared_ptr<const FrameTicket> FrameDriver::GameFrameStart(TicketScene a_scene)
 	{
 		const Snapshot::EngineReads::CaptureScope capture;
 		auto t = std::make_shared<FrameTicket>();
-		t->snapshot = a_snapshot;
 		t->world = ::Snapshot::Holders::WorldStamp();
 		// Start a load's hold before anything checks whether a load screen is up.
 		LoadHold::OnFrameStart();
 		LoadedCapture::Update();
 		AlwaysRender::Update();
-		DCLF::Diagnostics::Notify(DCLF::Diagnostics::FrameBegin{});
 		auto& scene = Scene::Coordinator::Get();
 		auto& view = Scene::FrameView::Get();
 		auto& draws = IndirectDraws::Get();
-		// The update's copy group takes the engine reads from here to the seal.
-		Snapshot::CopyGroup::Open();
 		scene.SetScenePassMode(true);
 		// Classifications follow the objects' events, not these inputs, so a change drops them all.
 		static Extensions::ClassifyInputSet inputsSeen = Extensions::SampleClassifyInputs();
 		if (const auto inputs = Extensions::SampleClassifyInputs(); inputs != std::exchange(inputsSeen, inputs))
 			view.RequestVerdictsInvalidated();
-		ScopedPerfEvent event("CS DCLF: scene tables");
 		{
 			DCLF_ZONE("CS.DCLF.BF.ViewBeginFrame");
-			RenderThreadBudget::Part captures(RenderThreadBudget::Bucket::SceneCaptures);
 			view.BeginFrame();
 		}
 		t->globals = view.FrameGlobalsOfFrame();
 		t->sceneStep = view.SceneStep();
 		const FrameGlobals::Scope globals(t->globals);
-		TracyCZoneN(bfCamera, "CS.DCLF.BF.Camera", true);
-		CameraCuts::NoteUpdate();
-		TracyCZoneEnd(bfCamera);
-		t->loading = Scene::FrameView::IsLoadingScreenUp();
-		t->utilityShader = CS_ENGINE_READ(Shaders, CapturePoint, globals::game::utilityShader) != nullptr;
+		if (std::exchange(cutSeen, false))
+			draws.NoteCameraCut(t->sceneStep);
+		t->utilityShader = CS_ENGINE_READ(Shaders, globals::game::utilityShader) != nullptr;
 		{
 			// A routed update runs before its render's Begin, so it takes the newest posted fragment for it. Without one the publication the
 			// render side adopted last stays.
 			DCLF_ZONE("CS.DCLF.BF.Adopt");
-			RenderThreadBudget::Part exchange(RenderThreadBudget::Bucket::Exchange);
 			std::shared_ptr<const void> publication;
 			if (a_scene == TicketScene::Taken) {
-				t->scene = RenderGraph::Frame::Revision::TakePostedFragment();
+				t->scene = ScenePost::Take();
 				publication = t->scene ? draws.PublicationOf(t->scene->value) : renderAdopted.Load();
 			} else
 				publication = draws.AdoptedPublication();
@@ -479,22 +374,18 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.BF.Claims");
 			// The first installation, and the first after a stop, waits for a render that covered DCLF's claims epochs since the last stop.
 			// Until then nothing of DCLF's scene draws.
-			RenderThreadBudget::Part exchange(RenderThreadBudget::Bucket::Exchange);
 			if (view.HasInstalled() && (!view.NotDrawingYet() || coveredLast.load(std::memory_order_acquire) == view.StopsApplied() + 1))
 				view.InstallClaims();
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::GameHalfReport{ view.SceneStep() });
 			// Release the LOD gates the installed publications flipped.
 			Extensions::ComponentsAdopt(view.AdoptedDeltas());
 			view.ClearAdoptedDeltas();
 		}
 		// Switch catch-ups write engine memory, so they go before the culls.
-		if (!view.NoteLoadingScreen(t->loading))
-			view.ServeFrameRequests();
-		TracyCZoneN(bfFamilies, "CS.DCLF.BF.SourcesAndFamilies", true);
 		{
-			DCLF_ZONE("CS.DCLF.BF.ShadowSourcesFrameStart");
-			Extensions::ShadowSourcesFrameStart(view.SceneStep());
+			if (!view.NoteLoadingScreen(t->globals->loading))
+				view.ServeFrameRequests();
 		}
+		TracyCZoneN(bfFamilies, "CS.DCLF.BF.SourcesAndFamilies", true);
 		// Before the frame values' inputs are taken.
 		{
 			DCLF_ZONE("CS.DCLF.BF.DecideDrawFamilies");
@@ -534,15 +425,11 @@ namespace SceneRenderer
 
 	void FrameDriver::BeginFrame()
 	{
-		// The live-read detector counts any engine read here.
-		const Snapshot::EngineReads::FrameStartScope frameStartReads;
 		const auto& t = *ticket;
 		const bool first = !t.rendered.exchange(true, std::memory_order_acq_rel);
 		// A ticket's fragment can be held for a revision still in preparation, or dropped. The render then draws the scene adopted before.
 		const bool paired = AdoptedSequence() == t.publication;
-		if (!paired)
-			ticketsUnpaired.fetch_add(1, std::memory_order_relaxed);
-		occlusionWanted = occlusionDrawn = occlusionTaken = occlusionAsked = 0;
+		occlusionWanted = occlusionDrawn = 0;
 		// Usually ran at Renderer::Begin already. No build may attach later than this.
 		if (s_buildPointFrame != RenderGraph::Frame::Driver::Current().frame)
 			IndirectDraws::Get().BuildPoint();
@@ -550,12 +437,11 @@ namespace SceneRenderer
 		auto& draws = IndirectDraws::Get();
 		// The epochs' once-a-frame guards and commits are keyed by the scene step.
 		view.StepRender(t.sceneStep, first);
+		// A repeat of the older ticket may have taken a step past the one the game half noted, with the old camera.
+		if (::Snapshot::HistoryBreak())
+			draws.NoteCameraCut(view.SceneStep());
 		view.AdoptInstalledFrame(t.installed);
 		FrameGlobals::Adopt(t.globals);
-		{
-			DCLF_ZONE("CS.DCLF.BF.SyncFrameTables");
-			view.SyncFrameTables();
-		}
 		draws.PostLookupInputs();
 		{
 			DCLF_ZONE("CS.DCLF.BF.ServeDrawFamilies");
@@ -567,10 +453,9 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.BF.Coverage");
 			// While DCLF draws, an uncovered frame is a tap error: the adopted snapshot stays current until a Begin adopts a newer one with
 			// its builds.
-			RenderThreadBudget::Part exchange(RenderThreadBudget::Bucket::Exchange);
 			const bool covered = draws.DecideCoverage();
 			coveredLast.store(covered ? view.StopsAsked() + 1 : 0, std::memory_order_release);
-			if (!(covered && view.HasInstalled()) && !view.NotDrawingYet() && !t.loading && paired) {
+			if (!(covered && view.HasInstalled()) && !view.NotDrawingYet() && !t.globals->loading && paired) {
 				// A timeline that reads UINT64_MAX ("GPU completion timeline failed") also means a removed device.
 				if (::RenderGraph::Engine::Native::DeviceLoss::Seen()) {
 					// Waits for the device's report and tells the player.
@@ -584,12 +469,12 @@ namespace SceneRenderer
 		}
 		TracyCZoneN(bfKicks, "CS.DCLF.BF.AheadAndKicks", true);
 		{
-			DCLF_ZONE("CS.DCLF.BF.PostAheadContext");
-			draws.PostAheadContext();
+			DCLF_ZONE("CS.DCLF.BF.PostFrameInputs");
+			draws.PostFrameInputs();
 		}
 		{
 			DCLF_ZONE("CS.DCLF.BF.RootStatesKick");
-			Extensions::RootStatesKick();
+			Api::KickRootWriteBack();
 		}
 		{
 			DCLF_ZONE("CS.DCLF.BF.KickVisibilityReadback");
@@ -614,7 +499,7 @@ namespace SceneRenderer
 
 	void FrameDriver::DepthCommitted()
 	{
-		Extensions::TriggerScope trigger(Draws::CoreTriggerOf(Draws::CoreTrigger::DepthCommitted));
+		const TimedPoint timed(frameUs);
 		// Late poses are parts a plugin hid after the shadow maps. Each upload starts on the plain rows, so every render of the ticket
 		// applies them, before the depth epoch.
 		if (ticket && ticket->latePosesConfirmed)
@@ -643,10 +528,9 @@ namespace SceneRenderer
 				run(context);
 	}
 
-	void FrameDriver::BeforePresent()
+	void FrameDriver::NoteUpdate(const ::Snapshot::Events& a_events)
 	{
-		// After the present it would ride the next frame's command list.
-		Direct::QueueFrameSignal();
+		cutSeen |= a_events.breaksHistory;
 	}
 
 	void FrameDriver::GameHalfStart()
@@ -666,21 +550,19 @@ namespace SceneRenderer
 
 	void FrameDriver::PassOver(RenderGraph::Frame::Revision::Fragment&& a_fragment)
 	{
-		const std::uint64_t serial = IndirectDraws::SerialOf(a_fragment.value);
 		IndirectDraws::Get().ScenePassedOver(a_fragment.value);
-		NoteTaken(serial);
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::make_shared<RenderGraph::Frame::Revision::Fragment>(std::move(a_fragment)));
 	}
 
 	void FrameDriver::LeaveWorld()
 	{
-		if (::Snapshot::Holders::End(::Snapshot::Holders::Scope::World))
+		if (::Snapshot::Holders::EndWorld())
 			logger::info("[DCLF] the world ended: DCLF lets go of its last world scene");
 	}
 
 	bool FrameDriver::OutOfWorld()
 	{
-		return ::Snapshot::Holders::Left(::Snapshot::Holders::Scope::World);
+		return ::Snapshot::Holders::WorldLeft();
 	}
 
 	namespace
@@ -709,7 +591,7 @@ namespace SceneRenderer
 	void FrameDriver::EndSceneFragment()
 	{
 		// The world's stamp ended, so this hands the posted scene to the stale path.
-		(void)RenderGraph::Frame::Revision::TakePostedFragment();
+		(void)ScenePost::Take();
 	}
 
 	namespace
@@ -774,21 +656,21 @@ namespace SceneRenderer
 
 	void FrameDriver::EndFrame()
 	{
+		// This Present's own work counts to the next frame.
+		lastFrameUs = std::exchange(frameUs, 0.0);
+		const TimedPoint timed(frameUs);
 		// Only after a frame that draws no world, since a world frame still running may read the scene.
-		if (::Snapshot::Holders::EndsDue(::Snapshot::Holders::Scope::World, ::Snapshot::Holders::Side::Render)) {
+		if (::Snapshot::Holders::EndsDue(::Snapshot::Holders::Side::Render)) {
 			const auto kind = RenderGraph::Frame::Driver::Current().kind;
 			if (kind != RenderGraph::Frame::Kind::World && kind != RenderGraph::Frame::Kind::FrozenWorld)
-				::Snapshot::Holders::RunEnds(::Snapshot::Holders::Scope::World, ::Snapshot::Holders::Side::Render);
+				::Snapshot::Holders::RunEnds(::Snapshot::Holders::Side::Render);
 		}
 		LoadHold::OnFrameEnd();
 		Family::RecentOwners::EndFrame();
-		const auto start = std::chrono::steady_clock::now();
-		// First, so the retirement points bound below cover the CPU pipeline's frame.
 		Direct::EndFrame();
 		TracyCZoneN(efBind, "CS.DCLF.EF.BindAdoptedAndValues", true);
 		IndirectDraws::Get().BindAdopted();
 		FrameValues::Get().EndFrame();
-		FrameData::EndFrame();
 		TracyCZoneEnd(efBind);
 		TracyCZoneN(efReports, "CS.DCLF.EF.Reports", true);
 		// Menus and loads hold the frame number still while Presents continue.
@@ -797,51 +679,37 @@ namespace SceneRenderer
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::RenderThreadReport{ frame });
 		// On the render thread each ticket's game half notes it, since it owns the scene pass's load state.
 		if (!RenderGraph::Engine::Native::RenderThread::OnRenderThread())
-			Scene::FrameView::Get().NoteLoadingScreen(Scene::FrameView::LoadingScreenInFrame());
+			Scene::FrameView::Get().NoteLoadingScreen(Scene::FrameView::LoadPhaseIn(Snapshot::Current().get()) == Scene::LoadPhase::Loading);
 		TracyCZoneEnd(efReports);
-		counters.timing.eventsMs += MillisecondsSince(start);
-	}
-
-	void FrameDriver::ShadowCastersSelected()
-	{
-		ShadowViews::Get().Rebuild();
 	}
 
 	void FrameDriver::BeforeShadowMaps()
 	{
-		ScopedPerfEvent event("CS DCLF: shadow views");
-		const auto start = std::chrono::steady_clock::now();
+		const TimedPoint timed(frameUs);
 		IndirectDraws::Get().NoteRevisionInputs();
-		if (const auto* epochs = Extensions::ShadowEpochs())
-			epochs->beforeShadowMaps();
-		const double ms = MillisecondsSince(start);
-		counters.timing.sceneMs += ms;
-		counters.timing.sceneMaxMs = std::max(counters.timing.sceneMaxMs, ms);
+		IndirectDraws::Get().BeginShadowFrame();
 	}
 
 	void FrameDriver::AfterShadowMaps()
 	{
+		const TimedPoint timed(frameUs);
 		const std::uint32_t wanted = std::exchange(occlusionWanted, 0u);
-		occlusionTaken = wanted;
-		const auto* epochs = Extensions::ShadowEpochs();
-		occlusionDrawn = epochs ? epochs->afterShadowMaps(wanted) : 0u;
+		occlusionDrawn = IndirectDraws::Get().ExecuteShadowFrame(wanted);
+		for (std::uint32_t map = 0; map < Extensions::kOcclusionMaps; ++map)
+			if ((wanted & ~occlusionDrawn) >> map & 1u)
+				LoadHold::NoteUndrawable(LoadHold::View::Occlusion, fmt::format("occlusion map {} was taken for the shadow epoch, which did not draw it", map));
 	}
 
 	void FrameDriver::EarlyPrepass()
 	{
+		const TimedPoint timed(frameUs);
 		// Reads none of the coordinator's state.
-		ScopedPerfEvent event("CS DCLF: accumulator tables and pipelines");
-		const auto start = std::chrono::steady_clock::now();
-		auto& view = Scene::FrameView::Get();
-		view.PostAccumulateInputs();
-		const double ms = MillisecondsSince(start);
-		counters.timing.buildMs += ms;
-		counters.timing.buildMaxMs = std::max(counters.timing.buildMaxMs, ms);
-		++counters.timing.frames;
+		Scene::FrameView::Get().PostAccumulateInputs();
 	}
 
 	void FrameDriver::Prepass()
 	{
+		const TimedPoint timed(frameUs);
 		Scene::FrameView::Get().RefreshFrameConstants();
 	}
 
@@ -849,58 +717,39 @@ namespace SceneRenderer
 	{
 		if (a_map >= Extensions::kOcclusionMaps || !Extensions::OcclusionOn(a_map))
 			return false;
-		occlusionAsked |= 1u << a_map;
 		const std::uint8_t phase = Extensions::OcclusionMapOf(a_map).phase;
-		auto& view = Scene::FrameView::Get();
-		const auto set = view.FrameClaims();
+		const auto set = Scene::FrameView::Get().FrameClaims();
 		std::string_view missing;
 		bool ready = false;
-		if (const auto* epochs = Extensions::ShadowEpochs(); !set || !(set->drawn & phase))
+		if (!set || !(set->drawn & phase))
 			missing = "the frame's set does not draw its occluders";
-		else if (epochs)
-			ready = epochs->occlusionReady(a_map, missing);
+		else
+			ready = IndirectDraws::Get().OcclusionReady(a_map, missing);
 		if (!missing.empty())
 			LoadHold::NoteUndrawable(LoadHold::View::Occlusion, fmt::format("occlusion map {} cannot be drawn: {}", a_map, missing));
-		// Occluders still joining the map's phase are left out until they join.
-		occlusionFrames.joining[a_map] += ready && view.SetLacking(phase) > 0 ? 1 : 0;
 		occlusionWanted |= ready ? 1u << a_map : 0u;
 		return ready;
 	}
 
-	bool FrameDriver::OcclusionDrawn(std::uint32_t a_map)
+	bool FrameDriver::OcclusionDrawn(std::uint32_t a_map) const
 	{
-		if (a_map >= Extensions::kOcclusionMaps || !Extensions::OcclusionOn(a_map))
-			return false;
-		const std::uint32_t bit = 1u << a_map;
-		if (occlusionDrawn & bit)
-			return true;
-		++occlusionFrames.empty[a_map];
-		// OcclusionReady already named what a map it did not take lacks.
-		const bool taken = occlusionTaken & bit;
-		if (taken || !(occlusionAsked & bit))
-			LoadHold::NoteUndrawable(LoadHold::View::Occlusion,
-				fmt::format("occlusion map {} was {}", a_map, taken ? "taken for the shadow epoch, which did not draw it" : "not set up at the shadow maps"));
-		return false;
-	}
-
-	FrameDriver::OcclusionFrames FrameDriver::TakeOcclusionFrames()
-	{
-		auto frames = std::exchange(occlusionFrames, OcclusionFrames{});
-		for (std::uint32_t map = 0; map < Extensions::kOcclusionMaps; ++map)
-			frames.lacking[map] = Scene::FrameView::Get().SetLacking(Extensions::OcclusionMapOf(map).phase);
-		return frames;
+		return occlusionDrawn >> a_map & 1u;
 	}
 
 	void FrameDriver::BeforeOpaquePass()
 	{
-		if (const auto* view = Extensions::PrimaryView())
-			view->beforeOpaque();
+		const TimedPoint timed(frameUs);
+		// The bindings for this frame's colour epoch. Its formats were fixed at setup (DeclaredTargets).
+		IndirectDraws::Get().CaptureMainPass();
+		DrawPipelines::Get().CaptureInputs();
 	}
 
 	void FrameDriver::AfterOpaquePass()
 	{
-		if (const auto* view = Extensions::PrimaryView())
-			view->afterOpaque();
+		const TimedPoint timed(frameUs);
+		// This must come before Terrain Blending draws its held terrain. After it, a buried object would be missing from what the terrain
+		// blended onto, and the terrain's depth writes would fail DCLF's EQUAL test.
+		IndirectDraws::Get().ExecuteColour();
 	}
 
 	bool FrameDriver::RegisterHolders()
@@ -909,7 +758,7 @@ namespace SceneRenderer
 		H::Register({ .name = "DCLF.FrameTickets", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = H::Live<FrameTicket>::Alive() }; }, .holds = "a frame ticket: its installed frame, scene and late-pose plan", .end = &EndRenderTickets, .endSide = H::Side::Render, .order = H::EndOrder::RenderTickets });
 		H::Register({ .name = "DCLF.FrameDriver.GameTicket", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = Get().gameTicket ? 1u : 0u }; }, .holds = "the game side's newest ticket", .end = &EndGameTickets, .order = H::EndOrder::GameTickets });
 		H::Register({ .name = "DCLF.FrameDriver.RenderTickets", .bound = H::Bound::World, .side = H::Side::Render, .count = [] { return H::Count{ .items = (Get().ticket ? 1u : 0u) + (Get().expected ? 1u : 0u) }; }, .holds = "the render side's ticket and the routed render's expected one", .end = &EndRenderTickets, .endSide = H::Side::Render, .order = H::EndOrder::RenderTickets });
-		H::Register({ .name = "DCLF.SceneFragment", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = RenderGraph::Frame::Revision::FragmentPosted() ? 1u : 0u }; }, .holds = "a posted scene snapshot and its publication, not taken", .end = &EndSceneFragment, .order = H::EndOrder::SceneFragment });
+		H::Register({ .name = "DCLF.SceneFragment", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = ScenePost::Posted() ? 1u : 0u }; }, .holds = "a posted scene snapshot and its publication, not taken", .end = &EndSceneFragment, .order = H::EndOrder::SceneFragment });
 		H::Register({ .name = "DCLF.ScenePublication", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = H::Live<ScenePublication>::Alive() }; }, .holds = "a scene publication: tables, lookups, claims, catalog and its retirement hold", .end = &EndWakeScene, .endSide = H::Side::Render, .order = H::EndOrder::WakeScene });
 		return true;
 	}

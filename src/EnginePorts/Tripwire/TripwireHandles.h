@@ -20,17 +20,11 @@ namespace RenderGraph::Engine::Tripwire
 {
 	namespace Detail
 	{
-		/** @brief What every handle answers GetDevice with, without a reference: the first device paired with a context. */
-		extern std::atomic<ID3D11Device*> pairedDevice;
-
-		extern std::atomic<ContextObserver> contextObserver;
-
 		extern std::atomic<const NativeServices*> nativeServices;
-
-		extern std::atomic<const MapHooks*> mapHooks;
+		inline const NativeServices& Services() { return *nativeServices.load(std::memory_order_acquire); }
 	}
 
-	/** @brief Immutable; Retarget swaps in a new one and retires the old. */
+	/** @brief Immutable; Retarget swaps in a new one. */
 	struct HandleState
 	{
 		std::shared_ptr<org::Resource> graph;
@@ -50,30 +44,25 @@ namespace RenderGraph::Engine::Tripwire
 		void Init(Kind a_kind, Options&& a_options, IUnknown* a_wrap);
 
 		/** @brief Whether to forward the call. Records one that is not. */
-		bool Enter(std::uint16_t a_slot, const char* a_method, void* a_caller)
+		bool Enter(const char* a_method, const void* a_caller) const
 		{
 			const bool forward = Wrapped() != nullptr;
 			if (!forward)
-				Record(a_slot, a_method, a_caller, false, {});
+				Record(a_method, a_caller);
 			return forward;
 		}
 
 		/** @brief A context call that reaches nothing. */
-		void Trip(std::uint16_t a_slot, const char* a_method, void* a_caller) const
-		{
-			if (const auto observer = Detail::contextObserver.load(std::memory_order_relaxed))
-				observer(a_slot, a_caller);
-			Record(a_slot, a_method, a_caller, false, {});
-		}
+		void Trip(std::uint16_t a_slot, const char* a_method, void* a_caller) const;
 
-		/** @brief Counts a call at a_caller and logs the first one. */
-		void Record(std::uint16_t a_slot, const char* a_method, void* a_caller, bool a_forwarded, std::string_view a_detail) const;
+		/** @brief Logs a call that failed, once per caller (PluginGaps). a_method is a string literal. */
+		void Record(const char* a_method, const void* a_caller, std::string_view a_detail = {}) const;
 
 		std::string Name() const;
 		void SetName(std::string a_name);
 
 		/**
-		* @brief The wrapped object, which Retarget may swap. The old one is freed through ServiceRetired once the GPU finished the work submitted by
+		* @brief The wrapped object, which Retarget may swap. The old one is freed once the GPU finished the work submitted by
 		* then. That is a grace period and not a hold, enough for a reader that takes its reference in a few instructions. A thread suspended for
 		* several frames in between would read freed memory, so don't keep the raw pointer.
 		*/
@@ -147,6 +136,17 @@ namespace RenderGraph::Engine::Tripwire
 				ZeroN(a_out, *a_count);
 		}
 
+		/** @brief a_object with a reference, or null. */
+		template <class T>
+		void Give(T* a_object, T** a_out)
+		{
+			if (!a_out)
+				return;
+			if (a_object)
+				a_object->AddRef();
+			*a_out = a_object;
+		}
+
 		inline void ZeroBytes(void* a_out, UINT a_size)
 		{
 			if (a_out && a_size)
@@ -164,21 +164,9 @@ namespace RenderGraph::Engine::Tripwire
 		template <class... Out>
 		HRESULT Fail(const HandleCore& a_core, const CallSite& a_site, Out*... a_outs)
 		{
-			a_core.Record(a_site.slot, a_site.method, a_site.caller, false, {});
+			a_core.Record(a_site.method, a_site.caller);
 			(Zero(a_outs), ...);
 			return E_FAIL;
-		}
-
-		/** @brief One argument of a plugin's call, as its own device takes it. */
-		template <class T>
-		T* UnwrapAt(T* a_object, const CallSite& a_site)
-		{
-			if (!a_object || !IsHandle(a_object))
-				return a_object;
-			auto* const plain = static_cast<T*>(WrappedObject(const_cast<IUnknown*>(static_cast<const IUnknown*>(a_object))));
-			if (!plain)
-				PluginGaps::Note(a_site.caller, "ID3D11DeviceContext", a_site.method, "an engine object that the plugin's device cannot use, so it is passed as null");
-			return plain;
 		}
 
 		/** @brief So IsHandle recognises the class. A kind's first registration also copies its vtable, before a plugin can reach a handle of it. */
@@ -227,7 +215,8 @@ namespace RenderGraph::Engine::Tripwire
 #define TW_ZERO_N(p, n) ::RenderGraph::Engine::Tripwire::Detail::ZeroN(p, n);
 #define TW_ZERO_N_AT(p, n) ::RenderGraph::Engine::Tripwire::Detail::ZeroAt(p, n);
 #define TW_ZERO_BYTES(p, n) ::RenderGraph::Engine::Tripwire::Detail::ZeroBytes(p, n);
-#define TW_UNWRAP(p) ::RenderGraph::Engine::Tripwire::Detail::UnwrapAt(p, twSite)
+#define TW_UNWRAP(p) twUnwrap.Object(p)
+#define TW_UNWRAP_N(p, n) twUnwrap.Array(p, n)
 
 #define TW_SLOT_ENUM(Ret, Name, Params, Args, Fail) Name,
 #define TW_SLOT_NAME(Ret, Name, Params, Args, Fail) #Name,
@@ -236,9 +225,7 @@ namespace RenderGraph::Engine::Tripwire
 	Ret STDMETHODCALLTYPE Name Params override                                                         \
 	{                                                                                                  \
 		void* const twCaller = _ReturnAddress();                                                       \
-		if (core.Enter(static_cast<std::uint16_t>(Slot::Name), #Name, twCaller)) {                     \
-			[[maybe_unused]] const ::RenderGraph::Engine::Tripwire::Detail::CallSite twSite{          \
-				static_cast<std::uint16_t>(Slot::Name), #Name, twCaller };                             \
+		if (core.Enter(#Name, twCaller)) {                                                             \
 			const ::RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller twOuter(twCaller);        \
 			return static_cast<Interface*>(core.Wrapped())->Name Args;                                 \
 		}                                                                                              \
@@ -248,29 +235,26 @@ namespace RenderGraph::Engine::Tripwire
 // For the device and the swap chain, whose handle classes override every slot.
 #define TW_NO_TRIP(Ret, Name, Params, Args, Fail)
 
-// Another plugin's call goes to its thread's deferred context (ForeignDraws), its getters of bound state too.
+// Another plugin's call goes to its thread's deferred context (ForeignDraws), its getters of bound state too. The engine's binds reach nothing:
+// the graph's passes bind their own.
 #define TW_TRIP_CONTEXT(Ret, Name, Params, Args, Fail)                                                                \
 	Ret STDMETHODCALLTYPE Name Params override                                                                        \
 	{                                                                                                                 \
-		void* const twCaller = const_cast<void*>(                                                                    \
+		void* const twCaller = const_cast<void*>(                                                                     \
 			::RenderGraph::Engine::Tripwire::Detail::ThroughPatches(_ReturnAddress()));                               \
-		if constexpr (::RenderGraph::Engine::Tripwire::ForeignDraws::Forwards(#Name)) {                               \
-			if (auto* const twForeign = ::RenderGraph::Engine::Tripwire::ForeignDraws::For(twCaller,                  \
-					::RenderGraph::Engine::Tripwire::ForeignDraws::Draws(#Name),                                      \
-					::RenderGraph::Engine::Tripwire::ForeignDraws::Dispatches(#Name))) {                              \
-				[[maybe_unused]] const ::RenderGraph::Engine::Tripwire::Detail::CallSite twSite{                      \
-					static_cast<std::uint16_t>(Slot::Name), #Name, twCaller };                                        \
-				return twForeign->Name Args;                                                                          \
-			}                                                                                                         \
+		ID3D11DeviceContext* twForeign = nullptr;                                                                     \
+		if constexpr (::RenderGraph::Engine::Tripwire::ForeignDraws::Forwards(#Name))                                 \
+			twForeign = ::RenderGraph::Engine::Tripwire::ForeignDraws::For(twCaller,                                  \
+				::RenderGraph::Engine::Tripwire::ForeignDraws::CallOf(#Name));                                        \
+		else if constexpr (::RenderGraph::Engine::Tripwire::ForeignDraws::Reads(#Name))                               \
+			twForeign = ::RenderGraph::Engine::Tripwire::ForeignDraws::Reader(twCaller,                               \
+				::RenderGraph::Engine::Tripwire::ForeignDraws::ReadsTargets(#Name));                                  \
+		if (twForeign) {                                                                                              \
+			[[maybe_unused]] ::RenderGraph::Engine::Tripwire::ForeignDraws::Unwrapper twUnwrap(twCaller, #Name);      \
+			return twForeign->Name Args;                                                                              \
 		}                                                                                                             \
-		if constexpr (::RenderGraph::Engine::Tripwire::ForeignDraws::Reads(#Name)) {                                  \
-			if (auto* const twForeign = ::RenderGraph::Engine::Tripwire::ForeignDraws::Reader(twCaller)) {            \
-				[[maybe_unused]] const ::RenderGraph::Engine::Tripwire::Detail::CallSite twSite{                      \
-					static_cast<std::uint16_t>(Slot::Name), #Name, twCaller };                                        \
-				return twForeign->Name Args;                                                                          \
-			}                                                                                                         \
-		}                                                                                                             \
-		core.Trip(static_cast<std::uint16_t>(Slot::Name), #Name, twCaller);                                           \
+		if constexpr (!::RenderGraph::Engine::Tripwire::ForeignDraws::Binds(#Name))                                   \
+			core.Trip(static_cast<std::uint16_t>(Slot::Name), #Name, twCaller);                                       \
 		TW_STRIP Fail return ::RenderGraph::Engine::Tripwire::Detail::Failure<Ret>();                                 \
 	}
 
@@ -326,9 +310,9 @@ namespace RenderGraph::Engine::Tripwire
 		bool IsDebugName(REFGUID a_guid);
 
 		HRESULT QueryInterface(HandleCore& a_core, IUnknown* a_self, std::span<const IID> a_iids, REFIID a_riid, void** a_out, void* a_caller);
-		HRESULT SetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT a_size, const void* a_data, void* a_caller);
-		HRESULT SetPrivateDataInterface(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, const IUnknown* a_data, void* a_caller);
-		HRESULT GetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT* a_size, void* a_data, void* a_caller);
+		HRESULT SetPrivateData(HandleCore& a_core, REFGUID a_guid, UINT a_size, const void* a_data);
+		HRESULT SetPrivateDataInterface(HandleCore& a_core, REFGUID a_guid, const IUnknown* a_data);
+		HRESULT GetPrivateData(HandleCore& a_core, REFGUID a_guid, UINT* a_size, void* a_data, void* a_caller);
 	}
 
 	/** @brief IUnknown and the private data for every handle class. */
@@ -354,15 +338,15 @@ namespace RenderGraph::Engine::Tripwire
 		}
 		HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID a_guid, UINT a_size, const void* a_data) override
 		{
-			return Detail::SetPrivateData(this->core, static_cast<std::uint16_t>(Slot::SetPrivateData), a_guid, a_size, a_data, _ReturnAddress());
+			return Detail::SetPrivateData(this->core, a_guid, a_size, a_data);
 		}
 		HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID a_guid, UINT* a_size, void* a_data) override
 		{
-			return Detail::GetPrivateData(this->core, static_cast<std::uint16_t>(Slot::GetPrivateData), a_guid, a_size, a_data, _ReturnAddress());
+			return Detail::GetPrivateData(this->core, a_guid, a_size, a_data, _ReturnAddress());
 		}
 		HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID a_guid, const IUnknown* a_data) override
 		{
-			return Detail::SetPrivateDataInterface(this->core, static_cast<std::uint16_t>(Slot::SetPrivateDataInterface), a_guid, a_data, _ReturnAddress());
+			return Detail::SetPrivateDataInterface(this->core, a_guid, a_data);
 		}
 
 		static HandleCore* CoreOf(void* a_object) { return &static_cast<Self*>(static_cast<Interface*>(a_object))->core; }
@@ -391,21 +375,7 @@ namespace RenderGraph::Engine::Tripwire
 	public:
 		void STDMETHODCALLTYPE GetDevice(ID3D11Device** a_out) override
 		{
-			constexpr auto slot = static_cast<std::uint16_t>(Trips::Slot::GetDevice);
-			if (!this->core.Wrapped()) {
-				if (auto* const paired = Detail::pairedDevice.load(std::memory_order_acquire)) {
-					if (a_out) {
-						paired->AddRef();
-						*a_out = paired;
-					}
-					return;
-				}
-			}
-			if (this->core.Enter(slot, "GetDevice", _ReturnAddress())) {
-				static_cast<typename Trips::Interface*>(this->core.Wrapped())->GetDevice(a_out);
-				return;
-			}
-			Detail::Zero(a_out);
+			Detail::Give(EngineDevice(), a_out);
 		}
 
 	protected:
@@ -478,7 +448,7 @@ namespace RenderGraph::Engine::Tripwire
 					resource.copy_to(a_out);
 				return;
 			}
-			if (this->core.Enter(static_cast<std::uint16_t>(Trips::Slot::GetResource), "GetResource", _ReturnAddress())) {
+			if (this->core.Enter("GetResource", _ReturnAddress())) {
 				static_cast<typename Trips::Interface*>(this->core.Wrapped())->GetResource(a_out);
 				return;
 			}
@@ -505,25 +475,16 @@ namespace RenderGraph::Engine::Tripwire
 		const Desc desc;
 	};
 
+	/** @brief A shader or an input layout: nothing but its identity. */
 	template <class Trips, Kind K>
-	class ShaderHandle final : public ChildHandle<ShaderHandle<Trips, K>, Trips, K>
+	class PlainHandle final : public ChildHandle<PlainHandle<Trips, K>, Trips, K>
 	{
-	};
-
-	class InputLayoutHandle final : public ChildHandle<InputLayoutHandle, ID3D11InputLayoutTrips, Kind::InputLayout>
-	{
-	public:
-		explicit InputLayoutHandle(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements);
-
-		std::vector<std::string> semantics;
-		std::vector<D3D11_INPUT_ELEMENT_DESC> elements;
 	};
 
 	class DeviceHandle final : public Handle<DeviceHandle, ID3D11DeviceTrips, Kind::Device>
 	{
 	public:
-		~DeviceHandle();
-		void STDMETHODCALLTYPE GetImmediateContext(ID3D11DeviceContext** a_out) override;
+		void STDMETHODCALLTYPE GetImmediateContext(ID3D11DeviceContext** a_out) override { Detail::Give(EngineContext(), a_out); }
 		HRESULT STDMETHODCALLTYPE CreateTexture2D(const D3D11_TEXTURE2D_DESC* a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture2D** a_out) override;
 
 		/** @name Answered through the native services. */
@@ -551,9 +512,10 @@ namespace RenderGraph::Engine::Tripwire
 		HRESULT STDMETHODCALLTYPE CreateRasterizerState(const D3D11_RASTERIZER_DESC* a_desc, ID3D11RasterizerState** a_out) override;
 		HRESULT STDMETHODCALLTYPE CreateSamplerState(const D3D11_SAMPLER_DESC* a_desc, ID3D11SamplerState** a_out) override;
 		HRESULT STDMETHODCALLTYPE CreateQuery(const D3D11_QUERY_DESC* a_desc, ID3D11Query** a_out) override;
-		D3D_FEATURE_LEVEL STDMETHODCALLTYPE GetFeatureLevel() override;
-		UINT STDMETHODCALLTYPE GetCreationFlags() override;
-		HRESULT STDMETHODCALLTYPE GetDeviceRemovedReason() override;
+		D3D_FEATURE_LEVEL STDMETHODCALLTYPE GetFeatureLevel() override { return D3D_FEATURE_LEVEL_11_1; }
+		UINT STDMETHODCALLTYPE GetCreationFlags() override { return 0; }
+		/** @brief A lost device shows in BasicRHI's device-loss report and the graph's stop. */
+		HRESULT STDMETHODCALLTYPE GetDeviceRemovedReason() override { return S_OK; }
 		HRESULT STDMETHODCALLTYPE CheckFeatureSupport(D3D11_FEATURE a_feature, void* a_data, UINT a_size) override;
 		HRESULT STDMETHODCALLTYPE CheckFormatSupport(DXGI_FORMAT a_format, UINT* a_support) override;
 		HRESULT STDMETHODCALLTYPE CheckMultisampleQualityLevels(DXGI_FORMAT a_format, UINT a_sampleCount, UINT* a_levels) override;
@@ -576,17 +538,12 @@ namespace RenderGraph::Engine::Tripwire
 		void STDMETHODCALLTYPE CheckCounterInfo(D3D11_COUNTER_INFO* a_info) override;
 		UINT STDMETHODCALLTYPE GetExceptionMode() override;
 		/** @} */
-
-		/** @brief Set once by PairDeviceAndContext. */
-		winrt::com_ptr<ID3D11DeviceContext> immediate;
 	};
 
-	/** @brief It keeps the engine's binds and answers its getters, and drops draws and dispatches. */
-	class DeviceContextHandle final : public Handle<DeviceContextHandle, ID3D11DeviceContextTrips, Kind::DeviceContext>
+	/** @brief It drops the engine's binds, draws and dispatches. A plugin's go to the side device. */
+	class DeviceContextHandle final : public ChildHandle<DeviceContextHandle, ID3D11DeviceContextTrips, Kind::DeviceContext>
 	{
 	public:
-		void STDMETHODCALLTYPE GetDevice(ID3D11Device** a_out) override;
-
 		/** @name Answered through the native services. */
 		/** @{ */
 		HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_riid, void** a_out) override;
@@ -607,61 +564,13 @@ namespace RenderGraph::Engine::Tripwire
 		void STDMETHODCALLTYPE Begin(ID3D11Asynchronous* a_query) override;
 		void STDMETHODCALLTYPE End(ID3D11Asynchronous* a_query) override;
 		HRESULT STDMETHODCALLTYPE GetData(ID3D11Asynchronous* a_query, void* a_data, UINT a_size, UINT a_flags) override;
-		/** @name Binds. A setter stores the engine's bind and a getter answers it. Nothing draws with them. */
+		/** @} */
+		/** @name Binds that take more than the generated forwarding. */
 		/** @{ */
-		void STDMETHODCALLTYPE VSSetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView* const* a_items) override;
-		void STDMETHODCALLTYPE VSGetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView** a_out) override;
-		void STDMETHODCALLTYPE PSSetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView* const* a_items) override;
-		void STDMETHODCALLTYPE PSGetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView** a_out) override;
-		void STDMETHODCALLTYPE CSSetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView* const* a_items) override;
-		void STDMETHODCALLTYPE CSGetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView** a_out) override;
-		void STDMETHODCALLTYPE VSSetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer* const* a_items) override;
-		void STDMETHODCALLTYPE VSGetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer** a_out) override;
-		void STDMETHODCALLTYPE PSSetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer* const* a_items) override;
-		void STDMETHODCALLTYPE PSGetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer** a_out) override;
-		void STDMETHODCALLTYPE CSSetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer* const* a_items) override;
-		void STDMETHODCALLTYPE CSGetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer** a_out) override;
-		void STDMETHODCALLTYPE VSSetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState* const* a_items) override;
-		void STDMETHODCALLTYPE VSGetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState** a_out) override;
-		void STDMETHODCALLTYPE PSSetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState* const* a_items) override;
-		void STDMETHODCALLTYPE PSGetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState** a_out) override;
-		void STDMETHODCALLTYPE CSSetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState* const* a_items) override;
-		void STDMETHODCALLTYPE CSGetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState** a_out) override;
-		void STDMETHODCALLTYPE VSSetShader(ID3D11VertexShader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount) override;
-		void STDMETHODCALLTYPE VSGetShader(ID3D11VertexShader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount) override;
-		void STDMETHODCALLTYPE PSSetShader(ID3D11PixelShader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount) override;
-		void STDMETHODCALLTYPE PSGetShader(ID3D11PixelShader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount) override;
-		void STDMETHODCALLTYPE CSSetShader(ID3D11ComputeShader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount) override;
-		void STDMETHODCALLTYPE CSGetShader(ID3D11ComputeShader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount) override;
-		// The engine binds no geometry, hull or domain shaders, but state backups save and restore them.
-		void STDMETHODCALLTYPE GSSetShader(ID3D11GeometryShader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount) override;
-		void STDMETHODCALLTYPE GSGetShader(ID3D11GeometryShader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount) override;
-		void STDMETHODCALLTYPE HSSetShader(ID3D11HullShader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount) override;
-		void STDMETHODCALLTYPE HSGetShader(ID3D11HullShader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount) override;
-		void STDMETHODCALLTYPE DSSetShader(ID3D11DomainShader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount) override;
-		void STDMETHODCALLTYPE DSGetShader(ID3D11DomainShader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount) override;
 		void STDMETHODCALLTYPE CSSetUnorderedAccessViews(UINT a_start, UINT a_count, ID3D11UnorderedAccessView* const* a_views, const UINT* a_initialCounts) override;
-		void STDMETHODCALLTYPE CSGetUnorderedAccessViews(UINT a_start, UINT a_count, ID3D11UnorderedAccessView** a_out) override;
 		void STDMETHODCALLTYPE OMSetRenderTargets(UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth) override;
-		void STDMETHODCALLTYPE OMGetRenderTargets(UINT a_count, ID3D11RenderTargetView** a_views, ID3D11DepthStencilView** a_depth) override;
 		void STDMETHODCALLTYPE OMSetBlendState(ID3D11BlendState* a_state, const FLOAT a_factor[4], UINT a_sampleMask) override;
 		void STDMETHODCALLTYPE OMGetBlendState(ID3D11BlendState** a_state, FLOAT a_factor[4], UINT* a_sampleMask) override;
-		void STDMETHODCALLTYPE OMSetDepthStencilState(ID3D11DepthStencilState* a_state, UINT a_stencilRef) override;
-		void STDMETHODCALLTYPE OMGetDepthStencilState(ID3D11DepthStencilState** a_state, UINT* a_stencilRef) override;
-		void STDMETHODCALLTYPE RSSetState(ID3D11RasterizerState* a_state) override;
-		void STDMETHODCALLTYPE RSGetState(ID3D11RasterizerState** a_state) override;
-		void STDMETHODCALLTYPE RSSetViewports(UINT a_count, const D3D11_VIEWPORT* a_viewports) override;
-		void STDMETHODCALLTYPE RSGetViewports(UINT* a_count, D3D11_VIEWPORT* a_viewports) override;
-		void STDMETHODCALLTYPE RSSetScissorRects(UINT a_count, const D3D11_RECT* a_rects) override;
-		void STDMETHODCALLTYPE RSGetScissorRects(UINT* a_count, D3D11_RECT* a_rects) override;
-		void STDMETHODCALLTYPE IASetInputLayout(ID3D11InputLayout* a_layout) override;
-		void STDMETHODCALLTYPE IAGetInputLayout(ID3D11InputLayout** a_layout) override;
-		void STDMETHODCALLTYPE IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY a_topology) override;
-		void STDMETHODCALLTYPE IAGetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY* a_topology) override;
-		void STDMETHODCALLTYPE IASetVertexBuffers(UINT a_start, UINT a_count, ID3D11Buffer* const* a_buffers, const UINT* a_strides, const UINT* a_offsets) override;
-		void STDMETHODCALLTYPE IAGetVertexBuffers(UINT a_start, UINT a_count, ID3D11Buffer** a_buffers, UINT* a_strides, UINT* a_offsets) override;
-		void STDMETHODCALLTYPE IASetIndexBuffer(ID3D11Buffer* a_buffer, DXGI_FORMAT a_format, UINT a_offset) override;
-		void STDMETHODCALLTYPE IAGetIndexBuffer(ID3D11Buffer** a_buffer, DXGI_FORMAT* a_format, UINT* a_offset) override;
 		void STDMETHODCALLTYPE ClearState() override;
 		/** @} */
 		/** @name Another plugin's only, on its thread's deferred context. */
@@ -670,98 +579,17 @@ namespace RenderGraph::Engine::Tripwire
 		void STDMETHODCALLTYPE OMSetRenderTargetsAndUnorderedAccessViews(UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth,
 			UINT a_uavStart, UINT a_uavCount, ID3D11UnorderedAccessView* const* a_uavs, const UINT* a_initialCounts) override;
 		void STDMETHODCALLTYPE SOSetTargets(UINT a_count, ID3D11Buffer* const* a_items, const UINT* a_offsets) override;
-		void STDMETHODCALLTYPE GSSetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView* const* a_items) override;
-		void STDMETHODCALLTYPE GSSetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer* const* a_items) override;
-		void STDMETHODCALLTYPE GSSetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState* const* a_items) override;
-		void STDMETHODCALLTYPE HSSetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView* const* a_items) override;
-		void STDMETHODCALLTYPE HSSetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer* const* a_items) override;
-		void STDMETHODCALLTYPE HSSetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState* const* a_items) override;
-		void STDMETHODCALLTYPE DSSetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView* const* a_items) override;
-		void STDMETHODCALLTYPE DSSetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer* const* a_items) override;
-		void STDMETHODCALLTYPE DSSetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState* const* a_items) override;
 		/** @} */
 		/** @brief Does nothing, since every native operation is submitted when made. */
 		void STDMETHODCALLTYPE Flush() override;
 		D3D11_DEVICE_CONTEXT_TYPE STDMETHODCALLTYPE GetType() override { return D3D11_DEVICE_CONTEXT_IMMEDIATE; }
 		UINT STDMETHODCALLTYPE GetContextFlags() override { return 0; }
-		/** @} */
-
-		/** @brief The paired device without a reference, since it holds this context. Cleared by its destructor. */
-		std::atomic<ID3D11Device*> device{ nullptr };
-
-		/** @brief What the engine bound, for readers that ask the context. */
-		struct BoundState
-		{
-			struct Stage
-			{
-				std::array<winrt::com_ptr<ID3D11ShaderResourceView>, D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT> srvs;
-				std::array<winrt::com_ptr<ID3D11Buffer>, D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT> cbs;
-				std::array<winrt::com_ptr<ID3D11SamplerState>, D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT> samplers;
-			};
-			Stage vs, ps, cs;
-			winrt::com_ptr<ID3D11VertexShader> vsShader;
-			winrt::com_ptr<ID3D11PixelShader> psShader;
-			winrt::com_ptr<ID3D11ComputeShader> csShader;
-			winrt::com_ptr<ID3D11GeometryShader> gsShader;
-			winrt::com_ptr<ID3D11HullShader> hsShader;
-			winrt::com_ptr<ID3D11DomainShader> dsShader;
-			std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, D3D11_1_UAV_SLOT_COUNT> csUavs;
-			std::array<winrt::com_ptr<ID3D11RenderTargetView>, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> rtvs;
-			winrt::com_ptr<ID3D11DepthStencilView> dsv;
-			winrt::com_ptr<ID3D11BlendState> blend;
-			std::array<FLOAT, 4> blendFactor{ 1.0f, 1.0f, 1.0f, 1.0f };
-			UINT sampleMask = 0xffffffffu;
-			winrt::com_ptr<ID3D11DepthStencilState> depthStencil;
-			UINT stencilRef = 0;
-			winrt::com_ptr<ID3D11RasterizerState> rasterizer;
-			std::array<D3D11_VIEWPORT, D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> viewports{};
-			UINT viewportCount = 0;
-			std::array<D3D11_RECT, D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> scissors{};
-			UINT scissorCount = 0;
-			winrt::com_ptr<ID3D11InputLayout> inputLayout;
-			D3D11_PRIMITIVE_TOPOLOGY topology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
-			std::array<winrt::com_ptr<ID3D11Buffer>, D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> vertexBuffers;
-			std::array<UINT, D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> strides{};
-			std::array<UINT, D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> offsets{};
-			winrt::com_ptr<ID3D11Buffer> indexBuffer;
-			DXGI_FORMAT indexFormat = DXGI_FORMAT_UNKNOWN;
-			UINT indexOffset = 0;
-		};
-		struct Bindings : BoundState
-		{
-			std::mutex lock;
-		};
-		Bindings bindings;
-
-	private:
-		template <class T, std::size_t N>
-		void Store(std::array<winrt::com_ptr<T>, N>& a_slots, UINT a_start, UINT a_count, T* const* a_items)
-		{
-			std::lock_guard guard(bindings.lock);
-			for (UINT i = 0; i < a_count && a_start + i < N; ++i)
-				a_slots[a_start + i].copy_from(a_items ? a_items[i] : nullptr);
-		}
-
-		template <class T, std::size_t N>
-		void Load(const std::array<winrt::com_ptr<T>, N>& a_slots, UINT a_start, UINT a_count, T** a_out)
-		{
-			if (!a_out)
-				return;
-			std::lock_guard guard(bindings.lock);
-			for (UINT i = 0; i < a_count; ++i) {
-				a_out[i] = nullptr;
-				if (a_start + i < N && a_slots[a_start + i])
-					a_slots[a_start + i].copy_to(&a_out[i]);
-			}
-		}
 	};
 
 	/** @brief Goes to ORG's swap chain. Fullscreen calls succeed without changing anything. */
 	class SwapChainHandle final : public Handle<SwapChainHandle, IDXGISwapChainTrips, Kind::SwapChain>
 	{
 	public:
-		explicit SwapChainHandle(const DXGI_SWAP_CHAIN_DESC& a_desc) :
-			desc(a_desc) {}
 		HRESULT STDMETHODCALLTYPE GetDevice(REFIID a_riid, void** a_out) override;
 		HRESULT STDMETHODCALLTYPE GetDesc(DXGI_SWAP_CHAIN_DESC* a_out) override;
 		HRESULT STDMETHODCALLTYPE Present(UINT a_syncInterval, UINT a_flags) override;
@@ -769,13 +597,12 @@ namespace RenderGraph::Engine::Tripwire
 		HRESULT STDMETHODCALLTYPE ResizeBuffers(UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT a_flags) override;
 		HRESULT STDMETHODCALLTYPE GetFullscreenState(BOOL* a_fullscreen, IDXGIOutput** a_target) override;
 		HRESULT STDMETHODCALLTYPE SetFullscreenState(BOOL a_fullscreen, IDXGIOutput* a_target) override;
-		HRESULT STDMETHODCALLTYPE ResizeTarget(const DXGI_MODE_DESC* a_parameters) override;
+		/** @brief The window keeps its size. The engine's next resize follows it via WM_WINDOWPOSCHANGED. */
+		HRESULT STDMETHODCALLTYPE ResizeTarget(const DXGI_MODE_DESC*) override { return S_OK; }
 		HRESULT STDMETHODCALLTYPE GetContainingOutput(IDXGIOutput** a_out) override;
 		HRESULT STDMETHODCALLTYPE GetParent(REFIID a_riid, void** a_out) override;
 		HRESULT STDMETHODCALLTYPE GetLastPresentCount(UINT* a_out) override;
 		HRESULT STDMETHODCALLTYPE GetFrameStatistics(DXGI_FRAME_STATISTICS* a_out) override;
-
-		const DXGI_SWAP_CHAIN_DESC desc;
 	};
 
 	using Texture1DHandle = ResourceHandle<ID3D11Texture1DTrips, Kind::Texture1D, D3D11_TEXTURE1D_DESC, D3D11_RESOURCE_DIMENSION_TEXTURE1D>;
@@ -786,9 +613,10 @@ namespace RenderGraph::Engine::Tripwire
 	using RenderTargetViewHandle = ViewHandle<ID3D11RenderTargetViewTrips, Kind::RenderTargetView, D3D11_RENDER_TARGET_VIEW_DESC>;
 	using DepthStencilViewHandle = ViewHandle<ID3D11DepthStencilViewTrips, Kind::DepthStencilView, D3D11_DEPTH_STENCIL_VIEW_DESC>;
 	using UnorderedAccessViewHandle = ViewHandle<ID3D11UnorderedAccessViewTrips, Kind::UnorderedAccessView, D3D11_UNORDERED_ACCESS_VIEW_DESC>;
-	using VertexShaderHandle = ShaderHandle<ID3D11VertexShaderTrips, Kind::VertexShader>;
-	using PixelShaderHandle = ShaderHandle<ID3D11PixelShaderTrips, Kind::PixelShader>;
-	using ComputeShaderHandle = ShaderHandle<ID3D11ComputeShaderTrips, Kind::ComputeShader>;
+	using VertexShaderHandle = PlainHandle<ID3D11VertexShaderTrips, Kind::VertexShader>;
+	using PixelShaderHandle = PlainHandle<ID3D11PixelShaderTrips, Kind::PixelShader>;
+	using ComputeShaderHandle = PlainHandle<ID3D11ComputeShaderTrips, Kind::ComputeShader>;
+	using InputLayoutHandle = PlainHandle<ID3D11InputLayoutTrips, Kind::InputLayout>;
 	using BlendStateHandle = DescHandle<ID3D11BlendStateTrips, Kind::BlendState, D3D11_BLEND_DESC>;
 	using DepthStencilStateHandle = DescHandle<ID3D11DepthStencilStateTrips, Kind::DepthStencilState, D3D11_DEPTH_STENCIL_DESC>;
 	using RasterizerStateHandle = DescHandle<ID3D11RasterizerStateTrips, Kind::RasterizerState, D3D11_RASTERIZER_DESC>;

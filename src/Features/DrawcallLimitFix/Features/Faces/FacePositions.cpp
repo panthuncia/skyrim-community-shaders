@@ -1,9 +1,10 @@
 #include "Features/DrawcallLimitFix/Features/Faces/Faces.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/BufferRefs.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
-#include "SceneRenderer/Extensions/VertexStreams.h"
+#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
@@ -24,6 +25,7 @@ namespace DCLF::Features::Faces
 	namespace
 	{
 		constexpr std::uint32_t kInitialFaceVertices = 1u << 18;
+		Api::SceneResourcesId positionsResources;  // set at install
 
 		/** @brief A head's shapes share a snapshot generation, so the place in the snapshot tells them apart. */
 		struct FaceRegionUpload
@@ -70,8 +72,7 @@ namespace DCLF::Features::Faces
 			return created;
 		}
 
-		// Null without a buffer view ref, and the scene's tables are then not made.
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto state = std::make_shared<FacePositions>();
 			state->positions = Draws::MakeVersioned(DeviceBuffer(std::uint64_t(kInitialFaceVertices) * Draws::kStreamVertexBytes,
@@ -79,59 +80,51 @@ namespace DCLF::Features::Faces
 				{ .extent = { 0, Draws::kStreamVertexBytes, 0 } });
 			// Readers use each sealed version's ref.
 			if (!RenderGraph::DeclaredRefOf(a_setup.device, *state->positions->Get()))
-				return nullptr;
+				RenderGraph::Fatal("DCLF face positions", "cs.dclf.face-positions has no buffer view");
+			a_setup.PerStreamVertex(state->positions);
 			return state;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.face-positions"), a_graph.State<FacePositions>().positions);
-		}
-
-		void Require(const Api::SceneResourcesRequirements& a_requirements)
-		{
-			std::uint64_t faceVertices = 0;
-			for (const auto& stream : a_requirements.tables.streamRows)
-				if (stream.object != Api::VertexStreamRow::kNoObject)
-					faceVertices = std::max<std::uint64_t>(faceVertices, std::uint64_t(stream.first) + stream.count);
-			Draws::SceneBufferSet::Get().Require(a_requirements.build, a_requirements.State<FacePositions>().positions, faceVertices);
-		}
-
-		void Fit(Api::SceneResourcesFit& a_fit)
-		{
-			a_fit.fit.streamVertices = static_cast<std::uint32_t>(std::min<std::uint64_t>(Draws::NamedUnits(a_fit.sealed, a_fit.State<FacePositions>().positions), UINT32_MAX));
-		}
-
-		void Select(Api::VertexStreamSelect& a_select)
-		{
-			a_select.buffer = &a_select.State<FacePositions>().positions;
-		}
-
-		// Skips what the version already holds. A region past the version's vertices waits for the growth.
-		std::uint32_t Upload(const Api::VertexStreamUpload& a_upload)
-		{
-			auto& uploaded = a_upload.State<FacePositions>().uploaded;
-			const auto& version = a_upload.adopted.Of(a_upload.buffer);
-			if (!uploaded.version.Holds(version)) {
-				uploaded.regions.clear();
-				uploaded.version.Filled(version);
-			}
-			std::uint32_t count = 0;
-			for (const auto& stream : a_upload.rows) {
-				if (stream.object == Api::VertexStreamRow::kNoObject || std::uint64_t(stream.first) + stream.count > version.units)
-					continue;
-				if (!NoteUpload(uploaded.regions, stream.first, { stream.count, stream.generation, stream.vertices }))
-					continue;
-				a_upload.uploads(a_upload.buffer, stream.vertices, std::size_t(stream.count) * Draws::kStreamVertexBytes, std::uint64_t(stream.first) * Draws::kStreamVertexBytes);
-				++count;
-			}
-			return count;
 		}
 	}
 
 	void RegisterPositions(Api::InstallContext& a_context)
 	{
-		const auto resources = a_context.RegisterSceneResources({ .name = "face-positions", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .fit = &Fit });
-		a_context.RegisterVertexStream({ .name = "face positions", .entryClass = Api::EntryClass::DynamicShape, .resources = resources, .select = &Select, .upload = &Upload });
+		positionsResources = a_context.RegisterSceneResources({ .name = "face-positions", .setup = &Setup });
+	}
+}
+
+namespace SceneRenderer::Api
+{
+	std::shared_ptr<org::VersionedBuffer> VertexStreamOf(const Draws::SceneBuffers& a_scene)
+	{
+		using namespace DCLF::Features::Faces;
+		const auto* faces = Extensions::SceneResourcesOf<FacePositions>(a_scene, positionsResources);
+		return faces ? faces->positions : nullptr;
+	}
+
+	// Skips what the version already holds. A region past the version's vertices waits for the growth.
+	std::uint32_t UploadVertexStream(const org::services::NamedVersions& a_adopted, std::span<const VertexStreamRow> a_rows, const Draws::SceneBuffers& a_scene,
+		Draws::CommitUploads& a_uploads)
+	{
+		using namespace DCLF::Features::Faces;
+		ZoneScopedN("CS.DCLF.UploadVertexStream");
+		auto* faces = Extensions::SceneResourcesOf<FacePositions>(a_scene, positionsResources);
+		if (!faces)
+			return 0;
+		auto& uploaded = faces->uploaded;
+		const auto& version = a_adopted.Of(faces->positions);
+		if (!uploaded.version.Holds(version)) {
+			uploaded.regions.clear();
+			uploaded.version.Filled(version);
+		}
+		std::uint32_t count = 0;
+		for (const auto& stream : a_rows) {
+			if (stream.object == VertexStreamRow::kNoObject || std::uint64_t(stream.first) + stream.count > version.units)
+				continue;
+			if (!NoteUpload(uploaded.regions, stream.first, { stream.count, stream.generation, stream.vertices }))
+				continue;
+			a_uploads(faces->positions, stream.vertices, std::size_t(stream.count) * Draws::kStreamVertexBytes, std::uint64_t(stream.first) * Draws::kStreamVertexBytes);
+			++count;
+		}
+		return count;
 	}
 }

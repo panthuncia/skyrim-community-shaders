@@ -1,452 +1,81 @@
 #include "EnginePorts/DrawCensus/DrawCensus.h"
 #include "Snapshot/EngineReads.h"
 
-#include "EnginePorts/MainTick.h"
+#include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/RenderThread.h"
-#include "Utils/Switches.h"
+#include "RenderGraph/Frame/TapErrors.h"
+#include "Utils/CodeAddress.h"
+#include "Utils/Logging.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <functional>
 #include <intrin.h>
-#include <map>
-#include <mutex>
 #include <string>
 #include <string_view>
-#include <vector>
+#include <utility>
 
 namespace RenderGraph::Engine::DrawCensus
 {
 	namespace
 	{
-		constexpr std::size_t kSlots = 128;
+		namespace CodeAddress = Util::CodeAddress;
 
-		enum class SlotClass : std::uint8_t
+		/** @brief The game's code above a dropped draw, innermost first. */
+		struct Stack
 		{
-			Other,
-			Draw,
-			Dispatch,
+			std::array<void*, 12> game{};
+			std::size_t count = 0;
+			void* viaCs = nullptr;  // the first CS code among it
 		};
 
-		struct Config
+		/**
+		 * @brief Empty unless the engine made the call. DispatchCSShader jumps into the context, so a dispatch's caller can be a CS hook of
+		 * that function. The code that called the hook decides then.
+		 */
+		Stack Walk(const void* a_caller)
 		{
-			std::array<SlotClass, kSlots> slots{};
-			std::array<const char*, kSlots> names{};
-		};
-
-		Config& GetConfig()
-		{
-			static Config s_config;
-			return s_config;
-		}
-
-		struct DrawFunction
-		{
-			std::uint64_t se;
-			std::uint64_t ae;
-			const char* name;
-		};
-
-		// The engine functions that call SetDirtyStates and then draw or dispatch. SE 75488 only calls 75489, while AE 77275 draws itself.
-		constexpr std::array<DrawFunction, 11> kDrawFunctions{ {
-			{ 75477, 77263, "DrawTriShape" },
-			{ 75478, 77264, "DrawTriShape (alternate index buffer)" },
-			{ 75479, 77265, "DrawInstancedTriShape" },
-			{ 75488, 77275, "DrawDynamicTriShape (DrawData copy)" },
-			{ 75489, 77276, "DrawDynamicTriShape" },
-			{ 75490, 77277, "DrawParticleShaderTriShape" },
-			{ 75491, 77278, "DrawStripParticles" },
-			{ 75494, 77282, "DrawLineShape" },
-			{ 75499, 77289, "DrawDynamicLineShape" },
-			{ 75500, 77290, "DrawDynamicLineShape (offset)" },
-			{ 75532, 77329, "DispatchCSShader" },
-		} };
-
-		const DrawFunction* DrawFunctionOf(std::uint64_t a_id)
-		{
-			const bool ae = REL::Module::IsAE();
-			for (const auto& function : kDrawFunctions)
-				if ((ae ? function.ae : function.se) == a_id)
-					return &function;
-			return nullptr;
-		}
-
-		/** @brief Caches the last answer per thread, since draws repeat their site. */
-		bool InDrawFunction(void* a_caller)
-		{
-			thread_local void* lastCaller = nullptr;
-			thread_local bool lastResult = false;
-			if (a_caller == lastCaller)
-				return lastResult;
-			std::uint64_t id = 0, within = 0;
-			lastResult = Tripwire::GameFunction(a_caller, id, within) && DrawFunctionOf(id) != nullptr;
-			lastCaller = a_caller;
-			return lastResult;
-		}
-
-		/** @brief Its Dispatch is a tail jump, so the D3D11 call's return address is its caller's. */
-		void* DispatchFunction()
-		{
-			static void* const address = reinterpret_cast<void*>(REL::RelocationID(75532, 77329).address());
-			return address;
-		}
-
-		thread_local int t_dispatchScope = 0;
-
-		// In main-thread frames.
-		constexpr std::uint64_t kReportFrames = 600;
-
-		struct Counters
-		{
-			std::atomic<std::uint64_t> dropped{ 0 };
-			std::atomic<std::uint64_t> outside{ 0 };
-			std::uint64_t frames = 0;
-		};
-
-		Counters& GetCounters()
-		{
-			static Counters s_counters;
-			return s_counters;
-		}
-
-		/** @brief Whether a dropped engine draw is a tap error, and not only counted. */
-		bool EngineDrawTap()
-		{
-			static const bool on = Switches::On("CS_ORG_ENGINE_DRAW_TAP");
-			return on;
-		}
-
-		/** @brief A Renderer::SubmitAccumulator call in progress on this thread. A draw it drops fell through every port. */
-		struct ViewScope
-		{
-			void* caller = nullptr;
-			std::uint64_t dropped = 0;
-			ViewScope* outer = nullptr;
-		};
-
-		thread_local ViewScope* t_view = nullptr;
-
-		struct ViewCounts
-		{
-			bool fell = false;  // ever
-			// In the report's window. fellThrough counts calls with a dropped draw.
-			std::uint64_t calls = 0, fellThrough = 0, dropped = 0;
-		};
-
-		struct Views
-		{
-			std::mutex lock;
-			std::map<std::pair<void*, std::string_view>, ViewCounts> byCaller;  // by caller and thread
-		};
-
-		Views& GetViews()
-		{
-			static Views s_views;
-			return s_views;
-		}
-
-		/** @brief Logs a view the first time it is seen and the first time it fell through. */
-		void CloseView(const ViewScope& a_view)
-		{
-			// The render thread is native's.
-			const std::string_view thread = Native::RenderThread::OnRenderThread() ? "the render thread" :
-			                                ::FrameAnchors::IsMainThread()         ? "the main thread" :
-			                                                                         "another thread";
-			bool first = false, firstFall = false;
-			{
-				auto& views = GetViews();
-				std::lock_guard guard(views.lock);
-				auto [it, inserted] = views.byCaller.try_emplace({ a_view.caller, thread });
-				auto& counts = it->second;
-				first = inserted;
-				firstFall = a_view.dropped && !counts.fell;
-				++counts.calls;
-				if (a_view.dropped) {
-					counts.fell = true;
-					++counts.fellThrough;
-					counts.dropped += a_view.dropped;
-				}
+			Stack stack;
+			std::array<void*, 48> frames{};
+			const auto count = RtlCaptureStackBackTrace(0, static_cast<DWORD>(frames.size()), frames.data(), nullptr);
+			const auto end = frames.begin() + count;
+			auto frame = std::find(frames.begin(), end, a_caller);
+			if (frame == end || CodeAddress::IsOwnCode(a_caller))
+				frame = std::find_if_not(frames.begin(), end, [](const void* a_frame) { return CodeAddress::IsOwnCode(a_frame); });
+			if (frame == end || !CodeAddress::IsGameCode(*frame))
+				return stack;
+			for (; frame != end && stack.count < stack.game.size(); ++frame) {
+				if (CodeAddress::IsGameCode(*frame))
+					stack.game[stack.count++] = *frame;
+				else if (!stack.viaCs && CodeAddress::IsOwnCode(*frame))
+					stack.viaCs = *frame;
 			}
-			if (first)
-				logger::info("[ORG] scene views: the engine renders a scene from {} on {}", Tripwire::DescribeCaller(a_view.caller), thread);
-			if (firstFall) {
-				logger::error("[ORG] scene views: the scene from {} on {} fell through to the engine: {} of its draws were dropped", Tripwire::DescribeCaller(a_view.caller),
-					thread, a_view.dropped);
-				if (EngineDrawTap())
-					::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::EngineDraw, ::RenderGraph::Frame::SegmentId::Count,
-						fmt::format("the engine's scene from {} fell through: {} draws dropped", Tripwire::DescribeCaller(a_view.caller), a_view.dropped));
-			}
+			return stack;
 		}
 
-		/** @brief The last window's views, the ones that fell through first. Main thread. */
-		void ReportViews(std::uint64_t a_frames)
+		std::string DescribeStack(const Stack& a_stack)
 		{
-			std::string fell, claimed;
-			std::uint64_t calls = 0, fellCalls = 0;
-			{
-				auto& views = GetViews();
-				std::lock_guard guard(views.lock);
-				for (auto& [key, counts] : views.byCaller) {
-					if (!counts.calls)
-						continue;
-					calls += counts.calls;
-					fellCalls += counts.fellThrough;
-					auto& out = counts.fellThrough ? fell : claimed;
-					out += fmt::format("{}{} on {}: {} calls", out.empty() ? "" : "; ", Tripwire::DescribeCaller(key.first), key.second, counts.calls);
-					if (counts.fellThrough)
-						out += fmt::format(", {} fell through ({} draws)", counts.fellThrough, counts.dropped);
-					counts.calls = counts.fellThrough = counts.dropped = 0;
-				}
-			}
-			if (!calls)
-				return;
-			logger::info("[ORG] scene views: {} frames: {} engine scene renders, {} fell through{}{}{}{}", a_frames, calls, fellCalls,
-				fell.empty() ? "" : "; fell through: ", fell, claimed.empty() ? "" : "; no draw dropped: ", claimed);
+			std::string text;
+			for (std::size_t i = 0; i < a_stack.count; ++i)
+				text += fmt::format("{}{}", i ? " <- " : "", CodeAddress::Describe(a_stack.game[i]));
+			if (a_stack.viaCs)
+				text += fmt::format(" (via CS {})", CodeAddress::Describe(a_stack.viaCs));
+			return text;
 		}
 
-		struct DrawKey
+		/** @brief The bound shaders' technique ids, which name the material or effect. */
+		std::string DescribeShaders()
 		{
-			std::array<void*, 3> up{};
-			void* viaCs = nullptr;     // CS called the draw function
-			std::uint32_t vertex = 0;  // RSS.currentVertexShader->id
-			std::uint32_t pixel = 0;   // RSS.currentPixelShader->id
-			std::int32_t target = -1;  // RSS renderTargets[0]
-			std::int32_t depth = -1;   // RSS depthStencil
-		};
-
-		/** @brief The game frames above the draw's site, and the first CS frame among them. */
-		void Walk(void* a_site, DrawKey& a_key)
-		{
-			std::array<void*, 32> frames{};
-			const USHORT count = RtlCaptureStackBackTrace(0, static_cast<DWORD>(frames.size()), frames.data(), nullptr);
-			USHORT i = 0;
-			while (i < count && frames[i] != a_site)
-				++i;
-			if (i < count) {
-				++i;
-			} else {
-				// DispatchCSShader tail-jumps into the context, so walk from the first frame outside CS.
-				i = 0;
-				while (i < count && Tripwire::IsOwnCode(frames[i]))
-					++i;
-			}
-			std::size_t up = 0;
-			for (; i < count && up < a_key.up.size(); ++i) {
-				void* frame = frames[i];
-				if (Tripwire::IsGameCode(frame))
-					a_key.up[up++] = frame;
-				else if (!a_key.viaCs && t_dispatchScope == 0 && Tripwire::IsOwnCode(frame))
-					a_key.viaCs = frame;
-			}
+			auto* const* vertex = CS_ENGINE_READ(Shaders, globals::game::currentVertexShader);
+			auto* const* pixel = CS_ENGINE_READ(Shaders, globals::game::currentPixelShader);
+			return fmt::format("vertex shader {:#x}, pixel shader {:#x}", vertex && *vertex ? (*vertex)->id : 0u, pixel && *pixel ? (*pixel)->id : 0u);
 		}
-
-		void Technique(DrawKey& a_key)
-		{
-			if (auto* const* vertex = CS_ENGINE_READ(Shaders, RecordTime, globals::game::currentVertexShader); vertex && *vertex)
-				a_key.vertex = (*vertex)->id;
-			if (auto* const* pixel = CS_ENGINE_READ(Shaders, RecordTime, globals::game::currentPixelShader); pixel && *pixel)
-				a_key.pixel = (*pixel)->id;
-		}
-
-		void View(DrawKey& a_key)
-		{
-			const auto* rss = reinterpret_cast<const std::uint8_t*>(CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState));
-			if (!rss)
-				return;
-			a_key.target = *reinterpret_cast<const std::int32_t*>(rss + 0x18);
-			a_key.depth = *reinterpret_cast<const std::int32_t*>(rss + 0x38);
-		}
-
-		std::string FunctionName(const void* a_site)
-		{
-			std::uint64_t id = 0, within = 0;
-			if (Tripwire::GameFunction(a_site, id, within)) {
-				if (const auto* function = DrawFunctionOf(id))
-					return fmt::format("{} ({}/{})", function->name, function->se, function->ae);
-				return fmt::format("ID {}", id);
-			}
-			return Tripwire::DescribeCaller(a_site);
-		}
-
-		const char* SlotName(std::uint16_t a_slot)
-		{
-			const auto& config = GetConfig();
-			return a_slot < kSlots && config.names[a_slot] ? config.names[a_slot] : "?";
-		}
-
-		/** @brief By draw site and the three game callers above it. */
-		struct DroppedCallers
-		{
-			struct Chain
-			{
-				std::string name;  // as the first drop's log line names them
-				std::uint64_t window = 0;
-			};
-			std::mutex lock;
-			std::map<std::array<void*, 4>, Chain> byChain;
-		};
-
-		DroppedCallers& GetDroppedCallers()
-		{
-			static DroppedCallers s_callers;
-			return s_callers;
-		}
-
-		/** @brief By caller chain, most first. Resets the window. */
-		std::string DroppedByCaller()
-		{
-			std::vector<std::pair<std::uint64_t, std::string>> rows;
-			{
-				auto& callers = GetDroppedCallers();
-				std::lock_guard guard(callers.lock);
-				for (auto& [key, chain] : callers.byChain) {
-					if (chain.window)
-						rows.emplace_back(chain.window, chain.name);
-					chain.window = 0;
-				}
-			}
-			std::ranges::sort(rows, std::greater{});
-			std::string out;
-			for (const auto& [count, name] : rows)
-				out += fmt::format("{}{} from {}", out.empty() ? "" : "; ", count, name);
-			return out;
-		}
-
-		/** @brief Main thread, once a frame. */
-		void Tick()
-		{
-			auto& counters = GetCounters();
-			if (++counters.frames < kReportFrames)
-				return;
-			const auto frames = counters.frames;
-			counters.frames = 0;
-			const auto dropped = counters.dropped.exchange(0), outside = counters.outside.exchange(0);
-			if (dropped || outside)
-				logger::info("[ORG] engine draws: {} frames: {} engine draws and dispatches dropped in the draw functions, {} outside them", frames, dropped, outside);
-			if (const auto byCaller = DroppedByCaller(); !byCaller.empty())
-				logger::info("[ORG] engine draws: {} frames: dropped by caller: {}", frames, byCaller);
-			ReportViews(frames);
-		}
-
-		/** @brief Grass or tree LOD groups. DCLF has their records and the engine's groups have no GPU buffer, so nobody draws it. */
-		bool GroupDraw(const void* a_site)
-		{
-			std::uint64_t id = 0, within = 0;
-			return Tripwire::GameFunction(a_site, id, within) && id == REL::RelocationID(75479, 77265).id();
-		}
-
-		/** @brief Whether a game draw outside every draw function is a tap error. */
-		bool EngineCensusTap()
-		{
-			static const bool on = !Switches::Off("CS_ORG_ENGINE_CENSUS_TAP");
-			return on;
-		}
-
-		/** @brief An engine draw no port took. Logged once per site and chain, since DrawTriShape serves many callers. */
-		void NoteDropped(std::uint16_t a_slot, void* a_caller)
-		{
-			GetCounters().dropped.fetch_add(1, std::memory_order_relaxed);
-			if (t_view)
-				++t_view->dropped;
-			void* const site = t_dispatchScope > 0 ? DispatchFunction() : a_caller;
-			const auto tapError = [&] {
-				if (!EngineDrawTap() && !GroupDraw(site))
-					return;
-				::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::EngineDraw, ::RenderGraph::Frame::SegmentId::Count,
-					fmt::format("engine {} in {} at {}, dropped by the engine's context", SlotName(a_slot), FunctionName(site), Tripwire::DescribeCaller(site)));
-			};
-			DrawKey key;
-			Walk(a_caller, key);
-			auto& callers = GetDroppedCallers();
-			{
-				std::lock_guard guard(callers.lock);
-				auto [it, inserted] = callers.byChain.try_emplace({ site, key.up[0], key.up[1], key.up[2] });
-				++it->second.window;
-				if (!inserted) {
-					tapError();
-					return;
-				}
-			}
-			std::string chain;
-			for (const void* frame : key.up)
-				if (frame)
-					chain += fmt::format(" <- {}", Tripwire::DescribeCaller(frame));
-			{
-				std::lock_guard guard(callers.lock);
-				callers.byChain[{ site, key.up[0], key.up[1], key.up[2] }].name = fmt::format("{}{}", FunctionName(site), chain);
-			}
-			if (key.viaCs)
-				chain += fmt::format(" (via CS {})", Tripwire::DescribeCaller(key.viaCs));
-			{
-				std::array<void*, 48> frames{};
-				const USHORT count = RtlCaptureStackBackTrace(0, static_cast<DWORD>(frames.size()), frames.data(), nullptr);
-				std::size_t game = 0;
-				std::string further;
-				for (USHORT i = 0; i < count; ++i)
-					if (Tripwire::IsGameCode(frames[i]) && game++ >= 4 && game <= 12)
-						further += fmt::format(" <- {}", Tripwire::DescribeCaller(frames[i]));
-				if (!further.empty())
-					chain += fmt::format("; further up{}", further);
-			}
-			Technique(key);
-			View(key);
-			chain += fmt::format("; vertex shader {:#x}, pixel shader {:#x}, target {} depth {}", key.vertex, key.pixel, key.target, key.depth);
-			logger::error("[ORG] engine draws: engine {} in {} at {}{} was dropped by the engine's context (first from these callers)", SlotName(a_slot),
-				FunctionName(site), Tripwire::DescribeCaller(site), chain);
-			tapError();
-		}
-
-		/** @brief A draw or dispatch outside every draw function. The tripwire logs another plugin's call itself. */
-		void NoteOutside(std::uint16_t a_slot, void* a_caller)
-		{
-			GetCounters().outside.fetch_add(1, std::memory_order_relaxed);
-			if (t_view)
-				++t_view->dropped;
-#if defined(CS_RELEASE_PROFILE)
-			(void)a_slot;
-			(void)a_caller;
-#else
-			if (!EngineCensusTap() || !Tripwire::IsGameCode(a_caller))
-				return;
-			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::EngineDraw, ::RenderGraph::Frame::SegmentId::Count,
-				fmt::format("engine {} at {} came from outside every draw function, and the engine's context dropped it", SlotName(a_slot),
-					Tripwire::DescribeCaller(a_caller)));
-#endif
-		}
-
-		void Observe(std::uint16_t a_slot, void* a_caller)
-		{
-			const auto& config = GetConfig();
-			const SlotClass type = a_slot < kSlots ? config.slots[a_slot] : SlotClass::Other;
-			if (type == SlotClass::Other)
-				return;
-			if ((type == SlotClass::Dispatch && t_dispatchScope > 0) || InDrawFunction(a_caller))
-				NoteDropped(a_slot, a_caller);
-			else
-				NoteOutside(a_slot, a_caller);
-		}
-
-		/** @brief Renderer::DispatchCSShader, so a dropped dispatch names its engine site. */
-		struct DispatchCSShader
-		{
-			static void thunk(RE::BSGraphics::Renderer* a_renderer, RE::BSGraphics::ComputeShader* a_shader, std::uint32_t a_x, std::uint32_t a_y,
-				std::uint32_t a_z)
-			{
-				++t_dispatchScope;
-				func(a_renderer, a_shader, a_x, a_y, a_z);
-				--t_dispatchScope;
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
 
 		std::atomic<bool (*)(const void*, void*, void*)> g_foreignSubmit{ nullptr };
+
+		/** @brief The plugin whose scene the engine is submitting on this thread. */
+		thread_local const void* t_plugin = nullptr;
 
 		/** @brief Every engine scene view goes through it. */
 		struct SubmitAccumulator
@@ -456,46 +85,44 @@ namespace RenderGraph::Engine::DrawCensus
 				void* const caller = _ReturnAddress();
 				if (const auto take = g_foreignSubmit.load(std::memory_order_acquire); take && take(caller, a_camera, a_accumulator))
 					return;
-				ViewScope view{ caller, 0, t_view };
-				t_view = &view;
+				const void* const judged = Tripwire::ForeignDraws::JudgedCaller(caller);
+				const bool plugins = !CodeAddress::IsGameCode(judged) && !CodeAddress::IsOwnCode(judged);
+				const void* const outer = std::exchange(t_plugin, plugins ? judged : t_plugin);
 				func(a_camera, a_accumulator, a_flags);
-				t_view = view.outer;
-				CloseView(view);
+				t_plugin = outer;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
-		SlotClass ClassOf(std::string_view a_name)
-		{
-			if (a_name == "Draw" || a_name == "DrawIndexed" || a_name == "DrawInstanced" || a_name == "DrawIndexedInstanced" || a_name == "DrawAuto" ||
-				a_name == "DrawIndexedInstancedIndirect" || a_name == "DrawInstancedIndirect")
-				return SlotClass::Draw;
-			if (a_name == "Dispatch" || a_name == "DispatchIndirect")
-				return SlotClass::Dispatch;
-			return SlotClass::Other;
-		}
 	}
 
 	void Install()
 	{
-		auto& config = GetConfig();
-		const auto names = Tripwire::SlotNames(Tripwire::Kind::DeviceContext);
-		for (std::size_t i = 0; i < names.size() && i < kSlots; ++i) {
-			config.names[i] = names[i];
-			config.slots[i] = ClassOf(names[i]);
-		}
-		// Before ImageSpace's DispatchCSShader detour.
-		stl::detour_thunk<DispatchCSShader>(REL::RelocationID(75532, 77329));
-		if (!DispatchCSShader::func.address())
-			logger::error("[ORG] engine draws: the DispatchCSShader detour did not attach; a dropped dispatch names its caller instead");
 		stl::detour_thunk<SubmitAccumulator>(REL::RelocationID(99789, 106436));
 		if (!SubmitAccumulator::func.address())
-			logger::error("[ORG] scene views: the SubmitAccumulator detour did not attach; engine scene views are not counted");
-		Tripwire::SetContextObserver(&Observe);
-		MainTick::Add("Engine draw census", [] { Tick(); });
-		logger::info("[ORG] engine draws: the engine's context keeps binds and drops draws, reports every {} frames", kReportFrames);
-		logger::info("[ORG] engine draws: a dropped engine draw is {}, and a game draw outside the draw functions is {} (CS_ORG_ENGINE_DRAW_TAP=1, CS_ORG_ENGINE_CENSUS_TAP=0)",
-			EngineDrawTap() ? "an EngineDraw tap error" : "logged (of grass or tree LOD groups: an EngineDraw tap error)", EngineCensusTap() ? "an EngineDraw tap error" : "logged");
+			logger::error("[ORG] scene views: the SubmitAccumulator detour did not attach; other plugins' scenes are not recognised");
+	}
+
+	void NoteCall(std::uint16_t a_slot, void* a_caller)
+	{
+		const auto names = Tripwire::SlotNames(Tripwire::Kind::DeviceContext);
+		const std::string_view name = a_slot < names.size() ? names[a_slot] : "";
+		if (!name.starts_with("Draw") && !name.starts_with("Dispatch"))
+			return;
+		static auto* const seen = new Util::OnceSet;  // never destroyed: the engine may draw during shutdown
+		if (t_plugin) {
+			if (seen->First(t_plugin))
+				logger::error("[ORG] scene views: the scene from {} fell through to the engine, so it is not drawn", CodeAddress::Describe(t_plugin));
+			return;
+		}
+		const auto stack = Walk(a_caller);
+		// The tripwire logs a call of CS or of another plugin.
+		if (!stack.count || !seen->First(a_caller, stack.game[0], stack.game[1], stack.game[2], stack.game[3]))
+			return;
+		const auto what = fmt::format("engine {} at {}; {}", name, DescribeStack(stack), DescribeShaders());
+		logger::error("[ORG] engine draws: {}: dropped by the engine's context (logged once per call stack)", what);
+#if !defined(CS_RELEASE_PROFILE)
+		Frame::Driver::NoteTapError(Frame::Driver::TapError::EngineDraw, Frame::SegmentId::Count, what);
+#endif
 	}
 
 	void SetForeignSubmit(bool (*a_take)(const void* a_caller, void* a_camera, void* a_accumulator))

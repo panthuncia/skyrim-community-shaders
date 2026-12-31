@@ -4,13 +4,13 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/CodeAddress.h"
 
 #include <array>
 #include <atomic>
@@ -78,7 +78,7 @@ namespace DCLF::Features::MenuViews::PluginMapScenes
 		/** @brief The renderer whose camera and accumulator a submit names, or null. */
 		const void* RendererOf(const void* a_camera, const void* a_accumulator)
 		{
-			CS_ENGINE_READ_MARK(Scene, CapturePoint);
+			CS_ENGINE_READ_MARK(Scene);
 			if (!a_camera || !a_accumulator)
 				return nullptr;
 			for (const auto& slot : g_renderers) {
@@ -95,7 +95,7 @@ namespace DCLF::Features::MenuViews::PluginMapScenes
 		bool IsPlugins(const void* a_caller)
 		{
 			const auto* caller = Tripwire::ForeignDraws::JudgedCaller(a_caller);
-			return !Tripwire::IsGameCode(caller) && !Tripwire::IsOwnCode(caller);
+			return !Util::CodeAddress::IsGameCode(caller) && !Util::CodeAddress::IsOwnCode(caller);
 		}
 
 		/** @brief The passes the plugin's culling put into its accumulator. The engine's render of the accumulator would have used them up. */
@@ -155,7 +155,7 @@ namespace DCLF::Features::MenuViews::PluginMapScenes
 			DropPasses(accumulator);
 			static std::atomic_flag s_logged;
 			if (!s_logged.test_and_set())
-				logger::info("[DCLF] local map: {} submits a local map scene of its own; Community Shaders draws the map for it", Tripwire::ModuleNameAt(a_caller));
+				logger::info("[DCLF] local map: {} submits a local map scene of its own; Community Shaders draws the map for it", Util::CodeAddress::ModuleNameAt(a_caller));
 			return true;
 		}
 

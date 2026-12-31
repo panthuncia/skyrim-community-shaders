@@ -16,38 +16,22 @@ namespace Diagnostics::Sections
 		constexpr std::uintmax_t kLogHead = 1ull << 20;  // the session's setup lines
 		constexpr std::uintmax_t kLogTail = 32ull << 20;
 
+		/** @brief In 100 ns since 1601, as Windows' file times. */
+		std::int64_t SessionStart()
+		{
+			FILETIME created{}, exited{}, kernel{}, user{};
+			GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+			return static_cast<std::int64_t>(static_cast<std::uint64_t>(created.dwHighDateTime) << 32 | created.dwLowDateTime);
+		}
+
 		class Logs final : public Capture::Contributor
 		{
 		public:
 			void Write(Capture::Writer& a_writer) override
 			{
 				WriteVariantLists(a_writer);
-				const auto folder = logger::log_directory();
-				if (!folder)
-					return;
-				std::error_code error;
-				for (const auto& entry : std::filesystem::directory_iterator(*folder, error)) {
-					if (!entry.is_regular_file())
-						continue;
-					const auto file = Util::PathHelpers::ToUtf8(entry.path().filename());
-					const auto name = Util::ToLower(file);
-					const auto target = "logs/" + file;
-					if (name.ends_with("_device_fault.bin")) {
-						std::filesystem::create_directories(a_writer.Folder() / "logs", error);
-						std::filesystem::copy_file(entry.path(), a_writer.Folder() / "logs" / entry.path().filename(), std::filesystem::copy_options::overwrite_existing, error);
-						a_writer.Note(target, error ? "failed: " + error.message() : "ok");
-						continue;
-					}
-					const bool log = name == "communityshaders.log" || name.ends_with("_d3d11.log") || name.ends_with("_dxgi.log") ||
-					                 name == "communityshaders-dclf.ini" || name == "communityshaders.env";
-					const bool hangReport = name.starts_with("communityshaders-hang-") && name.ends_with(".txt");
-					if (!log && !hangReport)
-						continue;
-					if (auto text = ReadClipped(entry.path()))
-						a_writer.Text(target, std::move(*text));
-					else
-						a_writer.Note(target, "failed: could not read it");
-				}
+				if (const auto folder = logger::log_directory())
+					(void)WriteLogs(a_writer, *folder);
 			}
 		};
 	}
@@ -70,6 +54,39 @@ namespace Diagnostics::Sections
 		if (size <= kLogHead + kLogTail)
 			return read(0, size);
 		return read(0, kLogHead) + fmt::format("\n\n[... {} bytes left out by the capture ...]\n\n", size - kLogHead - kLogTail) + read(size - kLogTail, kLogTail);
+	}
+
+	bool IsLogFile(std::string_view a_name)
+	{
+		return a_name == "communityshaders.log" || a_name.ends_with("_d3d11.log") || a_name.ends_with("_dxgi.log") || a_name == "communityshaders-dclf.ini" ||
+		       a_name == "communityshaders.env";
+	}
+
+	bool WriteLogs(Capture::Writer& a_writer, const std::filesystem::path& a_folder)
+	{
+		bool whole = true;
+		std::error_code error;
+		for (const auto& entry : std::filesystem::directory_iterator(a_folder, error)) {
+			const auto file = Util::PathHelpers::ToUtf8(entry.path().filename());
+			const auto name = Util::ToLower(file);
+			const bool fault = name.ends_with("_device_fault.bin");
+			const bool report = fault || (name.starts_with("communityshaders-hang-") && name.ends_with(".txt"));
+			// The reports of earlier sessions stay in the folder.
+			if (report ? entry.last_write_time(error).time_since_epoch().count() < SessionStart() : !IsLogFile(name))
+				continue;
+			const auto target = "logs/" + file;
+			if (fault) {
+				std::filesystem::create_directories(a_writer.Folder() / "logs", error);
+				std::filesystem::copy_file(entry.path(), a_writer.Folder() / "logs" / entry.path().filename(), std::filesystem::copy_options::overwrite_existing, error);
+				a_writer.Note(target, error ? "failed: " + error.message() : "ok");
+			} else if (auto text = ReadClipped(entry.path()))
+				whole &= a_writer.Text(target, std::move(*text));
+			else {
+				a_writer.Note(target, "failed: could not read it");
+				whole = false;
+			}
+		}
+		return whole;
 	}
 
 	void WriteVariantLists(Capture::Writer& a_writer)

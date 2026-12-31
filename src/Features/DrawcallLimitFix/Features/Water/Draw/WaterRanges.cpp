@@ -4,13 +4,11 @@
 
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
-#include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "Utils/Zones.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/FrameAnchors.h"
 
 #include <cstdint>
 #include <string>
@@ -20,19 +18,12 @@ namespace DCLF::Features::Water::Indirect
 {
 	void RegisterReport(Api::InstallContext& a_context)
 	{
-		a_context.RegisterReportLines({ .name = "water ranges", .point = Api::ReportPoint::AsyncWorkForward, .text = [](std::string& a_text) { a_text += Draws::TakeGpuRangeReport(); } });
-	}
-
-	bool MaskBatchWanted()
-	{
-		return FrameAnchors::IsRenderOwner() && Extensions::DeferredRanges()[0].taken;
+		a_context.RegisterReportLines({ .name = "water ranges", .text = [](std::string& a_text) { a_text += Draws::TakeGpuRangeReport(); } });
 	}
 
 	void ReachBatch(View a_view, ClaimedWater& a_claimed, std::vector<std::shared_ptr<const void>>& a_owners)
 	{
 		a_claimed = {};
-		if (!FrameAnchors::IsRenderOwner())
-			return;
 		const std::uint32_t range = a_view == View::Mask ? 0u : 1u;
 		if (auto* run = Draws::TakeCpuRange(range, a_claimed.variant)) {
 			a_claimed.cpuRun = run;

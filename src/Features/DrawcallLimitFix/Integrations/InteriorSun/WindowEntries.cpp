@@ -1,6 +1,7 @@
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/Openings.h"
+#include "Features/DrawcallLimitFix/Integrations/InteriorSun/PulledShape.h"
 
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -8,7 +9,7 @@
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/DeclaredTargets.h"
-#include "SceneRenderer/Gpu/WriterPublish.h"
+#include "SceneRenderer/Gpu/TexcoordWrites.h"
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
@@ -18,7 +19,6 @@
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/InteriorSun.h"
 #include "Features/InteriorSunWindows.h"
 #include "Globals.h"
@@ -67,20 +67,11 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		struct PaneBlock
 		{
 			RenderGraph::BufferRef viewFrame;
-			std::uint32_t placements = 0;
-			std::uint32_t objectIndex = 0;
-			RenderGraph::BufferRef vertexAddress;
-			RenderGraph::BufferRef indexAddress;
-			std::uint32_t vertexLayout[2]{};
-			std::uint32_t vertexStride = 0;
-			std::uint32_t firstIndex = 0;
-			std::uint32_t mask = 0;
-			std::uint32_t sampler = 0;
-			float alphaReference = 0.5f;
 			std::uint32_t transmitOnly = 0;
-			std::array<float, 4> uvTransform{ 1.0f, 1.0f, 0.0f, 0.0f };
+			std::uint32_t padding = 0;
+			PulledShape shape;  // its texture is the mask
 		};
-		static_assert(sizeof(PaneBlock) == 20 * 4, "WindowEntriesOrg.hlsl's WindowPane is 20 words");
+		static_assert(sizeof(PaneBlock) == 21 * 4, "WindowEntriesOrg.hlsl's WindowPane is 21 words");
 
 		/** @brief Must match WindowEntryInit in WindowEntriesOrg.hlsl. */
 		struct InitBlock
@@ -118,7 +109,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			std::vector<Openings::Draw> openings;
 			bool detected = false;  // the cell detects openings, whether it has any
 			std::array<Cascade, kCascades> cascades{};
-			std::uint32_t step = 1;  // EntryStep
+			std::uint32_t step = 1;   // EntryStep
 			std::uint32_t width = 0;  // the maps' size
 			std::uint32_t height = 0;
 			std::uint32_t maps = 0;
@@ -139,12 +130,15 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		// Render thread.
 		bool entriesThisFrame = false;  // the last shadow commit wrote entries, which the colour commit binds
 		bool windowsSet = false;
-		std::uint32_t panesSeen = 0;
+		ShapeList paneShapes;
 		std::array<std::uint32_t, 3> drawnSeen{};  // panes drawn, panes, cascades
 		const char* skippedSeen = nullptr;         // a literal
 
 		/** @brief How many entry maps are used: one per slice of the engine's cascade maps, which are two without the distant one. */
 		std::uint32_t MapsOf(const RenderGraph::Frame::Vars::ShadowMapShape& a_shape) { return std::min(a_shape.slices, kCascades); }
+
+		// While Settings::WindowShadows is off the passes draw and hold nothing.
+		bool Loaded() { return globals::features::interiorSun.loaded; }
 
 		bool Active()
 		{
@@ -178,10 +172,10 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		const char* TexcoordsOf(const RE::BSShaderMaterial* a_material, std::array<float, 4>& a_out)
 		{
 			// Texcoord buffer 0: the panes do not follow the engine's flips.
-			const auto read = WriterPublish::TryTexcoordsAt(a_material, 0, FrameGlobals::Current().material.vanilla.textureFlips, a_out);
-			if (read == WriterPublish::TexcoordRead::NotHeld)
+			const auto read = TexcoordWrites::Records().TryAt(a_material, 0, FrameGlobals::Current().material.vanilla.textureFlips, a_out);
+			if (read == TexcoordRecords::Tried::NotHeld)
 				return "its material has no texcoord record";
-			if (read == WriterPublish::TexcoordRead::Busy) {
+			if (read == TexcoordRecords::Tried::Busy) {
 				const auto last = lastTexcoords.find(a_material);
 				if (last == lastTexcoords.end())
 					return "its material's first texcoords are being written";
@@ -192,51 +186,25 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		}
 
 		/** @brief Null when made, else why the pane cannot draw. */
-		const char* MakePane(const SceneTables& a_tables, std::uint32_t a_object, std::uint32_t a_placements, Pane& a_out, std::vector<std::shared_ptr<const void>>& a_owners)
+		const char* MakePane(const SceneTables& a_tables, const Shape& a_shape, std::uint32_t a_placements, Pane& a_out, std::vector<std::shared_ptr<const void>>& a_owners)
 		{
-			const auto& object = a_tables.objects[a_object];
-			if (object.flags & (kObjectNoBindings | kObjectPaletteBlock) || object.geometryIndex >= a_tables.geometries.size() ||
-				object.materialIndex >= a_tables.materials.size())
-				return "its object has no bindings, geometry or material";
-			const auto& geometry = a_tables.geometries[object.geometryIndex];
-			const auto& material = a_tables.materials[object.materialIndex];
-			auto* diffuse = material.textures[0];
-			if (!geometry.vertexRef || !geometry.indexRef || !geometry.indexCount)
-				return "its geometry has no buffers";
+			auto* diffuse = a_tables.materials[a_shape.materialIndex].textures[0];
 			if (!diffuse)
 				return "its material has no diffuse";
 			const auto* rule = InteriorSunWindows::PaneTextureOf(diffuse);
-			auto* mask = rule ? rule->mask : diffuse;
-			auto& textures = GpuTextures::Get();
+			auto& pulled = a_out.block.shape;
+			pulled = PullOf(a_tables, a_shape, a_placements);
 			// A mask still loading gives no binding, and the window is taken up again.
-			GpuTextures::Binding maskBinding;
-			if (!textures.ResolveBinding(mask).Take(maskBinding).Ready())
-				return "its mask has no descriptor";
-			// A lighting material leaves its diffuse filter to the technique, which sets anisotropic.
-			auto samplerBinding = textures.SamplerBinding(material.addressModes[0], static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic));
-			if (!maskBinding || !samplerBinding)
-				return maskBinding ? "its sampler has no descriptor" : "its mask has no descriptor";
-			a_owners.push_back(std::move(maskBinding.owner));
-			a_owners.push_back(std::move(samplerBinding.owner));
-			auto& block = a_out.block;
-			block.placements = a_placements;
-			block.objectIndex = a_object;
-			block.vertexAddress = geometry.vertexRef;
-			block.indexAddress = geometry.indexRef;
-			block.vertexLayout[0] = static_cast<std::uint32_t>(geometry.vertexDesc);
-			block.vertexLayout[1] = static_cast<std::uint32_t>(geometry.vertexDesc >> 32);
-			block.vertexStride = geometry.vertexStride;
-			block.firstIndex = geometry.firstIndex;
-			block.mask = maskBinding.index;
-			block.sampler = samplerBinding.index;
+			if (BindTexture(a_tables, a_shape, rule ? rule->mask : diffuse, pulled, a_owners) != Bound::Made)
+				return "its mask or sampler has no descriptor";
 			// The engine's alpha test reference where the pane has one, else half way.
-			block.alphaReference = (object.flags & kObjectAlphaTest) ? static_cast<float>((object.flags >> kObjectAlphaThresholdShift) & 0xFFu) / 255.0f : 0.5f;
-			block.transmitOnly = rule ? (rule->transmitOnly ? 1u : 0u) : 0u;
+			pulled.alphaReference = a_shape.AlphaTested() ? a_shape.AlphaThreshold() : 0.5f;
+			a_out.block.transmitOnly = rule && rule->transmitOnly ? 1u : 0u;
 			std::array<float, 4> texcoord;
-			if (const char* why = TexcoordsOf(a_tables.materialSlotKey[object.materialIndex].first, texcoord))
+			if (const char* why = TexcoordsOf(a_tables.materialSlotKey[a_shape.materialIndex].first, texcoord))
 				return why;
-			block.uvTransform = { texcoord[2], texcoord[3], texcoord[0], texcoord[1] };
-			a_out.indexCount = geometry.indexCount;
+			pulled.SetTexcoords(texcoord);
+			a_out.indexCount = a_tables.geometries[a_shape.geometryIndex].indexCount;
 			return nullptr;
 		}
 
@@ -252,10 +220,10 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 				a_skipped ? "; not all of it: " : "", a_skipped ? a_skipped : "");
 		}
 
-		/** @brief Not its volumetric copy, a focus view or a local light's. */
+		/** @brief Not a focus view or a local light's. */
 		bool IsSunCascade(const Draws::PendingView& a_view)
 		{
-			return a_view.sunView && !a_view.casterClass && !a_view.focus && a_view.hasViewProj && a_view.targetIndex == 0;
+			return a_view.sunView && !a_view.focus && a_view.hasViewProj && a_view.targetIndex == 0;
 		}
 
 		/** @brief The way the sun's light goes, from its first cascade's view. False on a frame without one. */
@@ -288,9 +256,11 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			}
 			const auto& tables = a_commit.tables;
 			const bool active = Active();
-			std::uint32_t panes = 0;
 			if (active && InteriorSunWindows::HasRules())
-				panes = static_cast<std::uint32_t>(std::ranges::count_if(tables.featureBits, [](std::uint32_t a_bits) { return (a_bits & kFeaturePane) != 0; }));
+				paneShapes.Update(tables, kFeaturePane);
+			else
+				paneShapes = {};
+			const std::uint32_t panes = paneShapes.Marked();
 			std::array<float, 3> sunDirection{};
 			const bool hasSun = active && SunDirection(a_commit, sunDirection);
 			Openings::Frame openings;
@@ -301,28 +271,22 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			SetWindows(panes != 0 || openings.wanted);
 			// The sun cascades draw with window-clip pipelines while the cell has panes, from the next frame's views. An opening has no
 			// glass to cut its casters at.
-			if (Extensions::SunWindowClip() != (panes != 0))
-				Extensions::SetSunWindowClip(panes != 0);
+			auto& casters = Extensions::SunCasters();
+			casters.windowClip = panes != 0;
 			// Until the revision that makes the maps is adopted they are one texel, so nothing can draw and the sun is not shut in.
 			const bool made = Vars::Adopted(Vars::InteriorSunWindows());
-			Extensions::SetSunWindowMapsPending((panes != 0 && !made) || (openings.wanted && !openings.ready));
-			if (panes != panesSeen) {
-				panesSeen = panes;
-				logger::info("[DCLF] interior sun: {} window panes in the scene", panes);
-			}
+			casters.mapsPending = (panes != 0 && !made) || (openings.wanted && !openings.ready);
 			if ((!panes && !openings.ready) || !made || !a_commit.shadowViews)
 				return;
 			auto data = std::make_shared<RunData>();
 			const auto shape = Vars::Adopted(Vars::ShadowCascades());
 			data->maps = MapsOf(shape);
 			std::uint32_t cascade = 0;
-			std::array<std::array<float, 16>, kCascades> cascadeProj{};
 			for (const auto& view : *a_commit.shadowViews) {
 				if (!IsSunCascade(view) || view.slice >= data->maps || data->cascades[view.slice].valid)
 					continue;
 				// The receivers pick a map by cascade, which is the slice.
 				++cascade;
-				cascadeProj[view.slice] = view.viewProj;
 				data->cascades[view.slice] = { true, view.slot, view.slice, view.x, view.y, view.width, view.height };
 			}
 			if (!cascade) {
@@ -335,49 +299,30 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			data->width = EntrySize(shape.size.width, data->step);
 			data->height = EntrySize(shape.size.height, data->step);
 			const std::uint32_t placements = FrameValues::Get().PlacementsIndex();
-			data->panes.reserve(panes);
-			const char* skipped = nullptr;
-			for (std::uint32_t o = 0; o < tables.featureBits.size(); ++o) {
-				if (!(tables.featureBits[o] & kFeaturePane))
-					continue;
+			const std::span<const Shape> shapes = paneShapes.Get() ? std::span<const Shape>(*paneShapes.Get()) : std::span<const Shape>{};
+			data->panes.reserve(shapes.size());
+			const char* skipped = shapes.size() < panes ? "its object has no bindings, material or geometry buffers" : nullptr;
+			for (const auto& shape : shapes) {
 				Pane pane;
-				if (const char* why = MakePane(tables, o, placements, pane, a_commit.executionOwners))
+				if (const char* why = MakePane(tables, shape, placements, pane, a_commit.executionOwners))
 					skipped = why;
 				else
 					data->panes.push_back(pane);
 			}
 			lastTexcoords.swap(texcoords);
 			texcoords.clear();
-			const auto IsCopyOf = [&](const Draws::PendingView& a_view, std::uint32_t a_cascade) {
-				return a_view.sunView && a_view.casterClass && data->cascades[a_cascade].valid && a_view.slice == a_cascade;
-			};
-			// The copy has its cascade's camera and a smaller map: its casters read the cascade's entries at their own pixel's centre.
-			const auto SameFrame = [&](const Draws::PendingView& a_view, std::uint32_t a_cascade) {
-				const auto& of = data->cascades[a_cascade];
-				return a_view.width && !a_view.x && !a_view.y && !of.x && !of.y && a_view.width * of.height == a_view.height * of.width &&
-				       a_view.viewProj == cascadeProj[a_cascade];
-			};
-			for (const auto& view : *a_commit.shadowViews)
-				for (std::uint32_t c = 0; c < kCascades; ++c)
-					if (!skipped && IsCopyOf(view, c) && !SameFrame(view, c))
-						skipped = "a cascade's volumetric copy has another camera or shape, so its casters are not clipped";
 			NoteDrawn(static_cast<std::uint32_t>(data->panes.size()), panes, cascade, skipped);
 			if (data->panes.empty() && !data->detected)
 				return;
 			// The panes' own casters would cover the openings they let the sun through.
 			if (!data->panes.empty())
-				Extensions::ExcludeSunCasters(kFeaturePaneCaster);
+				casters.excludedCasters |= kFeaturePaneCaster;
 			if (!host)
 				return;
 			// Each sun cascade's window-clip casters discard where they lie sunward of a pane in the cascade's own map.
 			for (std::uint32_t c = 0; c < kCascades; ++c)
-				if (std::uint32_t index = 0; !data->panes.empty() && data->cascades[c].valid && Extensions::PublishedIndex(kEntryIds[c], index)) {
-					const float entriesPerTexel = 1.0f / static_cast<float>(data->step);
-					Extensions::SetSunCasterClipTexture(data->cascades[c].slot, { index, entriesPerTexel });
-					for (const auto& view : *a_commit.shadowViews)
-						if (IsCopyOf(view, c) && SameFrame(view, c))
-							Extensions::SetSunCasterClipTexture(view.slot, { index, entriesPerTexel * static_cast<float>(data->cascades[c].width) / static_cast<float>(view.width) });
-				}
+				if (std::uint32_t index = 0; !data->panes.empty() && data->cascades[c].valid && Extensions::PublishedIndex(kEntryIds[c], index))
+					casters.clipTextures.emplace_back(data->cascades[c].slot, Extensions::CasterClipTexture{ index, 1.0f / static_cast<float>(data->step) });
 			resources->runs.Store(org::host::CurrentRun(*host), std::move(data));
 			entriesThisFrame = true;
 		}
@@ -677,7 +622,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		}
 
 		namespace H = ::Snapshot::Holders;
-		[[maybe_unused]] const bool g_entryHolders = H::Register({ .name = "InteriorSun.WindowEntries", .bound = H::Bound::World, .side = H::Side::Render, .count = [] { return H::Count{ .items = windowsSet ? kCascades : 0u }; }, .holds = "the sun cascades' window entry maps (R16_UNORM, at most the cascade's size each)", .end = [] { SetWindows(false); Extensions::SetSunWindowClip(false); Extensions::SetSunWindowMapsPending(false); }, .endSide = H::Side::Render });
+		[[maybe_unused]] const bool g_entryHolders = H::Register({ .name = "InteriorSun.WindowEntries", .bound = H::Bound::World, .side = H::Side::Render, .count = [] { return H::Count{ .items = windowsSet ? kCascades : 0u }; }, .holds = "the sun cascades' window entry maps (R16_UNORM, at most the cascade's size each)", .end = [] { SetWindows(false); paneShapes = {}; auto& casters = Extensions::SunCasters(); casters.windowClip = casters.mapsPending = false; }, .endSide = H::Side::Render });
 	}
 
 	void Setup()
@@ -741,16 +686,16 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 
 	void RegisterPasses(Api::InstallContext& a_context)
 	{
-		Openings::RegisterPasses(a_context, &InteriorSunWindows::Wanted);
-		a_context.RegisterPass({ .key = "interior-sun.window-entries", .passName = "cs.dclf.shadow.window-entries", .kind = Api::PassKind::Render, .make = &MakeEntries, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
-		a_context.RegisterPass({ .key = "interior-sun.window-depth", .passName = "cs.dclf.shadow.window-depth", .kind = Api::PassKind::Render, .make = &MakeDepth, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
-		a_context.RegisterPass({ .key = "interior-sun.window-close", .passName = "cs.dclf.shadow.window-close", .kind = Api::PassKind::Render, .make = &MakeClose, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
+		Openings::RegisterPasses(a_context, &Loaded);
+		a_context.RegisterPass({ .key = "interior-sun.window-entries", .passName = "cs.dclf.shadow.window-entries", .kind = Api::PassKind::Render, .make = &MakeEntries, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &Loaded });
+		a_context.RegisterPass({ .key = "interior-sun.window-depth", .passName = "cs.dclf.shadow.window-depth", .kind = Api::PassKind::Render, .make = &MakeDepth, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &Loaded });
+		a_context.RegisterPass({ .key = "interior-sun.window-close", .passName = "cs.dclf.shadow.window-close", .kind = Api::PassKind::Render, .make = &MakeClose, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &Loaded });
 	}
 
 	void Install(Api::InstallContext& a_context)
 	{
 		a_context.RegisterCommitHook({ .name = "interior sun window entries", .commit = &Commit });
-		Extensions::SetSunCasterClipIds(kEntryIds);
+		Extensions::SunCasters().clipIds = kEntryIds;
 		a_context.RegisterFrameTexture({ .name = "window entries near", .textureRegister = 34, .faces = true, .graphResources = { kEntryIds[0] }, .graphId = &EntriesId<0> });
 		a_context.RegisterFrameTexture({ .name = "window entries far", .textureRegister = 40, .faces = true, .graphResources = { kEntryIds[1] }, .graphId = &EntriesId<1> });
 		a_context.RegisterFrameTexture({ .name = "window entries distant", .textureRegister = 41, .faces = true, .graphResources = { kEntryIds[2] }, .graphId = &EntriesId<2> });

@@ -1,6 +1,5 @@
 #include "ScreenSpaceShadows.h"
 #include "Snapshot/CoreFrame.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
@@ -28,10 +27,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 ScreenSpaceShadows::ScreenSpaceShadows()
 {
-	bendSettings.Enable.Bind(CS::SettingRegistry::Declare("ScreenSpaceShadows.Enable"));
-	bendSettings.SampleCount.Bind(CS::SettingRegistry::Declare("ScreenSpaceShadows.SampleCount"));
-	localContact.LocalContactEnable.Bind(CS::SettingRegistry::Declare("ScreenSpaceShadows.LocalContactEnable"));
-	localContact.LocalContactStrength.Bind(CS::SettingRegistry::Declare("ScreenSpaceShadows.LocalContactStrength"));
+	CS_BIND_SETTINGS("ScreenSpaceShadows", bendSettings, Enable, SampleCount);
+	CS_BIND_SETTINGS("ScreenSpaceShadows", localContact, LocalContactEnable, LocalContactStrength);
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
@@ -224,13 +221,7 @@ bool ScreenSpaceShadows::HasShaderDefine(RE::BSShader::Type)
 
 void ScreenSpaceShadows::SetupResources()
 {
-	auto& shadowMask = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kSHADOW_MASK];
-	D3D11_TEXTURE2D_DESC desc{};
-	REX::W32::AsReal(shadowMask.texture)->GetDesc(&desc);
-	// Normal front-facing visibility and the reversed depth-offset visibility used by back-facing SSS/transmission receivers.
-	desc.Format = DXGI_FORMAT_R8G8_UNORM;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	ScreenSpaceShadowsPasses::Get().Setup(desc);
+	ScreenSpaceShadowsPasses::Get().Setup();
 	LocalContactShadows::Get().Setup();
 }
 #undef I18N_KEY_PREFIX

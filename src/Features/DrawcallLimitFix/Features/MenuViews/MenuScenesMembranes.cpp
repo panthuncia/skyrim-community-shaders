@@ -9,7 +9,6 @@
 #include "SceneRenderer/EngineAccess/Capture/EffectDataShapes.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
@@ -33,12 +32,12 @@
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/Render/Dropped.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Retire.h"
 #include "State.h"
 #include "Utils/Logging.h"
 
 #include <algorithm>
 #include <cstring>
-#include <deque>
 #include <iterator>
 #include <memory>
 #include <utility>
@@ -48,57 +47,15 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 {
 	namespace
 	{
-		/** @brief A view's membrane refusals, each reason logged once, and the first render with draws. */
-		struct MembraneLog
+		/** @brief Logs a membrane CS cannot draw, each reason once. One that a later frame can draw is not logged. */
+		void RefuseMembrane(const RE::BSGeometry& a_geometry, NotDrawn a_why, const std::string& a_detail)
 		{
-			const char* what;  // whose membranes, for the log
-			Util::ReasonLog refused;
-			Util::ReasonLog skipped;
-			bool leftOutLogged = false;
-			bool drawnLogged = false;
-
-			explicit MembraneLog(const char* a_what) :
-				what(a_what), refused(std::format("[DCLF] {} membranes: one is not drawn", a_what), spdlog::level::warn),
-				skipped(std::format("[DCLF] {} membranes: a frame draws none", a_what)) {}
-
-			/** @brief Logs a_why once: a reason a frame draws none, with the frame's effect count. */
-			void Skipped(const char* a_why, std::size_t a_shapes)
-			{
-				skipped.Report(a_why, std::format("{} shapes with effect data", a_shapes));
-			}
-
-			/** @brief Logs a membrane left out for a reason not logged before. */
-			void Refuse(const RE::BSGeometry& a_geometry, NotDrawn a_why, const std::string& a_detail)
-			{
-				const char* name = a_geometry.name.c_str() ? a_geometry.name.c_str() : "?";
-				if (a_why.LeftOut()) {
-					if (!std::exchange(leftOutLogged, true))
-						logger::info("[DCLF] {} membranes: {} is left out of this frame: {} ({})", what, name, a_why.Text(), a_detail);
-					return;
-				}
-				NoteDropped("membranes", a_why.Text(), name);
-				refused.Report(a_why.Text(), std::format("{} ({})", name, a_detail));
-			}
-
-			/** @brief Logs the first frame with draws: a_draws of a_found membranes, which a_taken says were handed on. */
-			void Drawn(std::size_t a_found, std::size_t a_draws, bool a_taken)
-			{
-				if (a_draws && !std::exchange(drawnLogged, true))
-					logger::info("[DCLF] {} membranes: the first render with membranes: {} draws of {} geometries{}", what, a_draws, a_found,
-						a_taken ? "" : " (its client cannot take them; nothing drawn)");
-			}
-		};
-
-		MembraneLog& WorldLog()
-		{
-			static MembraneLog log("world");
-			return log;
-		}
-
-		MembraneLog& FirstPersonLog()
-		{
-			static MembraneLog log("first-person");
-			return log;
+			if (a_why.LeftOut())
+				return;
+			const char* name = LogName(a_geometry);
+			NoteDropped("membranes", a_why.Text(), name);
+			static Util::ReasonLog s_refused("[DCLF] A membrane is not drawn", spdlog::level::warn);
+			s_refused.Report(a_why.Text(), std::format("{} ({})", name, a_detail));
 		}
 
 		/**
@@ -146,21 +103,16 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/**
-		 * @brief A membrane as the game half copies it (TicketPart::Membranes): the geometry, held for its buffers, and the
-		 * values MembraneFacts reads that the game changes. The render half reads only this copy.
+		 * @brief A membrane as the game half copies it (TicketPart::Membranes): the facts as they were then, and what they name, held.
+		 * The render half reads only this copy.
 		 */
 		struct MembraneCopy
 		{
+			MembraneFacts facts;  // its pointers into the copy are set by FactsOf
 			RE::NiPointer<RE::BSGeometry> geometry;
 			RE::BSTSmartPointer<RE::BSEffectShaderData> heldData;                                          // holds the effect data's textures
 			alignas(RE::BSEffectShaderData) std::array<std::byte, sizeof(RE::BSEffectShaderData)> data{};  // its values this update
 			RE::NiPointer<RE::NiSourceTexture> normalTexture, diffuseTexture;
-			std::array<float, 4> textureTransform{};
-			RE::NiBound worldBound, fadeBound;
-			std::uint64_t flags = 0;
-			bool material = false, fade = false, alpha = false;
-			std::uint16_t alphaFlags = 0;
-			std::uint8_t alphaThreshold = 0;
 			bool skinned = false;
 			bool fadedOut = false;  // under a node whose last fade event left it faded out (WrittenFadeHides)
 			ShapeFacts shape;       // the buffers the render half draws, held so RaceMenu's swap of a skin cannot free them first
@@ -170,56 +122,33 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		struct MembraneCapture
 		{
 			std::vector<MembraneCopy> world, firstPerson;  // first person's are those under its skeleton, which its view draws
-			std::size_t shapes = 0;                        // the listed shapes, shown or not
 		};
 
-		/** @brief The facts a copied membrane gives: pointers into a_copy. Its place is its scene object's (PlaceOf). */
+		/** @brief The facts a copied membrane gives, with pointers into a_copy. Its place is its scene object's (PlaceOf). */
 		MembraneFacts FactsOf(const MembraneCopy& a_copy)
 		{
-			MembraneFacts f;
-			f.geometry = a_copy.geometry.get();
-			f.data = reinterpret_cast<const RE::BSEffectShaderData*>(a_copy.data.data());  // lifetime-ok: a_copy's own bytes
-			f.bound = a_copy.worldBound;
-			f.flags = a_copy.flags;
-			f.lighting = true;
-			f.material = a_copy.material;
-			f.fadeBound = a_copy.fade ? &a_copy.fadeBound : nullptr;
-			f.normalTexture = a_copy.normalTexture.get();
-			f.diffuseTexture = a_copy.diffuseTexture.get();
-			f.textureTransform = a_copy.textureTransform;
-			f.alpha = a_copy.alpha;
-			f.alphaFlags = a_copy.alphaFlags;
-			f.alphaThreshold = a_copy.alphaThreshold;
-			f.shape = &a_copy.shape;
-			return f;
+			auto facts = a_copy.facts;
+			facts.data = reinterpret_cast<const RE::BSEffectShaderData*>(a_copy.data.data());  // lifetime-ok: a_copy's own bytes
+			facts.shape = &a_copy.shape;
+			return facts;
 		}
 
 		/** @brief Copies a_geometry's membrane facts into a_out on the game half. False when it makes no membrane pass. */
 		bool CopyMembrane(RE::BSGeometry& a_geometry, MembraneCopy& a_out)
 		{
 			// Qualified: the copy's FactsOf above hides the geometry's.
-			const auto live = Native::FactsOf(a_geometry);
-			if (!MembranePassOf(live))
+			a_out.facts = Native::FactsOf(a_geometry);
+			if (!MembranePassOf(a_out.facts))
 				return false;
 			const auto& runtime = a_geometry.GetGeometryRuntimeData();
 			const auto* property = netimmerse_cast<const RE::BSLightingShaderProperty*>(runtime.shaderProperty.get());
 			a_out.geometry.reset(&a_geometry);
 			a_out.heldData = property->effectData;
-			std::memcpy(a_out.data.data(), live.data, sizeof(RE::BSEffectShaderData));
+			std::memcpy(a_out.data.data(), property->effectData.get(), a_out.data.size());
 			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)) {  // lifetime-ok: the property holds its material
 				a_out.normalTexture = material->normalTexture;
 				a_out.diffuseTexture = material->diffuseTexture;
 			}
-			a_out.textureTransform = live.textureTransform;
-			a_out.worldBound = a_geometry.worldBound;
-			a_out.flags = live.flags;
-			a_out.material = live.material;
-			a_out.fade = live.fadeBound != nullptr;
-			if (live.fadeBound)
-				a_out.fadeBound = *live.fadeBound;
-			a_out.alpha = live.alpha;
-			a_out.alphaFlags = live.alphaFlags;
-			a_out.alphaThreshold = live.alphaThreshold;
 			a_out.shape = ShapeFactsOf(a_geometry);
 			a_out.skinned = runtime.skinInstance != nullptr;
 			return true;
@@ -283,13 +212,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 						listed.insert(shape.get());
 				hosts = std::move(listed);
 			}
-			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			const auto* firstPerson = player ? player->Get3D(true) : nullptr;
-			CS_ENGINE_READ_MARK(Scene, CapturePoint);
+			CS_ENGINE_READ_MARK(Scene);
 			const std::shared_ptr<MembraneCapture> out(new MembraneCapture, [](MembraneCapture* a_capture) {
-				SceneRenderer::EngineReleases::PushOwner(std::shared_ptr<MembraneCapture>(a_capture));
+				Snapshot::Retire::PushOwner(std::shared_ptr<MembraneCapture>(a_capture));
 			});
-			out->shapes = list->shapes.size();
 			for (const auto& shape : list->shapes) {
 				const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(shape->GetGeometryRuntimeData().shaderProperty.get());
 				if (!lighting || !lighting->effectData) {
@@ -359,25 +287,25 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 * (Motion Interpolation), which its upload job may still be writing: only the slot is known here. A dynamic shape's positions are
 		 * copied. Null when placed, else why not.
 		 */
-		NotDrawn PlaceOf(const MembraneCopy& a_copy, MembraneFacts& a_facts, EffectObjectRows& a_out, Run& a_run)
+		NotDrawn PlaceOf(const MembraneCopy& a_copy, MembraneFacts& a_facts, Run& a_run)
 		{
+			auto& object = a_facts.object.emplace();
 			const auto& tables = Scene::FrameView::Get().GetTables();
 			const auto slot = ObjectSlotOf(tables, a_copy.geometry.get());
-			a_out.placements = FrameValues::Get().PlacementsIndex();
+			object.placements = FrameValues::Get().PlacementsIndex();
 			// First person's own fade nodes are not the world camera's to fade.
-			if (slot == ~0u || !a_out.placements || (a_run.view != View::FirstPersonMembrane && FadedOut(tables, slot, a_copy.fadedOut)))
+			if (slot == ~0u || !object.placements || (a_run.view != View::FirstPersonMembrane && FadedOut(tables, slot, a_copy.fadedOut)))
 				return kHidden;
-			a_out.slot = slot;
+			object.slot = slot;
 			if (a_copy.skinned) {
-				a_out.palettes = FrameValues::Get().PalettesIndex();
-				a_out.paletteRows = slot < tables.boneRows.size() ? tables.boneRows[slot] : 0u;
-				if (!a_out.palettes || !a_out.paletteRows)
+				object.palettes = FrameValues::Get().PalettesIndex();
+				object.paletteRows = slot < tables.boneRows.size() ? tables.boneRows[slot] : 0u;
+				if (!object.palettes || !object.paletteRows)
 					return kHidden;
-				const auto at = PaletteRowsOf(tables.boneOffset[slot], a_out.paletteRows);
-				a_out.currentPalette = at.current;
-				a_out.previousPalette = at.previous;
+				const auto at = PaletteRowsOf(tables.boneOffset[slot], object.paletteRows);
+				object.currentPalette = at.current;
+				object.previousPalette = at.previous;
 			}
-			a_facts.object = &a_out;
 			if (a_copy.geometry->GetType().get() == RE::BSGeometry::Type::kDynamicTriShape) {
 				const std::uint32_t stream = slot < tables.streamRow.size() ? tables.streamRow[slot] : ~0u;
 				if (stream >= tables.streamRows.size() || !tables.streamRows[stream].vertices)
@@ -394,46 +322,39 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 * accumulator don't sort by closest point (their +0x51 is 0).
 		 */
 		std::shared_ptr<Run> ComputeRun(View a_view, const Inputs& a_in, std::span<const MembraneCopy* const> a_geometries,
-			const std::array<std::int32_t, kMaxColours>& a_targets, MembraneLog& a_log)
+			const std::array<std::int32_t, kMaxColours>& a_targets)
 		{
-			constexpr bool kClosestPoint = false;
 			auto run = std::make_shared<Run>();
 			run->view = a_view;
-			std::uint32_t frame = ~0u;
+			run->targets = a_targets;
 			// The world's membranes draw before both passes that fog kMAIN. Those with holes draw after them and keep their own fog.
 			// First person's draw after them too, at the arms.
 			const std::uint32_t fog = a_view == View::WorldMembrane       ? EffectObjectRows::kNoVanilla | EffectObjectRows::kNoMedium :
 			                          a_view == View::FirstPersonMembrane ? EffectObjectRows::kNoMedium :
 			                                                                0u;
-			struct Placed
-			{
-				MembraneFacts facts;
-				EffectObjectRows object;
-			};
-			std::deque<Placed> cut;
+			std::vector<MembraneFacts> cut;
 			std::string detail;
 			const auto add = [&](const MembraneFacts& a_facts, bool a_holes) {
 				detail.clear();
-				if (const NotDrawn why = a_holes ? AddHoles(a_in, a_facts, true, a_targets, *run, frame, detail) :
-				                                   AddMembrane(a_in, a_facts, true, kClosestPoint, a_targets, *run, frame, detail))
-					a_log.Refuse(*a_facts.geometry, why, detail);
+				if (const NotDrawn why = a_holes ? AddHoles(a_in, a_facts, *run, detail) :
+				                                   AddMembrane(a_in, a_facts, *run, detail))
+					RefuseMembrane(*a_facts.geometry, why, detail);
 			};
 			for (const auto* copy : a_geometries) {
-				Placed placed{ .facts = FactsOf(*copy) };
-				if (const NotDrawn why = PlaceOf(*copy, placed.facts, placed.object, *run)) {
-					a_log.Refuse(*placed.facts.geometry, why, {});
+				auto facts = FactsOf(*copy);
+				if (const NotDrawn why = PlaceOf(*copy, facts, *run)) {
+					RefuseMembrane(*facts.geometry, why, {});
 					continue;
 				}
-				placed.object.fog = fog;
-				if (CutsHoles(placed.facts)) {
-					cut.push_back(placed);
-					cut.back().facts.object = &cut.back().object;
-				} else
-					add(placed.facts, false);
+				facts.object->fog = fog;
+				if (CutsHoles(facts))
+					cut.push_back(facts);
+				else
+					add(facts, false);
 			}
 			for (const bool holes : { true, false })
-				for (const auto& placed : cut)
-					add(placed.facts, holes);
+				for (const auto& facts : cut)
+					add(facts, holes);
 			return run;
 		}
 	}
@@ -445,12 +366,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	namespace
 	{
-		/** @brief Draws the world's membranes that cut holes (a_cut), or the others, as a_view's run. */
-		void RenderWorld(View a_view, bool a_cut)
+		/** @brief Draws the world's membranes that cut holes for View::WorldBlockOut, or the others for View::WorldMembrane. */
+		void RenderWorld(View a_view)
 		{
+			const bool cut = a_view == View::WorldBlockOut;
 			const auto* captured = static_cast<const MembraneCapture*>(TicketPartOf(TicketPart::Membranes));
-			const auto chosen = [&](const MembraneCopy& a_copy) { return CutsHoles(FactsOf(a_copy)) == a_cut; };
-			if (!captured || std::ranges::none_of(captured->world, chosen) || !SceneDraws::CanTake(a_view))
+			const auto chosen = [&](const MembraneCopy& a_copy) { return CutsHoles(FactsOf(a_copy)) == cut; };
+			if (!captured || std::ranges::none_of(captured->world, chosen) || !SceneDraws::Clients().CanTake(a_view))
 				return;
 			const auto in = SampleWorldInputs();
 			ShadowCameras::Planes planes;
@@ -460,31 +382,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			ShadowCameras::FrustumPlanes(in.camera.frustum, camera, planes);
 			std::vector<const MembraneCopy*> geometries;
 			for (const auto& copy : captured->world)
-				if (chosen(copy) && !Family::Outside(copy.worldBound, planes))
+				if (chosen(copy) && !Family::Outside(copy.facts.bound, planes))
 					geometries.push_back(&copy);
-			auto& log = WorldLog();
 			if (geometries.empty())
-				return log.Skipped("no geometry with a membrane pass in view", captured->shapes);
+				return;
 			// The world pass's forward targets: kMAIN, the motion vectors and this frame's normals target.
-			const auto run = ComputeRun(a_view, in, geometries, { kMainTarget, kMotionVectorTarget, ::RenderGraph::Engine::Native::WorldPass::NormalsTarget() }, log);
-			const auto draws = run->draws.size();
-			bool taken = false;
-			if (draws)
-				taken = SceneDraws::Hand(run);
-			else
-				SceneDraws::Keep(std::move(run->owners));
-			log.Drawn(geometries.size(), draws, taken);
+			SceneDraws::HandDraws(ComputeRun(a_view, in, geometries, { kMainTarget, kMotionVectorTarget, ::RenderGraph::Engine::Native::WorldPass::NormalsTarget() }));
 		}
-	}
-
-	void RenderWorldMembranes()
-	{
-		RenderWorld(View::WorldMembrane, false);
-	}
-
-	void RenderWorldBlockOut()
-	{
-		RenderWorld(View::WorldBlockOut, true);
 	}
 
 	void RenderFirstPersonMembranes(const Api::ViewPointContext& a_context)
@@ -499,15 +403,25 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		for (const auto& copy : captured->firstPerson)
 			if (claims && (claims->PhasesOf(copy.geometry.get()) & FirstPerson::kSetFirstPerson))
 				geometries.push_back(&copy);
-		auto& log = FirstPersonLog();
 		if (geometries.empty())
-			return log.Skipped("first person draws none of the parts with a membrane pass", captured->shapes);
-		auto run = ComputeRun(View::FirstPersonMembrane, SampleFirstPersonInputs(), geometries, { kMainTarget, kMotionVectorTarget, -1 }, log);
-		const auto draws = run->draws.size();
-		if (draws)
+			return;
+		auto run = ComputeRun(View::FirstPersonMembrane, SampleFirstPersonInputs(), geometries, { kMainTarget, kMotionVectorTarget, -1 });
+		if (!run->draws.empty())
 			SceneDraws::StageFirstPerson(std::move(run), *a_context.owners);
 		else
-			SceneDraws::Keep(std::move(run->owners));
-		log.Drawn(geometries.size(), draws, draws != 0);
+			SceneDraws::Clients().Keep(std::move(run->owners));
+	}
+}
+
+namespace DCLF::Features::MenuViews
+{
+	void DrawWorldMembranes()
+	{
+		Scenes::Native::RenderWorld(Scenes::View::WorldMembrane);
+	}
+
+	void DrawWorldBlockOut()
+	{
+		Scenes::Native::RenderWorld(Scenes::View::WorldBlockOut);
 	}
 }

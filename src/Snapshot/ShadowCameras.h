@@ -55,11 +55,6 @@ namespace DCLF::ShadowCameras
 	/** @brief As NiCullingProcess::SetFrustum (AE 70808). */
 	void FrustumPlanes(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world, Planes& a_out);
 
-	/** @brief A view frustum's eye, then its far rectangle's corners, in the order AE 108306 (SE 101312) builds them. */
-	using Corners = std::array<std::array<float, 3>, 5>;
-	Corners FrustumCorners(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world);
-	/** @brief Whether a corner is inside all six planes, whatever the mask, or an edge between corners crosses into them. */
-	bool CornersOrEdgesInside(const Corners& a_points, const Planes& a_planes);
 	/** @brief The engine's test of two cameras' view frusta (AE 108306, SE 101312). */
 	bool FrustaIntersect(const RE::NiCamera& a_view, const RE::NiCamera& a_light);
 	bool FrustaIntersect(const RE::NiFrustum& a_viewFrustum, const RE::NiTransform& a_viewWorld, const RE::NiFrustum& a_lightFrustum,
@@ -83,14 +78,8 @@ namespace DCLF::ShadowCameras
 	/** @brief The engine's 4x4 multiply (AE 30067), row-major. */
 	std::array<float, 16> Multiply(const std::array<float, 16>& a_a, const std::array<float, 16>& a_b);
 	/**
-	 * @brief The frustum RenderShadowmap hands SetCameraData after its draw, top and bottom swapped. For an orthographic camera that is not a paraboloid's
-	 * it grows from the port to the whole target (a_toTexture).
-	 */
-	RE::NiFrustum ShadowmapFrustum(const RE::NiFrustum& a_frustum, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
-		std::uint32_t a_height, bool& a_toTexture);
-	/**
-	 * @brief The transform RenderShadowmap (AE 107604, SE 100820) writes into a descriptor: the view with its translation, times ShadowmapFrustum's
-	 * projection, into texture space when that grew. a_port is left, right, top, bottom texels.
+	 * @brief The transform RenderShadowmap (AE 107604, SE 100820) writes into a descriptor: the view with its translation, times the shadow
+	 * map's projection. An orthographic view that is not a paraboloid's grows from the port to the whole target and goes on into texture space. a_port is left, right, top, bottom texels.
 	 */
 	std::array<float, 16> LightTransform(const RE::NiCamera& a_camera, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
 		std::uint32_t a_height);
@@ -98,7 +87,4 @@ namespace DCLF::ShadowCameras
 		std::uint32_t a_width, std::uint32_t a_height);
 	/** @brief Renderer::UpdateViewPort's (AE 77240), as x, y, width, height. */
 	std::array<std::uint32_t, 4> Viewport(const std::array<float, 4>& a_port, std::uint32_t a_width, std::uint32_t a_height);
-
-	/** @brief Equal bits, or within 1e-5 relative, since plane normalisation divides. */
-	bool Close(float a_a, float a_b);
 }

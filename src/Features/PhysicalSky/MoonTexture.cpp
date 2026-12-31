@@ -1,7 +1,6 @@
 #include "MoonTexture.h"
 
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/Lanes.h"
+#include "Ndf.h"
 #include "Utils/ThreadSide.h"
 
 #include <DirectXTex.h>
@@ -66,60 +65,28 @@ namespace
 	}
 }
 
-namespace
-{
-	struct MeasureJob
-	{
-		std::string resourcePath;
-		bool linearLighting = false;
-	};
-
-	struct MeasuredMean
-	{
-		MeasureJob job;
-		std::optional<float3> color;
-	};
-
-	/** @brief The render side's measurements, and the lane that makes them. */
-	struct MeanCache
-	{
-		RenderGraph::Frame::EventQueue<MeasuredMean, 16> finished;                // from the lane, taken at the next request
-		std::array<std::unordered_map<std::string, MoonTexture::Mean>, 2> means;  // by mode and path; not ready while queued
-		RenderGraph::Frame::JobLane<MeasureJob>* lane = nullptr;
-	};
-
-	MeanCache& Cache()
-	{
-		static auto& s_cache = *new MeanCache;  // never destroyed: the lane may still post at exit
-		return s_cache;
-	}
-
-	void RunMeasure(MeasureJob& a_job)
-	{
-		const auto mean = Measure(a_job.resourcePath, a_job.linearLighting);
-		if (!mean)
-			logger::warn("[PhysicalSky] Cannot read moon texture '{}'; its disc falls back to vanilla brightness", a_job.resourcePath);
-		Cache().finished.Push({ std::move(a_job), mean });
-	}
-}
-
 MoonTexture::Mean MoonTexture::GetMeanColor(std::string_view path, bool linearLighting)
 {
 	if (path.empty())
 		return { .ready = true };
 
 	ThreadSide::ExpectRender("the moon textures' means");
-	auto& cache = Cache();
-	cache.finished.Drain([&](MeasuredMean&& a_mean) {
-		cache.means[a_mean.job.linearLighting][a_mean.job.resourcePath] = { .ready = true, .color = a_mean.color };
-	});
-	const auto [found, added] = cache.means[linearLighting].try_emplace(ResourcePath(path));
-	if (!added)
-		return found->second;
-	// Reading an archive blocks on the disk.
-	if (!cache.lane)
-		cache.lane = new RenderGraph::Frame::JobLane<MeasureJob>({ "Physical Sky moon textures", RenderGraph::Frame::Executor::Streaming }, RunMeasure);
-	if (!cache.lane->Post(MeasureJob{ found->first, linearLighting }))
-		found->second.ready = true;
-	return found->second;
+	struct Entry
+	{
+		Util::FileRead<Mean> read;
+		Mean mean;
+	};
+	static auto& s_means = *new std::array<std::unordered_map<std::string, Entry>, 2>;  // by mode and path
+	const auto [found, added] = s_means[linearLighting].try_emplace(ResourcePath(path));
+	auto& entry = found->second;
+	if (added)
+		entry.read.Start(PhysicalSkyFiles(), [resourcePath = found->first, linearLighting] {
+			const auto color = Measure(resourcePath, linearLighting);
+			if (!color)
+				logger::warn("[PhysicalSky] Cannot read moon texture '{}'; its disc falls back to vanilla brightness", resourcePath);
+			return Mean{ .ready = true, .color = color };
+		});
+	if (const auto mean = entry.read.Take())
+		entry.mean = *mean;
+	return entry.mean;
 }

@@ -16,11 +16,6 @@ namespace RE
 	class TESObjectREFR;
 }
 
-namespace SceneRenderer
-{
-	class TexcoordRecords;
-}
-
 namespace SceneRenderer::WriterPublish
 {
 	/** @brief What a mover's row is sampled from. FrameValues' kept movers hold the pointers. */
@@ -35,8 +30,8 @@ namespace SceneRenderer::WriterPublish
 		std::uint64_t serial = 0;  // one for each stay in the index
 	};
 
-	/** @brief FrameValues' sampler of a row's world, previousWorld and bound. Reads the engine. Returns the turn under billboards. */
-	using TransformFn = PlacementRows::Turn (*)(const RE::BSGeometry&, BindlessPlacement& a_row, bool& a_moving, bool& a_drawnIsWorld);
+	/** @brief FrameValues' sampler of a row's transform half. Reads the engine. Returns the turn under billboards. */
+	using TransformFn = PlacementRows::Turn (*)(const RE::BSGeometry&, BindlessPlacement& a_row, bool& a_drawnIsWorld);
 	void SetTransformSampler(TransformFn a_sample);
 
 	/** @brief The frame values chain. A writer's key (a reference or node) names the movers it publishes. Returns the index generation. */
@@ -95,7 +90,6 @@ namespace SceneRenderer::WriterPublish
 		const RE::BSGeometry* geometry = nullptr;  // a key
 		float transform[28]{};
 		PlacementRows::Turn turn;  // under billboards. transform then holds the unturned values
-		bool moving = false;
 		bool drawnIsWorld = false;    // LOD: the draw's previous world is the current one
 		std::uint32_t paletteAt = 0;  // in ActorRecord::palette
 		std::uint32_t paletteRows = 0;
@@ -123,9 +117,8 @@ namespace SceneRenderer::WriterPublish
 		std::vector<ActorGeometry> geometries;  // by geometry address
 		std::vector<std::array<float, 4>> palette;
 		ActorVitals vitals;
-		// Grass Collision's body centres and radii. hasBodies is false when the sampler is off.
+		// Grass Collision's body centres and radii, empty when the sampler is off.
 		std::vector<std::array<float, 4>> bodies;
-		bool hasBodies = false;
 
 		const ActorGeometry* Find(const RE::BSGeometry* a_geometry) const;
 	};
@@ -154,36 +147,17 @@ namespace SceneRenderer::WriterPublish
 		}
 	};
 
-	/** @brief At plugin load, after Simulation::Install. */
+	/** @brief At plugin load, after Simulation::Publication::Install. */
 	void InstallActors();
 
-	/** @brief Grass Collision's sampler of body centres and radii, called on the actor's writer thread. False when it publishes none. */
-	using BodiesFn = bool (*)(RE::Actor& a_actor, std::vector<std::array<float, 4>>& a_out);
+	/** @brief Grass Collision's sampler of body centres and radii, called on the actor's writer thread. a_out is empty before. */
+	using BodiesFn = void (*)(RE::Actor& a_actor, std::vector<std::array<float, 4>>& a_out);
 	void SetBodiesSampler(BodiesFn a_sample);
 
 	/** @brief Advanced Skin's sampler, called where the record is made. Returns a_previous when nothing it reads changed. */
 	using SurfaceFn = std::shared_ptr<const void> (*)(RE::BSGeometry& a_geometry, const std::shared_ptr<const void>& a_previous);
 	void SetSurfaceSampler(SurfaceFn a_sample);
 
-	/** @brief The actor readers outside FrameValues, for their counters. */
-	enum class ActorReader : std::uint8_t
-	{
-		GrassBodies,
-		Wetness,
-		SkinSurfaces,  // Advanced Skin's resolve inputs
-		SkinOwners,    // Advanced Skin's owner revalidation
-		kCount
-	};
-
-	enum class ReaderCheck : std::uint8_t
-	{
-		NoRecord,
-		FromRecord,
-		kCount
-	};
-
-	/** @brief Any thread. */
-	void NoteReader(ActorReader a_reader, ReaderCheck a_check, std::uint64_t a_count = 1);
 	const ActorTable* ReadActors(const Simulation::Publication::Step* a_step);
 
 	/** @brief In a write hook, with a_geometry in the world. The palette from the bones as they are now. False, with a_out empty, when one is missing. */
@@ -208,24 +182,4 @@ namespace SceneRenderer::WriterPublish
 	void SubscribeObjectWriters();
 
 	const ObjectTable* ReadObjects(const Simulation::Publication::Step* a_step);
-
-	/** @brief Any thread. Starts a_material's texcoord records with its buffers' values. Release before giving the material's reference back. */
-	void HoldTexcoords(const RE::BSShaderMaterial* a_material);
-	/** @brief Any thread. A held material was captured, perhaps because it was rewritten: records its buffers' values. */
-	void NoteTexcoords(const RE::BSShaderMaterial* a_material);
-	void ReleaseTexcoords(const RE::BSShaderMaterial* a_material);
-	/** @brief Any thread. TexcoordOffset buffer a_buffer's offset (xy) and scale (zw) as of flip a_flips (Simulation::TextureFlips). False when not held. */
-	bool TexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out);
-	enum class TexcoordRead : std::uint8_t
-	{
-		Read,
-		Busy,    // a writer holds the record now
-		NotHeld  // DCLF holds no reference on the material
-	};
-	/** @brief TexcoordsAt for the render thread, never waiting for a writer. a_out is written only for Read. */
-	TexcoordRead TryTexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out);
-	/** @brief Any thread. Whether the newest record's two buffers differ. */
-	bool TexcoordBuffersDiffer(const RE::BSShaderMaterial* a_material);
-	/** @brief Game half, for the texture transforms' frame start (TexcoordRecords::Follow). */
-	TexcoordRecords& FollowedTexcoords();
 }

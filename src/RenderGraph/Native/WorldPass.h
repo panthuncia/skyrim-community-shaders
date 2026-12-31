@@ -29,7 +29,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 		std::array<std::int32_t, 3> colours{ -1, -1, -1 };  // RE::RENDER_TARGET, -1 for none
 		std::int32_t depth = 0;                             // RE::RENDER_TARGETS_DEPTHSTENCIL
 		std::uint32_t depthMode = 0;
-		bool alphaTest = false;
 		float alphaRef = 128.0f / 255.0f;  // set by the pre-resolve before the sky techniques
 		bool shifted = false;              // inside a depth shift window
 	};
@@ -105,14 +104,11 @@ namespace RenderGraph::Engine::Native::WorldPass
 	/** @brief Whether CS's RenderWorld is running on this thread. */
 	bool InRenderWorld();
 
-	/** @brief The main accumulator's targets when the pre-resolve starts: kMAIN, kMOTION_VECTOR, the normals target, none. */
-	std::array<RE::RENDER_TARGET, 4> ForwardTargets();
-
 	/**
-	* @brief The post-resolve's test for the water blend (SE 99939, AE 106584), after which the surface draws into kRAW_WATER. a_flags are its
-	* render flags. Render thread, after the water mask point.
+	* @brief The post-resolve's test for the water blend (SE 99939, AE 106584), after which the surface draws into kRAW_WATER. The render flags
+	* that would stop it are never set for the world. Render thread, after the water mask point.
 	*/
-	bool WaterBlendRuns(std::uint32_t a_flags);
+	bool WaterBlendRuns();
 
 	/** @brief TESWaterSystem's state from the adopted snapshot: 1 or 2 under water, else 0. Render owner. */
 	std::int32_t Underwater();
@@ -121,9 +117,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 	void SetRawWater(bool a_raw);
 
 	bool RawWater();
-
-	/** @brief TAA's form for WaterBlendRuns: 1 when the water mask point ran, else 0 (the engine's ImageSpaceManager +0x1f0 +0x2c). Render thread. */
-	void SetTaaForm(std::int32_t a_form);
 
 	/** @brief Whether CS's RenderDepth is running on this thread. DCLF's depth capture then takes the main depth from CS's frame. */
 	bool InRenderDepth();

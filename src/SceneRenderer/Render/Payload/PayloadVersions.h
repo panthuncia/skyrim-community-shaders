@@ -62,14 +62,11 @@ namespace SceneRenderer::Draws
 		mutable ::Snapshot::VersionHolds::Held<void, "payload source"> keep;
 		const StreamViews* views = nullptr;
 		const GeometryDrawsOut* geometries = nullptr;  // the main payload's geometryDraws, else the shadow payload's geometries
-		const MainPayload* main = nullptr;             // NewestMainPayload, or null
+		const MainPayload* main = nullptr;             // or null
 		const ShadowPayload* shadow = nullptr;         // or null
 		const KeptView<DrawInput>* region = nullptr;   // the main payload's resident, else the shadow payload's regionInputs
-		const std::vector<DrawInput>* mainList = nullptr;
-		const std::vector<DrawInput>* shadowList = nullptr;
+		const std::vector<DrawInput>* shadowList = nullptr;  // after the region's inputs, or null
 		std::array<std::uint64_t, kPayloadParts> units{};  // PayloadBuffer::units
-		// The scene list's layout, in DrawInputs.
-		std::uint64_t regionCount = 0, mainInputsAt = 0, shadowInputsAt = 0;
 		Extensions::PayloadProducts products;
 		std::uint64_t serial = 0;  // process-unique per source
 
@@ -89,21 +86,13 @@ namespace SceneRenderer::Draws
 	{
 		std::array<std::shared_ptr<const org::services::PublishedBufferVersion>, kPayloadParts> versions;  // null: the part is absent
 		std::array<std::uint64_t, kPayloadParts> units{};
-		std::uint64_t regionCount = 0, mainInputsAt = 0, shadowInputsAt = 0;
-		bool main = false;    // the main parts are present
-		bool shadow = false;  // the shadow parts are present
 		Extensions::PayloadProducts products;
-		std::uint64_t serial = 0;  // the source's
 	};
 
 	/** @brief The frame's payload. Render thread. */
 	struct PayloadVersions
 	{
 		std::array<PayloadBuffer, kPayloadParts> parts{};
-		std::uint64_t regionCount = 0, mainInputsAt = 0, shadowInputsAt = 0;
-		bool main = false;
-		bool shadow = false;
-		std::uint64_t serial = 0;
 
 		[[nodiscard]] const PayloadBuffer& operator[](PayloadPart a_part) const { return parts[static_cast<std::size_t>(a_part)]; }
 	};
@@ -135,8 +124,6 @@ namespace SceneRenderer::Draws
 		/** @brief Any thread. The oldest journal position any backing of a_part holds. nullopt means everything may be trimmed. */
 		std::optional<std::uint64_t> OldestContentEpoch(PayloadPart a_part);
 
-		using PartReport = org::services::BufferChains::Report;
-		std::array<PartReport, kPayloadParts> TakeReport();
 		inline constexpr std::array<const char*, kPayloadParts> kPartNames{ "objects", "extras", "geometries", "material rows", "pipeline rows", "inputs",
 			"shadow rows" };
 	}

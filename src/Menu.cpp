@@ -61,11 +61,8 @@
 #include "Features/Effects11.h"
 #include "Features/Effects11/Editor/Effects11Editor.h"
 #include "Features/PerformanceOverlay.h"
-#include "Features/PerformanceOverlay/ABTesting/ABTestAggregator.h"
-#include "Features/PerformanceOverlay/ABTesting/ABTesting.h"
 #include "Features/ScreenshotFeature.h"
 #include "RenderGraph/MemoryWindow.h"
-#include "RenderGraph/ScheduleWindow.h"
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	Menu::ThemeSettings::PaletteColors,
@@ -790,7 +787,7 @@ void Menu::Init()
 		logger::warn("Menu::Init() - Failed to load UI icons. Will fallback to text buttons");
 	}
 
-	Util::CursorLoader::Load(*this);
+	pendingCursorReload = true;
 
 	// Detours must land before any feature draws, and this is the first guaranteed render-thread
 	// point; Install logs its own failure and leaves the interceptor inert.
@@ -912,7 +909,7 @@ void Menu::DrawSettings()
 	}
 	ImGui::End();
 
-	DrawRenderGraphWindows();
+	RenderGraphMemory::DrawWindow();
 
 	// After every watched feature has drawn; records the change an interaction that ended this frame made
 	undoHistory.EndFrame();
@@ -1060,52 +1057,18 @@ void Menu::DrawDisableAtBootSettings()
 	ImGui::EndTable();
 }
 
-/**
- * @brief Main overlay rendering coordinator
- *
- * Delegates all overlay rendering to OverlayRenderer while providing necessary
- * callbacks for input processing, settings rendering, and key mapping. This method
- * serves as the bridge between Menu's state and the extracted overlay rendering logic.
- *
- * Handles input event processing, shader compilation status, feature overlays,
- * A/B testing, and ImGui frame management through the specialized renderer component.
- */
 void Menu::DrawOverlay()
 {
 	// Only process reloads when ImGui is NOT in an active frame
 	ImGuiContext* ctx = ImGui::GetCurrentContext();
 	bool canReload = ctx && !ctx->WithinFrameScope && ctx->WithinEndChildID == 0;
 
-	if (auto& atlas = MenuFonts::GetAtlasState(); !open && atlas.wantsFontPreviewAtlas) {
-		atlas.wantsFontPreviewAtlas = false;
-		atlas.pendingFontReload = true;
-	}
-
-	// Deferred font reload, before any ImGui operation: the safest place to modify the font atlas.
-	// The flag stays set on failure, so it retries next frame.
-	if (MenuFonts::GetAtlasState().pendingFontReload && canReload) {
-		if (ThemeManager::ReloadFont(*this, MenuFonts::GetAtlasState().cachedFontSize))
-			MenuFonts::GetAtlasState().pendingFontReload = false;
-		else
-			logger::warn("Menu::DrawOverlay() - Font reload failed, will retry next frame");
-	}
-
 	if (canReload) {
 		Util::IconLoader::UpdateReload(*this);
 		Util::CursorLoader::UpdateReload(*this, pendingCursorReload);
 	}
 
-	OverlayRenderer::RenderOverlay(
-		*this,
-		[this]() { ProcessInputEventQueue(); },
-		[this]() { DrawSettings(); },
-		[](std::vector<InputCombo> keys) -> const char* {
-			static std::string result_cache;
-			result_cache = Util::Input::KeyIdToString(keys);
-			return result_cache.c_str();
-		},
-		MenuFonts::GetAtlasState().cachedFontSize,
-		ThemeManager::ResolveFontSize(*this));
+	OverlayRenderer::RenderOverlay(*this);
 }
 
 /** @brief The CS Editor key derived from the menu key: Shift plus its base key; empty when the menu key already uses Shift or has no base key. */
@@ -1213,7 +1176,7 @@ void Menu::ProcessInputEventQueue()
 						 }
 					 } },
 					// Also skips DCLF's startup pipeline step, whose builds go on in the background.
-					{ settings.SkipCompilationKey, [this, shaderCache]() { if (!ShouldSwallowInput() && (shaderCache->IsCompiling() || globals::features::drawcallLimitFix.GetPipelinePrecompileProgress().pending)) shaderCache->SetBackgroundCompilation(true); } },
+					{ settings.SkipCompilationKey, [this, shaderCache]() { if (!ShouldSwallowInput() && (shaderCache->IsCompiling() || globals::features::drawcallLimitFix.GetPipelinePrecompileProgress().pending)) shaderCache->backgroundCompilation = true; } },
 					{ settings.OverlayToggleKey, []() { auto& overlay = globals::features::performanceOverlay; if (overlay.loaded) overlay.SetShowInOverlay(!overlay.IsOverlayVisible()); } },
 					{ settings.CSEditorToggleKey, []() {
 						 auto* ew = EditorWindow::GetSingleton();
@@ -1487,7 +1450,7 @@ void Menu::SyncVanityCamera()
 	const bool wantDisabled = SwallowsGameInput();
 	static RE::Setting* setting = nullptr;
 	if (!setting)
-		setting = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("fAutoVanityModeDelay:Camera"));
+		setting = CS_ENGINE_READ(Ini, RE::GetINISetting("fAutoVanityModeDelay:Camera"));
 	if (!setting)
 		return;
 
@@ -1572,10 +1535,4 @@ void Menu::DrawWeatherDetailsWindow()
 	if (!csEditor.WeatherDetailsWindow.Enabled || !csEditor.loaded)
 		return;
 	csEditor.RenderWeatherDetailsWindow(&csEditor.WeatherDetailsWindow.Enabled, !globals::features::performanceOverlay.settings.ShowWeatherPicker);
-}
-
-void Menu::DrawRenderGraphWindows()
-{
-	RenderGraphSchedule::DrawWindow();
-	RenderGraphMemory::DrawWindow();
 }

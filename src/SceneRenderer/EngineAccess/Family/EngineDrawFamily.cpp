@@ -65,21 +65,10 @@ namespace SceneRenderer::Family
 	{
 		if (!RenderGraphRuntime::Get().Host() || !FrameAnchors::IsRenderOwner())
 			::RenderGraph::Fatal("draw families", "CS's setup ran without the render graph, so no family could declare its clients");
-		StartStagePrecompile();
 		for (const auto& setup : Setups()) {
 			setup.run();
 			logger::info("[DCLF] {}: its clients are declared; they register with the next frame revision", setup.family);
 		}
-	}
-
-	void BeginBatch()
-	{
-		static std::uint32_t last = ~0u;
-		const std::uint32_t frame = RenderFrame();
-		if (frame == last)
-			return;
-		last = frame;
-		GpuResources::Frame().BeginFrame();
 	}
 
 	std::uint32_t RenderFrame()
@@ -123,9 +112,8 @@ namespace SceneRenderer::Family
 				*a_detail = std::format("topology {}", a_topology);
 			return GeometryResult::Topology;
 		}
-		auto& buffers = GpuResources::Frame();
-		auto vertices = buffers.Acquire(a_shape->vertexBuffer);
-		auto indices = buffers.Acquire(a_shape->indexBuffer);
+		auto vertices = GpuResources::AcquireForDraw(a_shape->vertexBuffer);
+		auto indices = GpuResources::AcquireForDraw(a_shape->indexBuffer);
 		if (!vertices || !indices || !vertices->buffer.ref || !indices->buffer.ref) {
 			// A buffer without a ref imported but got no view ref pair: the shader-visible heap is full or the device has none.
 			const auto describe = [](const auto& a_lease) { return !a_lease ? "not imported" : a_lease->buffer.ref ? "ok" :
@@ -228,23 +216,18 @@ namespace SceneRenderer::Family
 		// A ready binding is kept for the rest of the frame (GpuTextures::ResolveBinding), so a shared texture resolves once.
 		DCLF::GpuTextures::Binding binding;
 		if (!a_view) {
-			binding = textures.NullOf(a_kind);
+			binding.index = textures.NullIndex(a_kind);
 		} else {
 			auto resolved = a_window == SlotWindow::Current ? textures.ResolveFollowingWindow(a_view, a_tag) : textures.ResolveBinding(a_view, a_tag);
 			const auto outcome = resolved.Take(binding);
 			if (a_failure)
 				*a_failure = outcome;
-			// Some files are of another kind than their slot, and so is the engine's own default cube map, a flat picture. A shader's read of
-			// such a descriptor is undefined, so it reads zero, as in D3D11. A cube gets the null descriptor, whose size is zero: the
-			// shader takes a real cube of one texel for a request of a dynamic cubemap.
-			if (binding.owner) {
-				using enum DCLF::GpuTextures::ViewKind;
-				const auto kind = DCLF::GpuTextures::KindOf(binding.owner.get());
-				if (kind != a_kind && a_kind == Cube)
-					binding = textures.NullBinding(org::runtime::NullViewKind::TextureCube);
-				else if (kind != a_kind && (kind == Cube || kind == Texture3D))
-					binding = textures.NullOf(a_kind);
-			}
+			// The engine's own default cube map is a flat picture. A cube slot then gets the null descriptor, whose size is zero: the shader
+			// takes a real cube of one texel for a request of a dynamic cubemap.
+			if (a_kind == DCLF::GpuTextures::ViewKind::Cube && binding.owner && DCLF::GpuTextures::KindOf(binding.owner.get()) != a_kind)
+				binding = { .index = textures.NullIndex(a_kind) };
+			else
+				binding = textures.OfKind(std::move(binding), a_kind);
 		}
 		if (binding.index == DCLF::GpuTextures::kInvalid)
 			return SlotResult::Failed;
@@ -280,10 +263,6 @@ namespace SceneRenderer::Family
 			if (std::ranges::find(a_registers, texture.textureRegister) != a_registers.end())
 				for (const auto id : texture.graphResources)
 					add(id);
-		for (const auto& buffers : Extensions::RegisteredFrameGraphBuffers())
-			for (std::uint32_t i = 0; i < buffers.count; ++i)
-				if (std::ranges::find(a_registers, buffers.firstRegister + i) != a_registers.end())
-					add(buffers.resources[i]);
 		return ids;
 	}
 
@@ -370,27 +349,25 @@ namespace SceneRenderer::Family
 		AddAlias(EngineTargetId(a_target), display.Id());
 	}
 
-	Extensions::DeclaredReads PublishedInputs::Declare(org::RenderPassBuilder& a_builder)
+	void PublishedInputs::Declare(org::RenderPassBuilder& a_builder)
 	{
-		Extensions::DeclaredReads reads;
 		const auto known = declared.Load();
 		std::vector<std::string_view> added;
 		for (const auto& id : ids) {
 			// A feature that is not loaded publishes none, and declaring an id no graph registers fails the build.
 			if (!PublishedResources::IsRegistered(id))
 				continue;
-			Extensions::DeclarePublishedRead(a_builder, id, reads);
+			Extensions::DeclarePublishedRead(a_builder, id);
 			if (!known || !known->contains(id))
 				added.push_back(id);
 		}
 		if (added.empty())
-			return reads;
+			return;
 		auto next = known ? std::make_shared<PublishedIds>(*known) : std::make_shared<PublishedIds>();
 		for (const auto id : added)
 			next->emplace(id);
 		declared.Publish(std::move(next));
 		declaredSerial.fetch_add(1, std::memory_order_release);
-		return reads;
 	}
 
 	InputResult PublishedInputs::Resolve(std::string_view a_id, std::uint32_t& a_index) const
@@ -433,19 +410,15 @@ namespace SceneRenderer::Family
 
 	std::string PublishedInputs::Describe() const
 	{
-		std::string out;
-		for (const auto& id : ids)
-			out += std::format("{}{}", out.empty() ? "" : ", ", id);
-		return out.empty() ? std::string("none") : out;
-	}
-
-	std::string PublishedInputs::Unregistered() const
-	{
-		std::string out;
-		for (const auto& id : ids)
+		std::string listed, late;
+		for (const auto& id : ids) {
+			listed += std::format("{}{}", listed.empty() ? "" : ", ", id);
 			if (!PublishedResources::IsRegistered(id))
-				out += std::format("{}{}", out.empty() ? "" : ", ", id);
-		return out;
+				late += std::format("{}{}", late.empty() ? "" : ", ", id);
+		}
+		if (listed.empty())
+			return "none";
+		return late.empty() ? listed : std::format("{}; not published yet: {}", listed, late);
 	}
 
 	std::uint32_t SlotSampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode, Owners& a_owners)
@@ -456,66 +429,33 @@ namespace SceneRenderer::Family
 		return sampler.index;
 	}
 
-	bool ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
-		Util::Outcome* a_failure, ID3D11ShaderResourceView** a_view)
+	std::string_view HeaderId(std::uint32_t a_register)
 	{
-		a_out = {};
-		if (a_view)
-			*a_view = nullptr;
-		if (const auto at = Extensions::FrameTextureIndices()[a_register]; at != Extensions::kNoFrameTexture) {
-			const auto& texture = Extensions::RegisteredFrameTextures()[at];
-			if (texture.graphId) {
-				a_out.publishedId = Extensions::MainGraphIdOf(texture);
-				return !a_out.publishedId.empty() || ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure);
-			}
-			auto* view = Extensions::MainViewOf(texture);
-			if (a_view)
-				*a_view = view;
-			return ResolveHeaderView(view, a_kind, a_tag, a_out, a_owners, a_failure);
-		}
-		const auto registered = Extensions::RegisteredFrameGraphBuffers();
-		for (std::size_t b = 0; b < registered.size(); ++b) {
-			const auto& buffers = registered[b];
-			if (a_register < buffers.firstRegister || a_register - buffers.firstRegister >= buffers.count)
-				continue;
-			// Null while the producer is off the graph, as in the colour commits.
-			std::array<std::uint32_t, Extensions::kFrameGraphBufferRegisters> indices;
-			if (!Extensions::FrameGraphBufferIndices(b, indices))
-				return ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure);
-			a_out.publishedId = buffers.resources[a_register - buffers.firstRegister];
-			return true;
-		}
-		Extensions::UnprovidedFrameRegister("a header", a_register);
+		const auto at = Extensions::FrameTextureIndices()[a_register];
+		if (at == Extensions::kNoFrameTexture)
+			Extensions::UnprovidedFrameRegister("a header", a_register);
+		return Extensions::MainGraphIdOf(Extensions::RegisteredFrameTextures()[at]);
 	}
 
-	bool ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
-		Util::Outcome* a_failure)
+	bool ResolveHeaders(std::span<const std::uint32_t> a_registers, std::span<const DCLF::GpuTextures::ViewKind> a_kinds, std::span<std::uint32_t> a_indices,
+		const PublishedReader& a_read, RefusalLog& a_refusals, std::string_view a_batch)
 	{
-		a_out = {};
-		if (!a_view) {
-			a_out.index = DCLF::GpuTextures::Get().NullOf(a_kind).index;
-			return a_out.index != DCLF::GpuTextures::kInvalid;
+		for (std::size_t h = 0; h < a_registers.size(); ++h) {
+			const auto id = HeaderId(a_registers[h]);
+			std::string why;
+			if (id.empty()) {
+				a_indices[h] = DCLF::GpuTextures::Get().NullIndex(a_kinds[h]);
+			} else if (!a_read(id, a_indices[h], why)) {
+				a_refusals.Report(std::format("{} whose t{} holds '{}'", a_batch, a_registers[h], id), why);
+				return false;
+			}
 		}
-		a_out.publishedId = PublishedResources::ExportedId(a_view);
-		if (!a_out.publishedId.empty())
-			return true;
-		DCLF::GpuTextures::Binding binding;
-		const auto outcome = DCLF::GpuTextures::Get().ResolveBinding(a_view, a_tag).Take(binding);
-		if (a_failure)
-			*a_failure = outcome;
-		if (!outcome.Ready())
-			return false;
-		a_out.index = binding.index;
-		if (binding.owner)
-			a_owners.push_back(std::move(binding.owner));
 		return true;
 	}
 
-	bool RunClient(std::string_view a_family, std::string_view a_client, FrameAnchors::Anchor a_anchor, bool& a_pending)
+	bool RunClient(std::string_view a_family, std::string_view a_client)
 	{
-		a_pending = true;
-		const auto result = FrameAnchors::Run(a_anchor);
-		a_pending = false;
+		const auto result = FrameAnchors::Tap(a_client);
 		if (result)
 			return true;
 		const char* why = "ran";

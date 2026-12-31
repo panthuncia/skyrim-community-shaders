@@ -1,4 +1,4 @@
-// A frame row set of the listed trees' nodes as the frame's start had them, two rows per tree slot. TreeWindCS reads it through the depth
+// A frame row set of the listed trees' nodes as the frame's start had them, one row per tree slot. TreeWindCS reads it through the depth
 // commit's frame row.
 
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
@@ -6,7 +6,6 @@
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -70,15 +69,14 @@ namespace DCLF::Features::TreeWind
 		std::shared_ptr<const SeedInput> idle;
 
 		KeptWholeArray<TreeStatic> seeds;
-		// For StillListings.
-		std::vector<std::uint32_t> still;
-		bool stillChanged = false;
-		org::async::PublishedValue<const std::vector<std::uint32_t>> stillShared;
+		// For ListedTrees.
+		std::vector<ListedTree> listed;
+		bool listedChanged = false;
+		org::async::PublishedValue<const std::vector<ListedTree>> listedShared;
 
 		/** The main thread's tree manager and culls write these fields, and none runs at the ticket's start, so the held nodes are read here. */
 		void FrameStart(const Api::FrameRowSetFrameStart& a_start)
 		{
-			const Engine::LiveReads::HookScope hook;
 			FrameGlobals::Scope scope(a_start.globals);
 			for (const auto& seed : Scene::FrameView::Get().TakeComponentSeeds(ComponentId())) {
 				if (!seed.node)
@@ -86,7 +84,6 @@ namespace DCLF::Features::TreeWind
 				TreeStatic row;
 				TreeStaticOfNode(seed.node.get(), row);
 				row.generation = seed.generation;
-				row.seedOdd = seed.row & 1u;
 				unsent.emplace_back(seed.row, row);
 				seedRows = std::max(seedRows, seed.row + 1);
 			}
@@ -114,40 +111,34 @@ namespace DCLF::Features::TreeWind
 				trees.resize(rows, TreeStatic{});
 				seeds.MarkRange(first, rows - first);
 			}
-			std::uint64_t seeded = 0;
 			if (input)
 				for (const auto& [at, row] : input->values) {
 					if (at >= trees.size())
 						continue;
 					trees[at] = row;
 					seeds.Mark(at);
-					still.resize(trees.size());
-					if (const std::uint32_t listing = row.animated ? 0u : row.generation; still[at] != listing) {
-						still[at] = listing;
-						stillChanged = true;
-					}
-					++seeded;
+					listed.resize(trees.size());
+					const ListedTree tree{ row.generation, !row.animated, { row.position[0], row.position[1], row.position[2] } };
+					listedChanged |= std::exchange(listed[at], tree) != tree;
 				}
-			a_producer.NoteSeeded(seeded);
 		}
 
 		void Send(Api::FrameRowSetProducer& a_producer)
 		{
 			a_producer.Send(seeds);
-			if (std::exchange(stillChanged, false))
-				stillShared.Publish(std::make_shared<const std::vector<std::uint32_t>>(still));
+			if (std::exchange(listedChanged, false))
+				listedShared.Publish(std::make_shared<const std::vector<ListedTree>>(listed));
 		}
 	}
 
 	void RegisterSeeds(Api::InstallContext& a_context)
 	{
-		// A seed's row is 2 * tree + odd.
 		pool = a_context.RegisterFrameRowSet({ .name = "tree-seeds", .stride = sizeof(TreeStatic), .frameStart = &FrameStart, .kick = &Kick, .sample = &Sample, .send = &Send, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t {
-												  return 2ull * Extensions::TableFamilyRows(a_requirements.tables.families, TreeFamilyId());
+												  return Extensions::TableFamilyRows(a_requirements.tables.families, TreeFamilyId());
 											  } });
 	}
 
-	std::shared_ptr<const std::vector<std::uint32_t>> StillListings() { return stillShared.Load(); }
+	std::shared_ptr<const std::vector<ListedTree>> ListedTrees() { return listedShared.Load(); }
 
 	std::uint32_t SeedsIndex()
 	{

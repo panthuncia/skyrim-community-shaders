@@ -27,11 +27,6 @@ namespace SceneRenderer::Api
 		return coordinator.HeldFadeNode(a_slot, a_node);
 	}
 
-	void CoordinatorComponentContext::NoteTouched(std::uint32_t a_slot) const
-	{
-		coordinator.NoteResidentTouched(a_slot);
-	}
-
 	void CoordinatorComponentContext::HandBack(RE::NiPointer<RE::NiAVObject>&& a_reference) const
 	{
 		coordinator.HandBack(std::move(a_reference));
@@ -60,7 +55,7 @@ namespace SceneRenderer::Api
 		const auto entry = coordinator.tracked.find(a_geometry);
 		if (entry == coordinator.tracked.end())
 			return false;
-		coordinator.Schedule(entry->first, entry->second, true);
+		coordinator.Schedule(entry->second);
 		return true;
 	}
 
@@ -72,7 +67,7 @@ namespace SceneRenderer::Api
 
 	void CoordinatorComponentContext::RetireRange(std::uint32_t a_first, std::uint32_t a_count) const
 	{
-		tables.Retire(SceneTables::kRetiredComponentRange, a_first, a_count, static_cast<std::uint8_t>(component));
+		tables.Retire(LiveTables::kRetiredComponentRange, a_first, a_count, static_cast<std::uint8_t>(component));
 	}
 
 	void CoordinatorComponentContext::RequestSeed(FadeSeedItem&& a_seed) const
@@ -84,12 +79,6 @@ namespace SceneRenderer::Api
 	{
 		// DeltasPending counts them, so the next pass publishes.
 		GrownTo(coordinator.componentDeltaRequests, component).push_back(std::move(a_delta));
-	}
-
-	bool CoordinatorComponentContext::Counted(std::uint32_t a_slot) const
-	{
-		const auto& counted = coordinator.residentCounted;
-		return a_slot < counted.size() && counted[a_slot].pipeline != Scene::CoordinatorResidents::ResidentCounted::kNone;
 	}
 
 	const SceneMirror& CoordinatorComponentContext::Mirror() const
@@ -147,30 +136,6 @@ namespace SceneRenderer::Api
 		return coordinator.PassStamp();
 	}
 
-	const CoordinatorComponentContext::EntryRangesMap& CoordinatorComponentContext::EntryRanges() const
-	{
-		return coordinator.entryRanges;
-	}
-
-	const std::vector<EntryRange>* CoordinatorComponentContext::EntryRangesOf(const void* a_entry) const
-	{
-		return coordinator.EntryRangesOf(static_cast<const RE::BSGeometry*>(a_entry));
-	}
-
-	const std::vector<EntryRange>* CoordinatorComponentContext::MirroredRanges(const void* a_entry) const
-	{
-		const auto* record = coordinator.mirror.Geometry(a_entry);
-		return record ? &record->ranges : nullptr;
-	}
-
-	void CoordinatorComponentContext::SetEntryRanges(const void* a_entry, std::vector<EntryRange>&& a_ranges, bool a_rewrite) const
-	{
-		auto* geometry = static_cast<RE::BSGeometry*>(const_cast<void*>(a_entry));
-		if (a_rewrite)
-			coordinator.pendingEvaluation.push_back(geometry);
-		coordinator.entryRanges[geometry] = std::move(a_ranges);
-	}
-
 	Mark CoordinatorComponentContext::MarkRoot(const void* a_key, std::uint64_t a_token, std::uint8_t a_side, bool a_ownHide) const
 	{
 		// A root another mark names becomes this one's. The displaced mark's hide goes with it unless this one owns it too.
@@ -182,14 +147,14 @@ namespace SceneRenderer::Api
 			if (at->second.mark.component.index != component || at->second.mark.token != a_token) {
 				displaced = at->second.mark;
 				if (at->second.ownHide && !a_ownHide)
-					coordinator.mirror.SetGated(a_key, false);
+					coordinator.SetOwnHide(a_key, false);
 			} else {
 				ownHide = ownHide || at->second.ownHide;
 			}
 		}
 		at->second = { Mark{ CoordinatorComponentId{ component }, a_token, a_side }, ownHide };
 		if (a_ownHide)
-			coordinator.mirror.SetGated(a_key, true);
+			coordinator.SetOwnHide(a_key, true);
 		return displaced;
 	}
 
@@ -202,7 +167,7 @@ namespace SceneRenderer::Api
 		const bool ownHide = at->second.ownHide;
 		marks.erase(at);
 		if (ownHide)
-			coordinator.mirror.SetGated(a_key, false);
+			coordinator.SetOwnHide(a_key, false);
 		return true;
 	}
 
@@ -226,6 +191,11 @@ namespace SceneRenderer::Api
 	bool CoordinatorComponentContext::LayerSlot(std::uint32_t a_slot) const
 	{
 		return tables.IsLayer(a_slot);
+	}
+
+	const std::shared_ptr<void>& CoordinatorComponentContext::StateOf(CoordinatorComponentId a_component) const
+	{
+		return coordinator.ComponentState(a_component.index);
 	}
 
 	void CoordinatorComponentContext::SetCommitLive(bool a_live) const
@@ -265,7 +235,7 @@ namespace SceneRenderer::Api
 			return subtree;
 		}
 		std::vector<std::pair<RE::BSGeometry*, Ineligible>> found;
-		coordinator.MirrorSubtree(a_root, Ineligible::None, found, subtree.lacking);
+		subtree.lacking = coordinator.MirrorSubtree(a_root, Ineligible::None, found);
 		subtree.placed = coordinator.FindCategoryNode(static_cast<RE::NiAVObject*>(const_cast<void*>(a_root)), nullptr) != nullptr;
 		for (const auto& [geometry, reason] : found) {
 			if (coordinator.tracked.contains(geometry))
@@ -330,17 +300,6 @@ namespace SceneRenderer::Scene
 		ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::switched, a_switch);
 	}
 
-	void Coordinator::ComponentsAdmitted(std::span<const void* const> a_roots)
-	{
-		ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::admitted, a_roots);
-	}
-
-	void Coordinator::ComponentsRecount(bool a_rebuild, std::span<const std::uint32_t> a_touched)
-	{
-		const Api::ResidentRecount recount{ a_rebuild, a_touched, residents };
-		ForEachComponent(&ComponentEntry::residency, &Api::CoordinatorComponent::Residency::recount, recount);
-	}
-
 	void Coordinator::ComponentsReset()
 	{
 		ForEachComponent(&ComponentEntry::retirement, &Api::CoordinatorComponent::Retirement::reset);
@@ -396,17 +355,24 @@ namespace SceneRenderer::Scene
 			registered[a_component].retirement.recycled({ tables, ComponentState(a_component), *this, a_component }, a_first, a_count);
 	}
 
-	void Coordinator::ComponentsChannelKeys(Api::ChannelApply a_apply, const EventBatch* a_batch)
+	void Coordinator::ComponentsChannelKeys(const EventBatch& a_batch)
 	{
 		const auto engineChannels = Extensions::RegisteredEngineChannels();
-		for (std::uint32_t k = 0; k < engineChannels.size(); ++k) {
-			if (engineChannels[k].apply != a_apply)
-				continue;
-			std::span<const void* const> channelKeys;
-			if (a_batch)
-				channelKeys = a_batch->channelKeys[k];
-			ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::keys, Api::EngineChannelId{ k }, channelKeys);
-		}
+		for (std::uint32_t k = 0; k < engineChannels.size(); ++k)
+			if (engineChannels[k].drain)
+				ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::keys, Api::EngineChannelId{ k },
+					std::span<const void* const>(a_batch.channelKeys[k]));
+	}
+
+	void Coordinator::ComponentsBatchApplied()
+	{
+		ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::applied);
+	}
+
+	void Coordinator::SetOwnHide(const void* a_key, bool a_own)
+	{
+		mirror.SetGated(a_key, a_own);
+		setSnapshotDirty = true;
 	}
 
 	void Coordinator::SetEntryVeto(const void* a_entry, std::uint8_t a_veto)
@@ -424,10 +390,11 @@ namespace SceneRenderer::Scene
 		auto& entry = it->second;
 		const std::uint8_t before = entry.veto;
 		if (before != a_veto) {
-			if (before)
-				--(before == Api::kVetoHold ? vetoHeld : vetoObserved);
 			if (a_veto)
-				++(a_veto == Api::kVetoHold ? vetoHeld : vetoObserved);
+				vetoed.insert(it->first);
+			else
+				vetoed.erase(it->first);
+			setSnapshotDirty = true;
 			entry.veto = a_veto;
 		}
 		// Ready only by an evaluation under this Observe.
@@ -481,7 +448,7 @@ namespace SceneRenderer::Scene
 		for (const std::uint8_t live : componentCommitLive)
 			if (live)
 				return true;
-		return vetoHeld != 0 || vetoObserved != 0;
+		return !vetoed.empty();
 	}
 
 	void Coordinator::ComponentsStacked(Api::EngineChannelId a_channel, const Api::Stacked& a_event)
@@ -508,7 +475,7 @@ namespace SceneRenderer::Scene
 				return;
 			const Api::Mark mark = at->second.mark;
 			if (at->second.ownHide)
-				mirror.SetGated(a_key, false);
+				SetOwnHide(a_key, false);
 			rootMarks.erase(at);
 			ComponentsDetached(a_key, mark);
 		};
@@ -540,32 +507,11 @@ namespace SceneRenderer::Scene
 		ForEachComponent(&ComponentEntry::commit, &Api::CoordinatorComponent::Commit::published);
 	}
 
-	void Coordinator::ComponentsReportText(Api::ReportPoint a_point, std::string& a_text)
+	std::string Coordinator::ReportTextOf(const Api::ReportLines& a_lines)
 	{
-		for (const auto& reportLines : Extensions::RegisteredReportLines()) {
-			if (reportLines.point != a_point)
-				continue;
-			if (reportLines.text)
-				reportLines.text(a_text);
-			else if (reportLines.componentText)
-				reportLines.componentText({ tables, ComponentState(reportLines.component.index), *this, reportLines.component.index }, a_text);
-		}
-	}
-
-	void Coordinator::ComponentsReportLines(Api::ReportPoint a_point, std::uint32_t a_frame)
-	{
-		for (const auto& reportLines : Extensions::RegisteredReportLines()) {
-			if (reportLines.point != a_point)
-				continue;
-			if (reportLines.lines)
-				reportLines.lines(a_frame);
-			else if (reportLines.componentText) {
-				std::string text;
-				reportLines.componentText({ tables, ComponentState(reportLines.component.index), *this, reportLines.component.index }, text);
-				if (!text.empty())
-					logger::info("{}", text);
-			}
-		}
+		std::string text;
+		a_lines.componentText({ tables, ComponentState(a_lines.component.index), *this, a_lines.component.index }, text);
+		return text;
 	}
 
 	void Coordinator::ComponentsListed(RE::BSGeometry& a_geometry, const Tracked& a_tracked, Api::EntryClass a_class)

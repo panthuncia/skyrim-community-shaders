@@ -12,7 +12,7 @@ namespace Compat::ReShade
 {
 	/**
 	 * @brief Finds a DirectX ReShade. In Vulkan mode it makes ReShade stay idle, or stops the game with a message when it can't.
-	 * At plugin load, after RenderGraph::Mode::Resolve and before anything of CS's calls DXGI.
+	 * At plugin load, after GraphicsAPI::ApplyAtBoot and before anything of CS's calls DXGI.
 	 */
 	void CheckAtLoad();
 

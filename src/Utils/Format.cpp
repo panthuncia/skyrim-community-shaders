@@ -62,13 +62,6 @@ namespace Util
 		return oss.str();
 	}
 
-	std::string FormatPercent(float percent)
-	{
-		std::ostringstream oss;
-		oss << std::fixed << std::setprecision(1) << percent << "%";
-		return oss.str();
-	}
-
 	std::string FormatFileSize(uint64_t bytes)
 	{
 		if (bytes >= 1024 * 1024) {
@@ -147,33 +140,6 @@ namespace Util
 		return std::to_string(diff / 3600) + "h";
 	}
 
-	std::string TimeAgoStringQPC(const LARGE_INTEGER& lastTime, const LARGE_INTEGER& frequency)
-	{
-		if (lastTime.QuadPart == 0) {
-			return "0s";
-		}
-
-		LARGE_INTEGER currentTime;
-		QueryPerformanceCounter(&currentTime);
-
-		// Calculate elapsed seconds
-		int64_t elapsedTicks = currentTime.QuadPart - lastTime.QuadPart;
-		if (elapsedTicks < 0) {
-			return "0s";  // Handle case where clock went backwards
-		}
-
-		int64_t elapsedSeconds = elapsedTicks / frequency.QuadPart;
-
-		// Format the same way as TimeAgoString
-		if (elapsedSeconds < 60) {
-			return std::to_string(elapsedSeconds) + "s";
-		} else if (elapsedSeconds < 3600) {
-			return std::to_string(elapsedSeconds / 60) + "m";
-		} else {
-			return std::to_string(elapsedSeconds / 3600) + "h";
-		}
-	}
-
 	std::string FormatDeltaWithPercent(float a, float b, float threshold)
 	{
 		float delta = b - a;
@@ -185,23 +151,6 @@ namespace Util
 			buffer[0] = '\0';
 		}
 		return (delta > 0.0f ? "+" : "") + FormatMilliseconds(delta) + buffer;
-	}
-
-	std::string FormatDeltaWithPercent(float delta)
-	{
-		// Format as percentage with sign
-		char buffer[32];
-		if (delta >= 0.0f) {
-			std::snprintf(buffer, sizeof(buffer), "+%.1f%%", delta);
-		} else {
-			std::snprintf(buffer, sizeof(buffer), "%.1f%%", delta);
-		}
-		return buffer;
-	}
-
-	float CalculatePercentage(float part, float total, float defaultValue)
-	{
-		return (total > 0.0f) ? (part / total * 100.0f) : defaultValue;
 	}
 
 	bool IEquals(std::string_view a, std::string_view b)

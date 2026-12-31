@@ -10,9 +10,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(PhysicalLens::Settings,
 
 PhysicalLens::PhysicalLens()
 {
-	settings.Intensity.Bind(CS::SettingRegistry::Declare("PostProcessing.PhysicalLens.Intensity"));
-	settings.ImageEffects.Bind(CS::SettingRegistry::Declare("PostProcessing.PhysicalLens.ImageEffects"));
-	settings.Diffraction.Bind(CS::SettingRegistry::Declare("PostProcessing.PhysicalLens.Diffraction"));
+	CS_BIND_SETTINGS("PostProcessing.PhysicalLens", settings, Intensity, ImageEffects, Diffraction);
 }
 
 void PhysicalLens::SanitizeSettings()
@@ -186,28 +184,10 @@ PhysicalLensImaging::GPUParameters PhysicalLens::OpticalParameters() const
 
 PhysicalLens::FocusInputs PhysicalLens::FocusInputsFor(const CinematicCamera::PhysicalCameraState& camera, bool reset)
 {
-	FocusInputs data{ camera.ScreenPointUV, camera.ManualDistanceM * .001f, camera.TransitionSpeed,
-		camera.Mode == CinematicCamera::FocusMode::ScreenPoint, reset };
-	// The focus targets come from the adopted snapshot (PostProcessing::Block), measured from the drawn camera.
-	const auto* focus = Snapshot::CurrentBlock<PostProcessing::Block>();
-	if (!focus)
-		return data;
-	if (camera.Mode == CinematicCamera::FocusMode::Target) {
-		const auto target = focus->cameraTarget.Drawn();
-		if (target.hasTarget) {
-			data.automatic = target.projected;
-			data.uv = target.focusCoord;
-			data.manualKM = target.distanceM * .001f;
-		}
-	}
-	if (focus->raceMenu) {
-		const auto player = focus->player.Drawn();
-		data.automatic = player.projected;
-		if (data.automatic)
-			data.uv = player.coord;
-		data.manualKM = Util::Units::GameUnitsToMeters(player.distance) * .001f;
-	}
-	return data;
+	// The focus points come from the adopted snapshot.
+	const auto* block = Snapshot::CurrentBlock<PostProcessing::Block>();
+	const auto focus = CinematicCamera::FocusResolver::Resolve(camera, block ? block->cameraTarget : std::nullopt, block ? block->player : std::nullopt);
+	return { focus.uv, focus.manualM * .001f, camera.TransitionSpeed, focus.automatic, reset };
 }
 
 std::pair<PhysicalLensImaging::GPUParameters, PhysicalLensImaging::CameraTableParameters> PhysicalLens::CameraMapping(float aspect) const
@@ -235,18 +215,13 @@ PhysicalLens::DiffractionInputs PhysicalLens::DiffractionFor(unsigned width, uns
 	return inputs;
 }
 
-bool PhysicalLens::DiffractionCacheEqual(const DiffractionInputs& a_left, const DiffractionInputs& a_right)
+PhysicalLensImaging::DiffractionParameters PhysicalLens::DiffractionCacheKey(PhysicalLensImaging::DiffractionParameters a_sampling)
 {
 	// Source gain and unused legacy surface fields do not change the real-pupil FFT.
-	const auto key = [](PhysicalLensImaging::DiffractionParameters a_sampling) {
-		a_sampling.starburst[1] = 0;
-		a_sampling.surface[0] = a_sampling.surface[2] = 0;
-		a_sampling.enabled = 0;
-		return a_sampling;
-	};
-	const auto left = key(a_left.sampling), right = key(a_right.sampling);
-	return a_left.optics.blades == a_right.optics.blades && a_left.optics.rotation == a_right.optics.rotation &&
-	       a_left.optics.bladeCurvature == a_right.optics.bladeCurvature && !std::memcmp(&left, &right, sizeof(left));
+	a_sampling.starburst[1] = 0;
+	a_sampling.surface[0] = a_sampling.surface[2] = 0;
+	a_sampling.enabled = 0;
+	return a_sampling;
 }
 
 PhysicalLensGhostWave::Parameters PhysicalLens::GhostWaveFor() const

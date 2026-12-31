@@ -96,8 +96,6 @@ namespace Diagnostics::Capture
 		void Add(Running& a_section)
 		{
 			const auto& section = a_section.entry->section;
-			limit = section.maxBytes;
-			written = 0;
 			try {
 				for (const auto& answer : a_section.answers) {
 					for (auto& file : answer->files)
@@ -185,13 +183,7 @@ namespace Diagnostics::Capture
 		bool Put(std::string_view a_file, std::string_view a_bytes, std::string_view a_section)
 		{
 			const auto section = a_section.empty() ? a_file : a_section;
-			if (limit && written + a_bytes.size() > limit) {
-				Note(std::string(section), std::format("left out: with its {} bytes the section is over its limit of {}", a_bytes.size(), limit));
-				return false;
-			}
 			const bool ok = WriteFile(session.Dir() / std::filesystem::path(std::u8string(a_file.begin(), a_file.end())), a_bytes);
-			if (ok)
-				written += a_bytes.size();
 			Note(std::string(section), ok ? "ok" : "failed: could not write the file");
 			return ok;
 		}
@@ -199,7 +191,6 @@ namespace Diagnostics::Capture
 		Session& session;
 		nlohmann::json manifest = nlohmann::json::object();
 		std::unordered_set<std::string> redacted;  // by path in the folder
-		std::uint64_t limit = 0, written = 0;      // the section's
 	};
 
 	std::filesystem::path UnfinishedZip(const std::filesystem::path& a_folder)

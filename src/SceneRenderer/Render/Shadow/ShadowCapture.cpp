@@ -2,6 +2,7 @@
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Handoff/ShadowView.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/LoadHold.h"
@@ -27,7 +28,7 @@ namespace SceneRenderer
 
 		void CaptureViewFormat(PendingView& a_view, std::uint32_t a_target)
 		{
-			if (auto* dsv = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)->GetDepthStencilData().depthStencils[a_target].views[0]) {
+			if (auto* dsv = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils[a_target].views[0]) {
 				D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
 				REX::W32::AsReal(dsv)->GetDesc(&dsvDesc);
 				a_view.dsvFormat = dsvDesc.Format;
@@ -37,7 +38,7 @@ namespace SceneRenderer
 		/** @brief False if the target has no texture. */
 		bool ApplyOwnViewport(PendingView& a_view, const DCLF::ShadowCameras::Camera& a_cascade, std::uint32_t a_target)
 		{
-			auto* texture = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)->GetDepthStencilData().depthStencils[a_target].texture;
+			auto* texture = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils[a_target].texture;
 			if (!texture)
 				return false;
 			D3D11_TEXTURE2D_DESC desc{};
@@ -73,7 +74,7 @@ namespace SceneRenderer
 		 * takes the sub-rectangle, which puts casters on the same pixels. */
 		void FocusToSlice(PendingView& a_view, const DCLF::ShadowCameras::Camera& a_cascade, std::uint32_t a_target)
 		{
-			auto* texture = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)->GetDepthStencilData().depthStencils[a_target].texture;
+			auto* texture = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils[a_target].texture;
 			if (!texture)
 				return;
 			D3D11_TEXTURE2D_DESC desc{};
@@ -97,68 +98,56 @@ namespace SceneRenderer
 			std::memcpy(a_view.viewProj.data(), block + 32, sizeof(float) * 16);
 		}
 
-		/** @brief Null when the view's source has no camera for it. */
-		const DCLF::ShadowCameras::Camera* OwnCameraOf(const ShadowViews::View& a_view, std::uint32_t a_sceneFrame, PendingView& a_pending)
+		/** @brief The index of depth target a_target in the epoch's shadow maps, or ~0u. */
+		std::uint32_t ShadowTargetIndex(std::int32_t a_target)
 		{
-			const auto source = Extensions::ShadowViewsSet().sourceOf[static_cast<std::size_t>(a_view.kind)][a_view.focus ? 1 : 0];
-			if (source >= Api::ShadowSource::Count)
-				return nullptr;
-			Api::ShadowSourceCamera request{ a_view.light, a_view.descriptor, a_sceneFrame };
-			const auto* own = Extensions::SourceCamera(source, request);
-			a_pending.portalContext = own && own->valid ? own->portalContext : 0u;
-			a_pending.parabolic = own && own->valid && own->parabolic;
-			if (a_pending.parabolic) {
-				a_pending.parabolicBack = own->parabolicBack;
-				a_pending.parabolicBothSides = own->parabolicBothSides;
-				a_pending.parabolicSphere = own->parabolicSphere;
-				a_pending.parabolicPlane = own->parabolicPlane;
-			}
-			if (source == Api::ShadowSource::Focus) {
-				a_pending.focusTarget = request.focusTarget;
-				a_pending.focus = true;
-			}
-			return own;
+			using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
+			return a_target == static_cast<std::int32_t>(T::kSHADOWMAPS_ESRAM) ? 0u : a_target == static_cast<std::int32_t>(T::kSHADOWMAPS) ? 1u :
+			                                                                                                                                  ~0u;
 		}
 	}
 
-	std::uint32_t IndirectDraws::ShadowViewCapacity()
+	void IndirectDraws::DecideShadowCoverage(std::uint32_t a_views)
 	{
-		// 0 means no view is drawn.
 		auto& engine = *impl->shadowEngine;
+		engine.wantedViews = a_views;
+		engine.drawsViews = false;
+		engine.drawnSlices = {};
 		if (!engine.SetupShadow() || engine.shadowPlacements.empty()) {
 			LoadHold::NoteUndrawable(LoadHold::View::Shadow, "the shadow views have no resources or no placements");
-			return 0;
+			return;
 		}
 		// Before any view is captured, since the views take their placements' states.
-		const auto culling = Extensions::FrameCasterCulling();
-		engine.ApplyCasterStates({ .windowClip = Extensions::SunWindowClip(), .unculledReady = culling.ready, .unculled = culling.ready && culling.unculled });
+		const auto& casters = Extensions::SunCasters();
+		const auto culling = casters.culling ? casters.culling() : Extensions::CasterCulling{};
+		engine.ApplyCasterStates({ .windowClip = casters.windowClip, .unculledReady = culling.ready, .unculled = culling.ready && culling.unculled });
 		// The engine target set keeps the maps' textures for the session.
 		if (Scene::FrameView::Get().NotDrawingYet())
-			return 0;
-		// With a staged rebuild the attached graph keeps running.
-		if (auto* host = RenderGraphRuntime::Get().Host(); !host || RenderGraphRuntime::Get().RebuildRequestedUnstaged()) {
-			LoadHold::NoteUndrawable(LoadHold::View::Shadow, host ? "the shadow views wait for an unstaged graph rebuild" : "the shadow views have no graph host");
-			return 0;
+			return;
+		if (!RenderGraphRuntime::Get().Host()) {
+			LoadHold::NoteUndrawable(LoadHold::View::Shadow, "the shadow views have no graph host");
+			return;
 		}
-		return UINT32_MAX;
+		const bool recorded = impl->EpochCovered(EpochOfShape(ShapeKind::Shadow, kShadowShape));
+		if (!recorded || !impl->InstalledDraws() || !impl->InstalledDraws()->shadow) {
+			// Outside a hold this is a tap error. A missing payload alone is not, since a scene with no casters has none.
+			if (!recorded)
+				LoadHold::NoteUndrawable(LoadHold::View::Shadow, "the shadow epoch is not recorded");
+			return;
+		}
+		engine.drawsViews = true;
 	}
 
-	void IndirectDraws::DecideShadowCoverage()
+	bool IndirectDraws::DrawsShadowViews() const { return impl->shadowEngine->drawsViews; }
+
+	bool IndirectDraws::DrewShadowSlice(std::int32_t a_target, std::uint32_t a_slice) const
 	{
-		if (!impl->shadowEngine->shadow || impl->shadowEngine->shadowPlacements.empty())
-			return;
-		if (!impl->EpochCovered(EpochOfShape(ShapeKind::Shadow, kShadowShape)) || !impl->installedDraws || !impl->installedDraws->shadow) {
-			ShadowViews::Get().SetDrawable(false);
-			// Outside a hold this is a tap error. A missing payload alone is not, since a scene with no casters has none.
-			if (!impl->EpochCovered(EpochOfShape(ShapeKind::Shadow, kShadowShape)))
-				LoadHold::NoteUndrawable(LoadHold::View::Shadow, "the shadow epoch is not recorded");
-		}
+		const auto target = Draws::ShadowTargetIndex(a_target);
+		return target != ~0u && a_slice < 64 && ((impl->shadowEngine->drawnSlices[target] >> a_slice) & 1);
 	}
 
 	void IndirectDraws::BeginShadowFrame()
 	{
-		if (ShadowViews::Get().Unrecorded())
-			++impl->shadowUnrecorded;
 		impl->shadowEngine->pendingViews.clear();
 		impl->shadowEngine->heldViews = 0;
 	}
@@ -166,55 +155,50 @@ namespace SceneRenderer
 	void IndirectDraws::HoldShadowView(std::uint32_t a_target, std::uint32_t a_slice)
 	{
 		using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
-		const std::uint32_t targetIndex = a_target == T::kSHADOWMAPS_ESRAM ? 0u : a_target == T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM ? 2u :
-		                                                                                                                                 ~0u;
+		if (a_target != T::kSHADOWMAPS_ESRAM)
+			return;
 		auto& engine = *impl->shadowEngine;
 		for (const auto& placement : engine.shadowPlacements)
-			if (placement.target == targetIndex && placement.slice == a_slice && placement.slot - kFirstShadowViewSlot < 64)
+			if (placement.target == 0 && placement.slice == a_slice && placement.slot - kFirstShadowViewSlot < 64)
 				engine.heldViews |= 1ull << (placement.slot - kFirstShadowViewSlot);
 	}
 
-	std::string IndirectDraws::CaptureShadowView(std::uint32_t a_viewId, std::uint32_t a_renderMode, const std::array<float, 2>& a_parabola)
+	std::string IndirectDraws::CaptureShadowView(const ShadowView& a_view)
 	{
-		const auto start = std::chrono::steady_clock::now();
 		auto& engine = *impl->shadowEngine;
 		if (!DrawPipelines::Get().Enabled() || !TicketUtilityShader() || !engine.SetupShadow())
 			return "the shadow resources or the Utility shader are not set up";
 		// ExecuteShadowFrame checks the scene tables.
-		const auto* shadowView = ShadowViews::Get().At(a_viewId);
-		if (!shadowView)
-			return "the frame's shadow view list does not hold it";
-		if (!shadowView->covered)
-			return "the light selection dropped it, or no shadow source draws its kind";
-		// A cascade's first capture each frame is its volumetric copy.
-		const bool copyDraw = ShadowViews::Get().NextCapture(a_viewId) == 0 && shadowView->volumetricCopy;
-		const std::uint32_t target = copyDraw ? static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM) : shadowView->drawTarget;
-		const std::uint32_t slice = shadowView->drawSlice;
-		const std::uint32_t targetIndex = target == RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM                     ? 0u :
-		                                  target == RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS                           ? 1u :
-		                                  target == RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM ? 2u :
-		                                                                                                                     ~0u;
-		// It holds only volumetric-only casters, batch group 15 with flag 0x100.
-		const bool volumetricCopy = target == RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM;
+		if (a_view.mode < kFirstShadowMode || a_view.mode >= kFirstShadowMode + kShadowModes)
+			return "its render mode is not a shadow map's";
+		const auto target = static_cast<std::uint32_t>(a_view.target);
+		const std::uint32_t slice = a_view.slice;
+		const std::uint32_t targetIndex = Draws::ShadowTargetIndex(a_view.target);
 		if (targetIndex == ~0u || !engine.ImportShadowDepth(targetIndex, target))
-			return fmt::format("the {} view draws into depth target {} slice {}, which is no shadow map the epoch imports", ShadowViews::KindName(shadowView->kind), target,
+			return fmt::format("the {} view draws into depth target {} slice {}, which is no shadow map the epoch imports", ShadowView::KindName(a_view.kind), a_view.target,
 				slice);
 
+		const auto& camera = a_view.camera;
 		Draws::PendingView view;
-		view.viewId = a_viewId;
-		view.renderMode = a_renderMode;
-		view.modeIndex = a_renderMode - kFirstShadowMode;
+		view.renderMode = a_view.mode;
+		view.modeIndex = a_view.mode - kFirstShadowMode;
 		view.targetIndex = targetIndex;
 		view.slice = slice;
-		view.casterClass = volumetricCopy ? 1u : 0u;
-		view.sunView = shadowView->kind == ShadowViews::Kind::Directional && !shadowView->focus;
+		view.sunView = a_view.kind == ShadowView::Kind::Directional && !a_view.focus;
+		view.focus = a_view.focus;
+		view.focusTarget = a_view.focusTarget;
+		view.portalContext = camera.portalContext;
+		view.parabolic = camera.parabolic;
+		view.parabolicBack = camera.parabolicBack;
+		view.parabolicBothSides = camera.parabolicBothSides;
+		view.parabolicSphere = camera.parabolicSphere;
+		view.parabolicPlane = camera.parabolicPlane;
 		CaptureViewFormat(view, target);
-		const auto* camera = OwnCameraOf(*shadowView, Scene::FrameView::Get().SceneStep(), view);
-		if (!camera || !ApplyOwnViewport(view, *camera, target))
-			return fmt::format("its {} source has no camera for it", ShadowViews::KindName(shadowView->kind));
-		view.sunEntry = view.sunView && !camera->wholeBox;
-		if (shadowView->focus)
-			if (auto* texture = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)->GetDepthStencilData().depthStencils[target].texture) {
+		if (!camera.valid || !ApplyOwnViewport(view, camera, target))
+			return fmt::format("the {} view has no camera", ShadowView::KindName(a_view.kind));
+		view.sunEntry = view.sunView && !camera.wholeBox;
+		if (a_view.focus)
+			if (auto* texture = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils[target].texture) {
 				D3D11_TEXTURE2D_DESC desc{};
 				REX::W32::AsReal(texture)->GetDesc(&desc);
 				view.x = 0;
@@ -229,20 +213,19 @@ namespace SceneRenderer
 		                                                        std::ranges::any_of(engine.pendingViews, [&](const PendingView& a_other) { return a_other.slot == placement->slot; }) ? "another view of the frame draws there" :
 		                                                                                                                                                                                nullptr;
 		if (defect)
-			return fmt::format("the {} view draws into target {} slice {} at ({} {}) {}x{}: {}", ShadowViews::KindName(shadowView->kind), targetIndex, slice, view.x, view.y,
+			return fmt::format("the {} view draws into target {} slice {} at ({} {}) {}x{}: {}", ShadowView::KindName(a_view.kind), targetIndex, slice, view.x, view.y,
 				view.width, view.height, defect);
 		view.slot = placement->slot;
 		view.rasterState = placement->rasterState;
 		// PerTechnique (b0). Utility.hlsl subtracts the view's CameraPosAdjust, so c2 is unused.
-		view.viewBlock[4] = a_parabola[0] != 0.0f ? 1.0f / a_parabola[0] : 0.0f;
-		view.viewBlock[5] = a_parabola[1];
-		ApplyOwnCamera(view, *camera);
+		view.viewBlock[4] = a_view.parabola[0] != 0.0f ? 1.0f / a_view.parabola[0] : 0.0f;
+		view.viewBlock[5] = a_view.parabola[1];
+		ApplyOwnCamera(view, camera);
 		// After ApplyOwnCamera.
-		if (shadowView->focus)
-			FocusToSlice(view, *camera, target);
+		if (a_view.focus)
+			FocusToSlice(view, camera, target);
 		engine.pendingViews.push_back(std::move(view));
 		++shadowStats.views;
-		shadowStats.captureMs += MillisecondsSince(start);
 		return {};
 	}
 
@@ -255,12 +238,9 @@ namespace SceneRenderer
 		if (!rasterState || !ImportOcclusionTarget(a_view, texture, dsv))
 			return false;
 		const std::uint32_t mode = OcclusionModeOf(a_view);
-		readyModes[mode] = true;
-		if (const auto& states = readyStates[mode].Of(false); !std::binary_search(states.begin(), states.end(), rasterState))
-			readyStates[mode].Add(rasterState, false);
+		readyStates[mode] = { rasterState };
 		auto& view = occlusion[a_view].view;
 		view = {};
-		view.viewId = ~0u;
 		view.renderMode = kOcclusionRenderMode;
 		view.modeIndex = mode;
 		view.targetIndex = OcclusionDepthTarget(a_view);
@@ -297,7 +277,7 @@ namespace SceneRenderer
 			return;
 		occlusionPlaced = true;
 		shadowHost.PostRevisionInputs();
-		NoteCapability(false, fmt::format("{} occlusion maps placed", placed));
+		logger::info("[DCLF] {} occlusion maps placed", placed);
 	}
 
 	void IndirectDraws::OcclusionView(std::uint32_t a_view, const RE::NiTransform& a_world, const RE::NiFrustum& a_frustum, const std::array<float, 4>& a_port)

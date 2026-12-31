@@ -8,6 +8,7 @@
 
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/Api/DrawFamilies.h"
+#include "SceneRenderer/Api/ProgramKey.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -25,16 +26,6 @@ namespace SceneRenderer::Api
 	inline constexpr std::size_t kDeferredRanges = static_cast<std::size_t>(DeferredRangeSlot::Count);
 	inline constexpr std::uint32_t kDeferredRangeTargets = 4;
 	inline constexpr std::uint32_t kDeferredRangeVariants = 2;
-
-	/** @brief The fields of Core's PipelineKey. */
-	struct DeferredKey
-	{
-		std::uint32_t vertexDescriptor = 0;
-		std::uint32_t pixelDescriptor = 0;
-		std::uint32_t rasterFlags = 0;
-		std::uint32_t passDescriptor = 0;
-		std::uint64_t vertexLayout = 0;
-	};
 
 	/**
 	 * @brief A range pipeline's state, as indices into the engine's state tables. Ranges draw after the deferred pass, so they blend with
@@ -54,7 +45,7 @@ namespace SceneRenderer::Api
 	 * @brief A deferred range. "Pipeline lane" callbacks are pure. variant and alternate run on the render thread at the epoch's submission.
 	 *
 	 * - family: built as ProgramBuild::DeferredRanges.
-	 * - name: used for the nvperf range "cs.dclf.deferred.<name>" and in the report.
+	 * - name: used in the report. timing: the nvperf range of its draws. Both are string literals.
 	 * - draws: snapshot builder, once per key slot per plan, pure. Whether a key draws in this range, and its stencil reference there.
 	 * - target: render thread. Colour target a_index of set a_variant, or null past the last one. The pass loads and stores them with the main
 	 *   depth and stencil. Every set must have set 0's formats, which the pipelines are built for.
@@ -68,16 +59,16 @@ namespace SceneRenderer::Api
 	struct DeferredRangeContribution
 	{
 		DeferredRangeSlot slot = DeferredRangeSlot::Count;
-		std::string_view name;
+		std::string_view name, timing;
 		ProgramFamily family = ProgramFamily::Count;
-		bool (*draws)(const DeferredKey& a_key, std::uint8_t& a_stencilRef) = nullptr;
+		bool (*draws)(const ProgramKey& a_key, std::uint8_t& a_stencilRef) = nullptr;
 		FrameAnchors::Texture (*target)(std::uint32_t a_variant, std::uint32_t a_index) = nullptr;
 		std::uint32_t variants = 1;
 		std::uint32_t (*variant)() = nullptr;
-		DeferredKey (*programKey)(const DeferredKey& a_key) = nullptr;
-		DeferredKey (*alternateKey)(const DeferredKey& a_key) = nullptr;
+		ProgramKey (*programKey)(const ProgramKey& a_key) = nullptr;
+		ProgramKey (*alternateKey)(const ProgramKey& a_key) = nullptr;
 		bool (*alternate)() = nullptr;
-		bool (*state)(const DeferredKey& a_key, DeferredRangeState& a_state) = nullptr;
+		bool (*state)(const ProgramKey& a_key, DeferredRangeState& a_state) = nullptr;
 		bool (*hostReady)() = nullptr;
 	};
 }

@@ -1,12 +1,29 @@
+#define ORG_SHARED_CONSTANTS
+#include "Common/OrgResources.hlsli"
+
 #include "LightLimitFix/Common.hlsli"
 
-// The resources come from the descriptor heap, by the push block's indices.
-#include "LightLimitFix/OrgBindless.hlsli"
-#define GetPositionVS LLFGetPositionVS
-#define LLF_DECLARE_RESOURCES                                                         \
-	LLFLoadLatch();                                                                   \
-	RWStructuredBuffer<ClusterAABB> clusters = ResourceDescriptorHeap[ClustersIndex]; \
-	RWStructuredBuffer<uint> lightIndexCounter = ResourceDescriptorHeap[LightIndexCounterIndex];
+#define CLUSTER_BUILDING_RESOURCES(X)                      \
+	X(SHARED, ConstantBuffer, Shared, 0)                   \
+	X(UAV, RWStructuredBuffer<ClusterAABB>, clusters, 0)   \
+	X(UAV, RWStructuredBuffer<uint>, lightIndexCounter, 1) \
+	X(LATCH, ClusterFrame, Cluster, 0)
+ORG_PUSH_BLOCK(CLUSTER_BUILDING_RESOURCES(ORG_HANDLE))
+
+#include "Common/FrameBuffer.hlsli"
+
+CLUSTER_BUILDING_RESOURCES(ORG_RESOURCE)
+
+float3 GetPositionVS(float2 texcoord, float depth)
+{
+	float4 clipSpaceLocation;
+	clipSpaceLocation.xy = texcoord * 2.0f - 1.0f;  // convert from [0,1] to [-1,1]
+	clipSpaceLocation.y *= -1;
+	clipSpaceLocation.z = depth;
+	clipSpaceLocation.w = 1.0f;
+	float4 homogenousLocation = mul(FrameBuffer::CameraProjInverse, clipSpaceLocation);
+	return homogenousLocation.xyz / homogenousLocation.w;
+}
 
 //reference
 //https://github.com/Angelo1211/HybridRenderingEngine/
@@ -26,12 +43,13 @@ float3 IntersectionZPlane(float3 B, float z_dist)
 }
 
 [numthreads(64, 1, 1)] void main(uint3 dispatchThreadId : SV_DispatchThreadID) {
-	LLF_DECLARE_RESOURCES
+	const uint4 ClusterSize = Cluster.ClusterSize;
+	const float LightsNear = Cluster.LightsNear;
+	const float LightsFar = Cluster.LightsFar;
 
 	uint clusterIndex = dispatchThreadId.x;
 
-	// The ORG graph has no separate clear pass: building runs before culling, so it
-	// resets the culling pass's append counter.
+	// Resets the counter the culling pass, which runs next, appends with.
 	if (clusterIndex == 0)
 		lightIndexCounter[0] = 0;
 

@@ -7,11 +7,11 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Api/ObjectContributors.h"
 #include "Snapshot/Holders.h"
+#include "Snapshot/Retire.h"
 
 namespace SceneRenderer::GeometryRoots
 {
@@ -36,8 +36,7 @@ namespace SceneRenderer::GeometryRoots
 
 		RE::NiNode* RootOf(const RE::BSGeometry& a_geometry)
 		{
-			const auto* contribution = Extensions::GeometryRootOf(const_cast<RE::BSGeometry&>(a_geometry).GetRTTI());
-			auto* root = contribution ? contribution->rootOf(a_geometry) : nullptr;
+			auto* root = const_cast<RE::BSGeometry&>(a_geometry).GetRTTI() == Api::GeometryRootClass() ? Api::GeometryRootOf(a_geometry) : nullptr;
 			return root && !root->parent ? root : nullptr;  // lifetime-ok: its live geometry holds it
 		}
 
@@ -88,11 +87,11 @@ namespace SceneRenderer::GeometryRoots
 		}
 
 		/** @brief a_node, which a_geometry draws, is hidden as its geometry is now. An event where that changes it. */
-		void Follow(const RE::BSGeometry& a_geometry, RE::NiNode& a_node, std::uint32_t a_site)
+		void Follow(const RE::BSGeometry& a_geometry, RE::NiNode& a_node)
 		{
 			if (!g_listed.Has(&a_node) || !g_hidden.Set(&a_node, ChainHidden(a_geometry)))
 				return;
-			Scene::PushHiddenUpdate(&a_node, a_site);
+			Scene::PushHiddenUpdate(&a_node);
 		}
 	}
 
@@ -109,8 +108,6 @@ namespace SceneRenderer::GeometryRoots
 	std::vector<const RE::BSGeometry*> OwnersIn(const SceneCapture::Records& a_captured)
 	{
 		std::vector<const RE::BSGeometry*> out;
-		if (!Extensions::GeometryRootsRegistered())
-			return out;
 		for (const auto& record : a_captured.geometries)
 			if (record.type == static_cast<std::uint8_t>(RE::BSGeometry::Type::kParticles))
 				if (const auto* geometry = static_cast<const RE::BSGeometry*>(record.key); RootOf(*geometry))  // lifetime-ok: in the attach's hook
@@ -127,8 +124,7 @@ namespace SceneRenderer::GeometryRoots
 
 	void JoinedUnder(const RE::NiAVObject& a_root)
 	{
-		if (Extensions::GeometryRootsRegistered())
-			ForEachOwner(a_root, &Join);
+		ForEachOwner(a_root, &Join);
 	}
 
 	void Leaving(const RE::NiAVObject& a_root)
@@ -149,19 +145,19 @@ namespace SceneRenderer::GeometryRoots
 		});
 	}
 
-	void NoteHidden(const RE::NiAVObject& a_object, std::uint32_t a_site)
+	void NoteHidden(const RE::NiAVObject& a_object)
 	{
 		// Some stores come while the object is made, when it has no class to walk by yet.
 		if (!Any() || !g_chains.Has(&a_object))
 			return;
-		ForEachOwner(a_object, [&](const RE::BSGeometry& a_geometry, RE::NiNode& a_node) { Follow(a_geometry, a_node, a_site); });
+		ForEachOwner(a_object, &Follow);
 	}
 
-	void Recheck(const RE::BSGeometry& a_geometry, std::uint32_t a_site)
+	void Recheck(const RE::BSGeometry& a_geometry)
 	{
 		if (Any())
 			if (auto* node = RootOf(a_geometry))
-				Follow(a_geometry, *node, a_site);
+				Follow(a_geometry, *node);
 	}
 
 	const std::vector<RE::NiPointer<RE::NiNode>>& Take()
@@ -180,7 +176,7 @@ namespace SceneRenderer::GeometryRoots
 			if (at == held.end())
 				return;
 			// Perhaps the last reference to its meshes.
-			EngineReleases::PushOwner(std::make_shared<RE::NiPointer<RE::NiNode>>(std::move(*at)));
+			Snapshot::Retire::PushOwner(std::make_shared<RE::NiPointer<RE::NiNode>>(std::move(*at)));
 			held.erase(at);
 		});
 		return held;

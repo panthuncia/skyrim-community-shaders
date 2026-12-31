@@ -26,7 +26,7 @@ namespace DCLF::Integrations::SubsurfaceScattering
 	{
 		Api::ReferenceFactId beastFact;  // install
 
-		// Runs in a copy group member. True without an actor or race, or while the feature or keyword is missing.
+		// On the capturing thread. True without an actor or race, or while the feature or keyword is missing.
 		bool BeastOf(const RE::TESObjectREFR& a_reference)
 		{
 			const auto& sss = globals::features::subsurfaceScattering;
@@ -103,13 +103,12 @@ namespace DCLF::Integrations::SubsurfaceScattering
 			std::uint32_t slot = 0;  // its placement row
 			bool fixedBound = false;
 		};
-		// Render thread. The frame's, from its colour commit.
+		// Render thread. The frame's, from its colour commit until FrameSkinRects takes it.
 		std::vector<SkinObject> frameSkin;
 
 		void Commit(const Api::CommitContext& a_commit)
 		{
-			auto& sss = globals::features::subsurfaceScattering;
-			if (a_commit.kind != Api::CommitKind::Colour || !sss.loaded)
+			if (a_commit.kind != Api::CommitKind::Colour || !globals::features::subsurfaceScattering.loaded)
 				return;
 			const auto& tables = a_commit.tables;
 			skinSlots.Follow(tables, SceneRenderer::Scene::FrameView::Get().GetTablesGeneration());
@@ -121,13 +120,15 @@ namespace DCLF::Integrations::SubsurfaceScattering
 				if (slot < tables.objects.size() && (tables.objects[slot].flags & kObjectMember) && !(tables.objects[slot].flags & hidden))
 					frameSkin.push_back({ slot, slot < tables.featureBits.size() && (tables.featureBits[slot] & kFeatureFixedBound) });
 			}
-			sss.validMaterials = !frameSkin.empty();
 		}
 
 		using SkinRects = ::SubsurfaceScattering::SkinRects;
 
 		SkinRects FrameSkinRects(float a_reach, std::size_t a_limit)
 		{
+			const auto objects = std::exchange(frameSkin, {});
+			if (objects.empty())
+				return {};
 			const float2 size = Util::RenderSize();
 			const Util::ScreenRect whole{ 0, 0, static_cast<uint>(std::ceil(size.x)), static_cast<uint>(std::ceil(size.y)) };
 			SkinRects skinRects;
@@ -135,8 +136,8 @@ namespace DCLF::Integrations::SubsurfaceScattering
 			const char* unknown = rows ? nullptr : "the frame's placements are still being made";
 			// The engine fits a bound to a pose that can be a step older than the drawn one.
 			constexpr float kPoseSlack = 1.1f;
-			for (std::size_t i = 0; !unknown && i < frameSkin.size(); ++i) {
-				const auto& skin = frameSkin[i];
+			for (std::size_t i = 0; !unknown && i < objects.size(); ++i) {
+				const auto& skin = objects[i];
 				if (skin.fixedBound || skin.slot >= rows->size()) {
 					unknown = skin.fixedBound ? "an object has a fixed bound" : "an object has no placement yet";
 					break;
@@ -169,7 +170,6 @@ namespace DCLF::Integrations::SubsurfaceScattering
 		{
 			globals::features::subsurfaceScattering.skinRects = &FrameSkinRects;
 			beastFact = a_context.RegisterReferenceFact({ .name = "beast race", .none = true, .sample = &BeastOf });
-			a_context.RegisterLightingObjectFlag({ .objectFlag = kObjectBeastRace, .recordFlag = kRecordBeastRace, .applies = &BeastRaceFace });
 			a_context.RegisterFeatureObjectBit({ .bit = kFeatureFixedBound, .applies = &FixedBound });
 			a_context.RegisterCommitHook({ .name = "subsurface scattering skin", .commit = &Commit });
 		}
@@ -178,5 +178,20 @@ namespace DCLF::Integrations::SubsurfaceScattering
 	Api::Feature Integration()
 	{
 		return { .name = "subsurface scattering", .install = &Install, .status = [] { return FeatureStatus(globals::features::subsurfaceScattering); } };
+	}
+}
+
+namespace SceneRenderer::Api
+{
+	std::uint32_t LightingObjectFlagsOf(const LightingJoinView& a_view)
+	{
+		using namespace DCLF::Integrations::SubsurfaceScattering;
+		return BeastRaceFace(a_view) ? kObjectBeastRace : 0u;
+	}
+
+	std::uint32_t LightingRecordFlagsOf(std::uint32_t a_objectFlags)
+	{
+		using namespace DCLF::Integrations::SubsurfaceScattering;
+		return a_objectFlags & kObjectBeastRace ? kRecordBeastRace : 0u;
 	}
 }

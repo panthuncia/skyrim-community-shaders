@@ -8,11 +8,7 @@
 #include "DrawcallLimitFix/Diagnostics/Install.h"
 #include "DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "DrawcallLimitFix/Diagnostics/Reports/FrameSummary.h"
-#include "DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
-#include "DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
-#include "EnginePorts/Skeleton/Skeleton.h"
 #include "Features/DrawcallLimitFix/Features/FeatureList.h"
-#include "Features/DrawcallLimitFix/Features/HiddenNodes/HiddenNodes.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
@@ -23,12 +19,14 @@
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 #include "Features/DrawcallLimitFix/Schedule/Schedule.h"
 #include "Features/Skylighting.h"
+#include "Features/UnifiedWater/WorldFlowMap.h"
 #include "HangWatchdog.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/CaptureControls.h"
 #include "RemoteControl/GpuCounters.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/Native/Native.h"
@@ -40,7 +38,7 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
+#include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Views.h"
@@ -48,29 +46,26 @@
 #include "SceneRenderer/Gpu/Pipelines/DeclaredTargets.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneTable.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
-#include "SceneRenderer/Handoff/EntryOwnership.h"
-#include "SceneRenderer/Render/CameraCuts.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/FrameTicket.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
-#include "SceneRenderer/Shading/MaterialSources.h"
+#include "SceneRenderer/Runtime/SceneGraph.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "ShaderCache.h"
+#include "ShaderTools/StartupStages.h"
+#include "Utils/Clocks.h"
 #include "Utils/FileSystem.h"
-#include "Utils/NativeHooks.h"
+#include "Utils/Switches.h"
 #include "Utils/VersionedRelocation.h"
 
 #include "RenderGraph/MemoryWindow.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/ScheduleWindow.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
-#include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
@@ -100,14 +95,14 @@ namespace
 		constexpr std::uint64_t kLagMs = 30'000;
 		static bool lagging = false;
 		static std::uint32_t lagDone = 0;   // the last scene pass's frame when lagSince was taken
-		static std::uint64_t lagSince = 0;  // HangWatchdog::AwakeMs
+		static std::uint64_t lagSince = 0;  // Util::AwakeMs
 		const auto frame = SceneRenderer::Scene::FrameView::Get().PostedStep();
 		const auto done = SceneRenderer::IndirectDraws::Get().ScenePassDoneFrame();
 		if (frame <= done) {
 			lagging = false;
 			return;
 		}
-		const auto now = HangWatchdog::AwakeMs();
+		const auto now = Util::AwakeMs();
 		if (!std::exchange(lagging, true) || std::exchange(lagDone, done) != done)
 			lagSince = now;
 		if (now - lagSince <= kLagMs)
@@ -123,24 +118,20 @@ namespace
 
 	void BeginSceneFrame()
 	{
-		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::SceneFrame);
 		WatchScenePump();
 		SceneRenderer::FrameDriver::Get().SceneFrameStart();
 	}
 
 	void BeginRenderHalf()
 	{
-		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::SceneFrame);
 		WatchScenePump();
 		SceneRenderer::FrameDriver::Get().SceneRenderStart();
-		SceneRenderer::CameraCuts::NoteDrawn();
 	}
 
 	// The Z-prepass, with the views' depth work, inside the depth pass. The world camera is still current, and the kPOST_ZPREPASS_COPY at the
 	// end of the pass will include DCLF's objects.
 	void DepthPassDrawn()
 	{
-		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::ZPrepass);
 		SceneRenderer::FrameDriver::Get().DepthCommitted();
 	}
 
@@ -151,7 +142,7 @@ namespace
 		// While a load hold keeps the world off screen, or play's pipeline builds are queued.
 		RenderGraph::Frame::Driver::wantsWideBackground = [] {
 			const auto& dclf = globals::features::drawcallLimitFix;
-			return dclf.loaded && dclf.Installed() && (SceneRenderer::LoadHold::PresentsHeld() || SceneRenderer::GetForegroundBuildProgress().active);
+			return dclf.Installed() && (SceneRenderer::LoadHold::PresentsHeld() || SceneRenderer::GetForegroundBuildProgress().active);
 		};
 		RenderGraph::Engine::Native::sceneClient = {
 			.gameHalfStart = [] { FrameDriver::Get().GameHalfStart(); },
@@ -168,7 +159,7 @@ namespace
 					FrameDriver::Get().TicketSuperseded(*static_cast<const FrameTicket*>(a_old.get()), static_cast<const FrameTicket*>(a_fresh.get())); },
 			.expectTicket = [](std::shared_ptr<const void> a_ticket) { FrameDriver::Get().ExpectTicket(std::static_pointer_cast<const FrameTicket>(std::move(a_ticket))); },
 			.epochsRun = [] { return SceneRenderer::EpochsRun(); },
-			.drawsShadowViews = [] { return SceneRenderer::ShadowViews::Get().DclfDraws(); },
+			.drawsShadowViews = [] { return SceneRenderer::IndirectDraws::Get().DrawsShadowViews(); },
 		};
 		return true;
 	}();
@@ -206,7 +197,10 @@ void DrawcallLimitFix::DataLoaded()
 	}
 	SceneRenderer::SceneWriter::CheckIntegrity();
 	SceneRenderer::DeclaredTargets::InitShadows();
-	DCLF::Features::HiddenNodes::InstallHairVisibility();
+	if (installed) {
+		SceneRenderer::Scene::InstallHairVisibility();
+		WaterFlowMap::Load();
+	}
 }
 
 void DrawcallLimitFix::GameReset()
@@ -231,21 +225,9 @@ void DrawcallLimitFix::StartPipelinePrecompile()
 	SceneRenderer::DrawPipelines::Get().StartPrecompile();
 }
 
-DrawcallLimitFix::PipelinePrecompileProgress DrawcallLimitFix::GetPipelinePrecompileProgress() const
-{
-	if (!installed)
-		return {};
-	const auto progress = SceneRenderer::DrawPipelines::Get().GetPrecompileProgress();
-	return { progress.pending, progress.total, progress.finished, progress.preparing, progress.stages, progress.stagesFinished };
-}
+SceneRenderer::Api::PrecompileProgress DrawcallLimitFix::GetPipelinePrecompileProgress() { return SceneRenderer::DrawPipelines::Get().GetPrecompileProgress(); }
 
-DrawcallLimitFix::PlayPipelineProgress DrawcallLimitFix::GetPlayPipelineProgress() const
-{
-	if (!installed)
-		return {};
-	const auto progress = SceneRenderer::GetForegroundBuildProgress();
-	return { progress.active, progress.total, progress.finished, progress.seconds };
-}
+org::async::ForegroundBuildProgress DrawcallLimitFix::GetPlayPipelineProgress() { return SceneRenderer::GetForegroundBuildProgress(); }
 
 SceneRenderer::Api::RaySceneAccess DrawcallLimitFix::GetRayScene()
 {
@@ -258,14 +240,14 @@ DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()
 	const auto& drawn = SceneRenderer::Direct::LastDrawn();
 	const auto of = [&](ViewType a_view) { return drawn[static_cast<std::size_t>(a_view)]; };
 	DrawCounts counts{ .main = of(ViewType::Main), .decals = of(ViewType::Decal), .forward = of(ViewType::Forward), .refraction = of(ViewType::Refraction), .water = of(ViewType::Water) };
-	if (SceneRenderer::Draws::CpuPipelineForCell(SceneRenderer::ActiveToggles(), RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::Interior()))) {
+	if (SceneRenderer::Draws::CpuPipelineForCell(SceneRenderer::PipelineSetting().Adopted(), RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::Interior()))) {
 		counts.sunShadows = of(ViewType::Sun);
 		counts.localShadows = of(ViewType::Spot) + of(ViewType::Point);
 		const auto sets = std::span(drawn).subspan(static_cast<std::size_t>(ViewType::ViewSetFirst), SceneRenderer::Api::kMaxViewSets);
 		counts.otherViews = std::accumulate(sets.begin(), sets.end(), of(ViewType::SkyOccluder) + of(ViewType::PrecipOccluder));
 	} else {
 		const auto& stats = SceneRenderer::IndirectDraws::Get().GetStats();
-		counts.main = stats.cullDrawn;
+		counts.main = stats.counts[SceneRenderer::Draws::kCountDrawnWord];
 		counts.decals = stats.decalsDrawn;
 	}
 	return counts;
@@ -321,24 +303,15 @@ void DrawcallLimitFix::PostPostLoad()
 	SceneRenderer::Extensions::InstallEarlyHooks(DCLF::Features::List());
 	DCLF::Diagnostics::Install();
 	SceneRenderer::MaterialWrites::Install();
-	// Built now, so the render thread's first frame does not pay for it.
-	(void)SceneRenderer::MaterialSources::FramePSFloats();
-	(void)SceneRenderer::MaterialSources::FrameVSFloats();
-	SceneRenderer::EntryOwnership::Get().Install();
+	SceneRenderer::Extensions::InstallUpdateEntry();
 	// Registered before DCLF's threads start and read-only after.
 	SceneRenderer::Extensions::InstallFeatures(DCLF::Features::List(), DCLF::Integrations::List(), DCLF::Schedule::Frame());
-	// Both before the render graph initializes, which turns the scene's segments into lane-only build epochs.
+	// Before the render graph initializes, which turns the scene's segments into lane-only build epochs.
 	SceneRenderer::RegisterSceneSource();
-	{
-		const auto& orders = SceneRenderer::Extensions::ScheduledFrameOrders();
-		RenderGraphRuntime::ConfigureFrame({ orders.epochOrder, orders.revisionEpochs });
-	}
 	// Starts DCLF's threads and state graph.
-	(void)SceneRenderer::SceneScheduler::Graph();
+	(void)SceneRenderer::Runtime::SceneGraph::Shared();
 	Hooks::Install();
 	installed = true;
-	// Every toggle is seeded by now.
-	ApplySavedSettings();
 	// The pump's passes only apply events until the first frame runs DCLF.
 	SceneRenderer::Scene::Coordinator::Get().SetScenePassMode(false);
 	SceneRenderer::Scene::Coordinator::Get().StartScenePump();
@@ -356,8 +329,9 @@ void DrawcallLimitFix::PostPostLoad()
 void DrawcallLimitFix::SetupResources()
 {
 	auto& graph = RenderGraphRuntime::Get();
+	// The graph has a shader compiler from here on.
 	if (graph.IsActive())
-		SceneRenderer::ShaderPrograms::Get().StartPrecompile();
+		StartupStages::Open();
 	// The hooks went in before any device existed, so its support is checked here.
 	if (!graph.Host())
 		RenderGraph::Engine::Native::RequireDclf("the render graph has no host");
@@ -368,20 +342,10 @@ void DrawcallLimitFix::SetupResources()
 	SceneRenderer::SetupPrograms::Queue();
 }
 
-void DrawcallLimitFix::BeforePresent()
-{
-	SceneRenderer::FrameDriver::Get().BeforePresent();
-}
-
 void DrawcallLimitFix::Reset()
 {
-	DCLF::Diagnostics::TelemetryFrame();
 	// At every Present, menus included: the coordinator's queues hold references to attached subtrees and must not grow while no world is drawn.
-	{
-		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Present);
-		SceneRenderer::FrameDriver::Get().EndFrame();
-	}
-	SceneRenderer::RenderThreadBudget::Get().EndFrame();
+	SceneRenderer::FrameDriver::Get().EndFrame();
 }
 
 Feature::BootToggleLock DrawcallLimitFix::GetBootToggleLock() const
@@ -393,15 +357,13 @@ Feature::BootToggleLock DrawcallLimitFix::GetBootToggleLock() const
 
 void DrawcallLimitFix::Hooks::Main_Update_Entry::thunk(void* a_stages)
 {
-	NativeHooks::Fired<Main_Update_Entry>();
 	func(a_stages);
-	SceneRenderer::EntryOwnership::Get().AtUpdateEntry();
+	SceneRenderer::Extensions::AtUpdateEntry();
 	SceneRenderer::Scene::FrameView::Get().DropLeftWorldDeltas();
 }
 
 std::int64_t DrawcallLimitFix::Hooks::Main_Draw_Early::thunk(void*)
 {
-	NativeHooks::Fired<Main_Draw_Early>();
 	// The capture ran Main::SetupSunAndSky's game half and queued water work (Native/WaterEffects.h), which is drawn here because nothing
 	// draws between this point and Main::Draw's RenderWaterEffects call. In a routed update's game half (Native::Scene::PrepareFrame) only
 	// DCLF's ticket is made, and the rest runs at the render's start (Native::Scene::RecordFrame).
@@ -417,27 +379,23 @@ std::int64_t DrawcallLimitFix::Hooks::Main_Draw_Early::thunk(void*)
 
 void DrawcallLimitFix::BeforeShadowMaps()
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::BeforeShadowMaps);
-	// Before anything reads the shadow view list.
+	// Before anything asks whether the shadow views are drawn.
 	DCLF::Features::Shadows::Native::AdoptShadowViews();
 	SceneRenderer::FrameDriver::Get().BeforeShadowMaps();
 }
 
 void DrawcallLimitFix::AfterShadowMaps()
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::AfterShadowMaps);
 	SceneRenderer::FrameDriver::Get().AfterShadowMaps();
 }
 
 void DrawcallLimitFix::EarlyPrepass()
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::EarlyPrepass);
 	SceneRenderer::FrameDriver::Get().EarlyPrepass();
 }
 
 bool DrawcallLimitFix::OcclusionReady(OcclusionMap a_map)
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Occlusion);
 	static_assert(kSkyOcclusion == static_cast<std::uint32_t>(SceneRenderer::Api::OcclusionMap::Sky) &&
 				  kPrecipitationOcclusion == static_cast<std::uint32_t>(SceneRenderer::Api::OcclusionMap::Precipitation));
 	return SceneRenderer::FrameDriver::Get().OcclusionReady(a_map);
@@ -445,13 +403,11 @@ bool DrawcallLimitFix::OcclusionReady(OcclusionMap a_map)
 
 bool DrawcallLimitFix::OcclusionDrawn(OcclusionMap a_map)
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Occlusion);
 	return SceneRenderer::FrameDriver::Get().OcclusionDrawn(a_map);
 }
 
 void DrawcallLimitFix::OcclusionView(OcclusionMap a_map)
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Occlusion);
 	const auto& map = SceneRenderer::Extensions::OcclusionMapOf(a_map);
 	if (!map.camera)
 		return;
@@ -484,21 +440,16 @@ void DrawcallLimitFix::RenderPrecipitationAtShadowMaps()
 
 void DrawcallLimitFix::Hooks::Main_Precipitation_RenderOcclusion::thunk()
 {
-	NativeHooks::Fired<Main_Precipitation_RenderOcclusion>();
-	if (EngineMask())
-		(void)globals::features::drawcallLimitFix.OcclusionDrawn(kPrecipitationOcclusion);
+	// The shadow epoch drew the mask.
 }
 
 void DrawcallLimitFix::Prepass()
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Prepass);
 	SceneRenderer::FrameDriver::Get().Prepass();
 }
 
 void DrawcallLimitFix::Hooks::Main_RenderDepth::thunk(bool a_firstPerson, bool a_a2)
 {
-	NativeHooks::Fired<Main_RenderDepth>();
-	const RenderGraph::Engine::Skeleton::DepthPassScope scope;
 	RenderGraph::Engine::Native::RenderDepth(a_firstPerson, a_a2);
 }
 
@@ -523,7 +474,6 @@ void DrawcallLimitFix::Hooks::Install()
 {
 	stl::write_thunk_call<Main_RenderDepth>(DepthPassSite());
 	stl::write_thunk_call<Main_Draw_Early>(ScenePhaseSite());
-	NativeHooks::Reached<Main_RenderDepth, Main_Draw_Early, Main_Update_Entry>();
 	logger::info("[DCLF] scene phase hook installed on Main::Draw");
 	// A detour on the function, so that a plugin's hook on the call itself (ShadowBoost's, or .NET Script Framework's frame event, which
 	// rewrites the call into a jump) stays outside it.
@@ -533,24 +483,24 @@ void DrawcallLimitFix::Hooks::Install()
 		RenderGraph::Fatal("Drawcall Limit Fix", "Main::Update's first call's function could not be detoured");
 	if (!globals::features::skylighting.loaded) {
 		stl::write_thunk_call<Main_Precipitation_RenderOcclusion>(PrecipitationMaskSite());
-		NativeHooks::Reached<Main_Precipitation_RenderOcclusion>();
 		logger::info("[DCLF] precipitation mask hook installed on Main::Draw (without Skylighting)");
 	}
 	// The game update is over at its capture, so a detach still waiting for a re-attach is a removal.
-	Snapshot::RegisterCapture([](Snapshot::Builder&) { SceneRenderer::SceneTracker::Get().PushHeldDetaches(); });
+	Snapshot::RegisterCapture([](Snapshot::Builder& a_builder) {
+		SceneRenderer::SceneTracker::Get().PushHeldDetaches();
+		SceneRenderer::FrameDriver::Get().NoteUpdate(a_builder.Built().events);
+	});
 	// The water port's game values, after the water update the capture ran.
 	Snapshot::RegisterCapture(&DCLF::Features::Water::Port::CaptureGame);
 }
 
 void DrawcallLimitFix::BeforeOpaquePass()
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::BeforeOpaque);
 	SceneRenderer::FrameDriver::Get().BeforeOpaquePass();
 }
 
 void DrawcallLimitFix::AfterOpaquePass()
 {
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::AfterOpaque);
 	SceneRenderer::FrameDriver::Get().AfterOpaquePass();
 }
 
@@ -597,40 +547,22 @@ void DrawcallLimitFix::DrawSettings()
 	CaptureControls::DrawLink();
 	DCLF::Diagnostics::PlayerParity::DrawPanel();
 	DrawSceneWriterPanel();
-	// An edit takes effect with the revision that carries it.
-	auto toggles = SceneRenderer::Toggles::Get().Requested();
 	if (ImGui::TreeNodeEx(T("feature.dclf.draws.title", "How DCLF draws"), ImGuiTreeNodeFlags_DefaultOpen)) {
-		ImGui::TextWrapped("%s", T("feature.dclf.draws.intro", "Each takes effect at the next frame, and Save Settings keeps it."));
-		int cull = std::to_underlying(toggles.cullMode);
-		const char* const cullModes[] = { T("feature.dclf.draws.culling_off", "Off"), T("feature.dclf.draws.culling_frustum", "Frustum"),
-			T("feature.dclf.draws.culling_occlusion", "Frustum and occlusion") };
-		if (ImGui::Combo(T("feature.dclf.draws.gpu_culling", "GPU culling"), &cull, cullModes, static_cast<int>(std::size(cullModes))))
-			toggles.cullMode = static_cast<SceneRenderer::CullMode>(cull);
-		int pipeline = static_cast<int>(toggles.pipeline);
+		auto& setting = SceneRenderer::PipelineSetting();
+		int pipeline = static_cast<int>(setting.Get());
 		const char* const pipelines[] = { T("feature.dclf.draws.pipeline_auto", "Auto"), T("feature.dclf.draws.pipeline_gpu", "GPU-driven"),
 			T("feature.dclf.draws.pipeline_cpu", "CPU-driven") };
 		if (ImGui::Combo(T("feature.dclf.draws.pipeline", "Pipeline"), &pipeline, pipelines, static_cast<int>(std::size(pipelines))))
-			toggles.pipeline = static_cast<SceneRenderer::Pipeline>(pipeline);
+			setting = static_cast<SceneRenderer::Pipeline>(pipeline);
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.draws.pipeline_tooltip",
 				"GPU-driven: the draws culled and recorded on the GPU. CPU-driven: culled on DCLF's worker threads and drawn with direct draws "
 				"recorded into the frame's command lists. Auto draws exteriors GPU-driven and interiors CPU-driven. Takes "
 				"effect at the next graph build (entering or leaving an interior builds it); Save Settings keeps it (CS_DCLF_PIPELINE seeds it)."));
-		ImGui::Text(SceneRenderer::Draws::AttachedGraphConditions().cpuPipeline ? T("feature.dclf.draws.now_cpu", "Now: CPU-driven (%s)") : T("feature.dclf.draws.now_gpu", "Now: GPU-driven (%s)"),
+		ImGui::Text(SceneRenderer::Draws::CpuFrame() ? T("feature.dclf.draws.now_cpu", "Now: CPU-driven (%s)") : T("feature.dclf.draws.now_gpu", "Now: GPU-driven (%s)"),
 			SceneRenderer::Draws::AttachedGraphConditions().interior ? T("feature.dclf.draws.interior", "interior") : T("feature.dclf.draws.exterior", "exterior"));
 		if (SceneRenderer::Draws::GpuPipelineSupported() == SceneRenderer::Draws::GpuPipelineSupport::None)
 			ImGui::TextWrapped("%s", T("feature.dclf.draws.cpu_forced", "This GPU or driver has no counted indirect draws: every cell draws CPU-driven."));
-		ImGui::Checkbox(T("feature.dclf.draws.plain_snow_sparkle", "Sparkle on plain snow layers"), &toggles.plainSnowSparkle);
-		if (auto _tt = Util::HoverTooltipWrapper()) {
-			ImGui::TextUnformatted(T("feature.dclf.draws.plain_snow_sparkle_tooltip",
-				"Glacier and ice snow layers carry a material without sparkle values, so the engine reads whatever memory follows it (in practice no "
-				"sparkle). On: DCLF gives them the snow material's default sparkle. Off: no sparkle."));
-			const auto name = SceneRenderer::SwitchName(SceneRenderer::Switch::PlainSnowSparkle);
-			const auto& seed = SceneRenderer::SwitchValue(SceneRenderer::Switch::PlainSnowSparkle);
-			ImGui::TextDisabled("%.*s%s", static_cast<int>(name.size()), name.data(), seed.empty() ? "" : fmt::format(" = {} (set: it seeds this toggle, not the saved setting)", seed).c_str());
-		}
-		// Committing the same set does nothing.
-		SceneRenderer::Toggles::Get().Commit(toggles, "menu");
 		ImGui::TreePop();
 	}
 	if (!ImGui::TreeNodeEx(T("feature.dclf.advanced", "Advanced")))
@@ -643,13 +575,6 @@ void DrawcallLimitFix::DrawSettings()
 			"current pipelines draw until every graph is built again with the new ones; one that fails to compile keeps its previous "
 			"pipeline (the log names the error)."));
 	ImGui::SameLine();
-	if (Util::Button(T("feature.dclf.tools.schedule", "Render graph schedule")))
-		RenderGraphSchedule::OpenWindow();
-	if (auto _tt = Util::HoverTooltipWrapper())
-		ImGui::TextUnformatted(T("feature.dclf.tools.schedule_tooltip",
-			"Opens the persistent schedule inspector: each executable's batches per queue, their passes, the barriers before each pass and "
-			"every cross-queue wait with its cause. The graph traces its schedule while the window is open."));
-	ImGui::SameLine();
 	if (Util::Button(T("feature.dclf.tools.vram", "VRAM attribution")))
 		RenderGraphMemory::OpenWindow();
 	if (auto _tt = Util::HoverTooltipWrapper())
@@ -657,7 +582,7 @@ void DrawcallLimitFix::DrawSettings()
 			"Opens VRAM attribution: every render graph resource (DCLF's tables, pools and targets among them) "
 			"with its owner and the size of its allocation, reconciled against the driver's heap usage."));
 	if (ImGui::TreeNodeEx(T("feature.dclf.this_frame", "This frame"), ImGuiTreeNodeFlags_DefaultOpen)) {
-		// The first line, the active toggles, is long.
+		// The first line, how DCLF draws now, is long.
 		const auto lines = DCLF::Reports::FrameSummary();
 		for (std::size_t i = 0; i < lines.size(); ++i) {
 			if (i == 0)
@@ -672,113 +597,43 @@ void DrawcallLimitFix::DrawSettings()
 
 namespace
 {
-	/**
-	 * @brief Every setting SaveSettings writes, at the code's default. The seeded toggles won't do: State asks before DCLF installs, and a
-	 * switch may have set them for this run.
-	 */
-	json DefaultSettings()
+	/** @brief The player's choices. A set switch wins over them for its run and is not saved. */
+	struct SavedSettings
 	{
-		const SceneRenderer::ToggleSet defaults;
-		json toggles = json::object();
-		toggles[std::string(SceneRenderer::kPlainSnowSparkleName)] = defaults.plainSnowSparkle;
-		json settings = json::object();
-		settings["Toggles"] = std::move(toggles);
-		settings["CullMode"] = std::to_underlying(defaults.cullMode);
-		settings["Pipeline"] = std::string(SceneRenderer::PipelineName(defaults.pipeline));
-		if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt)
-			settings["CompatibilityMonitor"] = false;
-		return settings;
-	}
+		std::string Pipeline{ SceneRenderer::PipelineName(SceneRenderer::Pipeline::Auto) };
+		bool CompatibilityMonitor = false;
+	};
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SavedSettings, Pipeline, CompatibilityMonitor)
+
+	SavedSettings chosenSettings;
 }
 
 void DrawcallLimitFix::SaveSettings(json& o_json)
 {
-	// There are no toggles to read yet.
-	if (!installed) {
-		o_json = savedSettings.is_null() ? DefaultSettings() : savedSettings;
-		return;
-	}
-	const auto requested = SceneRenderer::Toggles::Get().Requested();
-	const auto& seeded = SceneRenderer::Toggles::Get().Seeded();
-	const json saved = savedSettings.is_object() ? savedSettings : json::object();
-	// A value that only a set switch gave isn't the user's choice, so what they saved before stays.
-	const auto write = [](json& o_to, const json& a_saved, const std::string& a_key, SceneRenderer::Switch a_switch, bool a_seeded, json a_value) {
-		if (!a_seeded || SceneRenderer::SwitchValue(a_switch).empty())
-			o_to[a_key] = std::move(a_value);
-		else if (const auto kept = a_saved.find(a_key); kept != a_saved.end())
-			o_to[a_key] = *kept;
-		else
-			o_to.erase(a_key);
-	};
-	json toggles = json::object();
-	const json savedToggles = saved.value("Toggles", json::object());
-	write(toggles, savedToggles, std::string(SceneRenderer::kPlainSnowSparkleName), SceneRenderer::Switch::PlainSnowSparkle,
-		requested.plainSnowSparkle == seeded.plainSnowSparkle, requested.plainSnowSparkle);
-	o_json["Toggles"] = std::move(toggles);
-	write(o_json, saved, "CullMode", SceneRenderer::Switch::Cull, requested.cullMode == seeded.cullMode, std::to_underlying(requested.cullMode));
-	write(o_json, saved, "Pipeline", SceneRenderer::Switch::CpuPipeline, requested.pipeline == seeded.pipeline, std::string(SceneRenderer::PipelineName(requested.pipeline)));
-	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
-		const bool monitor = DCLF::Diagnostics::PlayerParity::Requested();
-		write(o_json, saved, "CompatibilityMonitor", SceneRenderer::Switch::PlayerParity, monitor == SceneRenderer::SwitchEnabled(SceneRenderer::Switch::PlayerParity), monitor);
-	}
-	savedSettings = o_json;
+	namespace PlayerParity = DCLF::Diagnostics::PlayerParity;
+	if (const auto pipeline = SceneRenderer::PipelineSetting().Get(); ::Switches::Value("CS_DCLF_PIPELINE").empty() || pipeline != SceneRenderer::SeededPipeline())
+		chosenSettings.Pipeline = SceneRenderer::PipelineName(pipeline);
+	if (const bool on = PlayerParity::Requested(); ::Switches::Value("CS_DCLF_PLAYER_PARITY").empty() || on != ::Switches::On("CS_DCLF_PLAYER_PARITY"))
+		chosenSettings.CompatibilityMonitor = on;
+	o_json = chosenSettings;
 }
 
 void DrawcallLimitFix::LoadSettings(json& o_json)
 {
-	savedSettings = o_json;
-	if (installed)
-		ApplySavedSettings();
+	chosenSettings = o_json;
+	SceneRenderer::PipelineSetting() = ::Switches::Value("CS_DCLF_PIPELINE").empty() ? SceneRenderer::PipelineOf(chosenSettings.Pipeline).value_or(SceneRenderer::Pipeline::Auto) :
+	                                                                                   SceneRenderer::SeededPipeline();
+	DCLF::Diagnostics::PlayerParity::Request(::Switches::Value("CS_DCLF_PLAYER_PARITY").empty() ? chosenSettings.CompatibilityMonitor : ::Switches::On("CS_DCLF_PLAYER_PARITY"));
 }
 
 void DrawcallLimitFix::RestoreDefaultSettings()
 {
-	savedSettings = json::object();
-	if (installed)
-		ApplySavedSettings();
-}
-
-void DrawcallLimitFix::ApplySavedSettings()
-{
-	if (!savedSettings.is_object())
-		return;
-	// A setting the saved ones leave out goes back to its default.
-	auto requested = SceneRenderer::Toggles::Get().Seeded();
-	std::string applied;
-	if (const auto toggles = savedSettings.find("Toggles"); toggles != savedSettings.end() && toggles->is_object()) {
-		const auto saved = toggles->find(std::string(SceneRenderer::kPlainSnowSparkleName));
-		if (saved != toggles->end() && saved->is_boolean() && SceneRenderer::SwitchValue(SceneRenderer::Switch::PlainSnowSparkle).empty() &&
-			saved->get<bool>() != requested.plainSnowSparkle) {
-			requested.plainSnowSparkle = saved->get<bool>();
-			applied = fmt::format("{} {}", SceneRenderer::kPlainSnowSparkleName, requested.plainSnowSparkle ? 1 : 0);
-		}
-	}
-	if (const auto cull = savedSettings.find("CullMode"); cull != savedSettings.end() && cull->is_number_unsigned() && SceneRenderer::SwitchValue(SceneRenderer::Switch::Cull).empty() &&
-														  cull->get<std::uint32_t>() <= 2 && cull->get<std::uint8_t>() != std::to_underlying(requested.cullMode)) {
-		requested.cullMode = static_cast<SceneRenderer::CullMode>(cull->get<std::uint8_t>());
-		applied += fmt::format("{}cull {}", applied.empty() ? "" : ", ", std::to_underlying(requested.cullMode));
-	}
-	if (const auto saved = savedSettings.find("Pipeline"); saved != savedSettings.end() && saved->is_string() && SceneRenderer::SwitchValue(SceneRenderer::Switch::CpuPipeline).empty())
-		if (const auto pipeline = SceneRenderer::PipelineOf(saved->get<std::string>()); pipeline && *pipeline != requested.pipeline) {
-			requested.pipeline = *pipeline;
-			applied += fmt::format("{}pipeline {}", applied.empty() ? "" : ", ", SceneRenderer::PipelineName(*pipeline));
-		}
-	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
-		bool on = SceneRenderer::SwitchEnabled(SceneRenderer::Switch::PlayerParity);
-		if (const auto saved = savedSettings.find("CompatibilityMonitor"); saved != savedSettings.end() && saved->is_boolean() && SceneRenderer::SwitchValue(SceneRenderer::Switch::PlayerParity).empty())
-			on = saved->get<bool>();
-		if (on != DCLF::Diagnostics::PlayerParity::Requested())
-			applied += fmt::format("{}compatibility monitor {}", applied.empty() ? "" : ", ", on ? 1 : 0);
-		DCLF::Diagnostics::PlayerParity::Request(on);
-	}
-	if (!applied.empty())
-		logger::info("[DCLF] from the saved settings (where no switch is set): {}", applied);
-	SceneRenderer::Toggles::Get().Commit(requested, "saved settings");
+	json defaults = json::object();
+	LoadSettings(defaults);
 }
 
 void DrawcallLimitFix::ClearShaderCache()
 {
-	RenderGraphRuntime::RequestShaderReload();
 	// These programs compile with CS's shader defines, which may have changed (Effects 11 on or off).
 	SceneRenderer::Family::RebuildAll();
 }
@@ -820,36 +675,18 @@ void DrawcallLimitFix::WriteAlphaFlags(RE::NiAlphaProperty* a_alpha, std::uint16
 		a_alpha->alphaFlags = a_flags;
 }
 
-bool DrawcallLimitFix::HasShaderStages(const RE::BSShader& a_shader)
+void DrawcallLimitFix::QueueStartupStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
 {
-	return SceneRenderer::ShaderPrograms::Precompiles(a_shader);
-}
-
-DrawcallLimitFix::StageOutcome DrawcallLimitFix::PrecompileShader(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
-{
-	const auto outcome = SceneRenderer::ShaderPrograms::Get().Precompile(a_shader, a_pixel, a_descriptor);
+	SceneRenderer::ShaderPrograms::Get().QueueStartupStages(a_shader, a_pixel, a_descriptor);
 	// The sky's, the water's, the screen blood's and the shadow masks' stages.
-	SceneRenderer::Family::PrecompileStages(a_shader, a_pixel, a_descriptor);
-	return { outcome.built, outcome.fromStore };
+	SceneRenderer::Family::QueueStartupStages(a_shader, a_pixel, a_descriptor);
 }
 
-void DrawcallLimitFix::PrecompileFamilyStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
+void DrawcallLimitFix::NoteShaderLoaded(const RE::BSShader& a_shader)
 {
-	// A program family's pipelines need the shader object, and with a warm cache no compile task may ever get it.
 	SceneRenderer::ShaderPrograms::NoteFamilyShader(a_shader);
-	SceneRenderer::Family::PrecompileStages(a_shader, a_pixel, a_descriptor);
-}
-
-void DrawcallLimitFix::QueueProgramStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
-{
-	const auto type = a_shader.shaderType.get();
-	if (type == RE::BSShader::Type::Lighting || type == RE::BSShader::Type::Utility)
-		SceneRenderer::ShaderPrograms::Get().QueuePrecompile(a_shader, a_pixel, a_descriptor);
-}
-
-void DrawcallLimitFix::PrecompileDerivedStages(const RE::BSShader& a_utility)
-{
-	SceneRenderer::ShaderPrograms::Get().PrecompileDerivedStages(a_utility);
+	if (a_shader.shaderType.get() == RE::BSShader::Type::Utility)
+		SceneRenderer::ShaderPrograms::Get().QueueDerivedStages(a_shader);
 }
 
 void DrawcallLimitFix::PostSetupResources()
@@ -862,8 +699,15 @@ void DrawcallLimitFix::PostSetupResources()
 
 bool DrawcallLimitFix::DrawsExteriorsOnGpu() const
 {
-	return !SceneRenderer::Draws::CpuPipelineForCell(SceneRenderer::ActiveToggles(), false);
+	return !SceneRenderer::Draws::CpuPipelineForCell(SceneRenderer::PipelineSetting().Adopted(), false);
 }
+
+bool DrawcallLimitFix::DrawsExteriorsOnGpuIn(const RenderGraph::Frame::Inputs& a_in) const
+{
+	return !SceneRenderer::Draws::CpuPipelineForCell(a_in.Get(SceneRenderer::PipelineSetting()), false);
+}
+
+RenderGraph::Frame::Dependency DrawcallLimitFix::PipelineDependency() { return RenderGraph::Frame::DependencyOf(SceneRenderer::PipelineSetting()); }
 
 void DrawcallLimitFix::InstallPublishers()
 {
@@ -875,7 +719,5 @@ void DrawcallLimitFix::InstallPublishers()
 void DrawcallLimitFix::InstallCaptureSections() { DCLF::CaptureSections::Install(); }
 
 bool DrawcallLimitFix::PresentsHeld() { return SceneRenderer::LoadHold::PresentsHeld(); }
-
-void DrawcallLimitFix::UpdateWaterReflection(RE::TESWaterReflections* a_reflection) { DCLF::Features::Reflection::ReflectionFaces::UpdateReflection(a_reflection); }
 
 std::uint32_t DrawcallLimitFix::SelectLightingTechnique(std::uint64_t a_flags) { return SceneRenderer::SelectLightingTechnique(a_flags); }

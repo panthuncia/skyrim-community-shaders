@@ -8,9 +8,7 @@
 #define ISCOMPOSITE_ORG_RESOURCES(X)                            \
 	X(SHARED, ConstantBuffer, Shared, 0)                        \
 	X(SRV, Texture2D<float4>, VLSourceTex, 0)                   \
-	X(SRV, Texture2D<float4>, LFSourceTex, 1)                   \
 	X(SAMPLER, SamplerState, VLSourceSampler, 0)                \
-	X(SAMPLER, SamplerState, LFSourceSampler, 1)                \
 	X(EXTERN, Texture2D<float4>, TexTrLut, 61)                  \
 	X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)            \
 	X(UNREAD, Texture2D<float4>, DepthTexture, 17)              \
@@ -40,7 +38,7 @@ ISCOMPOSITE_ORG_RESOURCES(ORG_RESOURCE)
 #include "Common/PreExposure.hlsli"
 #include "Common/SharedData.hlsli"
 
-#if defined(PSHADER) && defined(VOLUMETRIC_LIGHTING) && defined(PHYSICAL_SKY)
+#if defined(PSHADER) && defined(PHYSICAL_SKY)
 #	include "Common/PhysicalSky/Common.hlsli"
 #endif
 
@@ -58,13 +56,10 @@ PS_OUTPUT main(PS_INPUT input)
 {
 	PS_OUTPUT psout;
 
-	float3 color = 0.0.xxx;
-
-#	if defined(VOLUMETRIC_LIGHTING)
 	float2 screenPosition = FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(input.TexCoord);
 	float volumetricLightingPower = VLSourceTex.Sample(VLSourceSampler, screenPosition).x;
 	float3 volumetricLightingColor = VolumetricLightingColor.xyz;
-#		if defined(EFFECTS11)
+#	if defined(EFFECTS11)
 	// Interior Sun cells (interior with directional shadows) keep the game's rays, so no preset cap or grade there
 	if (SharedData::enbSettings.Enable && !(SharedData::InInterior && SharedData::HasDirectionalShadows)) {
 		// Preset intensities are far above vanilla, so the accumulated power must be capped or the rays become a flat veil
@@ -75,24 +70,13 @@ PS_OUTPUT main(PS_INPUT input)
 		volumetricLightingColor = lerp(volumetricLightingColor, dot(volumetricLightingColor, 1.0 / 3.0), SharedData::enbSettings.VolumetricRaysDesaturation);
 		volumetricLightingColor *= SharedData::enbSettings.VolumetricRaysColorFilter;
 	}
-#		endif
-#		if defined(PHYSICAL_SKY)
+#	endif
+#	if defined(PHYSICAL_SKY)
 	if (SharedData::physSkyData.enabled)
 		volumetricLightingColor *= PhysSky::SampleDirLightTr(VLSourceSampler);
-#		endif
-	color += volumetricLightingColor * volumetricLightingPower;
 #	endif
 
-#	if defined(LENS_FLARE)
-	float3 lensFlareColor = LFSourceTex.Sample(LFSourceSampler, input.TexCoord).xyz;
-#		if defined(ENABLE_LL)
-	color += TransferFunctions::GameGammaToLinear(lensFlareColor);
-#		else
-	color += lensFlareColor;
-#		endif
-#	endif
-
-	psout.Color = PreExposure::Encode(color);
+	psout.Color = PreExposure::Encode(volumetricLightingColor * volumetricLightingPower);
 
 	return psout;
 }

@@ -7,49 +7,35 @@
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/KeyLists.h"
 #include "ShaderCache.h"
-#include "Utils/FileRename.h"
+#include "ShaderTools/StartupStages.h"
+#include "Utils/Hash.h"
 #include "Utils/Logging.h"
-#include "Utils/SharedShaderStore.h"
 
 #include <algorithm>
 #include <atomic>
 #include <bit>
-#include <charconv>
-#include <filesystem>
 #include <format>
-#include <fstream>
 #include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <set>
 #include <span>
-#include <sstream>
 #include <tuple>
 
 namespace SceneRenderer::Family
 {
 	namespace Pipeline = ::RenderGraph::Engine::Pipeline;
 	namespace ProgramsDetail = ::RenderGraph::Programs;
-	namespace Service = ::RenderGraph::Programs::Detail;
 
 	namespace
 	{
-		/** @brief In the shader store's folder. The store leaves it alone. */
-		std::filesystem::path ManifestPath()
-		{
-			return ::Util::ShaderStoreFolder() / L"engine-draw-programs.txt";
-		}
-		/** @brief The read-only copy the package ships, so a first run prebuilds the keys our runs drew. */
-		std::filesystem::path ShippedManifestPath()
-		{
-			return ::Util::ShippedCacheFolder() / L"engine-draw-programs.txt";
-		}
 		// A line is the family's tag, a tab, then the key's words.
 		constexpr std::size_t kKeyWords = 6 + 4 + kBlendWords + kDepthStencilWords + kRasterWords;
-		// Per family, so a broken file or a mod changing states every frame cannot make startup build without bound.
-		constexpr std::size_t kMaxManifestKeys = 4096;
+		constexpr std::wstring_view kManifestFile = L"engine-draw-programs.txt";
 
 		/** @brief Without spaces or tabs. */
 		std::string TagOf(std::string_view a_family)
@@ -165,10 +151,10 @@ namespace SceneRenderer::Family
 		/** @brief So log lines tell keys of one descriptor apart. */
 		std::uint32_t HashOf(const ProgramKey& a_key)
 		{
-			std::uint32_t hash = 2166136261u;
+			Util::Fnv1a32 hash;
 			for (const auto word : WordsOf(a_key))
-				hash = (hash ^ word) * 16777619u;
-			return hash;
+				hash.Mix(word);
+			return hash.Value();
 		}
 
 		/** @brief Nothing for a malformed line. */
@@ -195,138 +181,25 @@ namespace SceneRenderer::Family
 			return key;
 		}
 
-		/** @brief The keys sessions drew with, by family tag. Loaded once, saved on the build thread when a key is added. */
-		class Manifest
+		/** @brief The keys sessions drew with, by family tag. */
+		org::services::KeyList& Manifest()
 		{
-		public:
-			static Manifest& Get()
-			{
-				static Manifest manifest;
-				return manifest;
-			}
+			static auto& manifest = MakeKeyList(kManifestFile, "engine draw program manifest");
+			return manifest;
+		}
 
-			std::vector<ProgramKey> Of(const std::string& a_tag)
-			{
-				std::scoped_lock lock(mutex);
-				LoadOnce();
-				const auto found = keys.find(a_tag);
-				return found == keys.end() ? std::vector<ProgramKey>{} : std::vector<ProgramKey>(found->second.begin(), found->second.end());
-			}
-
-			/** @brief True when it was new, so the caller saves. */
-			bool Add(const std::string& a_tag, const ProgramKey& a_key)
-			{
-				std::scoped_lock lock(mutex);
-				LoadOnce();
-				auto& set = keys[a_tag];
-				if (set.size() < kMaxManifestKeys)
-					return set.insert(a_key).second;
-				if (set.contains(a_key) || !full.insert(a_tag).second)
-					return false;
-				logger::warn("[DCLF] {}: the program manifest holds {} keys, its most; a program past them builds at its first draw in every session", a_tag,
-					kMaxManifestKeys);
-				return false;
-			}
-
-			/** @brief True when it was listed, so the caller saves. */
-			bool Remove(const std::string& a_tag, const ProgramKey& a_key)
-			{
-				std::scoped_lock lock(mutex);
-				const auto found = keys.find(a_tag);
-				return found != keys.end() && found->second.erase(a_key) != 0;
-			}
-
-			/** @brief Through a temporary file. One save at a time, since the pool runs jobs at once. */
-			void Save()
-			{
-				std::scoped_lock saving(saveMutex);
-				std::string text;
-				{
-					std::scoped_lock lock(mutex);
-					for (const auto& [tag, set] : keys)
-						for (const auto& key : set) {
-							text += tag;
-							text += '\t';
-							for (const auto word : WordsOf(key))
-								text += std::format("{} ", word);
-							text += '\n';
-						}
-				}
-				std::error_code ec;
-				const std::filesystem::path path = ManifestPath();
-				std::filesystem::create_directories(path.parent_path(), ec);
-				auto temporary = path;
-				temporary += L".tmp";
-				{
-					std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-					if (!out) {
-						logger::warn("[DCLF] engine draw programs: the manifest could not be written ({})", Util::WStringToString(temporary.wstring()));
-						return;
-					}
-					out << text;
-					out.close();
-					// A full disk cuts the text short, and the file from before is worth more than the cut one.
-					if (!out) {
-						logger::warn("[DCLF] engine draw programs: the manifest could not be written whole ({})", Util::WStringToString(temporary.wstring()));
-						return;
-					}
-				}
-				Util::RenameSerialized(temporary, path, ec);
-				if (ec)
-					logger::warn("[DCLF] engine draw programs: the manifest could not be replaced: {}", ec.message());
-			}
-
-		private:
-			/** @brief Skips malformed lines. The shipped keys join the local ones, so the next save lists them too. */
-			void LoadOnce()
-			{
-				if (loaded)
-					return;
-				loaded = true;
-				Read(ManifestPath(), "the manifest");
-				Read(ShippedManifestPath(), "the shipped manifest");
-			}
-
-			void Read(const std::filesystem::path& a_path, std::string_view a_label)
-			{
-				std::ifstream in{ a_path };
-				if (!in)
-					return;
-				std::string line;
-				std::size_t read = 0, skipped = 0;
-				while (std::getline(in, line)) {
-					const auto tab = line.find('\t');
-					if (tab == std::string::npos || tab == 0) {
-						skipped += !line.empty();
-						continue;
-					}
-					std::vector<std::uint32_t> words;
-					std::istringstream stream(line.substr(tab + 1));
-					std::string token;
-					bool ok = true;
-					while (ok && stream >> token) {
-						std::uint32_t value = 0;
-						const auto result = std::from_chars(token.data(), token.data() + token.size(), value);
-						ok = result.ec == std::errc{} && result.ptr == token.data() + token.size();
-						words.push_back(value);
-					}
-					const auto key = ok ? KeyOf(words) : std::nullopt;
-					auto& set = keys[line.substr(0, tab)];
-					if (!key || set.size() >= kMaxManifestKeys) {
-						++skipped;
-						continue;
-					}
-					read += set.insert(*key).second ? 1u : 0u;
-				}
-				logger::info("[DCLF] engine draw programs: {} lists {} new keys{}", a_label, read, skipped ? std::format(" ({} lines skipped: malformed, or past the limit of a family)", skipped) : std::string());
-			}
-
-			std::mutex mutex;
-			std::mutex saveMutex;
-			bool loaded = false;
-			std::map<std::string, std::set<ProgramKey>> keys;
-			std::set<std::string> full;  // the tags whose limit was logged
-		};
+		/** @brief A family's keys, the shipped ones too. */
+		std::set<ProgramKey> ListedKeys(const std::string& a_tag)
+		{
+			static const auto shipped = ShippedKeys(kManifestFile, "shipped engine draw program manifest");
+			std::set<ProgramKey> keys;
+			for (const auto& lines : { Manifest().Keys(), shipped })
+				if (const auto found = lines.find(a_tag); found != lines.end())
+					for (const auto& words : found->second)
+						if (const auto key = KeyOf(words))
+							keys.insert(*key);
+			return keys;
+		}
 	}
 
 	struct EngineDrawPrograms::Impl
@@ -343,7 +216,7 @@ namespace SceneRenderer::Family
 		// A slot is null when the key has no ORG form, and a failure is null for a key a draw asked for.
 		struct Build
 		{
-			std::shared_ptr<Service::Slot> slot;
+			std::shared_ptr<org::services::ProgramSlot> slot;
 			std::shared_ptr<BuildFailure> failure;
 
 			bool Failed() const { return failure && slot->program == failure; }
@@ -357,9 +230,7 @@ namespace SceneRenderer::Family
 		std::atomic<bool> rebuilding{ false };  // rebuilds is not empty
 		std::atomic<std::uint64_t> epoch{ 0 };
 		std::atomic<std::uint64_t> stillBuilding{ 0 };  // draws that found their program still building
-		// Each stage request is compiled or queued once.
-		std::mutex stageMutex;
-		std::set<StageRequest> stages;
+		std::set<StageRequest> stages;                  // each request is queued once; under StageRegistry::mutex
 
 		Impl(std::string a_family, ProgramSource a_source) :
 			family(std::move(a_family)), tag(TagOf(family)), source(std::move(a_source)) {}
@@ -372,7 +243,7 @@ namespace SceneRenderer::Family
 		{
 			Defines defines;
 			const auto stage = a_stage == DefineStage::Vertex ? SIE::ShaderClass::Vertex : SIE::ShaderClass::Pixel;
-			for (const auto& [name, value] : SIE::ShaderCache::GetCompileDefines(ShaderType(), stage, a_descriptor)) {
+			for (const auto& [name, value] : SIE::GetCompileDefines(ShaderType(), stage, a_descriptor)) {
 				if (name == "VSHADER" || name == "PSHADER")
 					continue;
 				defines.emplace_back(std::wstring(name.begin(), name.end()), std::wstring(value.begin(), value.end()));
@@ -441,15 +312,15 @@ namespace SceneRenderer::Family
 		 * failed one is fatal at the next revision start (Programs::Collect). The manifest lists the key once its program is built, so a key
 		 * that ends the session is not built again at the next start.
 		 */
-		std::shared_ptr<Service::Slot> Queue(const ProgramKey& a_key, std::string& a_why) const
+		std::shared_ptr<org::services::ProgramSlot> Queue(const ProgramKey& a_key, std::string& a_why) const
 		{
 			auto desc = DescOf(a_key, a_why);
 			if (!desc)
 				return nullptr;
-			return Service::Queue(LabelOf(a_key), [desc = std::move(*desc), key = a_key, tag = tag]() -> std::shared_ptr<const void> {
+			return ProgramsDetail::Service().Queue(LabelOf(a_key), [desc = std::move(*desc), key = a_key, tag = tag]() -> std::shared_ptr<const void> {
 				auto program = ProgramsDetail::Load(desc);
-				if (program && Manifest::Get().Add(tag, key))
-					ProgramsDetail::Service().Post([] { Manifest::Get().Save(); });
+				if (program)
+					Manifest().Record(tag, WordsOf(key));
 				return program; }, false);
 		}
 
@@ -463,7 +334,7 @@ namespace SceneRenderer::Family
 			if (!desc)
 				return {};
 			auto failure = std::make_shared<BuildFailure>();
-			auto slot = Service::Queue(LabelOf(a_key), [desc = std::move(*desc), failure, onFailure = std::move(a_onFailure)]() -> std::shared_ptr<const void> {
+			auto slot = ProgramsDetail::Service().Queue(LabelOf(a_key), [desc = std::move(*desc), failure, onFailure = std::move(a_onFailure)]() -> std::shared_ptr<const void> {
 				if (failure->superseded.load(std::memory_order_acquire))
 					return failure;
 				try {
@@ -539,13 +410,11 @@ namespace SceneRenderer::Family
 
 	namespace
 	{
-		/** @brief The families PrecompileStages serves, registered at install. */
+		/** @brief The families QueueStartupStages serves, registered at install. */
 		struct StageRegistry
 		{
 			std::mutex mutex;
 			std::vector<EngineDrawPrograms::Impl*> families;
-			bool started = false;  // the runtime had a compiler, so requests compile at once
-			std::vector<std::pair<EngineDrawPrograms::Impl*, StageRequest>> pending;
 		};
 
 		StageRegistry& Stages()
@@ -554,19 +423,19 @@ namespace SceneRenderer::Family
 			return registry;
 		}
 
-		/** @brief Blocks, so call on a compile thread. */
-		void CompileStageRequest(EngineDrawPrograms::Impl& a_impl, const StageRequest& a_request)
+		/** @brief A StartupStages ask. The defines are read here, and the compile runs in the build pump, since it blocks. */
+		void RequestStages(const EngineDrawPrograms::Impl& a_impl, const StageRequest& a_request)
 		{
-			try {
-				auto desc = a_impl.StageDescOf(a_request.descriptor, a_request.stage, a_request.variant);
-				ProgramsDetail::ResolveDefines(desc);
+			auto desc = a_impl.StageDescOf(a_request.descriptor, a_request.stage, a_request.variant);
+			ProgramsDetail::ResolveDefines(desc);
+			StartupStages::Begin();
+			(void)BuildSubmitter(BuildKind::Stage)([desc = std::move(desc), name = std::format("{} descriptor {:#x} variant {}", a_impl.family, a_request.descriptor, a_request.variant)] {
+				const SKSE::stl::scope_exit ended([]() noexcept { StartupStages::End(); });
 				if (!RasterProgram::CompileStages(desc)) {
 					static Util::ReasonLog failures("[DCLF] engine draw programs: a stage precompile failed", spdlog::level::warn);
-					failures.Report(std::format("{} descriptor {:#x} variant {}", a_impl.family, a_request.descriptor, a_request.variant));
+					failures.Report(name);
 				}
-			} catch (const std::exception& e) {
-				logger::warn("[DCLF] {}: the stage precompile of descriptor {:#x} threw: {}", a_impl.family, a_request.descriptor, e.what());
-			}
+			});
 		}
 	}
 
@@ -612,16 +481,6 @@ namespace SceneRenderer::Family
 		auto& registry = Stages();
 		std::scoped_lock lock(registry.mutex);
 		std::erase(registry.families, impl.get());
-		std::erase_if(registry.pending, [&](const auto& a_request) { return a_request.first == impl.get(); });
-	}
-
-	std::size_t EngineDrawPrograms::Built() const
-	{
-		std::scoped_lock lock(impl->mutex);
-		return static_cast<std::size_t>(std::ranges::count_if(impl->entries, [](const auto& a_entry) {
-			const auto& build = a_entry.second;
-			return build.slot && build.slot->done.load(std::memory_order_acquire) && build.slot->program && !build.Failed();
-		}));
 	}
 
 	EngineDrawPrograms::Counts EngineDrawPrograms::ProgramCounts()
@@ -714,7 +573,7 @@ namespace SceneRenderer::Family
 	{
 		if (!ProgramsDetail::Available())
 			return;
-		const auto keys = Manifest::Get().Of(impl->tag);
+		const auto keys = ListedKeys(impl->tag);
 		std::size_t queued = 0, refused = 0, dropped = 0;
 		// A manifest from an older build can list a descriptor the family no longer builds.
 		const auto stillBuilt = [&](std::uint32_t a_descriptor) {
@@ -739,8 +598,7 @@ namespace SceneRenderer::Family
 			// No draw needs it yet, so a failure drops it from the local manifest. The session ends only once a draw asks for it (Get). One the
 			// shipped manifest lists is tried again at the next start, since a driver update may build it.
 			auto build = impl->QueueOptional(key, why, [key, tag = impl->tag, label = impl->LabelOf(key)](const std::string& a_failure) {
-				if (Manifest::Get().Remove(tag, key))
-					ProgramsDetail::Service().Post([] { Manifest::Get().Save(); });
+				Manifest().Forget(tag, WordsOf(key));
 				logger::warn("[DCLF] {} of the program manifest could not be built and is dropped from it: {}", label, a_failure);
 			});
 			(build.slot ? queued : refused) += 1;
@@ -756,58 +614,23 @@ namespace SceneRenderer::Family
 	{
 		auto& registry = Stages();
 		std::scoped_lock lock(registry.mutex);
-		for (auto* family : registry.families) {
+		for (auto* family : registry.families)
 			family->stale.store(true, std::memory_order_release);
-			// The engine loads its shaders again after a reload, so their stages precompile with the new defines. Cleared before those loads, since
-			// the render thread's next Get may come after them.
-			std::scoped_lock stageLock(family->stageMutex);
-			family->stages.clear();
-		}
 	}
 
-	void PrecompileStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
+	void QueueStartupStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
 	{
 		auto& registry = Stages();
-		std::vector<std::pair<EngineDrawPrograms::Impl*, StageRequest>> now;
-		{
-			std::scoped_lock lock(registry.mutex);
-			for (auto* family : registry.families) {
-				if (family->source.shaderType != static_cast<std::uint32_t>(a_shader.shaderType.underlying()) || !family->source.stagesOf)
-					continue;
-				std::vector<StageRequest> requests;
-				family->source.stagesOf(a_pixel, a_descriptor, requests);
-				for (const auto& request : requests) {
-					{
-						std::scoped_lock stageLock(family->stageMutex);
-						if (!family->stages.insert(request).second)
-							continue;
-					}
-					if (registry.started)
-						now.emplace_back(family, request);
-					else
-						registry.pending.emplace_back(family, request);
-				}
+		std::scoped_lock lock(registry.mutex);
+		for (auto* family : registry.families) {
+			if (family->source.shaderType != static_cast<std::uint32_t>(a_shader.shaderType.underlying()) || !family->source.stagesOf)
+				continue;
+			std::vector<StageRequest> requests;
+			family->source.stagesOf(a_pixel, a_descriptor, requests);
+			for (const auto& request : requests) {
+				if (family->stages.insert(request).second)
+					StartupStages::Queue([family, request] { RequestStages(*family, request); });
 			}
 		}
-		// As CS's compile jobs, so neither the engine's shader load nor ShaderCompilationTask waits on a compile here.
-		for (const auto& [family, request] : now)
-			SIE::ShaderCache::Instance().RunCompileJob([family, request] { CompileStageRequest(*family, request); });
-	}
-
-	void StartStagePrecompile()
-	{
-		auto& registry = Stages();
-		std::vector<std::pair<EngineDrawPrograms::Impl*, StageRequest>> pending;
-		{
-			std::scoped_lock lock(registry.mutex);
-			if (registry.started || !RenderGraphRuntime::Get().ShaderCompiler())
-				return;
-			registry.started = true;
-			pending.swap(registry.pending);
-		}
-		if (!pending.empty())
-			logger::info("[DCLF] engine draw programs: {} stage builds kept from the engine's shader load start now", pending.size());
-		for (const auto& [family, request] : pending)
-			SIE::ShaderCache::Instance().RunCompileJob([family, request] { CompileStageRequest(*family, request); });
 	}
 }

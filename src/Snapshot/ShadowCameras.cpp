@@ -5,7 +5,6 @@
 #include "Snapshot/FrameCamera.h"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstring>
 
@@ -75,66 +74,73 @@ namespace DCLF::ShadowCameras
 		a_out.mask = 0x3F;  // NiCullingProcess::SetFrustum
 	}
 
-	Corners FrustumCorners(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world)
+	namespace
 	{
-		const auto& r = a_world.rotate.entry;
-		const auto& t = a_world.translate;
-		const auto& f = a_frustum;
-		const float farDistance = f.fFar;
-		const float eye[3] = { t.x, t.y, t.z };
-		float dir[3], up[3], right[3];
-		for (std::uint32_t i = 0; i < 3; ++i) {
-			dir[i] = r[i][0] * farDistance;
-			up[i] = r[i][1] * f.fTop * farDistance;
-			right[i] = r[i][2] * f.fRight * farDistance;
-		}
-		Corners out;
-		out[0] = { eye[0], eye[1], eye[2] };
-		for (std::uint32_t i = 0; i < 3; ++i) {
-			const float centreUp = eye[i] + dir[i] + up[i];
-			const float centreDown = eye[i] + dir[i] - up[i];
-			out[1][i] = centreUp + right[i];
-			out[2][i] = centreUp - right[i];
-			out[3][i] = centreDown + right[i];
-			out[4][i] = centreDown - right[i];
-		}
-		return out;
-	}
+		/** @brief A view frustum's eye, then its far rectangle's corners, in the order AE 108306 (SE 101312) builds them. */
+		using Corners = std::array<std::array<float, 3>, 5>;
 
-	bool CornersOrEdgesInside(const Corners& a_points, const Planes& a_planes)
-	{
-		const auto& planes = a_planes.plane;
-		for (const auto& p : a_points) {
-			std::uint32_t k = 0;
-			while (0.0f < (p[0] * planes[k][0] + p[1] * planes[k][1] + p[2] * planes[k][2]) - planes[k][3])
-				if (++k > 5)
-					return true;
+		Corners FrustumCorners(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world)
+		{
+			const auto& r = a_world.rotate.entry;
+			const auto& t = a_world.translate;
+			const auto& f = a_frustum;
+			const float farDistance = f.fFar;
+			const float eye[3] = { t.x, t.y, t.z };
+			float dir[3], up[3], right[3];
+			for (std::uint32_t i = 0; i < 3; ++i) {
+				dir[i] = r[i][0] * farDistance;
+				up[i] = r[i][1] * f.fTop * farDistance;
+				right[i] = r[i][2] * f.fRight * farDistance;
+			}
+			Corners out;
+			out[0] = { eye[0], eye[1], eye[2] };
+			for (std::uint32_t i = 0; i < 3; ++i) {
+				const float centreUp = eye[i] + dir[i] + up[i];
+				const float centreDown = eye[i] + dir[i] - up[i];
+				out[1][i] = centreUp + right[i];
+				out[2][i] = centreUp - right[i];
+				out[3][i] = centreDown + right[i];
+				out[4][i] = centreDown - right[i];
+			}
+			return out;
 		}
-		static constexpr std::uint8_t kEdges[8][2] = { { 0, 1 }, { 0, 2 }, { 0, 3 }, { 0, 4 }, { 1, 2 }, { 1, 3 }, { 2, 4 }, { 3, 4 } };
-		const auto side = [](float a_value) -> std::uint8_t { return 0.0f <= a_value ? (0.0f < a_value ? 1 : 0) : 2; };
-		for (const auto& edge : kEdges) {
-			const auto& a = a_points[edge[0]];
-			const auto& b = a_points[edge[1]];
-			for (std::uint32_t j = 0; j < 6; ++j) {
-				const auto& n = planes[j];
-				const std::uint8_t sa = side((a[0] * n[0] + a[1] * n[1] + a[2] * n[2]) - n[3]);
-				const std::uint8_t sb = side((b[0] * n[0] + b[1] * n[1] + b[2] * n[2]) - n[3]);
-				if (sa == sb) {
-					if (sa == 0)
-						return true;
-					continue;
-				}
-				const float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
-				const float t = ((n[0] * n[3] - a[0]) * n[0] + (n[3] * n[1] - a[1]) * n[1] + (n[3] * n[2] - a[2]) * n[2]) / (dx * n[0] + dy * n[1] + dz * n[2]);
-				if (!(0.0f <= t) || !(t <= 1.0f))
-					continue;
+
+		/** @brief Whether a corner is inside all six planes, whatever the mask, or an edge between corners crosses into them. */
+		bool CornersOrEdgesInside(const Corners& a_points, const Planes& a_planes)
+		{
+			const auto& planes = a_planes.plane;
+			for (const auto& p : a_points) {
 				std::uint32_t k = 0;
-				while (k == j || 0.0f <= ((dy * t + a[1]) * planes[k][1] + (dx * t + a[0]) * planes[k][0] + (dz * t + a[2]) * planes[k][2]) - planes[k][3])
+				while (0.0f < (p[0] * planes[k][0] + p[1] * planes[k][1] + p[2] * planes[k][2]) - planes[k][3])
 					if (++k > 5)
 						return true;
 			}
+			static constexpr std::uint8_t kEdges[8][2] = { { 0, 1 }, { 0, 2 }, { 0, 3 }, { 0, 4 }, { 1, 2 }, { 1, 3 }, { 2, 4 }, { 3, 4 } };
+			const auto side = [](float a_value) -> std::uint8_t { return 0.0f <= a_value ? (0.0f < a_value ? 1 : 0) : 2; };
+			for (const auto& edge : kEdges) {
+				const auto& a = a_points[edge[0]];
+				const auto& b = a_points[edge[1]];
+				for (std::uint32_t j = 0; j < 6; ++j) {
+					const auto& n = planes[j];
+					const std::uint8_t sa = side((a[0] * n[0] + a[1] * n[1] + a[2] * n[2]) - n[3]);
+					const std::uint8_t sb = side((b[0] * n[0] + b[1] * n[1] + b[2] * n[2]) - n[3]);
+					if (sa == sb) {
+						if (sa == 0)
+							return true;
+						continue;
+					}
+					const float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+					const float t = ((n[0] * n[3] - a[0]) * n[0] + (n[3] * n[1] - a[1]) * n[1] + (n[3] * n[2] - a[2]) * n[2]) / (dx * n[0] + dy * n[1] + dz * n[2]);
+					if (!(0.0f <= t) || !(t <= 1.0f))
+						continue;
+					std::uint32_t k = 0;
+					while (k == j || 0.0f <= ((dy * t + a[1]) * planes[k][1] + (dx * t + a[0]) * planes[k][0] + (dz * t + a[2]) * planes[k][2]) - planes[k][3])
+						if (++k > 5)
+							return true;
+				}
+			}
+			return false;
 		}
-		return false;
 	}
 
 	bool FrustaIntersect(const RE::NiCamera& a_view, const RE::NiCamera& a_light)
@@ -249,23 +255,30 @@ namespace DCLF::ShadowCameras
 		return out;
 	}
 
-	RE::NiFrustum ShadowmapFrustum(const RE::NiFrustum& a_frustum, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
-		std::uint32_t a_height, bool& a_toTexture)
+	namespace
 	{
-		// As RenderShadowmap (AE 107604), whose port differences are unsigned.
-		RE::NiFrustum frustum = a_frustum;
-		a_toTexture = frustum.bOrtho && !a_parabolic;
-		float top = frustum.fTop, bottom = frustum.fBottom;
-		if (a_toTexture) {
-			const float width = static_cast<float>(a_width), height = static_cast<float>(a_height);
-			const float span = (height / static_cast<float>(static_cast<std::uint32_t>(a_port[2] - a_port[3]))) * (frustum.fTop - frustum.fBottom);
-			bottom = frustum.fBottom - (static_cast<float>(static_cast<std::uint32_t>(a_port[3])) * span) / height;
-			frustum.fRight = (width / static_cast<float>(static_cast<std::uint32_t>(a_port[1] - a_port[0]))) * (frustum.fRight - frustum.fLeft) + frustum.fLeft;
-			top = bottom + span;
+		/**
+	 * @brief The frustum RenderShadowmap hands SetCameraData after its draw, top and bottom swapped. For an orthographic camera that is not a paraboloid's
+	 * it grows from the port to the whole target (a_toTexture).
+	 */
+		RE::NiFrustum ShadowmapFrustum(const RE::NiFrustum& a_frustum, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
+			std::uint32_t a_height, bool& a_toTexture)
+		{
+			// As RenderShadowmap (AE 107604), whose port differences are unsigned.
+			RE::NiFrustum frustum = a_frustum;
+			a_toTexture = frustum.bOrtho && !a_parabolic;
+			float top = frustum.fTop, bottom = frustum.fBottom;
+			if (a_toTexture) {
+				const float width = static_cast<float>(a_width), height = static_cast<float>(a_height);
+				const float span = (height / static_cast<float>(static_cast<std::uint32_t>(a_port[2] - a_port[3]))) * (frustum.fTop - frustum.fBottom);
+				bottom = frustum.fBottom - (static_cast<float>(static_cast<std::uint32_t>(a_port[3])) * span) / height;
+				frustum.fRight = (width / static_cast<float>(static_cast<std::uint32_t>(a_port[1] - a_port[0]))) * (frustum.fRight - frustum.fLeft) + frustum.fLeft;
+				top = bottom + span;
+			}
+			frustum.fTop = bottom;
+			frustum.fBottom = top;
+			return frustum;
 		}
-		frustum.fTop = bottom;
-		frustum.fBottom = top;
-		return frustum;
 	}
 
 	std::array<float, 16> LightTransform(const RE::NiCamera& a_camera, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
@@ -321,10 +334,4 @@ namespace DCLF::ShadowCameras
 		return { static_cast<std::uint32_t>(std::max(0.0f, x)), static_cast<std::uint32_t>(std::max(0.0f, y)), static_cast<std::uint32_t>(width),
 			static_cast<std::uint32_t>(height) };
 	}
-
-	bool Close(float a_a, float a_b)
-	{
-		return std::bit_cast<std::uint32_t>(a_a) == std::bit_cast<std::uint32_t>(a_b) || std::abs(a_a - a_b) <= 1e-5f * std::max(1.0f, std::abs(a_a));
-	}
-
 }

@@ -19,7 +19,6 @@ namespace SceneRenderer
 namespace SceneRenderer::Api
 {
 	class CoordinatorComponentContext;
-	class ResidentRecount;
 	class AccumulatedPatch;
 	class SlotRewrite;
 	class WalkScheduling;
@@ -93,12 +92,11 @@ namespace SceneRenderer::Api
 			void (*released)(const CoordinatorComponentContext& a_context, std::uint32_t a_slot) = nullptr;
 		};
 
-		/** @brief Follows a slot's residency. resident may repeat. recount covers the slots the coordinator just recounted. */
+		/** @brief Follows a slot's residency. resident may repeat. */
 		struct Residency
 		{
 			void (*resident)(const CoordinatorComponentContext& a_context, std::uint32_t a_slot) = nullptr;
 			void (*left)(const CoordinatorComponentContext& a_context, std::uint32_t a_slot) = nullptr;
-			void (*recount)(const CoordinatorComponentContext& a_context, const ResidentRecount& a_recount) = nullptr;
 		};
 
 		/** @brief patched runs after a slot's accumulated half is written. joinsDone brings derived state up to date and writes the live tables. */
@@ -139,14 +137,12 @@ namespace SceneRenderer::Api
 		/**
 		 * @brief Writes of the entry class this component follows.
 		 *
-		 * - takes: whether the class's objects are DCLF's. The hooks run either way.
 		 * - resolve: fills the entry's second vertex stream. Return Waiting only when a later event is certain, or the entry waits for good.
 		 * - streamed: points the slot at that stream.
 		 */
 		struct EntryClassHooks
 		{
 			EntryClass follows = EntryClass::None;
-			bool takes = false;
 			void (*listed)(const CoordinatorComponentContext& a_context, const EntryWrite& a_write) = nullptr;
 			Resolution (*resolve)(const CoordinatorComponentContext& a_context, EntryWrite& a_write) = nullptr;
 			void (*streamed)(const CoordinatorComponentContext& a_context, std::uint32_t a_slot, EntryWrite& a_write) = nullptr;
@@ -155,18 +151,19 @@ namespace SceneRenderer::Api
 		/**
 		 * @brief Engine channel events.
 		 *
-		 * - keys: every pass, possibly with none. Never dereference a key unless the coordinator tracks it.
+		 * - keys: a channel with a drain, every pass, possibly with none. Never dereference a key unless the coordinator tracks it.
+		 * - stacked: an event of a channel without a drain, in its place among the attaches and detaches.
+		 * - applied: every pass, after its whole batch.
 		 * - detached, underMark: only for the component that made the mark, which is already erased when detached runs.
-		 * - admitted: every owned fade root, latest wins. Forces a publication.
 		 */
 		struct Events
 		{
 			void (*keys)(const CoordinatorComponentContext& a_context, EngineChannelId a_channel, std::span<const void* const> a_keys) = nullptr;
 			void (*stacked)(const CoordinatorComponentContext& a_context, EngineChannelId a_channel, const Stacked& a_event) = nullptr;
+			void (*applied)(const CoordinatorComponentContext& a_context) = nullptr;
 			void (*detached)(const CoordinatorComponentContext& a_context, const void* a_key, const Mark& a_mark) = nullptr;
 			void (*underMark)(const CoordinatorComponentContext& a_context, const void* a_geometry, const Mark& a_mark) = nullptr;
 			void (*switched)(const CoordinatorComponentContext& a_context, const void* a_switch) = nullptr;
-			void (*admitted)(const CoordinatorComponentContext& a_context, std::span<const void* const> a_roots) = nullptr;
 		};
 
 		/**

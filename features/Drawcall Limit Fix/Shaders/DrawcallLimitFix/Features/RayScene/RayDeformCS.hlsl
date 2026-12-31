@@ -37,7 +37,7 @@ cbuffer DeformJob : register(b0)
 
 static const uint kDeformLowers = 1u << 0;  // Mirrors kDeformLowers
 static const uint kDeformClear = 1u << 1;   // Mirrors kDeformClear: the results
-static const uint kDeformWeigh = 1u << 2;   // Mirrors kDeformWeigh: how far bone weights are from summing to one, and the most of the wind a vertex takes
+static const uint kDeformWeigh = 1u << 2;   // Mirrors kDeformWeigh: how far bone weights are from summing to one, and the most of the wind a vertex takes. Else: how far the pose is from the positions
 static const uint kDeformRowShift = 8;      // Mirrors kDeformRowShift
 
 // Must match BindlessShading in LightingConstants.h.

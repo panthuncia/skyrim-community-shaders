@@ -1,7 +1,12 @@
 #include "Features/DrawcallLimitFix/Features/Foliage/Foliage.h"
 
+#include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Textures/GpuTextures.h"
+#include "RenderGraph/ShaderBindings.h"
 #include "State.h"
+
+#include <cmath>
+#include <optional>
 
 namespace DCLF::Features::Foliage
 {
@@ -22,15 +27,24 @@ namespace DCLF::Features::Foliage
 		std::span<const std::byte> Samplers()
 		{
 			static SamplerTable table;
-			// The twins are never freed, so they come in steps. The rest of the bias is in the gradients.
+			// The graph never frees a sampler, so the twins come in steps. The rest of the bias is in the gradients.
 			constexpr float kStep = 1.0f / 16.0f;
 			const float bias = globals::state->lastSharedData.MipBias;
 			const float stepped = std::round(bias / kStep) * kStep;
+			static std::optional<float> madeFor;
 			auto& textures = GpuTextures::Get();
-			const auto& biased = textures.BiasedSamplers(stepped);
-			for (std::uint32_t i = 0; i < table.twins.size(); ++i) {
-				const std::uint32_t plain = textures.Sampler(i / 5, i % 5);
-				table.twins[i] = plain == GpuTextures::kInvalid || biased[i] == GpuTextures::kInvalid ? 0u : plain | (biased[i] << 16);
+			if (madeFor != stepped && textures.SamplerBinding(0, 0)) {
+				madeFor = stepped;
+				for (std::uint32_t i = 0; i < table.twins.size(); ++i) {
+					const auto plain = textures.SamplerBinding(i / 5, i % 5);
+					table.twins[i] = 0;
+					if (!plain)
+						continue;
+					D3D11_SAMPLER_DESC desc{};
+					RenderGraph::Engine::Pipeline::EngineSamplerState(i / 5, i % 5)->GetDesc(&desc);
+					desc.MipLODBias += stepped;
+					table.twins[i] = plain.index | (ShaderBindings::CreateSamplerFromD3D11(desc).Index() << 16);
+				}
 			}
 			table.gradientScale = std::exp2(bias - stepped);
 			return std::as_bytes(std::span(&table, 1));

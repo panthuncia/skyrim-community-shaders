@@ -1,6 +1,6 @@
 #pragma once
 
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneTable.h"
 
 namespace RE
 {
@@ -8,7 +8,7 @@ namespace RE
 }
 
 /**
-* The scene's lights, for ScenePublish. Hooks log what they read on the writer's thread (SceneLights.h). The main thread keeps the newest
+* The scene's lights. Hooks log what they read on the writer's thread (SceneLights.h). The main thread keeps the newest
 * values and makes the table a step carries.
 */
 namespace SceneRenderer::ScenePublish::LightLane
@@ -16,6 +16,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 	struct Counters
 	{
 		std::atomic<std::uint64_t> checked{ 0 }, unreported{ 0 };
+		std::atomic<std::uint64_t> missing{ 0 };  // reads of lights with no record
 		std::atomic<std::uint64_t> doubted{ 0 };  // reads at the seal of lights a capture found with other values
 	};
 	extern Counters g_counts;
@@ -30,7 +31,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 	void Forget(const void* a_light);
 	/** @brief A writer moved what a light names by a_key. */
 	void Refresh(const void* a_key);
-	/** @brief a_node was attached: the lights under it may have other keys and another reference. */
+	/** @brief a_node was attached: the lights under it, or the light that it is, may have other keys and another reference. */
 	void Rekey(const void* a_node);
 	/** @brief a_light may be any object. */
 	void Written(const void* a_light);

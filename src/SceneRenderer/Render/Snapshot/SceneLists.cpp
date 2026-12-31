@@ -6,7 +6,7 @@
 
 #include "SceneRenderer/Settings/Toggles.h"
 
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 
 #include <Tracy/Tracy.hpp>
 
@@ -34,7 +34,6 @@ namespace SceneRenderer::Draws::detail
 		struct BaseLists
 		{
 			std::shared_ptr<std::byte[]> storage;
-			std::uint32_t lanes = 0;  // per batch
 			std::array<std::vector<Direct::ViewBatch>, Direct::kViewTypes> lists;
 			std::array<Direct::ViewBuckets, Direct::kViewTypes> buckets;
 			std::array<ankerl::unordered_dense::map<std::uint32_t, std::uint32_t>, Direct::kViewTypes> bucketOf;
@@ -44,7 +43,7 @@ namespace SceneRenderer::Draws::detail
 			// Indexed by batch * lanes + lane.
 			std::array<std::vector<std::uint32_t>, Direct::kViewTypes> laneSlot;
 			std::array<bool, Direct::kViewTypes> slotted{};  // the main family's views
-			std::uint32_t WordsPerBatch() const { return (lanes + 63) / 64; }
+			std::uint32_t WordsPerBatch() const { return (Direct::kBatchLanes + 63) / 64; }
 		};
 
 		/** @brief What a set keeps alive. */
@@ -113,9 +112,6 @@ namespace SceneRenderer::Draws::detail
 			for (std::size_t i = 0, n = region.Count(); i < n; ++i)
 				if (const DrawInput* input = region.At(i); Volatile(*input))
 					a_visit(*input);
-			if (a_in.main)
-				for (const auto& input : a_in.main->body->inputList)
-					a_visit(input);
 			if (a_in.shadow)
 				for (const auto& input : a_in.shadow->inputList)
 					a_visit(input);
@@ -143,7 +139,6 @@ namespace SceneRenderer::Draws::detail
 		std::uint64_t geometryEpoch = 0;
 		std::vector<std::uint32_t> zGroups;
 		std::vector<ShadowPipelineKey> slotKeys;
-		std::uint32_t lanes = 0;
 		// The last GPU-ready version, and what each version since wrote.
 		std::shared_ptr<const org::services::PublishedBufferVersion> posted;
 		std::uint32_t postedPersistent = 0;
@@ -194,7 +189,7 @@ namespace SceneRenderer::Draws::detail
 
 	struct SceneLists::Compaction
 	{
-		ViewBatchInputs in;  // kept alive by in.keep
+		ViewBatchInputs in;  // kept alive by in.keep. The job drops it when done
 		std::shared_ptr<const Direct::SnapshotSpheres> spheres;
 		std::unique_ptr<State> state;  // set before done
 		std::atomic<bool> done{ false };
@@ -213,7 +208,7 @@ namespace SceneRenderer::Draws::detail
 
 	bool SceneLists::State::Stale(const ViewBatchInputs& a_in, const ListBuilder& a_builder) const
 	{
-		if (!base || lanes != BatchLanes() || regionMain != (a_in.main != nullptr) || zGroups != a_builder.ZGroups())
+		if (!base || regionMain != (a_in.main != nullptr) || zGroups != a_builder.ZGroups())
 			return true;
 		// Appended slots are new keys that no lane uses yet, but a changed one invalidates the base's shadow sequences.
 		const auto* keys = a_in.lookups ? &a_in.lookups->shadowSlotKeys : nullptr;
@@ -273,14 +268,13 @@ namespace SceneRenderer::Draws::detail
 		Append(*sequences, *args, 0, newSequences, newArgs);
 		persistent = static_cast<std::uint32_t>(newSequences.size());
 		auto& b = *base;
-		b.lanes = BatchLanes();
 		std::size_t batches = 0;
 		for (std::size_t v = 0; v < Direct::kViewTypes; ++v) {
 			SortList(lanesScratch[v], b.buckets[v], b.bucketOf[v]);
-			batches += (lanesScratch[v].size() + b.lanes - 1) / b.lanes;
+			batches += (lanesScratch[v].size() + Direct::kBatchLanes - 1) / Direct::kBatchLanes;
 			b.laneCount += lanesScratch[v].size();
 		}
-		const std::size_t batchBytes = std::size_t(b.lanes) * kLaneBytes;
+		const std::size_t batchBytes = std::size_t(Direct::kBatchLanes) * kLaneBytes;
 		b.storage = StoragePool::Get().Take(std::max<std::size_t>(batches, 1) * batchBytes);
 		std::size_t next = 0;
 		for (std::size_t v = 0; v < Direct::kViewTypes; ++v) {
@@ -291,7 +285,7 @@ namespace SceneRenderer::Draws::detail
 					b.laneSlot[v][k] = lanesScratch[v][k].pipelineSlot;
 			}
 			b.deadFirst[v] = next * b.WordsPerBatch();
-			LayOutLanes(lanesScratch[v], static_cast<std::uint32_t>(v), b.lanes, b.storage.get() + next * batchBytes, 0, b.lists[v], *a_in.tables, a_spheres, b.movers);
+			LayOutLanes(lanesScratch[v], static_cast<std::uint32_t>(v), Direct::kBatchLanes, b.storage.get() + next * batchBytes, 0, b.lists[v], *a_in.tables, a_spheres, b.movers);
 			next += b.lists[v].size();
 			for (const auto& batch : b.lists[v])
 				for (std::uint32_t l = 0; l < batch.count; ++l)
@@ -311,7 +305,6 @@ namespace SceneRenderer::Draws::detail
 		geometryEpoch = GeometriesOf(a_in).ContentEpoch();
 		zGroups = a_builder.ZGroups();
 		slotKeys = a_in.lookups ? a_in.lookups->shadowSlotKeys : std::vector<ShadowPipelineKey>{};
-		lanes = b.lanes;
 		++window.compactions;
 		window.compactMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 	}
@@ -471,7 +464,7 @@ namespace SceneRenderer::Draws::detail
 	{
 		DCLF_ZONE("CS.DCLF.SceneLists.Assemble");
 		const auto& b = *base;
-		auto set = NewSet(a_in, RowBasesOf(a_in), b.lanes);
+		auto set = NewSet(a_in, RowBasesOf(a_in));
 		// After the store's.
 		for (auto& list : volatileScratch)
 			list.clear();
@@ -492,9 +485,9 @@ namespace SceneRenderer::Draws::detail
 				if (deltaLive[v][k])
 					fresh.push_back(delta[v][k]);
 			fresh.insert(fresh.end(), volatileScratch[v].begin(), volatileScratch[v].end());
-			freshBatches += (fresh.size() + b.lanes - 1) / b.lanes;
+			freshBatches += (fresh.size() + Direct::kBatchLanes - 1) / Direct::kBatchLanes;
 		}
-		const std::size_t batchBytes = std::size_t(b.lanes) * kLaneBytes;
+		const std::size_t batchBytes = std::size_t(Direct::kBatchLanes) * kLaneBytes;
 		set->storage = StoragePool::Get().Take(std::max<std::size_t>(freshBatches, 1) * batchBytes);
 		set->deadBits = deadBits;
 		std::size_t next = 0;
@@ -508,7 +501,7 @@ namespace SceneRenderer::Draws::detail
 			bucketOf = b.bucketOf[v];
 			SortList(lanesScratch[v], set->buckets[v], bucketOf, true);
 			const std::size_t before = list.size();
-			LayOutLanes(lanesScratch[v], static_cast<std::uint32_t>(v), b.lanes, set->storage.get() + next * batchBytes, static_cast<std::uint32_t>(before), list,
+			LayOutLanes(lanesScratch[v], static_cast<std::uint32_t>(v), Direct::kBatchLanes, set->storage.get() + next * batchBytes, static_cast<std::uint32_t>(before), list,
 				*a_in.tables, a_spheres, set->moverLanes);
 			next += list.size() - before;
 			// From its lowest live object, as a full build would, since the base's own may be gone.
@@ -525,7 +518,7 @@ namespace SceneRenderer::Draws::detail
 					const auto& batch = list[k];
 					for (std::uint32_t l = 0; l < batch.count; ++l)
 						if (!((batch.dead[l >> 6] >> (l & 63)) & 1u))
-							take(batch.pipelineBucket[l], batch.object[l], batch.flags[l], b.laneSlot[v][k * b.lanes + l]);
+							take(batch.pipelineBucket[l], batch.object[l], batch.flags[l], b.laneSlot[v][k * Direct::kBatchLanes + l]);
 				}
 				for (const auto& lane : lanesScratch[v])
 					take(lane.bucketKey, lane.object, lane.flags, lane.pipelineSlot);
@@ -583,15 +576,21 @@ namespace SceneRenderer::Draws::detail
 			auto job = std::make_shared<Compaction>();
 			job->in = a_in;
 			job->spheres = a_spheres;
-			const bool dispatched = ::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
+			const bool dispatched = ::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
 				"dclf scene lists compaction", [job](const auto&) {
 					auto made = std::make_unique<State>();
-					Scratch scratch;
-					const RowBases jobRows = RowBasesOf(job->in);
-					SequenceSink jobSink{ made->newSequences, made->newArgs, GeometriesOf(job->in) };
-					ListBuilder jobBuilder(job->in, jobRows, jobSink, scratch);
-					made->Compact(job->in, job->spheres.get(), jobBuilder, jobSink);
+					{
+						Scratch scratch;
+						const RowBases jobRows = RowBasesOf(job->in);
+						SequenceSink jobSink{ made->newSequences, made->newArgs, GeometriesOf(job->in) };
+						ListBuilder jobBuilder(job->in, jobRows, jobSink, scratch);
+						made->Compact(job->in, job->spheres.get(), jobBuilder, jobSink);
+					}
 					job->state = std::move(made);
+					// The next Make takes the result, and there may be none for hours. A publication held until then keeps every slot and
+					// skeleton row that is freed after it.
+					job->in = {};
+					job->spheres.reset();
 					job->done.store(true, std::memory_order_release);
 				});
 			if (dispatched)

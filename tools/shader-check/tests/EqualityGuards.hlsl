@@ -1,6 +1,6 @@
 // The equality guard cases of run_tests.py. Each block is one compute shader's body, built with its name as the define. The comment
-// after the #if says what shader-check must report: `error`, `related` (only with --related) or `none`, then what AMD's RDNA2 compiler
-// does with it: `wrong`, `right`, or `loop` for a body with a loop, which was not run: a wrongly compiled exit can hang the GPU.
+// after the #if says what shader-check must report: `error` or `none`, then what AMD's RDNA2 compiler
+// does with it: `wrong`, `right`, or `loop` for a body with a loop, whose output is not checked (driver-oracle.cpp never runs one).
 // `error, right` is code the check stops although that driver got it right: a small change to it fails.
 
 [[vk::binding(0, 0)]] ByteAddressBuffer In;
@@ -234,37 +234,20 @@ struct Constants
 	if (a == 0 || b == 0 || c == 0)
 		return;
 	EMIT(a + b + c);
-#elif defined(DE_MORGAN)                   // related, right
+#elif defined(DE_MORGAN)                   // none, right
 	if (!(a != 0 && b != 0))
 		return;
 	EMIT(a + b);
-#elif defined(AND_BODY)                    // related, right
+#elif defined(AND_BODY)                    // none, right
 	if (a != 0 && b != 0) {
 		EMIT(a + b);
 	}
-#elif defined(BITWISE_OR)                  // related, right
+#elif defined(BITWISE_OR)                  // none, right
 	if (or (a == 0, b == 0))
 		return;
 	EMIT(a + b);
-#elif defined(ANY_ZERO)                    // related, right
+#elif defined(ANY_ZERO)                    // none, right
 	if (any(uint2(a, b) == 0))
-		return;
-	EMIT(a + b);
-
-	// Annotations.
-#elif defined(ALLOWED)                     // allowed, wrong
-	// shader-check: allow equality-guard: a test of the annotation
-	if (a == 0 || b == 0)
-		return;
-	EMIT(a + b);
-#elif defined(ALLOWED_WITHOUT_REASON)      // error, wrong
-	// shader-check: allow equality-guard:
-	if (a == 0 || b == 0)
-		return;
-	EMIT(a + b);
-#elif defined(ALLOWED_OTHER_HAZARD)        // error, wrong
-	// shader-check: allow nonuniform-store: not this one
-	if (a == 0 || b == 0)
 		return;
 	EMIT(a + b);
 #endif

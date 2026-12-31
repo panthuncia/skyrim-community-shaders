@@ -20,23 +20,19 @@ WeatherManager& WeatherManager::GetSingleton()
 
 void WeatherManager::Initialize()
 {
-	LoadWeatherList();
-	LoadLocationWeather();
+	auto read = std::make_shared<Lists>();
+	ReadWeatherList(*read);
+	ReadLocationWeather(*read);
+	lists.store(std::move(read), std::memory_order_release);
 }
 
-void WeatherManager::LoadWeatherList()
-{
-	weatherList.store(std::make_shared<const WeatherList>(ReadWeatherList()), std::memory_order_release);
-}
-
-WeatherManager::WeatherList WeatherManager::ReadWeatherList()
+void WeatherManager::ReadWeatherList(Lists& a_lists)
 {
 	std::filesystem::path weatherListPath = PresetManager::GetSingleton().GetENBSeriesPath() / "_weatherlist.ini";
-	WeatherList list;
 
 	if (!std::filesystem::exists(weatherListPath)) {
 		logger::warn("[WeatherManager] _weatherlist.ini not found at {}", weatherListPath.string());
-		return list;
+		return;
 	}
 
 	// Use GetPrivateProfileString to enumerate sections
@@ -49,7 +45,7 @@ WeatherManager::WeatherList WeatherManager::ReadWeatherList()
 
 	if (result == 0 || result == bufferSize - 2) {
 		logger::error("[WeatherManager] Failed to read sections from _weatherlist.ini");
-		return list;
+		return;
 	}
 
 	// Parse section names (null-separated strings)
@@ -91,13 +87,13 @@ WeatherManager::WeatherList WeatherManager::ReadWeatherList()
 		ParseWeatherIDs(weatherIDs.data(), entry.weatherIDs);
 
 		for (uint32_t weatherID : entry.weatherIDs)
-			list.sections[weatherID] = sectionName;
-		list.entries[sectionName] = std::move(entry);
+			a_lists.sections[weatherID] = sectionName;
+		a_lists.entries[sectionName] = std::move(entry);
 	}
 
 	// Keep the last section for each ID in the lists used by settings, effects and saves.
-	for (auto& [sectionName, entry] : list.entries) {
-		std::erase_if(entry.weatherIDs, [&](uint32_t id) { return list.sections.at(id) != sectionName; });
+	for (auto& [sectionName, entry] : a_lists.entries) {
+		std::erase_if(entry.weatherIDs, [&](uint32_t id) { return a_lists.sections.at(id) != sectionName; });
 		if (entry.weatherIDs.empty())
 			continue;
 
@@ -108,22 +104,16 @@ WeatherManager::WeatherList WeatherManager::ReadWeatherList()
 			logger::warn("[WeatherManager] Weather file not found: {}", weatherFilePath.string());
 		}
 	}
-	return list;
 }
 
-const WeatherManager::WeatherEntry* WeatherManager::FindWeatherEntry(uint32_t weatherID) const
+std::shared_ptr<const WeatherManager::WeatherEntry> WeatherManager::FindWeatherEntry(uint32_t weatherID) const
 {
-	const auto list = weatherList.load(std::memory_order_acquire);
-	const auto it = list->sections.find(weatherID);
-	return it != list->sections.end() ? &list->entries.at(it->second) : nullptr;
-}
-
-bool WeatherManager::ShareWeatherEntry(uint32_t a_first, uint32_t a_second) const
-{
-	const auto list = weatherList.load(std::memory_order_acquire);
-	const auto first = list->sections.find(a_first), second = list->sections.find(a_second);
-	const auto none = list->sections.end();
-	return first == none || second == none ? first == second : first->second == second->second;
+	const auto current = lists.load(std::memory_order_acquire);
+	const auto it = current->sections.find(weatherID);
+	if (it == current->sections.end())
+		return nullptr;
+	// The entry keeps its lists alive.
+	return { current, &current->entries.at(it->second) };
 }
 
 void WeatherManager::ParseWeatherIDs(const std::string& weatherIDsStr, std::vector<uint32_t>& weatherIDs)
@@ -171,17 +161,9 @@ uint32_t WeatherManager::ParseHexID(const std::string& hexStr)
 	return id & LocalFormIDMask;
 }
 
-void WeatherManager::LoadLocationWeather()
+void WeatherManager::ReadLocationWeather(Lists& a_lists)
 {
 	std::filesystem::path locationWeatherPath = PresetManager::GetSingleton().GetENBSeriesPath() / "_locationweather.ini";
-	// Built here and published once: Effects11::Capture reads it on the game thread meanwhile.
-	auto map = std::make_shared<LocationWeatherMap>();
-	struct Publish
-	{
-		std::atomic<std::shared_ptr<const LocationWeatherMap>>& target;
-		std::shared_ptr<LocationWeatherMap>& map;
-		~Publish() { target.store(std::move(map), std::memory_order_release); }
-	} publish{ locationWeatherMap, map };
 
 	if (!std::filesystem::exists(locationWeatherPath)) {
 		logger::info("[WeatherManager] _locationweather.ini not found, location weather disabled");
@@ -239,7 +221,7 @@ void WeatherManager::LoadLocationWeather()
 				uint32_t locationID = ParseHexID(locationStr) & LocalFormIDMask;
 				uint32_t fakeWeatherID = ParseHexID(weatherStr);
 				if (locationID != 0 && fakeWeatherID != 0) {
-					(*map)[worldSpaceID][locationID] = fakeWeatherID;
+					a_lists.locations[worldSpaceID][locationID] = fakeWeatherID;
 				}
 			} catch (...) {
 				continue;
@@ -247,7 +229,7 @@ void WeatherManager::LoadLocationWeather()
 		}
 	}
 
-	logger::info("[WeatherManager] Loaded location weather for {} worldspaces", map->size());
+	logger::info("[WeatherManager] Loaded location weather for {} worldspaces", a_lists.locations.size());
 }
 
 uint32_t WeatherManager::GetEffectiveWeatherID(uint32_t actualWeatherID)
@@ -257,13 +239,14 @@ uint32_t WeatherManager::GetEffectiveWeatherID(uint32_t actualWeatherID)
 		return actualWeatherID;
 	}
 
-	const auto locations = locationWeatherMap.load(std::memory_order_acquire);
-	if (!locations || locations->empty()) {
+	const auto current = lists.load(std::memory_order_acquire);
+	const auto& locations = current->locations;
+	if (locations.empty()) {
 		return actualWeatherID;
 	}
 
 	// Called from Effects11::Capture, on the game thread.
-	auto player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+	auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	if (!player) {
 		return actualWeatherID;
 	}
@@ -298,8 +281,8 @@ uint32_t WeatherManager::GetEffectiveWeatherID(uint32_t actualWeatherID)
 		return actualWeatherID;
 	}
 
-	auto worldIt = locations->find(worldSpaceID);
-	if (worldIt == locations->end()) {
+	auto worldIt = locations.find(worldSpaceID);
+	if (worldIt == locations.end()) {
 		return actualWeatherID;
 	}
 
@@ -318,13 +301,13 @@ uint32_t WeatherManager::GetWeatherIndex(uint32_t weatherID) const
 		return 0;
 	}
 
-	const auto list = weatherList.load(std::memory_order_acquire);
-	const auto it = list->sections.find(weatherID);
-	if (it == list->sections.end()) {
+	const auto current = lists.load(std::memory_order_acquire);
+	const auto it = current->sections.find(weatherID);
+	if (it == current->sections.end()) {
 		return 0;
 	}
 
-	// LoadWeatherList only keeps sections starting with "WEATHER", e.g. WEATHER002 -> 2
+	// ReadWeatherList only keeps sections starting with "WEATHER", e.g. WEATHER002 -> 2
 	const std::string& sectionName = it->second;
 	constexpr size_t prefixLength = sizeof("WEATHER") - 1;
 	uint32_t index = 0;

@@ -4,7 +4,7 @@
 // nearest first. The instances come after the object slots, and each names a row its bucket shares (RaySceneHit::Object). The wind, Grass
 // Collision and the thinning with distance are left out. Render thread only.
 
-#include "Features/DrawcallLimitFix/Features/RayScene/RayMeshSet.h"
+#include "Features/DrawcallLimitFix/Features/RayScene/RayRegistry.h"
 
 #include <array>
 #include <cstdint>
@@ -16,7 +16,6 @@ namespace SceneRenderer::Api
 
 namespace DCLF::Features::RayScene
 {
-	inline constexpr std::uint32_t kMaxGrassMeshes = 1024;
 	/** @brief Rings of equal width around the eye that the pass counts, to keep the nearest where there are too many. */
 	inline constexpr std::uint32_t kGrassRings = 64;
 
@@ -35,7 +34,8 @@ namespace DCLF::Features::RayScene
 	std::uint32_t MostGrass();
 
 	/** @brief a_room: what is left after the object slots. */
-	void PlanGrass(MeshSet& a_meshes, const MeshSet::Planning& a_planning, std::uint32_t a_room);
+	GrassRun PlanGrass(std::uint32_t a_room);
+	MeshSource GrassMesh(std::uint32_t a_slot);
 
 	void RegisterGrass(Api::InstallContext& a_context);
 }

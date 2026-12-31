@@ -9,6 +9,8 @@
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RunGate.h"
+#include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 
 #include <Render/LatchBlock.h>
 
@@ -34,24 +36,34 @@ namespace
 		kCullingEntries,
 	};
 
-	// Must match LLFOrgConstants in OrgBindless.hlsli.
-	constexpr uint32_t kConstantWords = 8;
-
-	// One run's values in its latch region, then the lights. Must match OrgBindless.hlsli.
-	struct LLFLatch
+	// In CLUSTER_BUILDING_RESOURCES order.
+	struct BuildBlock
 	{
-		float cameraProjInverse[16];
-		float cameraView[16];
+		SharedConstants::Handles shared;
+		ShaderBindings::Handle clusters, lightIndexCounter;
+		ShaderBindings::Latch frame;
+	};
+
+	// In CLUSTER_CULLING_RESOURCES order.
+	struct CullBlock
+	{
+		SharedConstants::Handles shared;
+		ShaderBindings::Handle clusters, lights, lightIndexCounter, lightIndexList, lightGrid;
+		ShaderBindings::Latch frame;
+	};
+
+	// One run's values in its latch region, then the lights. Must match ClusterFrame in LightLimitFix/Common.hlsli.
+	struct ClusterFrame
+	{
 		float lightsNear;
 		float lightsFar;
 		uint32_t lightCount;
-		uint32_t padding;
+		uint32_t pad;
 		uint32_t clusterSize[4];  // the bound buffers' grid
 	};
-	static_assert(sizeof(LLFLatch) == 160);
-	static_assert(offsetof(LLFLatch, clusterSize) == 144);
+	static_assert(sizeof(ClusterFrame) == 32);
 	constexpr uint32_t kLatchLightsOffset = 256;
-	static_assert(sizeof(LLFLatch) <= kLatchLightsOffset);
+	static_assert(sizeof(ClusterFrame) <= kLatchLightsOffset);
 
 	// From LightLimitFix/Common.hlsli.
 	constexpr uint32_t kCullGroupX = 16, kCullGroupY = 16, kCullGroupZ = 4;
@@ -78,7 +90,7 @@ namespace
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
 		// SetFrame's copy, which the commit writes into its run.
-		LLFLatch staged{};
+		ClusterFrame staged{};
 		std::vector<std::byte> stagedLights;
 	};
 
@@ -94,7 +106,7 @@ namespace
 	Grid BoundGrid(const Resources& a_resources)
 	{
 		const auto& adopted = Frame::Revision::Adopted();
-		const auto bound = adopted.Elements(a_resources.clusters);
+		const auto bound = adopted.Extent(a_resources.clusters)[0];
 		auto grid = GridFor(a_resources.setupGrid, adopted.Get(Frame::Vars::RenderSize()));
 		if (ClustersOf(grid) != bound)
 			grid = a_resources.firstGrid;
@@ -117,15 +129,15 @@ namespace
 		});
 		builder.Add(Dispatch{ .name = "build-clusters",
 			.program = resources.build.Get(),
-			.bindings = { Bind::Uav(*resources.clusters), Bind::Unused(), Bind::Uav(*resources.lightIndexCounter), Bind::Unused(), Bind::Unused(), Bind::Latch(0),
-				Bind::Handle(offsetof(LLFLatch, cameraProjInverse)) },
+			.bindings = { Bind::Shared(), Bind::Uav(*resources.clusters), Bind::Uav(*resources.lightIndexCounter), Bind::Latch(0) },
 			.gate = kBuildEntry });
 		builder.Add(Dispatch{ .name = "cull-lights",
 			.program = resources.cull.Get(),
-			.bindings = { Bind::Srv(*resources.clusters), Bind::Srv(*resources.lights), Bind::Uav(*resources.lightIndexCounter), Bind::Uav(*resources.lightIndexList),
-				Bind::Uav(*resources.lightGrid), Bind::Latch(0), Bind::Handle(offsetof(LLFLatch, cameraView)) },
+			.bindings = { Bind::Shared(), Bind::Srv(*resources.clusters), Bind::Srv(*resources.lights), Bind::Uav(*resources.lightIndexCounter), Bind::Uav(*resources.lightIndexList),
+				Bind::Uav(*resources.lightGrid), Bind::Latch(0) },
 			.gate = kCullEntry });
 		a_client.passes = builder.TakeOrFatal(LightCulling::kName);
+		a_client.sharedConstants = true;
 		// Registered here too, so the graph has them whatever order the clients register in.
 		a_client.registerResources = [a_resources](org::RenderGraph& a_graph) {
 			a_resources->lights->Register(a_graph);
@@ -139,7 +151,7 @@ namespace
 			const auto& resources = *a_resources;
 			const org::RunRef run = RenderGraph::RunGate::Current();
 			// The bound buffers' grid now, not at the last SetFrame: after they shrank, the older grid would write past them.
-			LLFLatch latch = resources.staged;
+			ClusterFrame latch = resources.staged;
 			const Grid grid = BoundGrid(resources);
 			std::copy(grid.begin(), grid.end(), latch.clusterSize);
 			resources.latch->WriteValue(run, 0, latch);
@@ -152,7 +164,6 @@ namespace
 			resources.gate->OpenDispatch(kCullEntry, Util::DivideRoundUp(grid[0], kCullGroupX), Util::DivideRoundUp(grid[1], kCullGroupY),
 				Util::DivideRoundUp(grid[2], kCullGroupZ));
 		};
-		a_client.gates = { a_resources->gate };
 	}
 
 	D3D11_BUFFER_DESC ClusterBufferDesc(uint32_t a_elements, uint32_t a_stride, bool a_unorderedAccess)
@@ -196,11 +207,11 @@ try {
 		return;
 
 	auto resources = std::make_shared<Resources>();
-	const auto queue = [](const char* a_source) {
-		return RenderGraph::Programs::Queue("LightLimitFix", ComputeProgram::Desc{ .source = a_source, .constantWords = kConstantWords });
+	const auto queue = [](const char* a_source, uint32_t a_constantWords) {
+		return RenderGraph::Programs::Queue("LightLimitFix", ComputeProgram::Desc{ .source = a_source, .constantWords = a_constantWords });
 	};
-	resources->build = queue("LightLimitFix/ClusterBuildingCS.hlsl");
-	resources->cull = queue("LightLimitFix/ClusterCullingCS.hlsl");
+	resources->build = queue("LightLimitFix/ClusterBuildingCS.hlsl", ShaderBindings::Words<BuildBlock>());
+	resources->cull = queue("LightLimitFix/ClusterCullingCS.hlsl", ShaderBindings::Words<CullBlock>());
 	resources->gate = RenderGraph::RunGate::Create("LightLimitFix::CullingGate", kCullingEntries);
 	resources->setupGrid = a_clusterCapacity;
 	resources->firstGrid = GridFor(a_clusterCapacity, Frame::Inputs(nullptr).Get(Frame::Vars::RenderSize()));
@@ -236,8 +247,6 @@ void LightCulling::SetFrame(const FrameInputs& a_inputs)
 {
 	auto& resources = *impl->resources;
 	auto& latch = resources.staged;
-	std::ranges::copy(a_inputs.cameraProjInverse, latch.cameraProjInverse);
-	std::ranges::copy(a_inputs.cameraView, latch.cameraView);
 	latch.lightsNear = a_inputs.lightsNear;
 	latch.lightsFar = a_inputs.lightsFar;
 	latch.lightCount = a_inputs.lightCount;

@@ -4,7 +4,7 @@
 
 // The render graph draws the engine's BSSkyShader passes in the main pass, the water reflection faces and the sun's occlusion query.
 // SkyNative.cpp computes the draws from the sky root, SkyBatches.cpp gathers a run at the driver's sky points, and SkyDraws.cpp records
-// it in engine order. Cloud draws also write Cloud Shadows' layer cubemaps, where layer L holds the occlusion of layers up to L.
+// it in engine order. Cloud draws also write Cloud Shadows' cubemaps.
 
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -12,8 +12,8 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
-#include "Snapshot/FrameSnapshot.h"
-#include "Snapshot/Retire.h"
+#include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include <array>
 #include <cstddef>
@@ -24,9 +24,6 @@
 
 namespace DCLF::Features::Sky
 {
-	/** @brief The sun glare's pass id (raw technique 1), outside the sky batch's range. */
-	inline constexpr std::uint32_t kGlarePass = 0x5C006072;
-
 	/** @brief The scene depth the main view imports for t17: the Z-prepass copy. */
 	inline constexpr auto kSceneDepth = RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY;
 
@@ -71,7 +68,7 @@ namespace DCLF::Features::Sky
 	/** @brief DrawConstants::textures[3] when self shadowing reads the occlusion cubemap. */
 	inline constexpr std::uint32_t kSelfShadowFromOcclusion = ~0u;
 
-	/** @brief ProgramKey::variant: SKY_ORG_FACES, the face's target alone, then Cloud Shadows' layer for a cloud draw. */
+	/** @brief ProgramKey::variant: SKY_ORG_FACES, the face's target alone, then a Cloud Shadows cubemap for a cloud draw. */
 	inline constexpr std::uint32_t kVariantFaces = 1;
 
 	/**
@@ -85,7 +82,8 @@ namespace DCLF::Features::Sky
 	{
 		Family::ProgramKey key;
 		std::shared_ptr<const void> program;  // the RasterProgram
-		// A face cloud draw writing Cloud Shadows' layer. Its occlusion is also drawn into the face's later layers with occlusionProgram.
+		// A face's cloud draw, which also writes Cloud Shadows' cubemap of all clouds. With Physical Sky, occlusionProgram draws it into the
+		// cubemaps of its layer and each later one, with the face masked.
 		bool occlusion = false;
 		std::int32_t layer = -1;
 		std::shared_ptr<const void> occlusionProgram;
@@ -108,15 +106,15 @@ namespace DCLF::Features::Sky
 	{
 		View view = View::Main;
 		std::uint32_t face = 0;
+		std::array<std::uint32_t, 4> rect{};  // View::Face only: the face's viewport, which is cleared before its draws
+		std::array<float, 4> clear{};         // to this colour
 		std::vector<Draw> draws;
 		std::uint32_t sceneDepthIndex = GpuTextures::kInvalid;  // t17 when not kSceneDepth: the published id's index
-		bool sceneDepthNull = false;                            // t17 is the depth target itself, or nothing: a null view
 		std::array<std::uint32_t, 4> headerIndices{};           // kHeaderRegisters: imports, published ids' indices or null views
 		Integrations::PhysicalSky::LatchedHandles physSky{};    // Physical Sky's resources and samplers, latched with every draw
 		std::uint64_t revision = 0;                             // what the recording depends on (SkyDraws.cpp, Run::Hash)
 		std::uint32_t latchBytes = 0;                           // every draw's constants, then the effects' bytes (Submit)
 		Family::Owners owners;                                  // the textures' imports and the buffers' leases
-		std::int32_t query = -1;                                // View::Sun only: the query slot its draw answers
 
 		/** @brief Covers everything but the latched values and counts. */
 		std::uint64_t Hash() const;
@@ -124,23 +122,16 @@ namespace DCLF::Features::Sky
 
 	Api::Feature Feature();
 
-	/** @brief A water reflection face's camera, as the engine's face render sets it in its steady state. */
+	/** @brief A water reflection face, with the camera the engine's face render sets in its steady state. */
 	struct FaceView
 	{
 		std::uint32_t face = 0;
-		RE::NiTransform world;                 // the face camera's world transform
-		RE::NiFrustum frustum;                 // the cube camera's frustum
-		std::array<float, 16> view{}, proj{};  // SetCameraData's view and projection, row-major
-		std::array<float, 16> viewProj{};      // SetCameraData's view-projection, row-major (the shadow state's camera data)
-		RE::NiPoint3 eye;                      // the camera position, also the face's posAdjust
-		std::array<std::uint32_t, 4> rect{};   // the face's viewport
+		RE::NiTransform world;                // the face camera's. Its translation is the eye and the face's posAdjust
+		ShadowCameras::Camera camera;         // SetCameraData's matrices
+		std::array<std::uint32_t, 4> rect{};  // the face's viewport
+		std::array<float, 4> clear{};         // what a face without a sky shows
+		bool noSky = false;                   // bReflectSky is off
 	};
-
-	/**
-	 * @brief Render thread, before CS's reflection prepasses: computes a face's sky run. Null, with a_result and a_why, when the face cannot be
-	 * drawn now. A run without draws means the sky shows nothing there: don't submit it, and clear the face, which a run's first draw does otherwise.
-	 */
-	std::shared_ptr<Run> PrepareFace(const FaceView& a_view, Family::PassResult& a_result, std::string& a_why);
 
 	/** @brief What CS's reflection prepasses bound, read once a frame for all faces. */
 	struct FaceInputs
@@ -151,19 +142,12 @@ namespace DCLF::Features::Sky
 		Family::Owners owners;
 	};
 	FaceInputs ReadFaceInputs();
-	/** @brief At the SkyReflections anchor. False when the run could not be drawn (logged). */
-	bool SubmitFace(std::shared_ptr<Run> a_run, const FaceInputs& a_inputs);
 
 	/**
-	 * @brief What the gate of Sun::SubmitOcclusionQuery reads, captured on the game thread after the game side took the last answer (as
-	 * Sun::UpdateOcclusionQueries, which the driver does not call).
+	 * @brief Render thread, after CS's reflection prepasses: clears a face and draws its sky at the SkyReflections anchor. Where the sky shows
+	 * nothing, as in an interior, only the clear is left. A face not drawn, with a_why, keeps its last picture.
 	 */
-	struct SunQueryBlock
-	{
-		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::SunQuery;
-		Snapshot::EngineRef geometry;  // held, or null
-		bool operator==(const SunQueryBlock&) const = default;
-	};
+	Family::PassResult DrawFace(const FaceView& a_view, const FaceInputs& a_inputs, std::string& a_why);
 
 	/** @brief Game side: the sun's query geometry now, or null. */
 	RE::BSGeometry* SunQueryGeometryNow();
@@ -172,10 +156,17 @@ namespace DCLF::Features::Sky
 	void MainBatch();
 
 	/**
-	 * @brief Render thread: Main::RenderWorld's sun occlusion draw into CS's own query slot, tagged a_tag (the snapshot id). Skipped while the
-	 * last answer has not reached the game side, or when the ticket's sun is no longer the block's query geometry.
+	 * @brief Render thread: publishes the newest answer the GPU has given, then makes Main::RenderWorld's sun occlusion draw, once for each
+	 * snapshot (a_snapshot is its id). A frame whose ticket has no sun draws nothing.
 	 */
-	void SubmitSunQuery(const SunQueryBlock& a_block, std::uint64_t a_tag);
+	void SubmitSunQuery(std::uint64_t a_snapshot);
+
+	/** @brief One answered sun query. Queries are numbered as they are drawn. 0 is none. */
+	struct SunAnswer
+	{
+		std::uint32_t query = 0;
+		std::uint32_t samples = 0;
+	};
 
 	/**
 	 * @brief Render thread, inside a point of the driver's RenderWorld: the sun glare, as the post-resolve's last RenderBatches (0x5C006072) and
@@ -183,26 +174,23 @@ namespace DCLF::Features::Sky
 	 */
 	void SubmitGlare();
 
+	/** @brief At install: each world snapshot's capture takes the last answer, as Sun::UpdateOcclusionQueries does, which the driver does not call. */
 	void InstallSunQuery();
 
 	namespace SkyDraws
 	{
 		/** @brief Makes every view's client and queues their programs. Main thread, at CS's setup. */
 		void Setup();
-		/** @brief Whether a_view's batch is taken now. Logs a tap error when not. */
-		bool CanTake(View a_view);
-		/** @brief Resolves a published id for a_view's client. */
-		Family::InputResult ReadPublished(View a_view, std::string_view a_id, std::uint32_t& a_index);
-		/** @brief The program for a key, or null. a_building is then true when it is still building. */
-		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building = nullptr);
-		/** @brief Changes when a program Program returned may be replaced, so a kept one must be dropped. */
-		std::uint64_t ProgramEpoch();
-		/** @brief The Effect.hlsl program for a sky-object effect's key. */
-		std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, bool* a_building = nullptr);
-		/** @brief Keeps a batch's imports and leases alive when it ran nothing, so the next batches find them. */
-		void Keep(Family::Owners&& a_owners);
-		/** @brief False means the draws were not drawn, and that is logged. */
+		Family::Client<Run, View>& Clients();
+		Family::EngineDrawPrograms& Programs();
+		/** @brief The Effect.hlsl programs, for the sky-object effects. */
+		Family::EngineDrawPrograms& Effects();
+		/** @brief Render thread: takes the sun counts whose GPU work is done. Nothing waits. */
+		void PollSun();
+		/** @brief Any thread: the newest answer, and the last query drawn. Read in this order, the query is never the older one. */
+		SunAnswer LastSunAnswer();
+		std::uint32_t LastSunQuery();
+		/** @brief Lays out the run's latch and submits it to its client. */
 		bool Submit(std::shared_ptr<Run> a_run);
-		std::string Status();
 	}
 }

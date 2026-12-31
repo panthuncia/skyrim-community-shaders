@@ -1,11 +1,13 @@
 #pragma once
 
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneTable.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
 #include "SceneRenderer/Gpu/SceneWrites.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 
 #include <ORGModuleServices/Async/ThreadLogs.h>
+
+#include <functional>
 
 namespace SceneRenderer::ScenePublish
 {
@@ -60,13 +62,12 @@ namespace SceneRenderer::ScenePublish
 	{
 		float transform[28]{};
 		std::uint16_t turnRows = 0;  // of the bytes' rows
-		bool moving = false;
 		bool drawnIsWorld = false;
 		bool worldUpdated = false;
-		std::uint8_t unused[3]{};  // no padding, because the bytes up to here are hashed
+		std::uint8_t unused[4]{};  // no padding, because the bytes up to here are hashed
 		std::uint64_t hash = 0;    // with the rows'
 	};
-	static_assert(offsetof(PlacementWrite, unused) == 117 && sizeof(PlacementWrite) == 128);
+	static_assert(offsetof(PlacementWrite, unused) == 116 && sizeof(PlacementWrite) == 128);
 	/** @brief Which placement the lane has. Only its readers' copies hold the placement itself. */
 	struct PlacementSeen
 	{
@@ -75,14 +76,11 @@ namespace SceneRenderer::ScenePublish
 	struct PlacementEntry
 	{
 		PlacementEntry() = default;
-		/** @brief a_number is the write's, and unique. */
-		PlacementEntry(const PlacementWrite& a_write, std::span<const std::byte> a_rows, std::uint64_t a_number) :
+		PlacementEntry(const PlacementWrite& a_write, std::span<const std::byte> a_rows) :
 			worldUpdated(a_write.worldUpdated)
 		{
 			std::memcpy(values.transform, a_write.transform, sizeof(values.transform));
-			values.moving = a_write.moving;
 			values.drawnIsWorld = a_write.drawnIsWorld;
-			values.write = a_number;
 			const auto* rows = reinterpret_cast<const std::array<float, 4>*>(a_rows.data());
 			const std::size_t count = a_rows.size() / sizeof(*rows);
 			if (a_write.turnRows)
@@ -238,17 +236,41 @@ namespace SceneRenderer::ScenePublish
 		std::vector<std::byte> memory;
 	};
 
+	/** @brief The placements that one publish read, for a caller that keeps values of its own. */
+	struct PlacesRead
+	{
+		struct Place
+		{
+			float transform[28]{};
+			PlacementRows::Turn turn;
+			bool drawnIsWorld = false;
+			std::uint32_t paletteAt = 0, paletteRows = 0;  // in palettes. No rows: no skin, or its bones can't be read
+		};
+		ankerl::unordered_dense::map<const void*, Place> places;
+		std::vector<std::array<float, 4>> palettes;
+
+		void Clear()
+		{
+			places.clear();
+			palettes.clear();
+		}
+	};
+
+	/** @brief Reads the engine's transform half of a geometry's row. */
+	using PlacementSampler = PlacementRows::Turn (*)(const RE::BSGeometry&, BindlessPlacement& a_row, bool& a_drawnIsWorld);
+
 	/** @brief The write hooks' reads of the engine, on their way to the composer's lane. */
 	namespace ValueLane
 	{
 		/** @brief Before any hook publishes. a_wake asks for a pass of the lane. */
 		void Install(void (*a_wake)());
+		/** @brief Once, by FrameValues. */
 		void SetSampler(PlacementSampler a_sample);
 
 		// ---- Write hooks, any thread, after the engine's write. What they are given is alive ----
 
-		/** @brief What answers to a_key (SceneTree::Version::Answering), or with a_under everything below the object. */
-		void PublishKey(const void* a_key, bool a_under);
+		/** @brief What answers to a_key (SceneTree::Version::Answering), or with a_under everything below the object. a_read takes the placements. */
+		void PublishKey(const void* a_key, bool a_under, PlacesRead* a_read = nullptr);
 		void PublishNode(const RE::NiAVObject& a_node);
 		/** @brief Only a_object's own values. It may have gone by now. */
 		void PublishObject(const void* a_object);
@@ -256,8 +278,11 @@ namespace SceneRenderer::ScenePublish
 		void PublishIfFade(const void* a_object);
 		void PublishFlags(const RE::BSShaderProperty& a_property);
 		void PublishMaterialAlpha(const RE::BSShaderProperty& a_property);
-		void PublishShading(const RE::BSShaderProperty& a_property);
+		/** @brief Nothing for null. Call before queuing the change, so the sample it starts finds the values. */
+		void PublishShading(const RE::BSShaderProperty* a_property);
 		void PublishAlpha(const RE::NiAlphaProperty& a_alpha);
+		/** @brief a_colour, which emissive colours may point at, changed. */
+		void PublishEmittance(const RE::NiColor* a_colour);
 		/** @brief With the values of the properties, which the lane may not have yet. */
 		void PublishPointers(const RE::BSGeometry& a_geometry);
 		/** @brief In the hook of attach a_number, with its SequenceHold open. From now on this thread's publishes know the objects too. */
@@ -290,23 +315,14 @@ namespace SceneRenderer::ScenePublish
 		{
 			a_values.ForEach([&](const auto& a_write, std::span<const std::byte> a_bytes) { a_latest.Seed(a_write, a_bytes, a_out); });
 		}
-		/**
-		 * @brief Takes what was logged before the last Logs::Mark. a_tree has every message sent before that, published, and Gone was called for
-		 * what it took apart. a_floor: every attach numbered below it is one of those messages.
-		 */
-		template <class Out>
-		void Take(Latest& a_latest, const TreeLane::Tree& a_tree, std::uint64_t a_floor, Out& a_out)
+		/** @brief A colour that external emittance points at (AE 105659): Sky's, a region's or a light form's. The engine writes these few in place. */
+		struct ColourWrite
 		{
-			const auto& version = a_tree.Last();
-			const bool noEnds = !a_tree.Ending();
-			(void)Logs::TakeMarked([&]<class W>(const W& a_write, std::span<const std::byte> a_bytes) {
-				if constexpr (std::is_same_v<W, KeyWrite>)
-					a_latest.Log(a_write);
-				else
-					a_latest.Log(a_write, a_bytes, version, noEnds, a_out);
-			});
-			a_latest.Settle(version, a_floor, a_tree.LastEntered(), [&](const void* a_key) { return a_tree.EnteredWith(a_key); }, a_out);
-		}
+			const void* key = nullptr;
+			std::uint64_t order = 0;  // taken between the engine's write and the read: the highest has seen the last write
+			std::array<float, 3> colour{};
+		};
+		void TakeColours(const std::function<void(const ColourWrite&)>& a_visit);
 		/** @brief To the main thread. */
 		void SendOwed(std::vector<Latest::OwedRead>&& a_owed);
 		/** @brief Compares ReadToCheck's reads with a_latest, which has had every log since, and with its placements. */

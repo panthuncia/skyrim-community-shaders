@@ -1,14 +1,14 @@
-# GPU hardware counters and traces
+# GPU hardware counters
 
-The **Nsight Perf** tab of the menu's Developer Tools measures GPU work per render graph pass. It has two sources:
+The **Nsight Perf** tab of the menu's Developer Tools measures the GPU's hardware counters per render graph pass: time, unit throughput and why
+shaders wait. On NVIDIA that needs Vulkan and a build with the Nsight Perf SDK.
 
-| Source            | What it gives                                                               | Needs                                                             |
-| ----------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Hardware counters | NVIDIA's counters for named passes: time, unit throughput, why shaders wait | An NVIDIA GPU, Vulkan and a build with the Nsight Perf SDK        |
-| Pass timestamps   | Time of every pass, every frame, on every queue                             | Nothing                                                           |
+Use counters to learn why a pass is slow. For how long it takes, use the graph's own timestamps, because the profiler waits for the GPU around each
+range and makes passes look dearer than they are:
 
-A **capture** measures counters once. A **trace** runs a template, either many captures or many frames of timestamps, and writes one report that can
-be compared with an earlier one. To compare two builds, use a timestamp trace.
+- **One build:** the menu's profiler, or `gpu-summary.txt` and `gpu-passes.csv` in a [diagnostic capture](./diagnostic-capture.md).
+- **A against B:** `CS_GPU_EVENT_TIMERS` with the test command `org:gpu-window=<label>` for each side, both in one launch
+  ([test commands](./devtools.md)). Two launches differ by more than two windows of one.
 
 On Intel GPUs the same tools read the driver's own counters. That must be asked for before the game starts (`CS_INTEL_GPU_CAPTURE=1`). Other GPUs and
 D3D12 have no hardware counters here.
@@ -36,69 +36,29 @@ page](https://developer.nvidia.com/ERR_NVGPUCTRPERM)).
 
 Results are in the tab, in `CommunityShaders.log` (`[GpuCounters]`) and, for every range, in `CommunityShaders-GpuCounters.csv` beside the log.
 
-## Traces
+### Metric lists
 
-Pick a template, give the report a name, optionally pick a report to compare with, and press **Run trace**. The report goes to `NvPerf/<name>.json`
-and `.txt` beside the log.
+For the tab's **Extra metrics** and the DevBench tool's `metrics`. Add `gpu__time_duration:counter` to each: averages are weighted by it.
 
-| Template                                                | Measures                                                                                 |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `frame-timing`                                          | every pass, from timestamps                                                              |
-| `dclf-timing`, `dclf-barrier-timing`                    | Drawcall Limit Fix's (DCLF) passes, from timestamps; the second also the barriers        |
-| `frame`                                                 | every outermost range's time, from counters                                              |
-| `dclf-passes`, `dclf-barriers`                          | DCLF's passes by epoch, from counters                                                    |
-| `dclf-units`, `dclf-shader`, `dclf-memory`, `dclf-full` | the same with unit throughput, shader occupancy and stalls, memory traffic, or all of it |
-
-How to read a report:
-
-- **A row** is a range's time per frame. Groups sum their rows. With timestamps, the parts inside a pass have rows of their own. The total leaves them
-  out, and so does a group that holds whole passes.
-- **A difference marked `*`** is larger than both confidence intervals together. Ignore one without it.
-- **Hitches are dropped and counted**: frames far from the median.
-- **Ranges overlap.** A range starts when the queue reaches the pass and ends when its work is done, so a barrier's range holds the tail of the pass
-  before it, and a sum counts some work twice.
-- **`[compute]` rows** ran on the compute queue, beside the graphics work. They are left out of the total.
-
-A timestamp trace starts once a game is loaded, skips frames until the graph has recorded its lists with timers, and ends when every row's mean is
-known well enough or `maxSamples` frames have passed.
-
-### Templates of your own
-
-Put `*.json` files in `Data/SKSE/Plugins/CommunityShaders/NvPerfTemplates`. A template can extend another:
-
-```json
-{
-    "name": "dclf-shadow-timing",
-    "extends": "dclf-timing",
-    "ranges": ["cs.dclf.shadow.*", "cs.org.barrier.*"],
-    "relativeHalfWidth": 0.01,
-    "minSamples": 120,
-    "maxSamples": 6000
-}
-```
-
-`source` is `nvperf` or `timestamps`. `ranges`, `metricGroups` and `groups` replace the base's; `addRanges` and `addGroups` add to them. `startFrame`
-is how many presents after the load the trace starts. DCLF builds pipelines in the first ones. The fields and their defaults are in `Template` in
-`src/Features/RemoteControl/GpuCountersTrace.h`.
+- **Which unit is busy:** `<unit>__throughput:throughput`, with `fe`, `pda`, `vaf`, `vpc`, `raster`, `prop`, `zrop`, `crop`, `sm`, `l1tex`, `lts` and
+  `dram` for the unit.
+- **Why shaders wait:** `smsp__inst_executed:counter`, `sm__warps_active:active`, and `smsp__warp_issue_stalled_<reason>_per_warp_active:ratio` with
+  `long_scoreboard`, `short_scoreboard`, `tex_throttle`, `math_pipe_throttle`, `mio_throttle`, `lg_throttle`, `wait`, `no_instruction` and `barrier`
+  for the reason.
+- **Memory traffic:** `dram__bytes_read:counter`, `dram__bytes_write:counter`, `smsp__inst_executed_pipe_lsu:counter`,
+  `smsp__inst_executed_pipe_tex:counter`, and for register spills `l1tex__t_sectors_pipe_lsu_mem_local_op_ld:counter` and
+  `l1tex__t_sectors_pipe_lsu_mem_local_op_st:counter`.
+- **Early depth and geometry:** `prop__earlyz_output_samples:counter`, `pda__input_prims:counter`.
 
 ## Without the menu
 
-**Switches** run a trace or a capture on their own:
+**Switches:** `CS_GPU_COUNTERS_RANGES=cs.dclf.*` starts a capture on its own, with `CS_GPU_COUNTERS_SAMPLES` and `CS_GPU_COUNTERS_START_FRAME`.
 
-```
-CS_NVPERF_TEMPLATE=dclf-timing  CS_NVPERF_LABEL=before
-CS_NVPERF_TEMPLATE=dclf-timing  CS_NVPERF_LABEL=after  CS_NVPERF_BASELINE=before
-```
+**DevBench:** the tool `communityshaders.nvperf` (`status`, `metrics`, `capture`, `result`, `cancel`).
 
-`CS_NVPERF_START_FRAME`, `CS_NVPERF_SAMPLES`, `CS_NVPERF_REPEATS`, `CS_NVPERF_MAX_REPEATS`, `CS_NVPERF_MIN_SAMPLES`, `CS_NVPERF_MAX_SAMPLES` and
-`CS_NVPERF_HALF_WIDTH` override the template's values. `CS_GPU_COUNTERS_RANGES=cs.dclf.*` starts a single capture instead, with
-`CS_GPU_COUNTERS_SAMPLES` and `CS_GPU_COUNTERS_START_FRAME`.
-
-**DevBench** has two tools: `communityshaders.trace` (`templates`, `start`, `status`, `result`, `cancel`) and `communityshaders.nvperf` for captures
-(`status`, `metrics`, `capture`, `result`, `cancel`).
+**Test runs:** the command `org:nvperf=<ranges>` and the wait `nvperf` ([test commands](./devtools.md)).
 
 ## Code
 
 All in `src/Features/RemoteControl/`: `GpuCounters.h` is the interface, `GpuCountersBackend.h` what a GPU vendor's backend implements
-(`NvPerfVulkan.cpp`, `IntelVulkan.cpp`), `GpuCountersTrace.h` the traces, `GpuTimestamps.h` the timestamp source and `TraceStatistics.h` the
-statistics. The NVIDIA backend uses ORG's `Telemetry/NvPerfCapture`.
+(`NvPerfVulkan.cpp`, `IntelVulkan.cpp`). The NVIDIA backend uses ORG's `Telemetry/NvPerfCapture`.

@@ -3,6 +3,7 @@
 
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "RenderGraph/ImageImport.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/UndeclaredAccess.h"
@@ -10,83 +11,140 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Resources/RangePool.h>
 
+#include <ankerl/unordered_dense.h>
+#include <winrt/base.h>
+
+#include <algorithm>
+#include <atomic>
+#include <mutex>
+
 namespace SceneRenderer
 {
 	namespace
 	{
-		// Shared by the instances, so a generation names one import whichever instance made it.
-		std::atomic<std::uint64_t> nextGeneration{ 1 };
+		std::atomic<std::uint64_t> g_leases{ 0 };
 
-		// Apart from the geometry pool's numbers.
-		constexpr std::uint64_t kOutsidePool = 1ull << 63;
-
-		// Only the owner writes these counters.
-		template <class T, class U>
-		void Bump(std::atomic<T>& a_counter, U a_amount)
+		// A lease's owner. Its last release ends the import.
+		struct Held
 		{
-			a_counter.store(a_counter.load(std::memory_order_relaxed) + static_cast<T>(a_amount), std::memory_order_relaxed);
+			// The reference the description was taken under, so the address cannot be reused while the lease lives.
+			winrt::com_ptr<ID3D11Buffer> reference;
+			GpuResources::Buffer place;
+			std::uint64_t contents = 0;
+			std::shared_ptr<const org::Range> range;  // static geometry's
+			std::shared_ptr<const void> refKeep;
+
+			Held() { g_leases.fetch_add(1, std::memory_order_relaxed); }
+			~Held() { g_leases.fetch_sub(1, std::memory_order_relaxed); }
+			Held(const Held&) = delete;
+			Held& operator=(const Held&) = delete;
+		};
+
+		GpuResources::LeasedBuffer LeaseOf(std::shared_ptr<const Held> a_held)
+		{
+			return { a_held->place, a_held->contents, std::move(a_held) };
+		}
+
+		struct NoLock
+		{
+			void lock() {}
+			void unlock() {}
+		};
+
+		/**
+		 * @brief The buffers outside the geometry pool that are leased now. All leases on one share its import, and so its contents number. The
+		 * frame's draws have a set of their own, so that they take no lock.
+		 */
+		template <class Lock>
+		class ImportedBuffers
+		{
+		public:
+			std::shared_ptr<const Held> Find(ID3D11Buffer* a_buffer)
+			{
+				const std::scoped_lock guard(lock);
+				const auto it = held.find(a_buffer);
+				return it != held.end() ? it->second.lock() : nullptr;
+			}
+			/** @brief a_held, or what another thread imported meanwhile. */
+			std::shared_ptr<const Held> Add(std::shared_ptr<Held> a_held)
+			{
+				const std::scoped_lock guard(lock);
+				auto& known = held[a_held->reference.get()];
+				if (auto other = known.lock())
+					return other;
+				a_held->contents = ++numbers | kOutsidePool;
+				known = a_held;
+				if (held.size() >= pruneAt) {
+					std::erase_if(held, [](const auto& a_entry) { return a_entry.second.expired(); });
+					pruneAt = std::max<std::size_t>(64, 2 * held.size());
+				}
+				return a_held;
+			}
+
+		private:
+			// Apart from the geometry pool's numbers.
+			static constexpr std::uint64_t kOutsidePool = 1ull << 63;
+
+			Lock lock;
+			ankerl::unordered_dense::map<ID3D11Buffer*, std::weak_ptr<const Held>> held;
+			std::size_t pruneAt = 64;
+			std::uint64_t numbers = 0;
+		};
+		template <class Lock>
+		ImportedBuffers<Lock>& Imported()
+		{
+			static auto* imports = new ImportedBuffers<Lock>();  // never destroyed: a lease may be taken while the process ends
+			return *imports;
 		}
 	}
 
-	GpuResources& GpuResources::Scene()
-	{
-		static GpuResources resources;
-		return resources;
-	}
+	bool GpuResources::Enabled() { return RenderGraphRuntime::Get().IsActive(); }
 
-	GpuResources& GpuResources::Frame()
+	namespace
 	{
-		static GpuResources resources;
-		return resources;
-	}
+		template <class Lock>
+		std::optional<GpuResources::LeasedBuffer> AcquireWith(ID3D11Buffer* a_buffer, std::source_location a_where)
+		{
+			if (!a_buffer)
+				return std::nullopt;
+			if (auto direct = RenderGraph::Engine::Buffers::Resolve(a_buffer)) {
+				if (!direct->address)
+					return std::nullopt;
+				auto held = std::make_shared<Held>();
+				held->reference.copy_from(a_buffer);
+				held->contents = direct->contents;
+				held->range = std::move(direct->range);
+				held->place = { 0, 0, held->range->Size(), direct->address, direct->ref };
+				auto lease = LeaseOf(std::move(held));
+				lease.buffer.size = direct->size;
+				return lease;
+			}
+			// Not for the engine's buffers on the graph, which would report ring chunks as undeclared.
+			if (RenderGraph::UndeclaredAccess::On())
+				RenderGraph::UndeclaredAccess::NoteBuffer(a_buffer, "GpuResources::Acquire", a_where);
+			if (auto known = Imported<Lock>().Find(a_buffer))
+				return LeaseOf(std::move(known));
 
-	bool GpuResources::Enabled() const
-	{
-		return RenderGraphRuntime::Get().IsActive();
+			auto held = std::make_shared<Held>();
+			held->reference.copy_from(a_buffer);
+			NativeResourceInfo info{};
+			if (!::RenderGraph::Engine::Native::DescribeResource(a_buffer, info) || info.kind != NativeResourceKind::Buffer || !info.buffer.address)
+				return std::nullopt;
+			held->place = { info.buffer.buffer, info.buffer.offset, info.buffer.size, info.buffer.address };
+			if (auto* host = RenderGraphRuntime::Get().Host())
+				held->place.ref = RenderGraph::ImportBufferRef(org::host::Device(*host), held->place.vkBuffer, held->place.offset, held->place.size, held->place.address, held->refKeep);
+			return LeaseOf(Imported<Lock>().Add(std::move(held)));
+		}
 	}
 
 	std::optional<GpuResources::LeasedBuffer> GpuResources::Acquire(ID3D11Buffer* a_buffer, std::source_location a_where)
 	{
-		if (!a_buffer)
-			return std::nullopt;
-		// Not for the engine's buffers on the graph, which would report ring chunks as undeclared.
-		const auto note = [&] {
-			if (RenderGraph::UndeclaredAccess::On())
-				RenderGraph::UndeclaredAccess::NoteBuffer(a_buffer, "GpuResources::Acquire", a_where);
-		};
-		if (const auto it = entries.find(a_buffer); it != entries.end()) {
-			if (auto owner = it->second.owner.lock()) {
-				if (!it->second.graphMade)
-					note();
-				return LeasedBuffer{ it->second.buffer, it->second.generation, it->second.contents, std::shared_ptr<const void>(std::move(owner)) };
-			}
-			// Its last lease went, so a buffer at this address now is a new one.
-			Erase(it);
-		}
+		return AcquireWith<std::mutex>(a_buffer, a_where);
+	}
 
-		if (auto direct = RenderGraph::Engine::Buffers::Resolve(a_buffer)) {
-			if (!direct->address) {
-				Bump(counters.rejected, 1);
-				return std::nullopt;
-			}
-			winrt::com_ptr<ID3D11Buffer> reference;
-			reference.copy_from(a_buffer);
-			return Insert(a_buffer, std::move(reference), Buffer{ 0, 0, direct->size, direct->address, direct->ref }, &*direct);
-		}
-		note();
-
-		const auto start = std::chrono::steady_clock::now();
-		winrt::com_ptr<ID3D11Buffer> reference;
-		reference.copy_from(a_buffer);
-		std::optional<LeasedBuffer> lease;
-		NativeResourceInfo info{};
-		if (RenderGraphRuntime::Get().DescribeResource(a_buffer, info) && info.kind == NativeResourceKind::Buffer && info.buffer.address != 0)
-			lease = Insert(a_buffer, std::move(reference),
-				Buffer{ info.buffer.buffer, info.buffer.offset, info.buffer.size, info.buffer.address });
-		if (!lease)
-			Bump(counters.rejected, 1);
-		NoteResolve(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), 1);
-		return lease;
+	std::optional<GpuResources::LeasedBuffer> GpuResources::AcquireForDraw(ID3D11Buffer* a_buffer, std::source_location a_where)
+	{
+		return AcquireWith<NoLock>(a_buffer, a_where);
 	}
 
 	Util::Resolved<GpuResources::MeshLease> GpuResources::LeaseMesh(ID3D11Buffer* a_vertex, ID3D11Buffer* a_index)
@@ -107,39 +165,11 @@ namespace SceneRenderer
 		return Result::Ready({ std::move(*vertex), std::move(*index) });
 	}
 
-	GpuResources::LeasedBuffer GpuResources::Insert(ID3D11Buffer* a_buffer, winrt::com_ptr<ID3D11Buffer> a_reference, const Buffer& a_resolved,
-		RenderGraph::Engine::Buffers::Direct* a_direct)
+	bool GpuResources::MovedSince(std::uint64_t& a_cursor, std::vector<std::uint64_t>& a_moved)
 	{
-		Entry entry;
-		entry.buffer = a_resolved;
-		entry.generation = nextGeneration.fetch_add(1, std::memory_order_relaxed);
-		if (!entry.generation)
-			std::terminate();
-		entry.contents = a_direct ? a_direct->contents : entry.generation | kOutsidePool;
-		entry.graphMade = a_direct != nullptr;
-		// The reference the description was taken under, so the address cannot be reused while the lease lives.
-		auto* held = new Held;
-		held->reference = std::move(a_reference);
-		// Only a buffer the graph did not make has no ref yet.
-		if (!entry.buffer.ref)
-			if (auto* host = RenderGraphRuntime::Get().Host())
-				entry.buffer.ref = RenderGraph::ImportBufferRef(org::host::Device(*host), entry.buffer.vkBuffer, entry.buffer.offset, entry.buffer.size, entry.buffer.address, held->refKeep);
-		held->place = entry.buffer;
-		held->contents = entry.contents;
-		if (a_direct) {
-			held->range = std::move(a_direct->range);
-			held->place.size = held->range->Size();
-			geometry.insert_or_assign(entry.contents, a_buffer);
-		}
-		std::shared_ptr<Held> owner(held, [released = released, key = a_buffer](Held* a_held) {
-			delete a_held;
-			released->Push(key);
-		});
-		entry.owner = owner;
-		LeasedBuffer lease{ entry.buffer, entry.generation, entry.contents, std::shared_ptr<const void>(std::move(owner)) };
-		entries.insert_or_assign(a_buffer, std::move(entry));
-		Bump(counters.cached, 1);
-		return lease;
+		a_moved.clear();
+		const auto* pool = RenderGraphRuntime::Get().GeometryPool();
+		return !pool || pool->ReadMoves(a_cursor, [&](const org::RangeMoves& a_moves) { a_moved.insert(a_moved.end(), a_moves.contents.begin(), a_moves.contents.end()); });
 	}
 
 	GpuResources::Buffer GpuResources::PlaceOf(const std::shared_ptr<const void>& a_owner)
@@ -157,94 +187,11 @@ namespace SceneRenderer
 		return a_owner ? static_cast<const Held*>(a_owner.get())->contents : 0;
 	}
 
-	void GpuResources::Erase(Entries::iterator a_entry)
-	{
-		if (!(a_entry->second.contents & kOutsidePool))
-			geometry.erase(a_entry->second.contents);
-		entries.erase(a_entry);
-		Bump(counters.cached, -1);
-	}
-
-	void GpuResources::TakeRangeMoves()
-	{
-		const auto* pool = RenderGraphRuntime::Get().GeometryPool();
-		if (!pool)
-			return;
-		const auto check = [this](ID3D11Buffer* a_buffer) {
-			const auto e = entries.find(a_buffer);
-			if (e == entries.end())
-				return;
-			// Without a lease there is nobody to tell, and the buffer may be gone. BeginFrame drops the entry.
-			const auto held = e->second.owner.lock();
-			if (!held || !held->range)
-				return;
-			if (const auto now = RenderGraph::Engine::Buffers::Resolve(a_buffer); now && now->range == held->range && now->contents == held->contents)
-				return;  // leased after the move or the write
-			moves.Note(a_buffer);
-			Erase(e);
-		};
-		const bool complete = pool->ReadMoves(rangeMoves, [&](const org::RangeMoves& a_moves) {
-			for (const auto contents : a_moves.contents)
-				if (const auto it = geometry.find(contents); it != geometry.end())
-					check(it->second);
-		});
-		if (complete)
-			return;
-		std::vector<ID3D11Buffer*> all;
-		all.reserve(geometry.size());
-		for (const auto& [contents, buffer] : geometry)
-			all.push_back(buffer);
-		for (auto* buffer : all)
-			check(buffer);
-	}
-
-	void GpuResources::NoteResolve(double a_ms, std::uint64_t a_buffers)
-	{
-		Bump(counters.resolvedTotal, a_buffers);
-		Bump(counters.resolveMsTotal, a_ms);
-		if (a_ms > counters.resolveMsMax.load(std::memory_order_relaxed))
-			counters.resolveMsMax.store(a_ms, std::memory_order_relaxed);
-	}
-
-	void GpuResources::BeginFrame()
-	{
-		released->Drain([this](ID3D11Buffer*&& a_key) {
-			// A key resolved again since has a live lease, so that entry stays.
-			if (const auto it = entries.find(a_key); it != entries.end() && it->second.owner.expired())
-				Erase(it);
-		});
-		moves.Trim();
-		TakeRangeMoves();
-	}
-
-	GpuResources::Stats GpuResources::GetStats() const
-	{
-		Stats stats;
-		stats.cached = counters.cached.load(std::memory_order_relaxed);
-		stats.rejected = counters.rejected.load(std::memory_order_relaxed);
-		stats.resolvedTotal = counters.resolvedTotal.load(std::memory_order_relaxed);
-		stats.resolveMsTotal = counters.resolveMsTotal.load(std::memory_order_relaxed);
-		stats.resolveMsMax = counters.resolveMsMax.load(std::memory_order_relaxed);
-		return stats;
-	}
-
-	void GpuResources::Clear()
-	{
-		entries.clear();
-		geometry.clear();
-		released->Discard();
-		moves.Invalidate();
-		for (auto* counter : { &counters.cached, &counters.rejected })
-			counter->store(0, std::memory_order_relaxed);
-		counters.resolvedTotal.store(0, std::memory_order_relaxed);
-		counters.resolveMsTotal.store(0.0, std::memory_order_relaxed);
-		counters.resolveMsMax.store(0.0, std::memory_order_relaxed);
-	}
+	std::uint64_t GpuResources::Leases() { return g_leases.load(std::memory_order_relaxed); }
 
 	namespace
 	{
 		// A geometry the mirror still records keeps its buffers' leases across a world's end.
-		[[maybe_unused]] const bool g_sceneLeaseHolders = Snapshot::Holders::Register({ .name = "DCLF.GpuResources.SceneLeases", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = GpuResources::Scene().GetStats().cached }; }, .holds = "a cached lease on an engine D3D11 buffer (its com_ptr), the scene pass's" });
-		[[maybe_unused]] const bool g_frameLeaseHolders = Snapshot::Holders::Register({ .name = "DCLF.GpuResources.FrameLeases", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = GpuResources::Frame().GetStats().cached }; }, .holds = "a cached lease on an engine D3D11 buffer (its com_ptr), the render thread's" });
+		[[maybe_unused]] const bool g_leaseHolders = Snapshot::Holders::Register({ .name = "DCLF.GpuResources.Leases", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = GpuResources::Leases() }; }, .holds = "a lease on an engine D3D11 buffer (its com_ptr)" });
 	}
 }

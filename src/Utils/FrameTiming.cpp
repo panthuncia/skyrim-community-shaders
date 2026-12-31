@@ -4,7 +4,6 @@
 
 #include <array>
 #include <atomic>
-#include <intrin.h>
 
 namespace FrameTiming
 {
@@ -52,7 +51,6 @@ namespace FrameTiming
 		{
 			Stamps presents;
 			Stamps updates;
-			double waitMs = 0.0;
 			double totalWaitMs = 0.0;
 
 			std::array<std::atomic<HANDLE>, kThreads> handles{};
@@ -66,21 +64,6 @@ namespace FrameTiming
 		{
 			static State state;
 			return state;
-		}
-
-		/** @brief ms per TSC tick, measured once against QPC over 20 ms. QueryThreadCycleTime counts at the TSC's rate. */
-		double TscToMs()
-		{
-			static const double rate = [] {
-				const auto start = Util::ClockTicks();
-				const auto t0 = __rdtsc();
-				double ms = 0.0;
-				do
-					ms = Util::TicksToMs(Util::ClockTicks() - start);
-				while (ms < 20.0);
-				return ms / static_cast<double>(__rdtsc() - t0);
-			}();
-			return rate;
 		}
 	}
 
@@ -102,11 +85,12 @@ namespace FrameTiming
 		logger::info("[FrameTiming] {} thread: {}", kNames[index], id);
 	}
 
+	std::uint32_t ThreadId(Thread a_thread) { return Get().ids[static_cast<std::size_t>(a_thread)].load(std::memory_order_relaxed); }
+
 	bool SameThread(Thread a_a, Thread a_b)
 	{
-		auto& s = Get();
-		const DWORD a = s.ids[static_cast<std::size_t>(a_a)].load(std::memory_order_relaxed);
-		return a != 0 && a == s.ids[static_cast<std::size_t>(a_b)].load(std::memory_order_relaxed);
+		const auto a = ThreadId(a_a);
+		return a != 0 && a == ThreadId(a_b);
 	}
 
 	void OnPresented()
@@ -121,18 +105,12 @@ namespace FrameTiming
 
 	void AddWaitMs(double a_ms)
 	{
-		Get().waitMs += a_ms;
 		Get().totalWaitMs += a_ms;
 	}
 
 	double TotalWaitMs()
 	{
 		return Get().totalWaitMs;
-	}
-
-	double TakeWaitMs()
-	{
-		return std::exchange(Get().waitMs, 0.0);
 	}
 
 	void OnMainPass(bool a_laneStep)
@@ -161,7 +139,7 @@ namespace FrameTiming
 		ULONG64 cycles = 0;
 		if (!handle || !::QueryThreadCycleTime(handle, &cycles))
 			return 0.0;
-		return static_cast<double>(cycles) * TscToMs();
+		return Util::CyclesToMs(static_cast<std::int64_t>(cycles));
 	}
 
 	PassCounts Passes()

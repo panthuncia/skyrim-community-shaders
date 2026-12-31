@@ -5,9 +5,7 @@
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "SceneRenderer/Render/FrameDriver.h"
 #include "Snapshot/EngineReads.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 namespace DCLF::Features::Shadows::Engine
@@ -19,11 +17,9 @@ namespace DCLF::Features::Shadows::Engine
 		{
 			static void thunk(RE::NiCamera*)
 			{
-				NativeHooks::Fired<CalculateAndDrawShadowCasterLights>();
 				// What the selection reads of the engine is a capture.
 				const Snapshot::EngineReads::CaptureScope capture;
 				Native::SelectCasters();
-				FrameDriver::Get().ShadowCastersSelected();
 				Native::CaptureSet();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -36,7 +32,6 @@ namespace DCLF::Features::Shadows::Engine
 		if (const auto site = base + Address::kCastersCallSite; !Util::VersionedRelocation::IsCallTo(site, base + Address::kCalculateAndDrawShadowCasterLights))
 			logger::info("[DCLF] shadow casters: Main::Draw's shadow caster lights call is hooked by {}; DCLF's selection takes its place", HookSites::BranchTargetModule(site));
 		stl::write_thunk_call<CalculateAndDrawShadowCasterLights>(base + Address::kCastersCallSite);
-		NativeHooks::Reached<CalculateAndDrawShadowCasterLights>();
 		logger::info("[DCLF] shadow casters: the shadow lights' selection call hooked");
 	}
 

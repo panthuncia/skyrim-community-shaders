@@ -9,8 +9,7 @@
 #include "EngineFixes/GrassCacheReadFix.h"
 #include "EngineFixes/GrassPlacementFix.h"
 #include "EngineFixes/IdleTimersLockFix.h"
-#include "EngineFixes/LandAttachLockFix.h"
-#include "EngineFixes/LandQuadBuildFix.h"
+#include "EngineFixes/LandAttachFix.h"
 #include "EngineFixes/LandscapeSeamsFix.h"
 #include "EngineFixes/LateDisableFix.h"
 #include "EngineFixes/LightListSearchFix.h"
@@ -35,8 +34,7 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 	static GrassCacheReadFix grassCacheReadFix;
 	static GrassPlacementFix grassPlacementFix;
 	static IdleTimersLockFix idleTimersLockFix;
-	static LandAttachLockFix landAttachLockFix;
-	static LandQuadBuildFix landQuadBuildFix;
+	static LandAttachFix landAttachFix;
 	static LateDisableFix lateDisableFix;
 	static LightListSearchFix lightListSearchFix;
 	static LoadingActorMoveFix loadingActorMoveFix;
@@ -60,8 +58,7 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 		&grassPlacementFix,
 		&idleTimersLockFix,
 		&LandscapeSeamsFix::GetInstance(),
-		&landAttachLockFix,
-		&landQuadBuildFix,
+		&landAttachFix,
 		&lateDisableFix,
 		&lightListSearchFix,
 		&loadingActorMoveFix,
@@ -80,11 +77,7 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 
 const std::vector<EngineFix*>& EngineFix::GetOnDataLoadedFixesList()
 {
-	static AutoDynamicResolutionIniFix autoDynamicResolutionIniFix;
-
-	static std::vector<EngineFix*> fixes = {
-		&autoDynamicResolutionIniFix
-	};
+	static std::vector<EngineFix*> fixes = {};
 
 	return fixes;
 }
@@ -119,10 +112,4 @@ void EngineFix::InstallOnPostPostLoadFixes()
 void EngineFix::InstallOnDataLoadedFixes()
 {
 	InstallFixes(GetOnDataLoadedFixesList());
-}
-
-void EngineFix::GenerateAllShaderPermutations(RE::BSShader* a_shader)
-{
-	for (const auto fix : GetOnPostPostLoadFixesList())
-		fix->GenerateShaderPermutations(a_shader);
 }

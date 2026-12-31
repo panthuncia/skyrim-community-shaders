@@ -1,15 +1,13 @@
 #pragma once
 
 #include "SceneRenderer/Scene/Channels.h"
-#include "SceneRenderer/Shading/GeometryPort.h"
 
-// The newest frame inputs taken, the frame and pass count, and the technique rows' witness.
+// The newest frame inputs taken, and the frame and pass count.
 
 namespace SceneRenderer::Scene
 {
 	struct CoordinatorFrame
 	{
-		std::shared_ptr<const GeometryPort::PipelineFrame> scenePipelineFrame;
 		FrameInputs sceneInputs;
 		std::uint32_t verdictsApplied = 0;  // InvalidateVerdicts
 		// Lags the render thread's frame.
@@ -19,12 +17,5 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const Extensions::AncestorValueMap> ancestorMap;
 		std::uint64_t ancestorMapGeneration = ~0ull;
 		Channels& channels = Channels::Get();
-		// Without fog, since a row keeps its own.
-		struct TechniqueWitness
-		{
-			TechniqueInputs inputs{};
-			std::uint8_t byte12 = 0, byte7 = 0;
-			bool valid = false;
-		} techniqueWitness;
 	};
 }

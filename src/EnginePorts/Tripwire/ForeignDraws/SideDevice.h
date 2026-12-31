@@ -1,14 +1,15 @@
 #pragma once
 
-// The D3D11 device for other plugins, one implementation per native backend. It makes the device, the overlay ring's textures (the side device
+// The D3D11 device for other plugins, one implementation per native backend. It makes the device, the textures of the overlays' rings (the side device
 // writes, native reads) and the engine mirrors (native writes, the side device reads).
 
 #include <d3d10.h>
-#include <d3d11.h>
+#include <d3d11_4.h>
 #include <rhi.h>
 #include <winrt/base.h>
 
 #include <atomic>
+#include <cstdint>
 #include <memory>
 
 namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
@@ -45,12 +46,46 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 		 */
 		virtual std::shared_ptr<RingTexture> MakeMirror(const char* a_name, const D3D11_TEXTURE2D_DESC& a_desc, rhi::Resource a_source, bool a_sizeOfDesc) = 0;
 
-		/** @brief Around the side device's use on its immediate context. The caller flushes after EndUse. */
+		/** @brief Around the side device's use on its immediate context. The caller submits after EndUse. */
 		virtual void BeginUse(RingTexture&) {}
 		virtual void EndUse(RingTexture&) {}
 
-		/** @brief Before the flush after a present's lists: gives the GPU work even when the lists hold none. */
-		virtual void EnsureWork() {}
+		/** @brief Hands the GPU what the immediate context recorded. */
+		virtual void Submit() { immediate->Flush(); }
+
+		/** @brief Once, before Signal and Finished. False when the device has no fences. */
+		bool MakeFence()
+		{
+			winrt::com_ptr<ID3D11Device5> maker;
+			return SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(maker.put()))) && SUCCEEDED(immediate->QueryInterface(IID_PPV_ARGS(signaller.put()))) &&
+			       SUCCEEDED(maker->CreateFence(0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(fence.put())));
+		}
+
+		/**
+		 * @brief Under a ContextLock: a number that Finished reaches once the GPU did what the immediate context recorded so far. The caller submits.
+		 * It is a fence because an event query never reads done on D3D11On12 while lists keep running.
+		 */
+		std::uint64_t Signal()
+		{
+			signaller->Signal(fence.get(), ++signalled);
+			return signalled;
+		}
+
+		/** @brief Any thread. */
+		std::uint64_t Finished() const { return fence->GetCompletedValue(); }
+
+		/** @brief Until Finished reaches a_signalled, which was submitted. A plugin's thread, without a ContextLock. */
+		void Wait(std::uint64_t a_signalled) const
+		{
+			const winrt::handle reached{ CreateEventW(nullptr, FALSE, FALSE, nullptr) };
+			if (reached && SUCCEEDED(fence->SetEventOnCompletion(a_signalled, reached.get())))
+				WaitForSingleObject(reached.get(), INFINITE);
+		}
+
+	private:
+		winrt::com_ptr<ID3D11DeviceContext4> signaller;
+		winrt::com_ptr<ID3D11Fence> fence;
+		std::uint64_t signalled = 0;
 	};
 
 	/**

@@ -148,7 +148,6 @@ namespace RenderGraph::Engine::Native::FreeSlice
 
 		std::atomic<bool> g_on{ false };  // set once the native device is there
 		std::atomic<bool> g_drainRequested{ false };
-		std::atomic<std::uint64_t> g_budget{ 0 };
 		std::atomic<std::uint64_t> g_presents{ 0 };
 		std::atomic<bool> g_paceRan{ false };       // since the last routed present
 		std::atomic<bool> g_resetHistory{ false };  // the consuming thread clears the histories at its next window
@@ -207,8 +206,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 
 		bool DrainSize(const rhi::DeferredFreeStats& a_stats)
 		{
-			const std::uint64_t budget = g_budget.load(std::memory_order_relaxed);
-			const std::uint64_t limit = (std::max)(kDrainBytes, static_cast<std::uint64_t>(kDrainBudgetShare * static_cast<double>(budget)));
+			const std::uint64_t limit = (std::max)(kDrainBytes, static_cast<std::uint64_t>(kDrainBudgetShare * static_cast<double>(Vram::Target().DriverBudget())));
 			return a_stats.count >= kDrainCount || a_stats.bytes[0] + a_stats.bytes[1] >= limit;
 		}
 
@@ -467,10 +465,5 @@ namespace RenderGraph::Engine::Native::FreeSlice
 	void RequestDrain()
 	{
 		g_drainRequested.store(true, std::memory_order_release);
-	}
-
-	void NoteBudget(std::uint64_t a_bytes)
-	{
-		g_budget.store(a_bytes, std::memory_order_relaxed);
 	}
 }

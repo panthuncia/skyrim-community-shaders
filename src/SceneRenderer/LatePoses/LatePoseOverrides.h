@@ -79,7 +79,4 @@ namespace SceneRenderer::LatePoses
 	/** @brief The producer. Applies a_plan into a_out. a_find gives a geometry's rows. A skin whose palette is not the plan's size is left out. */
 	void BuildRows(const FramePlan& a_plan, const std::function<bool(const void*, Location&)>& a_find, const std::vector<BindlessPlacement>& a_rows,
 		const std::vector<FrameValues::PaletteRow>& a_palettes, Rows& a_out);
-
-	/** @brief The report since the last call, empty when no root was named. */
-	std::string TakeReport();
 }

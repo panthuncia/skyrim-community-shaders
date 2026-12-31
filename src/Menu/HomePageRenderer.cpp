@@ -35,7 +35,6 @@
 #include "Menu/OverlayRenderer.h"
 #include "Menu/PresetsPageRenderer.h"
 #include "Menu/SettingsTabRenderer.h"
-#include "Menu/ShaderCacheStatusWidget.h"
 #include "Menu/ThemeManager.h"
 #include "Presets/UnifiedPresetCatalog.h"
 #include "ShaderCache.h"
@@ -359,16 +358,12 @@ namespace
 						{ { "done", std::to_string(shaderCache->GetCompletedTasks()) }, { "total", std::to_string(shaderCache->GetTotalTasks()) } },
 						"Compiling shaders {done}/{total}")
 					.c_str());
-		} else if (shaderCache->GetTotalTasks() == 0) {
-			Util::Text::Disabled("%s", T("menu.home.shaders_none", "No shaders compiled yet"));
 		} else {
 			ImGui::TextUnformatted(i18n->Format("menu.home.shaders_build_time",
-										   { { "time", shaderCache->GetShaderStatsString(true) } }, "Last build: {time}")
+										   { { "time", shaderCache->GetCompileTime() } }, "Last build: {time}")
 					.c_str());
 		}
 		DrawClearCacheButton();
-
-		ShaderCacheStatusWidget::DrawBreakdownBar();
 
 		if (OverlayRenderer::HasEffectErrors()) {
 			BeginActions();

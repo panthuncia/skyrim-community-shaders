@@ -1,30 +1,10 @@
 #include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
 
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/Pipelines/DxilStages.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
-
-#include <ankerl/unordered_dense.h>
 
 namespace SceneRenderer
 {
-	namespace
-	{
-		// Each module is read once a session: DXC loads the whole module, about a millisecond a stage, and the stages serve many pipelines.
-		struct DxilReflections
-		{
-			std::shared_mutex lock;
-			ankerl::unordered_dense::map<DxilStages::ModuleKey, std::shared_ptr<const org::services::ShaderReflection>, DxilStages::ModuleKeyHash> byModule;
-		};
-
-		DxilReflections& Reflections()
-		{
-			// Never destroyed: pipeline builds may still run while the process tears down.
-			static auto* reflections = new DxilReflections;
-			return *reflections;
-		}
-	}
-
 	bool SpirvReflection::Parse(std::span<const std::byte> a_module)
 	{
 		// DXIL keeps its HLSL registers, shifted here as the SPIR-V builds shift them. The pass's push block is push data; the draw's
@@ -35,23 +15,15 @@ namespace SceneRenderer
 		layout.samplerShift = kBindingShiftS;
 		layout.unorderedShift = kBindingShiftU;
 		layout.pushConstantRegister = kFramePushBinding;
-		if (!org::services::IsDxil(a_module))
-			return ShaderReflection::Parse(a_module, layout);
-
-		auto& reflections = Reflections();
-		const auto key = DxilStages::KeyOf(a_module);
-		{
-			std::shared_lock lock(reflections.lock);
-			if (const auto found = reflections.byModule.find(key); found != reflections.byModule.end()) {
-				static_cast<org::services::ShaderReflection&>(*this) = *found->second;
-				return true;
-			}
-		}
 		if (!ShaderReflection::Parse(a_module, layout))
 			return false;
-		auto kept = std::make_shared<const org::services::ShaderReflection>(static_cast<const org::services::ShaderReflection&>(*this));
-		std::unique_lock lock(reflections.lock);
-		reflections.byModule.try_emplace(key, std::move(kept));
+		// A stage's reflection is kept, and the shared blocks have hundreds of members no build looks at.
+		std::erase_if(blockMembers, [](const BlockMember& a_member) { return a_member.block != "PerTechnique" && a_member.block != "PerMaterial" && a_member.block != "PerGeometry"; });
+		blockMembers.shrink_to_fit();
+		inputs = {};
+		stageInputs = {};
+		stageOutputs = {};
+		constantBuffers = {};
 		return true;
 	}
 }

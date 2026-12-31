@@ -57,15 +57,6 @@ namespace
 
 bool RenderGraphRuntime::RegisterHolders()
 {
-	// The render owner drains the first two each frame. Any thread fills the third.
-	H::Register({ .name = "RenderGraph.Releases.Native", .bound = H::Bound::Frame, .side = H::Side::Render, .count = [] {
-					 auto* impl = Get().impl.get();
-					 if (!impl)
-						 return H::Count{};
-					 return H::Count{ .items = impl->nativeReleases.size(), .oldest = impl->nativeReleases.empty() ? 0 : impl->nativeReleases.front().submissions };
-				 },
-		.watch = true,
-		.holds = "an owner held until every graph submission made before its release completes" });
 	H::Register({ .name = "RenderGraph.Releases.FrameEnd", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] {
 					 auto* impl = Get().impl.get();
 					 if (!impl)
@@ -73,7 +64,7 @@ bool RenderGraphRuntime::RegisterHolders()
 					 const std::scoped_lock held(impl->frameEndLock);
 					 return H::Count{ .items = impl->frameEndReleases.size() };
 				 },
-		.holds = "placed native memory released at the frame's end behind the frame's work" });
+		.holds = "placed native memory, what tripwire handles stood for and render-side state (UI streams, upload textures), released at the frame's end behind the frame's work" });
 
 	H::Register({ .name = "ORG.Deletions", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] {
 					 auto* impl = Get().impl.get();

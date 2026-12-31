@@ -2,7 +2,6 @@
 
 #include "Buffer.h"
 #include "Globals.h"
-#include "GrassShared/GrassFrame.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
@@ -12,10 +11,15 @@
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RunGate.h"
+#include "RenderGraph/ShaderBindings.h"
+#include "Snapshot/FrameCamera.h"
+#include "Snapshot/Publication.h"
 
 #include <Render/LatchBlock.h>
 
+#include <cmath>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,8 +29,9 @@ namespace
 	constexpr const char* kClientId = "cs.grass-collision";
 	constexpr std::int32_t kOrder = 200;
 	constexpr std::uint32_t kGroupSize = 8;
-	// Cells of 8 units, so the texture covers 4096 units (NextPerFrame).
+	// CollisionUpdateCS.hlsl has the size and the 4096 units it covers.
 	constexpr std::uint32_t kTextureSize = 512;
+	constexpr float kCellSize = 4096.0f / kTextureSize;
 
 	using Box = GrassCollision::BoundingBoxPacked;
 
@@ -45,17 +50,18 @@ struct GrassCollisionPasses::Impl
 	std::unique_ptr<GraphResources::Texture2D> tileMask;  // a texel per thread group
 	RenderGraph::Frame::DeclaredClient client;
 
-	struct Staged
+	struct Update
 	{
-		GrassCollision::PerFrame perFrame{};
-		std::vector<Box> boxes;
-		std::vector<float4> shapes;
+		float2 cell{};
+		float eyeZ = 0.0f;
+		bool cleared = false;  // it left no displacement
 	};
-	Staged staged;
-	bool stagedFrame = false;  // Stage ran since the last commit
-	bool opened = false;       // the last commit opened the update, whose stage is not submitted yet
-	bool clears = false;       // the staged update leaves no displacement
-	bool cleared = false;      // so did the last executed one, and the texture needs no other
+	Update pending;  // of the last commit, whose stage may be dropped
+	std::optional<Update> submitted;
+	float unspentTime = 0.0f;              // the game time since the submitted update
+	Snapshot::UpdateTick steppedSnapshot;  // a snapshot drawn again does not step the decay
+
+	static bool On() { return globals::features::grassCollision.settings.EnableGrassCollision.Adopted(); }
 
 	void MakeClient(FrameAnchors::ClientDesc& a_client)
 	{
@@ -75,7 +81,6 @@ struct GrassCollisionPasses::Impl
 			.gate = 0 });
 		a_client.id = kClientId;
 		a_client.passes = builder.TakeOrFatal(kName);
-		a_client.gates = { gate };
 		a_client.registerResources = [this](org::RenderGraph& a_graph) {
 			boxes->Register(a_graph);
 			shapes->Register(a_graph);
@@ -84,26 +89,50 @@ struct GrassCollisionPasses::Impl
 		};
 		a_client.commit = [this](const FrameAnchors::Point&) { Commit(); };
 		a_client.executed = [this](const FrameAnchors::Point&) {
-			if (std::exchange(opened, false)) {
-				cleared = clears;
-				globals::features::grassCollision.NoteUpdated();
-			}
+			submitted = pending;
+			unspentTime = 0.0f;
 		};
-		// Another client can run the anchor without a staged frame. The update then stays closed.
-		a_client.active = [this] { return stagedFrame; };
+		// A cleared texture reads the same wherever the eye is.
+		a_client.active = [this] { return Snapshot::Current() && Snapshot::FrameCamera::View().valid && (On() || !submitted || !submitted->cleared); };
+	}
+
+	/** @brief What changed since the submitted update. */
+	GrassCollision::PerFrame NextPerFrame(bool a_on, const RE::NiPoint3& a_eye, std::size_t a_boxes)
+	{
+		const float2 eye{ a_eye.x, a_eye.y };
+		const float2 cell{ std::round(eye.x / kCellSize), std::round(eye.y / kCellSize) };
+		pending = { cell, a_eye.z, !a_on };
+
+		GrassCollision::PerFrame perFrame{};
+		perFrame.PosOffset = cell * kCellSize - eye;
+		perFrame.ArrayOrigin = { (static_cast<int>(cell.x) - kTextureSize / 2) % kTextureSize, (static_cast<int>(cell.y) - kTextureSize / 2) % kTextureSize };
+		// With every cell new, none has a past to move with the camera: after a clear, and after a move of the whole texture or more.
+		constexpr int dims = static_cast<int>(kTextureSize);
+		perFrame.ValidMargin = { dims, dims };
+		if (a_on && submitted && !submitted->cleared) {
+			const float2 moved = submitted->cell - cell;
+			if (std::abs(moved.x) < dims && std::abs(moved.y) < dims)
+				perFrame.ValidMargin = { static_cast<int>(moved.x), static_cast<int>(moved.y) };
+			perFrame.CameraHeightDelta = submitted->eyeZ - a_eye.z;
+		}
+		// The grass springs back in game time, stepped once per new snapshot.
+		unspentTime += Snapshot::StepOnce(steppedSnapshot);
+		perFrame.TimeDelta = unspentTime;
+		perFrame.BoundingBoxCount = static_cast<std::uint32_t>(a_boxes);
+		return perFrame;
 	}
 
 	void Commit()
 	{
-		opened = std::exchange(stagedFrame, false);
-		if (!opened)
-			return;
+		const auto& colliders = GrassCollision::DrawnColliders();
+		const auto perFrame = NextPerFrame(On(), Snapshot::FrameCamera::DrawnEye(), colliders.boxes.size());
+		globals::features::grassCollision.drawn = perFrame;
 		const auto run = RenderGraph::RunGate::Current();
-		latch->WriteValue(run, 0, staged.perFrame);
-		if (!staged.boxes.empty())
-			latch->Write(run, kBoxesOffset, std::as_bytes(std::span(staged.boxes)));
-		if (!staged.shapes.empty())
-			latch->Write(run, shapesOffset, std::as_bytes(std::span(staged.shapes)));
+		latch->WriteValue(run, 0, perFrame);
+		if (!colliders.boxes.empty())
+			latch->Write(run, kBoxesOffset, std::as_bytes(std::span(colliders.boxes)));
+		if (!colliders.spheres.empty())
+			latch->Write(run, shapesOffset, std::as_bytes(std::span(colliders.spheres)));
 		gate->OpenDispatch(0, kTextureSize / kGroupSize, kTextureSize / kGroupSize);
 	}
 };
@@ -134,34 +163,10 @@ void GrassCollisionPasses::Setup(std::uint32_t a_maxBoxes, std::uint32_t a_maxSh
 	PublishedResources::Publish(*state->collision);
 	PublishedResources::Publish(*state->tileMask);
 	impl = std::move(state);
-	impl->client = RenderGraph::Frame::DeclareClient<bool>(
-		kClientId, {}, [](const RenderGraph::Frame::Inputs&) -> std::optional<bool> { return true; },
-		[made = impl.get()](const bool&, FrameAnchors::ClientDesc& a_client) {
-			made->MakeClient(a_client);
-			return true;
-		});
+	impl->client = RenderGraph::Frame::DeclareClient(std::string(kClientId), [made = impl.get()](FrameAnchors::ClientDesc& a_client) {
+		made->MakeClient(a_client);
+		return true;
+	});
 	logger::info("[ORG] Grass Collision: the collision update runs on the render graph (EarlyPrepass anchor, {}x{}, {} latch bytes a run)",
 		kTextureSize, kTextureSize, latchBytes);
-}
-
-void GrassCollisionPasses::Stage(const GrassCollision::PerFrame& a_perFrame, std::span<const Box> a_boxes, std::span<const float4> a_shapes, bool a_on)
-{
-	auto& state = *impl;
-	// A cleared texture reads the same wherever the eye is.
-	if (!a_on && state.cleared)
-		return;
-	state.clears = !a_on;
-	auto& staged = state.staged;
-	staged.perFrame = a_perFrame;
-	staged.boxes.assign(a_boxes.begin(), a_boxes.end());
-	staged.shapes.assign(a_shapes.begin(), a_shapes.end());
-	if (!a_on) {
-		staged.perFrame.BoundingBoxCount = 0;
-		staged.boxes.clear();
-		staged.shapes.clear();
-	}
-	// With every cell new, no cell has a past to move with the camera.
-	if (!a_on || state.cleared)
-		staged.perFrame.ValidMargin = { kTextureSize, kTextureSize };
-	state.stagedFrame = true;
 }

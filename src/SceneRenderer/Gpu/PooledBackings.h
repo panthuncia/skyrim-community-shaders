@@ -32,10 +32,7 @@ namespace SceneRenderer
 		/** @brief The spareFree of pools that publish about once a frame. */
 		std::uint32_t PerFrameSpares();
 
-		/**
-		 * @brief The shrink policy of every growable scene buffer: one asked at most a quarter of its capacity for 5 s shrinks. The largest
-		 * tables have rules of their own (TableSizes.h).
-		 */
+		/** @brief The shrink policy of every growable scene buffer (TableSizes::kShrinkAtPercent). */
 		const org::services::ShrinkPolicy& Shrink();
 
 		/**

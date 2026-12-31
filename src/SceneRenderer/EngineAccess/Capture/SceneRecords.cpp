@@ -89,11 +89,11 @@ namespace SceneRenderer::SceneCapture
 		d |= fadeNode != a_o.fadeNode ? kFadeNode : 0u;
 		d |= emissive != a_o.emissive ? kEmissive : 0u;
 		d |= controllers != a_o.controllers ? kControllers : 0u;
-		d |= OtherBits(alpha, a_o.alpha) ? kAlphaValue : 0u;
 		d |= OtherBits(projected, a_o.projected) ? kProjected : 0u;
 		d |= OtherBits(landBlend, a_o.landBlend) ? kLandBlend : 0u;
 		d |= shadowPasses != a_o.shadowPasses ? kShadowPasses : 0u;
 		d |= (effectData != a_o.effectData || blockOut != a_o.blockOut) ? kEffectData : 0u;
+		d |= OtherBits(alpha, a_o.alpha) ? kAlphaValue : 0u;
 		return d;
 	}
 
@@ -106,10 +106,7 @@ namespace SceneRenderer::SceneCapture
 	void NodeRecord::Assign(const NodeRecord& a_o, std::uint32_t a_f)
 	{
 		CopyIf(a_f & kParent, parent, a_o.parent);
-		if (a_f & kRtti) {
-			rtti = a_o.rtti;
-			onVisible = a_o.onVisible;
-		}
+		CopyIf(a_f & kRtti, rtti, a_o.rtti);
 		if (a_f & kKind) {
 			kind = a_o.kind;
 			gate = a_o.gate;
@@ -152,7 +149,6 @@ namespace SceneRenderer::SceneCapture
 		CopyIf(a_f & kTreeLodSwitch, treeLodSwitch, a_o.treeLodSwitch);
 		CopyIf(a_f & kCaptured, captured, a_o.captured);
 		CopyIf(a_f & kName, name, a_o.name);
-		updatedFrame = SceneClock::Step();
 	}
 
 	void GeometryRecord::Assign(const GeometryRecord& a_o, std::uint32_t a_f)
@@ -220,7 +216,6 @@ namespace SceneRenderer::SceneCapture
 		CopyIf(a_f & kFadeNode, fadeNode, a_o.fadeNode);  // lifetime-ok: a record's own key
 		CopyIf(a_f & kEmissive, emissive, a_o.emissive);
 		CopyIf(a_f & kControllers, controllers, a_o.controllers);
-		CopyIf(a_f & kAlphaValue, alpha, a_o.alpha);
 		CopyIf(a_f & kProjected, projected, a_o.projected);
 		CopyIf(a_f & kLandBlend, landBlend, a_o.landBlend);
 		CopyIf(a_f & kShadowPasses, shadowPasses, a_o.shadowPasses);
@@ -228,6 +223,7 @@ namespace SceneRenderer::SceneCapture
 			effectData = a_o.effectData;
 			blockOut = a_o.blockOut;
 		}
+		CopyIf(a_f & kAlphaValue, alpha, a_o.alpha);
 		writer = 2;
 		writtenFrame = SceneClock::Step();
 	}

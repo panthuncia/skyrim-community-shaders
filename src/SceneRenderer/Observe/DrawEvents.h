@@ -4,50 +4,29 @@
 // main path pre-fills with its own answer.
 
 #include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Render/Resources/IndexRanges.h"
+#include "SceneRenderer/Render/Readback/CountReadback.h"
 #include "Snapshot/ShadowCameras.h"
 
 namespace DCLF::Diagnostics
 {
 	// The main epochs, on the render thread.
 
-	/** @brief depth is the frame's Z-prepass payload, for the colour epoch only. */
+	/** @brief afterDepth: a colour epoch whose frame's Z-prepass drew the same payload. */
 	struct MainEpochDone
 	{
 		const std::shared_ptr<Draws::Resources>& resources;
 		const Draws::MainPayload& payload;
-		const Draws::MainPayload* depth;  // or null
+		bool afterDepth;
 		bool depthOnly;
-		IndirectDrawStats& stats;
 	};
 
+	/** @brief The colour commit's culling latch. */
 	struct CullLatchWritten
 	{
 		const Draws::BuildDrawsLatch& latch;
-		bool depthOnly;
-	};
-
-	/** @brief The depth commit's fade updates had differing inputs. The first one stands for all. */
-	struct FadeInputsVaried
-	{
-		std::uint32_t frame;
-	};
-
-	/** @brief Sent every commit. */
-	struct MainCullingSetup
-	{
-		const Draws::PassFrame& shape;
-		const Draws::Capture& capture;
-		bool depthOnly;
-		std::uint32_t frame, liveObjects;
-		const std::array<float, 16>& viewProj;
-	};
-
-	/** @brief Render thread. */
-	struct IndexPoolUpdated
-	{
-		const Draws::IndexRanges::Update& update;
-		const Draws::IndexRanges& pool;
+		// The last colour run whose counts this commit read, and the counts, or null when it read none.
+		Draws::CountReadback::Run counted;
+		const Draws::CountReadback::Words* counts = nullptr;
 	};
 
 	/** @brief The colour epoch's graph passes are being listed, after the colour draws. An observer may append its own. */
@@ -67,17 +46,10 @@ namespace DCLF::Diagnostics
 
 	// Stores the builds keep, on the builder's thread or the render thread while the builder is idle.
 
-	/** @brief About to be built from `previous`, or written whole when that is 0. An observer may supply the mirror the delta is copied into. */
-	struct ExtrasSending
-	{
-		std::uint64_t version, previous;
-		std::vector<float>*& mirror;
-	};
-
-	/** @brief Rows in blocks no live object owns in `tables` are never read. */
+	/** @brief A version of the extras rows was written: what `rows` journalled since `from`, over the version `previous` (0 for none). Rows in blocks no live object owns in `tables` are never read. */
 	struct ExtrasSent
 	{
-		std::uint64_t version;
+		std::uint64_t version, previous, from;
 		const Draws::ExtrasOut& rows;
 		const SceneTables* tables = nullptr;
 	};

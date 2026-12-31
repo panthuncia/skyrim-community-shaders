@@ -7,7 +7,6 @@
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBatch.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 
@@ -22,13 +21,11 @@
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
-#include "Snapshot/FrameCamera.h"
-#include "State.h"
 
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/GrowableBufferTypes.h>
+#include <ORGModuleServices/PublishedWords.h>
 
-#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <span>
@@ -45,17 +42,15 @@ namespace DCLF::Features::Portals
 		/** @brief An immutable published encoding. */
 		struct Publication
 		{
-			std::vector<std::uint32_t> words;
-			std::shared_ptr<const org::BufferVersion> version;
-			std::uint32_t descriptor = 0;
+			std::shared_ptr<const ::DCLF::Portals::DrawnWalk> walk;
+			org::services::PublishedWords::Publication published;
 		};
 
 		/** @brief Render thread. The buffer is late-bound, so a reader on the compute queue waits for the upload that fills each version. */
 		struct ProgramsScene
 		{
 			std::shared_ptr<Batch> members;
-			std::shared_ptr<org::services::BackingPool> pool;
-			std::shared_ptr<org::VersionedBuffer> programs;
+			org::services::PublishedWords programs;
 			std::shared_ptr<const Publication> current;
 			std::uint32_t frame = ~0u;  // the scene frame current was published for
 		};
@@ -67,35 +62,15 @@ namespace DCLF::Features::Portals
 			return Extensions::SceneResourcesOf<ProgramsScene>(a_scene, sceneId);
 		}
 
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto scene = std::make_shared<ProgramsScene>();
 			scene->members = CreateBatch(a_setup, "cs.dclf.member-portal");
-			scene->pool = org::services::BackingPool::Create(PooledBackings::PerFrameHooks(), ::RenderGraph::Frame::Retirement::Clock(),
+			auto pool = org::services::BackingPool::Create(PooledBackings::PerFrameHooks(), ::RenderGraph::Frame::Retirement::Clock(),
 				{ .name = kProgramsName, .maxPerClass = 0, .spareFree = PooledBackings::PerFrameSpares() });
-			scene->programs = org::VersionedBuffer::CreateLateBound(a_setup.StructuredBuffer(1, 4, kStandInName));
+			scene->programs = { std::move(pool), a_setup.StructuredBuffer(1, 4, kStandInName), "cs.dclf.portal-programs.encoding" };
+			a_setup.PerObject({ scene->members->queries, scene->members->results });
 			return scene;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			RegisterBatch(a_graph.graph, *a_graph.State<ProgramsScene>().members);
-		}
-
-		void Require(const Api::SceneResourcesRequirements& a_requirements)
-		{
-			const auto& batch = *a_requirements.State<ProgramsScene>().members;
-			Draws::UnitGroup{}.Add(batch.queries).Add(batch.results).Require(a_requirements.build, a_requirements.objectRows);
-		}
-
-		void Fit(Api::SceneResourcesFit& a_fit)
-		{
-			// A set sealed before the batch was required names none of it, so no object fits.
-			const auto& b = *a_fit.State<ProgramsScene>().members;
-			std::uint64_t units = ~0ull;
-			for (const auto* buffer : { &b.queries, &b.results })
-				units = std::min(units, Draws::NamedUnits(a_fit.sealed, *buffer));
-			a_fit.fit.objects = std::min(a_fit.fit.objects, static_cast<std::uint32_t>(std::min<std::uint64_t>(units, UINT32_MAX)));
 		}
 
 		template <Api::CullBindingSlot Slot>
@@ -118,52 +93,19 @@ namespace DCLF::Features::Portals
 			return scene ? MakeBatchPass(resources, scene->members, a_context.segment) : nullptr;
 		}
 
-		/** @brief The capture's portal history: the frame's drawn camera and walk. */
-		void NoteView(std::shared_ptr<const ::DCLF::Portals::DrawnWalk> a_drawn)
-		{
-			const auto* context = PortalViews::Get().FrameContext();
-			const auto& view = ::Snapshot::FrameCamera::View();
-			if (!context || !view.valid)
-				return;
-			History::ViewRow row;
-			row.renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
-			row.generation = context->generation;
-			row.contextFrame = context->frame;
-			row.eye = { view.position.x, view.position.y, view.position.z };
-			row.forward = { view.rotation.entry[0][0], view.rotation.entry[1][0], view.rotation.entry[2][0] };
-			row.frustum = view.frustum;
-			row.rotation = view.rotation;
-			row.drawn = std::move(a_drawn);
-			History::NoteView(row);
-		}
-
-		/** @brief An unchanged encoding keeps the last publication. Render thread. */
+		/** @brief The drawn walk's programs, or null without one. An unchanged encoding keeps the last publication. Render thread. */
 		std::shared_ptr<const Publication> Publish(ProgramsScene& a_scene, Draws::CommitUploads& a_uploads)
 		{
-			// The ticket's graph walked at the drawn camera, else the game walk's words. Both number the rooms as the root programs do.
-			const auto drawn = ::DCLF::Portals::DrawnPrograms();
-			const auto encoded = drawn ? std::span<const std::uint32_t>(drawn->words) : PortalViews::Get().FramePrograms();
+			auto drawn = ::DCLF::Portals::DrawnPrograms();
 			if (History::Active())
-				NoteView(drawn);
-			if (encoded.size() < kPortalHeaderBytes / 4)
+				History::NoteView(drawn);
+			if (!drawn)
 				return nullptr;
-			if (a_scene.current && std::ranges::equal(a_scene.current->words, encoded))
+			if (a_scene.current && (a_scene.current->walk == drawn || a_scene.current->walk->words == drawn->words))
 				return a_scene.current;
 			auto publication = std::make_shared<Publication>();
-			publication->words.assign(encoded.begin(), encoded.end());
-			org::services::BackingPool::AcquireInfo acquired;
-			auto lease = std::make_shared<org::services::BackingLease>(a_scene.pool->Acquire(
-				{ .capacityClass = std::bit_ceil(std::max<std::uint64_t>(64, encoded.size())), .stride = 4, .name = "cs.dclf.portal-programs.encoding" },
-				org::services::BackingPool::kAnyEpoch, &acquired));
-			if (!*lease)
-				throw std::runtime_error("allocation failed: " + acquired.error);
-			publication->descriptor = (*lease)->srvIndex;
-			if (!publication->descriptor)
-				throw std::runtime_error("missing GPU descriptor");
-			a_uploads((*lease)->buffer, encoded.data(), encoded.size() * sizeof(std::uint32_t), 0);
-			// The version holds the lease, so the backing lives as long as the publication.
-			auto buffer = (*lease)->buffer;
-			publication->version = a_scene.programs->PublishLate(std::move(buffer), std::move(lease));
+			publication->published = a_scene.programs.Publish(a_uploads, std::span<const std::uint32_t>(drawn->words));
+			publication->walk = std::move(drawn);
 			return publication;
 		}
 
@@ -196,15 +138,15 @@ namespace DCLF::Features::Portals
 			const auto* scene = SceneOf(a_select.scene);
 			if (!scene)
 				return;
-			a_select.Published(scene->programs);
+			a_select.Published(scene->programs.Versions());
 			if (scene->current && scene->frame == a_select.frame)
-				a_select.Index(scene->current->descriptor);
+				a_select.Index(scene->current->published.srv);
 		}
 	}
 
 	void RegisterPrograms(Api::InstallContext& a_context)
 	{
-		sceneId = a_context.RegisterSceneResources({ .name = "portal-programs", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .fit = &Fit });
+		sceneId = a_context.RegisterSceneResources({ .name = "portal-programs", .setup = &Setup });
 		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::MemberQueries, .name = "member-portal-queries", .select = &SelectMembers<Api::CullBindingSlot::MemberQueries> });
 		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::MemberResults, .name = "member-portal-results", .select = &SelectMembers<Api::CullBindingSlot::MemberResults> });
 		a_context.RegisterPass({ .key = "portals.member-evaluate", .passName = "cs.dclf.z.member-portal-evaluate", .make = &MemberBatch, .setup = &BatchSetup });

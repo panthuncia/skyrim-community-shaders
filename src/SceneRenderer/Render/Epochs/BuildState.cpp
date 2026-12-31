@@ -43,12 +43,6 @@ namespace SceneRenderer::Draws
 		return nullptr;
 	}
 
-	const GraphConditions& BuildState::Conditions() const
-	{
-		static const GraphConditions kDefaults;
-		return conditions ? *conditions : kDefaults;
-	}
-
 	std::shared_ptr<const BuildState> BuildingState(const char* a_who)
 	{
 		// The build manager took this value for the build on the render thread. Only DCLF gives the manager its input.
@@ -67,8 +61,7 @@ namespace SceneRenderer::Draws
 			return;
 		const auto conditions = a_state->conditions;
 		inputs.PublishAttached(std::move(a_state));
-		if (conditions)
-			AttachGraphConditions(conditions);
+		AttachGraphConditions(conditions);
 	}
 
 	std::uint64_t AttachedBuildSerial()

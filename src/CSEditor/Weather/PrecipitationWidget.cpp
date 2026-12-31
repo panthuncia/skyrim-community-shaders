@@ -280,7 +280,7 @@ void PrecipitationWidget::ApplyLiveParticleTexture(const std::string& path)
 		return;
 	}
 
-	auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
+	auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 	if (!sky || !sky->precip)
 		return;
 

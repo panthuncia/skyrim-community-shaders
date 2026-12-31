@@ -19,17 +19,17 @@ namespace FrameAnchors
 	/** @brief Ends the stage's world steps for this frame. Later taps of their anchors go to its other steps or to none. Render owner. */
 	void EndWorldSteps(RenderGraph::Frame::SegmentId a_segment);
 
+	/** @brief Ends the stages before a_segment that are still open, in order. Render owner. */
+	void EndStagesBefore(RenderGraph::Frame::SegmentId a_segment);
+
 	/** @brief At Renderer::Begin, each segment takes its slot's schedule. One with no schedule on the attached build is absent, with graph 0. */
 	void BeginFrame(RenderGraph::Frame::Description& a_frame);
 
-	/** @brief Empty before Initialize. */
+	/** @brief The CS stages' epochs. */
 	std::vector<std::uint32_t> SegmentEpochs();
 
-	/** @brief Stages whose commit point this is commit first. Render owner. */
+	/** @brief GPU work is about to be submitted. The stages before a_segment's, an epoch's Segment value, end first. Render owner. */
 	void BeforeGpuWork(const char* a_why, std::uint32_t a_segment = UINT32_MAX);
-
-	/** @brief Whether a segment is a CS stage's that is not in the frame. */
-	bool IsUnusedSegment(std::uint32_t a_segment);
 
 	struct SegmentNames
 	{
@@ -46,8 +46,8 @@ namespace FrameAnchors
 	/** @brief Before the first frame, asks for the UI stage's recording for every slot. */
 	void PrimeStages(std::string_view a_caller);
 
-	/** @brief Inserts the CS stages' epochs at their place in the frame. The first call fixes the stages for the session. */
-	void AddToFrame(std::vector<std::uint32_t>& a_epochs);
+	/** @brief Every epoch of the recipe table, in frame order. */
+	std::vector<std::uint32_t> EpochOrder();
 
 	/** @brief Adds the anchors' extension, before any graph is built. */
 	void Attach(org::GraphHost& a_host);

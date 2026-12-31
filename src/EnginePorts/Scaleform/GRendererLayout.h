@@ -8,16 +8,9 @@ namespace RE
 	class GTexture;
 }
 
-/** @brief The layouts of GFx 3.3's GRendererD3D1x objects and styles, the same on SE 1.5.97 and AE 1.6.1170. */
+/** @brief The layouts of GFx 3.3's GRendererD3D1x styles, the same on SE 1.5.97 and AE 1.6.1170. */
 namespace RenderGraph::Engine::Scaleform::Layout
 {
-	// GRenderTargetD3D1x. The size is what its pusher asked for, which PushRenderTarget uses as the viewport (SE 82887).
-	inline constexpr std::size_t kRenderTargetRtv = 0x50;      // ID3D11RenderTargetView*
-	inline constexpr std::size_t kRenderTargetDsv = 0x58;      // ID3D11DepthStencilView*
-	inline constexpr std::size_t kRenderTargetTexture = 0x38;  // GTextureD3D1x*
-	inline constexpr std::size_t kRenderTargetWidth = 0x60;    // std::uint32_t
-	inline constexpr std::size_t kRenderTargetHeight = 0x64;   // std::uint32_t
-
 	/** @brief GRenderer::VertexFormat as this build numbers it, sequential rather than CommonLib's flags. */
 	enum VertexFormat : std::int32_t
 	{
@@ -51,17 +44,4 @@ namespace RenderGraph::Engine::Scaleform::Layout
 	};
 	static_assert(sizeof(FillStyle) == 0x80);
 	static_assert(offsetof(FillStyle, cxform) == 0xC && offsetof(FillStyle, textures) == 0x30);
-
-	// GTextureD3D1x.
-	inline constexpr std::size_t kTextureWidth = 0x38;     // std::uint32_t
-	inline constexpr std::size_t kTextureHeight = 0x3C;    // std::uint32_t
-	inline constexpr std::size_t kTextureResource = 0x70;  // ID3D11Texture2D*, null when the data is lost
-	inline constexpr std::size_t kTextureView = 0x78;      // ID3D11ShaderResourceView*
-	inline constexpr std::size_t kTextureFormat = 0x48;    // DXGI_FORMAT
-
-	template <class T>
-	T& Field(void* a_renderer, std::size_t a_offset)
-	{
-		return *reinterpret_cast<T*>(static_cast<std::byte*>(a_renderer) + a_offset);
-	}
 }

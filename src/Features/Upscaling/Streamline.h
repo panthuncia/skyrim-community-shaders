@@ -1,11 +1,9 @@
 #pragma once
 
-#include "Features/Upscaling/UpscalerMemory.h"
 #include "RenderGraph/Frame/PresentationConfig.h"
 
 #include <cstdint>
 #include <d3d11.h>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,10 +20,10 @@ public:
 	bool InitializeForNative(uint64_t a_adapterLuid);
 
 	/**
-	 * @brief After the device and before the first swap chain: unloads DLSS-G, which would otherwise attach to a swap
-	 * chain made without a presentation layer. The frame generation controller loads it again through a presentation replacement.
+	 * @brief After the device and before the first swap chain: unloads DLSS-G and FSR-FG, which would otherwise attach to a swap chain
+	 * made without a presentation layer. CompleteSwapchainTeardown loads the one a swap chain is made for.
 	 */
-	void UnloadDLSSGBeforeFirstSwapchain();
+	void UnloadFrameGenBeforeFirstSwapchain();
 
 	/** @brief The interposer CS loaded (an HMODULE), after InitializeForNative. Null before or without it. */
 	[[nodiscard]] void* InterposerModule() const;
@@ -35,10 +33,10 @@ public:
 	[[nodiscard]] const std::wstring& PluginDirectory() const { return pluginDirectory; }
 
 	/**
-	 * @brief Once the native device exists: resolves feature support on its adapter (a_vkPhysicalDevice on Vulkan, with
-	 * its VkInstance and vkGetInstanceProcAddr, else the adapter a_luid names).
+	 * @brief Once the native device exists: resolves feature support on its adapter (a_vkPhysicalDevice on Vulkan, else the one a_luid
+	 * names). a_mutableDescriptors: the Vulkan device has VK_EXT_mutable_descriptor_type.
 	 */
-	void SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAddr, void* a_vkPhysicalDevice, uint64_t a_luid);
+	void SetNativeDevice(void* a_vkPhysicalDevice, bool a_mutableDescriptors, uint64_t a_luid);
 
 	/** @brief Whether feature support is final for this session. */
 	[[nodiscard]] bool IsFeatureSupportResolved() const { return deviceSet || unavailable; }
@@ -71,32 +69,37 @@ public:
 		bool operator==(const Sizes&) const = default;
 	};
 
-	/** @brief Outcome of one regular upscaler evaluation. */
-	enum class EvaluationResult : uint8_t
-	{
-		kReady,
-		kSkipped,
-		kFailed,
-	};
-
-	/** @brief a_preset is Upscaling::Settings::presetDLSS. */
-	[[nodiscard]] EvaluationResult EvaluateDLSS(uint32_t a_qualityMode, uint32_t a_preset);
-	[[nodiscard]] EvaluationResult EvaluateXeSS(uint32_t a_qualityMode);
-	[[nodiscard]] EvaluationResult EvaluateFSR(uint32_t a_qualityMode, float a_sharpness);
+	/** @brief Queues the frame's evaluate. False when it has none. a_preset is Upscaling::Settings::presetDLSS. Render thread. */
+	[[nodiscard]] bool EvaluateDLSS(uint32_t a_qualityMode, uint32_t a_preset);
+	[[nodiscard]] bool EvaluateXeSS(uint32_t a_qualityMode);
+	[[nodiscard]] bool EvaluateFSR(uint32_t a_qualityMode, float a_sharpness);
 
 	/** @brief Render thread. The frame drew the world without its upscaler, so the next evaluate starts the upscaler's history again. */
 	static void NoteWorldWithoutUpscaler();
 
 	/**
-	 * @brief Render thread, each world render. Frees the memory of the upscalers other than a_running, the adopted revision's, once the GPU has
-	 * finished their last evaluate. The free runs on the submission thread. Frame generation keeps its own.
+	 * @brief Render thread, each world render. Frees DLSS's memory once the adopted revision does not run it and the GPU has finished its last
+	 * evaluate. The FSR and XeSS plugins have no call to free theirs. Frame generation keeps its own.
 	 */
-	static void FreeUnusedUpscalers(std::optional<UpscalerMemory::Kind> a_running);
+	static void FreeUnusedDLSS(bool a_running);
 
-	/** @brief Prepares FSR frame generation independently of the active upscaler. a_hudless: the frame's hudless colour was copied. */
-	void EvaluateFSRFrameGen(bool a_hudless);
+	/** @brief Queues the frame's inputs for the frame generation that is loaded. Render thread. */
+	void QueueFrameGenInputs();
+	/**
+	 * @brief Before a present into a frame generation swap chain: whether the frame's inputs were queued. DLSS-G needs tags at every
+	 * present, so it gets null ones otherwise. Render thread.
+	 */
+	bool CheckFrameGenInputs();
+	/** @brief Notes why the current render frame has no inputs. a_reason must be a string literal. Render thread. */
+	static void NoteFrameGenSkip(const char* a_reason);
+	/** @brief The reason, or null when the frame has its inputs. Render thread. */
+	[[nodiscard]] static const char* FrameGenSkip();
 
-	[[nodiscard]] bool SetFSRFrameGen(bool a_enable, bool a_hdr);
+	/**
+	 * @brief Gives FSR frame generation the pacing for a frame rate that the limiter holds, or for one it does not. Render thread, each
+	 * frame that presents into its swap chain.
+	 */
+	void UpdateFSRFrameGenPacing(bool a_limiterHoldsRate);
 
 	void CaptureFSRFrameGenState();
 
@@ -117,13 +120,11 @@ public:
 	void SetPCLMarker(PclMarker a_marker);
 	/** @brief The render frame id the markers use now, which native's present queues with the present. */
 	uint32_t MarkerFrameId() const;
-	/** @brief a_marker for the render frame a_frameId, from any thread (the submission thread). */
+	/** @brief a_marker for the render frame a_frameId. Any thread: the submission thread sets the present's two around the swap chain's Present. */
 	void SetPCLMarkerForFrame(PclMarker a_marker, uint32_t a_frameId);
-	/** @brief Whether native's submission thread sets PresentStart and PresentEnd, around the swap chain's Present. */
-	static bool PresentMarkersOnSubmit();
 
 	/** @brief Native's render thread, before a routed render's adoption: Reflex's sleep, in place of the one in the input poll. */
-	void ReflexSleepRender();
+	void ReflexSleepRender(bool a_sleeps);
 	/** @brief Whether ReflexSleepRender sleeps now (Reflex on and pacing renders). Render thread. */
 	bool ReflexSleepsRender() const;
 	/** @brief Whether native's render thread marks each render frame's simulation for Reflex (ReflexSleepRender). */
@@ -142,6 +143,8 @@ public:
 	};
 	/** @brief False when DLSS-G is not loaded or refuses. Its numFrames is limited to what the GPU can do. */
 	bool SetDLSSGMode(DLSSGMode a_mode);
+	/** @brief Render thread, each frame that presents into DLSS-G's swap chain: its first options for that swap chain, the mode off. */
+	void EnsureDLSSGOptions();
 
 	/** @brief Establishes the Streamline frame ID at render-frame start. */
 	void BeginRenderFrame();
@@ -161,42 +164,17 @@ public:
 	[[nodiscard]] bool IsDLSSGVsyncSupported() const;
 	[[nodiscard]] bool IsDLSSGDynamicSupported() const;
 
-	/** @brief The load states wanted are applied at the next swap chain change (CompleteSwapchainTeardown). */
-	void SetDLSSGDesiredLoaded(bool a_loaded);
-	[[nodiscard]] bool IsDLSSGLoaded() const;
-	[[nodiscard]] bool IsDLSSGLoadSettled() const;
-
-	void SetFSRFGDesiredLoaded(bool a_loaded);
-	[[nodiscard]] bool IsFSRFGLoaded() const;
-	[[nodiscard]] bool IsFSRFGLoadSettled() const;
-	[[nodiscard]] bool IsFSRFGPresentOwner() const;
-
-	/** @brief Tags DLSS-G's inputs for the frame, or passthrough. a_hudless: the frame's hudless colour was copied. */
-	void TagDLSSGResources(bool a_hudless);
-
-	void ClearDLSSGTags();
-	[[nodiscard]] bool EnsureDLSSGPresentTag();
-
 	/**
-	 * @brief Turns DLSS-G's mode off before the swap chain is replaced or resized, as Streamline asks. The controller
-	 * turns it on again once the new swap chain is adopted. Render thread.
+	 * @brief Turns DLSS-G's mode off before the swap chain is replaced (a_replaced) or resized, as Streamline asks. PrepareFrameGeneration
+	 * turns it on again. Render thread.
 	 */
-	void TurnDLSSGOffBeforeSwapchainChange();
-	/** @brief FSR-FG counterpart: passes frames through when the render pass prepared none. */
-	bool EnsureFSRFGPresentState();
-
+	void TurnDLSSGOffBeforeSwapchainChange(bool a_replaced);
 	/**
-	 * @brief Notes why the current render frame prepares no FSR-FG inputs, for the warning when the inputs stop. a_reason must be a
-	 * string literal. Render thread.
+	 * @brief Runs between a swap chain's destruction and the next one's creation, when alone Streamline allows a frame generation plugin's
+	 * load change: loads the plugin of a_method, for which the next swap chain is made, and unloads the other. a_hdr: that swap chain is
+	 * HDR10. False when a plugin refuses. Submission thread.
 	 */
-	static void NoteFrameGenSkip(const char* a_reason);
-
-	/**
-	 * @brief Runs between a swap chain's destruction and the next one's creation: FFX's swap chain teardown and the frame
-	 * generation features' load changes, which Streamline allows only while no swap chain exists. A feature loads only for a swap
-	 * chain made for its method, a_madeFor.
-	 */
-	static bool CompleteSwapchainTeardown(FrameGen::Method a_madeFor);
+	bool CompleteSwapchainTeardown(FrameGen::Method a_method, bool a_hdr);
 
 private:
 	Streamline() = default;
@@ -217,7 +195,6 @@ private:
 	bool featureFSR = false;
 	bool featureFSRFG = false;
 
-	bool dlssgHardware = false;
 	bool fsrfgLacksQueues = false;
 	uint64_t nativeAdapterLuid = 0;
 

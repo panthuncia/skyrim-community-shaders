@@ -15,7 +15,6 @@ ISHDR_ORG_RESOURCES(ORG_RESOURCE)
 #include "Common/DummyVSTexCoord.hlsl"
 #include "Common/FrameBuffer.hlsli"
 #include "Common/Math.hlsli"
-#include "Common/Permutation.hlsli"
 #include "Common/PreExposure.hlsli"
 #include "Common/SharedData.hlsli"
 
@@ -28,7 +27,6 @@ struct PS_OUTPUT
 
 #if defined(PSHADER)
 static float4 Flags = OrgEngineRow(PerGeometryAt, 0);
-static float4 TimingData = OrgEngineRow(PerGeometryAt, 1);
 static float4 Param = OrgEngineRow(PerGeometryAt, 2);      ///< .x=bloom intensity, .y=tonemap white point, .z=use HejlBurgessDawson
 static float4 Cinematic = OrgEngineRow(PerGeometryAt, 3);  ///< .x=saturation, .z=contrast, .w=intensity
 static float4 Tint = OrgEngineRow(PerGeometryAt, 4);       ///< .xyz=tint color, .w=tint amount
@@ -112,7 +110,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 #		if defined(RGB2LUM)
 		imageColor = Color::RGBToLuminance(imageColor);
-#		elif (defined(LUM) || defined(LUMCLAMP)) && !defined(DOWNADAPT)
+#		elif defined(LUM) && !defined(DOWNADAPT)
 		imageColor = imageColor.x;
 #		endif
 		downsampledColor += imageColor * blurOffset.z;
@@ -133,7 +131,7 @@ PS_OUTPUT main(PS_INPUT input)
 	float3 inputColor = BlendTex.Sample(BlendSampler, uv).xyz;
 
 #		if defined(ENABLE_LL)
-	if (Permutation::RenderToUI || SharedData::linearLightingSettings.isMainOrLoadingMenu) {
+	if (SharedData::linearLightingSettings.isMainOrLoadingMenu) {
 		psout.Color = float4(inputColor, 1.0);
 		return psout;
 	}

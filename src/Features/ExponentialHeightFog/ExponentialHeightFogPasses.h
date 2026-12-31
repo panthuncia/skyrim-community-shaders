@@ -25,9 +25,6 @@ public:
 	/** @brief Once, at SetupResources. */
 	void Setup();
 
-	/** @brief At the feature's Prepass. False means no volumetric fog this frame. */
-	bool Prepass();
-
 	/** @brief Whether the volumes are on and a submitted run wrote their current versions. A new version holds no fog yet. */
 	bool Readable() const;
 

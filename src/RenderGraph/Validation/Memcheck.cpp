@@ -1,5 +1,6 @@
 #include "RenderGraph/Validation/Memcheck.h"
 
+#include "GameExit.h"
 #include "RenderGraph/Fatal.h"
 #include "Utils/Format.h"
 #include "Utils/Switches.h"
@@ -55,7 +56,7 @@ namespace RenderGraph::Memcheck
 		g_installed = true;
 		g_content = config.mode == rhi::memcheck::Mode::Content;
 		logger::info("[MEMCHECK] {} mode; findings go to {}", mode, config.dumpDir);
-		std::atexit([] { rhi::memcheck::WriteSummary(); });
+		GameExit::OnExit([] { rhi::memcheck::WriteSummary(); });
 	}
 
 	bool Arm(std::uint32_t a_frames, std::string& a_error)
@@ -85,12 +86,6 @@ namespace RenderGraph::Memcheck
 	{
 		if (const auto* hooks = rhi::memcheck::Active(); hooks && hooks->declareFeedback)
 			hooks->declareFeedback(a_buffer);
-	}
-
-	void DeclareOwner(const rhi::ResourceHandle& a_resource, const char* a_pass)
-	{
-		if (const auto* hooks = rhi::memcheck::Active(); hooks && hooks->declareOwner)
-			hooks->declareOwner(a_resource, a_pass);
 	}
 
 	void Unsupported(std::string_view a_backend)

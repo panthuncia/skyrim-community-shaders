@@ -115,7 +115,6 @@ namespace SceneRenderer
 		std::shared_ptr<const void> version;                                      // keeps the Z-prepass pipelines
 		std::uint32_t failed = 0;
 		std::string error;
-		std::uint64_t stageBytes = 0;  // of the vertex stages kept for this
 	};
 	/** @brief Any thread. Builds every pipeline here, which takes a while. */
 	PicturePipelines MakePicturePipelines(const PipelineCatalog& a_catalog, rhi::Device a_device, std::span<const std::byte> a_pixel, DXGI_FORMAT a_target);
@@ -125,7 +124,6 @@ namespace SceneRenderer
 		rhi::PipelineLayoutHandle layout{};
 		// Discarding pipelines draw after the others.
 		std::span<const rhi::PipelineHandle> pipelines;
-		std::span<const std::uint64_t> vertexLayouts;
 		std::span<const std::uint8_t> discards;
 		rhi::CommandSignatureHandle drawSignature{};
 		std::shared_ptr<const void> version;
@@ -135,9 +133,9 @@ namespace SceneRenderer
 		auto Fields() const
 		{
 			using enum FieldUse;
-			const auto& [layout_, pipelines_, vertexLayouts_, discards_, drawSignature_, version_, valid_] = *this;
+			const auto& [layout_, pipelines_, discards_, drawSignature_, version_, valid_] = *this;
 			return std::make_tuple(FieldOf("indirect.valid", valid_), FieldOf("indirect.version", version_), FieldOf("indirect.layout", layout_),
-				FieldOf<Implied>("indirect.pipelines", pipelines_), FieldOf<Implied>("indirect.vertexLayouts", vertexLayouts_),
+				FieldOf<Implied>("indirect.pipelines", pipelines_),
 				FieldOf<Implied>("indirect.discards", discards_), FieldOf<Implied>("indirect.drawSignature", drawSignature_));
 		}
 	};
@@ -157,7 +155,7 @@ namespace SceneRenderer
 	/** @brief Render thread. Null handles before setup. */
 	DirectDrawLayouts GetDirectDrawLayouts();
 
-	/** @brief Null while it waits or after it failed. Forward builds are kept for the process, so a handle stays valid. */
+	/** @brief Null while it waits or after it failed. The catalog's set version keeps the pipeline (IndirectState::version). */
 	rhi::PipelineHandle ForwardPipelineOf(const PipelineCatalog* a_catalog, const ForwardPipelineKey& a_key, const ForwardTargets& a_targets);
 
 	inline constexpr DXGI_FORMAT kFamilyIdFormat = DXGI_FORMAT_R32G32_UINT;

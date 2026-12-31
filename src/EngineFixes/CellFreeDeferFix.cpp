@@ -12,12 +12,13 @@ namespace
 {
 	constexpr std::size_t kPendingWarning = 1024;
 
-	// Cell layout, SE first (the SE cell is 8 bytes shorter from +0x60 on).
-	std::ptrdiff_t g_cellDataOffset = 0;               // TESObjectCELL::cellData: 0x60 / 0x68
+	std::ptrdiff_t g_cellDataOffset = 0;               // TESObjectCELL::cellData: 0x60 on SE, 0x68 on AE
 	constexpr std::ptrdiff_t kCellFlagsOffset = 0x40;  // cellFlags; bit 0 is kInterior
 
-	EngineFixes::ReaderEpochs g_loaderTasks;  // a run is one task of the loader thread
-	thread_local int t_slot = -1;
+	/** @brief This fix's own epochs, where a pin is one task of the loader thread. */
+	struct LoaderTasks : org::async::NoPinStops
+	{};
+	using LoaderEpochs = org::async::BasicReaderEpochs<LoaderTasks>;
 
 	/** @brief The cell whose destructor DropCell is running without the free, and the exterior data block kept from it. */
 	thread_local std::uintptr_t t_droppingCell = 0;
@@ -26,20 +27,20 @@ namespace
 	struct Pending
 	{
 		Pending* next;
-		std::uint64_t stamp;
+		std::uint64_t freeAt;
 		void* cell;
 		void* data;
 	};
 
 	// Dropped by the grid purge, on the main thread or on CS's simulation lane when it runs the game's update.
-	EngineFixes::DeferredFrees<Pending> g_pending;
+	EngineFixes::DeferredFrees<Pending, LoaderTasks> g_pending;
 	std::atomic<std::size_t> g_pendingCount{ 0 };
 	std::atomic<bool> g_warnedPending{ false };
 
 	/** @brief Frees the blocks no running loader task can still hold: a task finds a cell only in cellMap, which the drop took it out of. */
 	void Drain()
 	{
-		g_pending.Drain(g_loaderTasks, [](const Pending& a_entry) {
+		g_pending.Drain([](const Pending& a_entry) {
 			g_pendingCount.fetch_sub(1, std::memory_order_relaxed);
 			if (a_entry.data)
 				RE::free(a_entry.data);
@@ -55,35 +56,28 @@ namespace
 	{
 		using Run = bool (*)(void*);
 		const auto run = (*reinterpret_cast<Run**>(a_task))[5];
-		if (t_slot < 0) {
-			t_slot = g_loaderTasks.Claim();
-			if (t_slot < 0)
-				return run(a_task);  // There is only one BackgroundProcessThread. A run here keeps the vanilla race.
-		}
-		const bool outer = g_loaderTasks.Begin(t_slot);
-		const bool result = run(a_task);
-		if (outer)
-			g_loaderTasks.End(t_slot);
-		return result;
+		const LoaderEpochs::Pin pin;
+		return run(a_task);
 	}
 
-	/** @brief Patch site A, the drop's `cell->vtbl[0](cell, 1)`, after the cell left cellMap. */
+	/**
+	 * @brief Patch site A, the drop's `cell->vtbl[0](cell, 1)`, after the cell left cellMap. A kTemporary cell is not covered: its destructor
+	 * empties the table without the cell's lock, which a walker may hold. Only a defining record with flag 0x4000 makes such a cell.
+	 */
 	void DropCell(void* a_cell)
 	{
 		const auto deletingDtor = **reinterpret_cast<void (***)(void*, std::uint32_t)>(a_cell);
-		// A kTemporary cell's destructor empties the table without the cell's lock, so the kept block would not cover a walker inside the
-		// lock. Only a defining record with flag 0x4000 makes such a cell. Not handled.
 		Drain();
-		// After the unlink: a run that loads a later epoch can't find the cell.
-		const auto stamp = g_loaderTasks.Stamp();
-		if (!g_loaderTasks.Covered(stamp)) {
+		// After the unlink: a run that pins this epoch or a later one can't find the cell.
+		const auto freeAt = LoaderEpochs::Advance();
+		if (LoaderEpochs::Oldest() >= freeAt) {
 			deletingDtor(a_cell, 1);
 			return;
 		}
 		t_droppingCell = reinterpret_cast<std::uintptr_t>(a_cell);
 		t_keptData = nullptr;
 		deletingDtor(a_cell, 0);  // the destructor, unchanged; the exterior data hook keeps that block
-		std::unique_ptr<Pending> entry(new Pending{ nullptr, stamp, a_cell, t_keptData });
+		std::unique_ptr<Pending> entry(new Pending{ nullptr, freeAt, a_cell, t_keptData });
 		t_droppingCell = 0;
 		t_keptData = nullptr;
 		// Counted before the push: another thread may free the entry as soon as it is on the stack.

@@ -12,6 +12,7 @@
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Passes/IndexPoolPass.h"
 #include "SceneRenderer/Render/Passes/PassesInternal.h"
+#include "SceneRenderer/Render/Readback/CountReadback.h"
 
 namespace SceneRenderer::Draws
 {
@@ -68,19 +69,19 @@ namespace SceneRenderer::Draws
 
 		std::shared_ptr<org::RenderPass> MemberQueries(const Api::PassContext& a_context)
 		{
-			return MakeBuildDrawsPass(a_context.Main(), a_context.Conditions(), a_context.segment, 1, true);
+			return MakeMemberQueriesPass(a_context.Main(), a_context.segment);
 		}
 
 		// Before the draws read them. The depth variant without the index pool records nothing.
 		std::shared_ptr<org::RenderPass> IndexPoolCopies(const Api::PassContext& a_context)
 		{
 			const auto& resources = a_context.Main();
-			return std::static_pointer_cast<org::RenderPass>(std::make_shared<IndexPoolPass>(resources->pool, [main = resources](const org::PassPrepareContext& a_preparation) {
+			return MakeIndexPoolPass(resources->pool, [main = resources](const org::PassPrepareContext& a_preparation) {
 				if (const auto* shapes = RevisionShapesOf(a_preparation); shapes && shapes->depthWithoutIndexPool)
-					return IndexPoolPass::LatchOf{};
+					return IndexPoolLatch{};
 				const auto frame = CurrentFrame(a_preparation, RenderGraphRuntime::Segment::ZPrepass);
-				return IndexPoolPass::LatchOf{ frame ? frame->latch : nullptr, frame ? frame->latchLayout.PoolOffset() : 0u };
-			}));
+				return IndexPoolLatch{ frame ? frame->latch : nullptr, frame ? frame->latchLayout.PoolOffset() : 0u };
+			});
 		}
 
 		// Phase 1 culls against last frame's HZB, which misses what just came out from behind an occluder. Phase 2 retests its rejects against
@@ -112,6 +113,12 @@ namespace SceneRenderer::Draws
 
 		std::shared_ptr<org::RenderPass> DecalSort(const Api::PassContext& a_context) { return MakeDecalSortPass(a_context.Main()); }
 
+		std::shared_ptr<org::RenderPass> CountsCopy(const Api::PassContext& a_context)
+		{
+			const auto& main = *a_context.Main();
+			return main.countReadback->MakePass(main.count);
+		}
+
 		constexpr Api::PassDef kCorePasses[] = {
 			// First in the shadow and depth epochs. The frame's first committed one copies.
 			{ .key = "shadows.frame-values-scatter", .passName = "cs.dclf.shadow.frame-values-scatter", .make = &FrameValuesScatter::MakePass, .cpuPipeline = true },
@@ -126,6 +133,7 @@ namespace SceneRenderer::Draws
 			{ .key = "core.z.visibility-events", .passName = "cs.dclf.z.visibility-events", .make = &VisibilityEvents },
 			{ .key = "core.z.visibility-readback", .passName = "cs.dclf.z.visibility-readback", .kind = PassKind::Copy, .make = &VisibilityEventsCopy },
 			{ .key = "core.forward-sort", .passName = "cs.dclf.forward-sort", .make = &DecalSort },
+			{ .key = "core.count-readback", .passName = "cs.dclf.count-readback", .kind = PassKind::Copy, .make = &CountsCopy },
 			{ .key = "diag.after-colour", .emit = &EmitDiagnostics },
 			{ .key = "diag.object-picture", .emit = &EmitObjectPicture },
 		};

@@ -37,11 +37,9 @@ namespace SceneRenderer
 		FrameTicket(const FrameTicket&) = delete;
 		FrameTicket& operator=(const FrameTicket&) = delete;
 
-		std::uint64_t snapshot = 0;     // Snapshot::CurrentId at the game half
 		std::uint32_t sceneStep = 0;    // a repeated render moves on
 		std::uint64_t publication = 0;  // the installed publication's sequence, 0 for none
 		std::uint64_t world = 0;        // Snapshot::Holders::WorldStamp
-		bool loading = false;
 		bool utilityShader = false;  // the engine's exists
 		std::shared_ptr<const FrameGlobals> globals;
 		std::shared_ptr<const LatePoses::FramePlan> latePlan;  // every render of the ticket uses it

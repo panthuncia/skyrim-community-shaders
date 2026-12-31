@@ -10,7 +10,6 @@
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
 namespace DCLF::Features::Reflection
@@ -25,13 +24,13 @@ namespace DCLF::Features::Reflection
 		ForwardTargets TakeCube(ReflectionFrame& a_reflection)
 		{
 			constexpr auto kCube = RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS;
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			a_reflection.cube.copy_from(renderer ? REX::W32::AsReal(renderer->GetRendererData().cubemapRenderTargets[kCube].texture) : nullptr);
 			return { ::RenderGraph::Engine::Targets::AdoptedShape(::RenderGraph::Engine::Targets::Cubemap(kCube)).format, DXGI_FORMAT_D24_UNORM_S8_UINT };
 		}
 	}
 
-	void FaceOriented(const ShadowCameras::Camera& a_camera, std::uint32_t a_face, bool a_drawn)
+	void FaceOriented(const ShadowCameras::Camera& a_camera, std::uint32_t a_face, std::uint32_t a_lodRoots, bool a_drawn)
 	{
 		auto& draws = IndirectDraws::Get();
 		const auto* state = draws.ViewState(gView);
@@ -47,13 +46,10 @@ namespace DCLF::Features::Reflection
 			logger::info("[DCLF] reflection faces' targets changed: colour {} -> {}, depth {} -> {}", static_cast<int>(state->targets.colour),
 				static_cast<int>(targets.colour), static_cast<int>(state->targets.depth), static_cast<int>(targets.depth));
 		draws.SetViewTargets(gView, targets);
-		reflection.lodRoots = ReflectionFaces::FaceLodRoots();
+		reflection.lodRoots = a_lodRoots;
 		// Drawing the LOD would put new land over the old sky.
 		if (!a_drawn)
 			return;
-		++reflection.facesCaptured;
-		if (reflection.executedFrame == Scene::FrameView::Get().SceneStep())
-			++reflection.lateFaces;
 		auto& face = reflection.faces[a_face];
 		face = {};
 		// No jitter and no previous camera, as the engine uploads it for a face.
@@ -82,9 +78,8 @@ namespace DCLF::Features::Reflection
 			}
 		}
 		const bool on = state->targets.colour != DXGI_FORMAT_UNKNOWN && Extensions::ViewRegistered(gView);
-		auto& drawPipelines = DrawPipelines::Get();
 		if (on)
-			drawPipelines.SetViewForwardTargets(gView, state->targets);
+			DrawPipelines::Get().SetViewForwardTargets(gView, state->targets);
 		// A root left out by bReflectLODLand, bReflectLODObjects or bReflectLODTrees also leaves out its techniques' slots, and the tree families'
 		// faces draw nothing. The roots are the last captured faces', so a changed setting reaches the faces with the next revision.
 		const std::uint32_t roots = reflection.lodRoots;
@@ -100,14 +95,9 @@ namespace DCLF::Features::Reflection
 			loggedRoots = roots;
 			logger::info("[DCLF] reflection faces draw LOD roots {:#x} (land 1, objects 2, trees 4)", roots);
 		}
-		IndirectDraws::ViewPipelineCounts pipelines;
 		if (on)
-			pipelines = draws.ResolveViewPipelines(gView, *a_context.tables, a_context.catalog, {}, true);
-		const bool facesWaited = draws.ResolveViewFaces(gView, on, a_context.catalog);
-		drawPipelines.NoteForwardWait(pipelines.waited || facesWaited);
-		reflection.lodSlots = pipelines.slots;
-		reflection.programsReady = pipelines.programs;
-		reflection.pipelinesReady = pipelines.ready;
+			(void)draws.ResolveViewPipelines(gView, *a_context.tables, a_context.catalog, {});
+		draws.ResolveViewFaces(gView, on, a_context.catalog);
 		// Not at the first face: that is drawn only in a view whose target its graph has, and it can come in play, with no load to hold it back, when
 		// the game started in an interior.
 		if (on && draws.SetUpView(gView))
@@ -118,9 +108,9 @@ namespace DCLF::Features::Reflection
 	void CullHiddenByUpdate(Api::CullHiddenNodes& a_nodes)
 	{
 		// TESWaterReflections::Update (AE 32160) hides them while it renders the faces.
-		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
+		if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 			a_nodes.Add(player->Get3D(false));
-		if (auto* water = CS_ENGINE_READ(Water, CapturePoint, RE::TESWaterSystem::GetSingleton())) {
+		if (auto* water = CS_ENGINE_READ(Water, RE::TESWaterSystem::GetSingleton())) {
 			const RE::BSSpinLockGuard guard(water->lock);  // a cell's attach can add water from another thread
 			for (const auto& object : water->waterObjects)
 				if (object && object->shape)
@@ -132,6 +122,6 @@ namespace DCLF::Features::Reflection
 	{
 		// The faces are a snapshot component of this frame with their own frame constants, so no earlier commit has to be held.
 		const auto& c = a_coverage;
-		return c.main && c.epochsCovered && c.targetImported && !c.rebuildRequested;
+		return c.main && c.epochsCovered && c.targetImported;
 	}
 }

@@ -18,7 +18,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 {
 	enum class Window : std::uint8_t
 	{
-		Pace,         // the frame latency wait (NativeState::PaceQueuedPresent)
+		Pace,         // the frame latency wait (Presentation::Pace)
 		Limiter,      // a frame limiter's sleep, of known length
 		Unrouted,     // after a present the render thread did not make (menus, loading screens)
 		Present,      // after a routed present without a Pace window since the last: never Slack
@@ -50,6 +50,4 @@ namespace RenderGraph::Engine::Native::FreeSlice
 
 	/** @brief The next window drains the queue. Any thread. */
 	void RequestDrain();
-	/** @brief The driver budget, of which Drain's size limit is a share. Any thread. */
-	void NoteBudget(std::uint64_t a_bytes);
 }

@@ -1,6 +1,5 @@
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "Features/DrawcallLimitFix/Features/TreeLod/Diagnostics/TreeLodEvents.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
 #include "Features/TreeWind.h"
@@ -8,14 +7,11 @@
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/LeaseEvents.h"
-#include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
-#include "SceneRenderer/Render/Readback/Readbacks.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
@@ -61,7 +57,7 @@ namespace DCLF::Features::TreeLod
 
 		const SetupPrograms::Compute kCullProgram{ "DCLF tree LOD cull", [] { return ComputeProgram::Desc{ .source = kTreeLodCullShader, .constantWords = kTreeLodCullConstantWords }; } };
 
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto tables = std::make_shared<TreeLodTables>();
 			tables->cull = kCullProgram.Get();
@@ -82,24 +78,11 @@ namespace DCLF::Features::TreeLod
 				logger::warn("[DCLF] Tree LOD's tables have no buffer view ref; nobody draws tree LOD");
 				return nullptr;
 			}
-			if (Diagnostics::Observe().stats && RenderGraphRuntime::Get().Host()) {
-				auto counts = std::make_shared<TreeLodCounts>();
-				counts->readback = org::RunReadback::CreateRegions("cs.dclf.tree-lod-counts-readback", sizeof(VisibleHeader),
-					Draws::kReadbackRanges, RenderGraph::FatalHandler("Drawcall Limit Fix"));
-				counts->filled.assign(counts->readback->Regions(), 0u);
-				tables->counts = std::move(counts);
-			}
+			a_setup.Plain(tables->draw);
+			// Only the draw row and list header. The next-frame state's rows are read by the compute queue.
+			a_setup.Latched(tables->draw, sizeof(DrawRow));
+			a_setup.Latched(tables->visible, sizeof(VisibleHeader));
 			return tables;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			const auto& tables = a_graph.State<TreeLodTables>();
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-lod-shapes"), tables.shapes);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-lod-instances"), tables.instances);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-lod-meshes"), tables.meshes);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-lod-draw"), tables.draw);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-lod-visible"), tables.visible);
 		}
 
 		void Require(const Api::SceneResourcesRequirements& a_requirements)
@@ -116,21 +99,12 @@ namespace DCLF::Features::TreeLod
 			a_words[kMeshSlotsInput] = mirror.MeshSlots();
 		}
 
-		// Only the draw row and list header. The next-frame state's rows are read by the compute queue.
-		void Latched(Api::SceneResourcesLatch& a_latch)
-		{
-			const auto& tables = a_latch.State<TreeLodTables>();
-			a_latch.Latch(tables.draw, sizeof(DrawRow));
-			a_latch.Latch(tables.visible, sizeof(VisibleHeader));
-		}
-
-		/** @brief Uploads the mirror's changes into the versions a_sealed names. Retired mesh leases go to the execution. */
-		void UploadTreeLod(const Draws::NamedVersions& a_sealed, Mirror& a_mirror, TreeLodTables& a_tables, Draws::LatchedUploads& a_uploads,
+		/** @brief Uploads the mirror's changes into the versions a_sealed names. Retired mesh leases go to the execution. Returns whether the row draws. */
+		bool UploadTreeLod(const Draws::NamedVersions& a_sealed, Mirror& a_mirror, TreeLodTables& a_tables, Draws::LatchedUploads& a_uploads,
 			std::vector<std::shared_ptr<const void>>& a_owners, bool a_draw)
 		{
-			a_tables.ready.store(false, std::memory_order_release);
 			if (!a_tables.cull || !a_tables.shapes)
-				return;
+				return false;
 			a_mirror.FollowMoves();
 			for (auto& owner : a_mirror.TakeRetired())
 				a_owners.push_back(std::move(owner));
@@ -191,8 +165,7 @@ namespace DCLF::Features::TreeLod
 			VisibleHeader header{};
 			header.phaseOne[0] = header.phaseTwo[0] = header.colour[0] = row.maxIndices;
 			a_uploads(a_tables.visible, &header, sizeof(header), 0);
-			if (row.shapeSlots)
-				a_tables.ready.store(true, std::memory_order_release);
+			return row.shapeSlots != 0;
 		}
 
 		/** @brief The tree LOD atlas a game update had. Its reference keeps the view until the ticket's last render let go of it. */
@@ -207,7 +180,7 @@ namespace DCLF::Features::TreeLod
 		/** @brief The game half (TicketPart::TreeLodAtlas). A worldspace change frees the texture on the game thread, so the render half cannot follow the engine's pointer. */
 		std::shared_ptr<const void> TakeAtlas()
 		{
-			CS_ENGINE_READ_MARK(Data, CapturePoint);
+			CS_ENGINE_READ_MARK(Data);
 			const auto* texture = Engine::Global<RE::NiSourceTexture*>(Address::kTreeLodAtlas);
 			auto* view = texture && texture->rendererTexture ? texture->rendererTexture->resourceView : nullptr;
 			atlasTaken = view != nullptr;
@@ -234,10 +207,11 @@ namespace DCLF::Features::TreeLod
 				return;
 			auto& mirror = RenderMirror();
 			const bool owned = IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::TreeInstances);
-			UploadTreeLod(a_commit.adopted, mirror, *tables, *a_commit.latched, a_commit.executionOwners, owned);
+			const bool drawn = UploadTreeLod(a_commit.adopted, mirror, *tables, *a_commit.latched, a_commit.executionOwners, owned);
 			// Nothing else draws tree LOD, so a commit that cannot leaves a hole.
-			if (owned && !tables->ready.load(std::memory_order_acquire))
-				Diagnostics::Notify(TreeLodMissed{ a_commit.frame, mirror.ShapeSlots(), a_commit.adopted.Of(tables->shapes).units });
+			if (owned && !drawn && tables->missedCommits++ < 8)
+				logger::warn("[DCLF] tree LOD: frame {}: the depth commit could not draw it (tables {} of {} shape slots)", a_commit.frame, mirror.ShapeSlots(),
+					a_commit.adopted.Of(tables->shapes).units);
 		}
 	}
 
@@ -267,7 +241,8 @@ namespace DCLF::Features::TreeLod
 			return false;
 		auto& textures = GpuTextures::Get();
 		GpuTextures::Binding atlas;
-		return textures.ResolveBinding(view, 0).Take(atlas).Ready() && a_row.Bind(&DrawRow::textureIndex, std::move(atlas)) &&
+		return textures.ResolveBinding(view, 0).Take(atlas).Ready() &&
+		       a_row.Bind(&DrawRow::textureIndex, textures.OfKind(std::move(atlas), GpuTextures::ViewKind::Texture2D)) &&
 		       a_row.Bind(&DrawRow::samplerIndex, textures.SamplerBinding(0, 2));
 	}
 
@@ -278,7 +253,7 @@ namespace DCLF::Features::TreeLod
 
 	void RegisterTables(Api::InstallContext& a_context)
 	{
-		tablesId = a_context.RegisterSceneResources({ .name = "tree-lod", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .postInputs = &PostInputs, .inputWords = kInputWords, .latched = &Latched });
+		tablesId = a_context.RegisterSceneResources({ .name = "tree-lod", .setup = &Setup, .require = &Require, .postInputs = &PostInputs, .inputWords = kInputWords });
 		a_context.RegisterCommitHook({ .name = "tree-lod", .commit = &Commit });
 		RegisterTicketPart(TicketPart::TreeLodAtlas, &TakeAtlas);
 	}

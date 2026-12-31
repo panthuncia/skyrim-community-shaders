@@ -12,6 +12,7 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
+#include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
 
 #include <array>
 #include <cstddef>
@@ -105,8 +106,8 @@ namespace DCLF::Features::ShadowMask
 		/** @brief The world's sun light, read now. On the thread that runs the game. */
 		Shadows::Native::SunSplits ReadSun();
 
-		/** @brief The world's sun cascade map, or null. */
-		ID3D11ShaderResourceView* SunMap(std::span<const Light> a_lights);
+		/** @brief Whether the lights have the world's sun with its cascades drawn. */
+		bool DrawsSun(std::span<const Light> a_lights);
 	}
 
 	/** @brief Clears kSHADOW_MASK to a_clear and draws the world's masks (SE 100423, AE 107141) from the light set. Render owner. */
@@ -126,20 +127,9 @@ namespace DCLF::Features::ShadowMask
 	{
 		/** @brief Makes both views' clients and queues their programs. Main thread, at CS's setup. */
 		void Setup();
-		/** @brief Whether a_view's batch is taken now; a tap error when not. Its client follows kSHADOW_MASK to a new slot after a format change. */
-		bool CanTake(View a_view);
-		/** @brief The heap index of a published id a bound slot exports. */
-		Family::InputResult ReadPublished(View a_view, std::string_view a_id, std::uint32_t& a_index);
+		Family::Client<Run, View>& Clients();
+		Family::EngineDrawPrograms& Programs();
 		/** @brief The published main depth's stencil view index. When false, a_why says why. */
 		bool ReadMainStencil(View a_view, std::uint32_t& a_index, std::string& a_why);
-		/** @brief The program for a key, or null when it cannot be built. */
-		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building = nullptr);
-		/** @brief Changes when a program Program returned may be replaced (Family::EngineDrawPrograms::Epoch), so a kept one is dropped. */
-		std::uint64_t ProgramEpoch();
-		/** @brief Keeps a batch's imports and leases alive when it runs nothing, so the next batches find them. */
-		void Keep(Family::Owners&& a_owners);
-		/** @brief Runs a_run's view at the anchor. A run that cannot be drawn is logged. */
-		void Submit(std::shared_ptr<Run> a_run);
-		std::string Status();
 	}
 }

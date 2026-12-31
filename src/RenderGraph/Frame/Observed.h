@@ -1,10 +1,8 @@
 #pragma once
 
 #include "RenderGraph/Frame/Declare.h"
-#include "Utils/Setting.h"
 
-#include <cstdint>
-#include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -12,8 +10,7 @@
 * @brief State that a feature reads from outside CS each frame, as a frame variable. A change is one event, so the next revision carries
 * it: a declaration depends on Var() and its key reads Get(a_in), with no Invalidate.
 *
-* The variable holds a serial, and this object keeps each value until the adopted revision is past it. Render thread only. The object
-* must stay at one address, and names must be unique in the session.
+* Render thread only. Names must be unique among the objects alive; one made again with a name takes the variable over, with no value.
 */
 namespace RenderGraph::Frame
 {
@@ -21,12 +18,16 @@ namespace RenderGraph::Frame
 	class Observed
 	{
 	public:
-		/** @brief Binds the variable "Setting.Observed.<a_name>". */
+		/** @brief Its variable is "Observed.<a_name>". */
 		explicit Observed(std::string_view a_name)
 		{
-			std::string name("Observed.");
-			name += a_name;
-			serial.Bind(CS::SettingRegistry::Declare(name));
+			auto name = "Observed." + std::string(a_name);
+			auto& store = Vars::Store();
+			variable.index = store.Find(name);
+			if (variable)
+				store.Set(variable, std::optional<T>{});
+			else
+				variable = store.Declare(std::move(name), std::optional<T>{});
 		}
 
 		Observed(const Observed&) = delete;
@@ -35,47 +36,38 @@ namespace RenderGraph::Frame
 		/** @brief Writes what the caller saw. Returns whether it changed. */
 		bool Observe(const T& a_value)
 		{
-			if (!values.empty() && values.rbegin()->second == a_value) {
-				Prune();
+			if (latest && *latest == a_value)
 				return false;
-			}
-			const std::uint64_t next = serial.Get() + 1;
-			values.emplace(next, a_value);
-			Prune();
-			serial.Set(next);
+			latest.emplace(a_value);
+			Vars::Store().Set(variable, latest);
+			Vars::Detail::NoteWrite(variable.index, "new value", "observed");
 			return true;
 		}
 
 		/** @brief For DependsOn. */
-		const CS::Setting<std::uint64_t>& Var() const { return serial; }
+		Vars::Var<std::optional<T>> Var() const { return variable; }
 
 		/** @brief The value a revision carries. Null before the first Observe. */
-		const T* Get(const Inputs& a_in) const { return Find(a_in.Get(serial)); }
+		const T* Get(const Inputs& a_in) const
+		{
+			const auto* carried = a_in.Find(variable);
+			return Pointer(carried ? *carried : latest);
+		}
 
 		/** @brief The value of the revision adopted last. Null before one carried it. */
-		const T* Adopted() const { return Find(serial.Adopted()); }
+		const T* Adopted() const
+		{
+			const auto* values = Vars::Detail::AdoptedValues();
+			return values && variable.index < values->Size() ? Pointer(values->Get(variable)) : nullptr;
+		}
 
-		/** @brief The newest value written, or null. Not for keys. */
-		const T* Latest() const { return values.empty() ? nullptr : &values.rbegin()->second; }
+		/** @brief The newest value written, or null. Valid until the next Observe. Not for keys. */
+		const T* Latest() const { return Pointer(latest); }
 
 	private:
-		const T* Find(std::uint64_t a_serial) const
-		{
-			const auto found = values.find(a_serial);
-			return found == values.end() ? nullptr : &found->second;
-		}
+		static const T* Pointer(const std::optional<T>& a_value) { return a_value ? &*a_value : nullptr; }
 
-		/** @brief Revisions carry the adopted serial or a newer one, so older values are never read again. */
-		void Prune()
-		{
-			if (values.size() < 2)
-				return;
-			const std::uint64_t adopted = serial.Adopted();
-			while (values.size() > 1 && values.begin()->first < adopted)
-				values.erase(values.begin());
-		}
-
-		CS::Setting<std::uint64_t> serial;
-		std::map<std::uint64_t, T> values;
+		Vars::Var<std::optional<T>> variable;
+		std::optional<T> latest;
 	};
 }

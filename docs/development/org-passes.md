@@ -40,8 +40,8 @@ changes. So a pass's commands must not contain per-frame values. Those reach the
 2. **A hidden dependency is declared, not timed.** When a pass hands another a value while recording, or uses a resource through a raw descriptor,
    declare the use, or call `KeepOrder()` on both. Never fix an ordering fault with a frame count or a delay. Find the hook, event or declaration that
    is missing.
-3. **Name everything.** Resources are `"Feature::Name"`, clients `"cs.<feature>"`, passes `"cs.<feature>.<step>"`. RenderDoc, the schedule window and
-   the logs show the names.
+3. **Name everything.** Resources are `"Feature::Name"`, clients `"cs.<feature>"`, passes `"cs.<feature>.<step>"`. RenderDoc, the schedule and the logs
+   show the names.
 4. **A setup failure is fatal.** `Port<T>::BeginSetup` and every setup factory end the game with the port's name, so don't check them.
 5. **Clamp settings when they load.** They become part of a client's key or a program's defines, and a broken `.ini` must not crash the game.
 
@@ -65,7 +65,30 @@ a_client.passes = builder.TakeOrFatal("New Feature");
 ```
 
 `Bind` has a kind for each entry a shader's list can hold: `Srv`, `Uav`, `Latch` (an offset in the client's latch), `Shared` (CS's shared constants),
-`Published` (another feature's resource) and more. The passes record on workers, and per-frame values reach them only through the latch and the gate.
+`Published` (another feature's resource) and more. A `Dispatch` with `steps` makes several dispatches in one pass, for example one for each mip:
+`Bind::Step` is the dispatch's number, and `Bind::PerStep` has a view or a constant for each. The passes record on workers, and per-frame values reach them only through the latch and the gate.
+
+### One dispatch without a class
+
+A compute pass outside the anchors that is a single dispatch is described with `org::services::MakeDispatchPass`
+(`extern/ORGModuleServices/include/ORGModuleServices/Passes/DispatchPass.h`). `declare` declares the accesses and binds each view to the field of
+the constant block that takes its index. `prepare` returns the run's program, constants, latch and group counts:
+
+```cpp
+org::services::DispatchPassDesc<MyConstants> desc;
+desc.declare = [state](org::PassBuilder& a_builder, auto& a_views) {
+	a_views.Bind(&MyConstants::rowsIndex, a_builder.UnorderedAccess(*state->rows).View());
+};
+desc.prepare = [state](const org::PassPrepareContext& a_preparation) {
+	org::services::Dispatch<MyConstants> dispatch;
+	dispatch.kernel = state->program;
+	dispatch.Groups(::RenderGraph::LinearGroups(GroupsFor(a_preparation, *state)));
+	return dispatch;
+};
+return org::services::MakeDispatchPass(std::move(desc));
+```
+
+What the dispatch depends on beyond the preparation's values goes in the optional `revision`.
 
 ### A pass class of your own
 
@@ -136,22 +159,25 @@ bool FooPasses::Setup()
 ### The client
 
 `RenderGraph::Frame::DeclareClient` (`src/RenderGraph/Frame/Declare.h`) is the one way to register. It takes the id, what the registration depends on
-(`Frame::DependsOn(Frame::Vars::DisplaySize(), setting, ...)`), a key function and a make function.
+(`Frame::DependsOn(Frame::Vars::DisplaySize(), setting, ...)`), a key function and a make function. A client that never changes takes only the id and
+the make function. `Frame::DeclareKeyedClient` gives the frame the key its registration was made from.
 
 - **The key** is what the registration depends on. Return `std::nullopt` for no client. An equal key does nothing; a new one registers the client
   again and builds its graphs. Never put a per-frame value in it.
 - **The make** fills the `FrameAnchors::ClientDesc` (`src/RenderGraph/FrameAnchors.h`):
 
-| Field                | What it does                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `id`                 | `"cs.<feature>"`. It must be in a step of the recipe table, or the game stops and names it.                   |
-| `passes`             | `PassDesc`s: `name`, `anchor`, `order`, `kind` (`Compute`, `Copy`, `Render`), `queue`, `make`, `atExecution`. |
-| `registerResources`  | Registers the client's resources with the graph, at each build.                                               |
-| `commit`             | On the render owner, each run: writes the run's latches and opens gates.                                      |
-| `gates`              | The client's run gates. They are closed before each commit.                                                   |
-| `active`, `declared` | Whether the client works this run, or this frame. Off, its passes record only barriers.                       |
-| `executed`           | Called after the stage with this commit's values was submitted. The signal that work reached the GPU.         |
-| `sharedConstants`    | The stage copies CS's shared constant buffers into graph buffers for the client.                              |
+| Field                | What it does                                                                                          |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| `id`                 | `"cs.<feature>"`. It must be in a step of the recipe table, or the game stops and names it.           |
+| `passes`             | `PassDesc`s: `name`, `anchor`, `order`, `kind` (`Compute`, `Copy`, `Render`), `make`, `atExecution`.  |
+| `registerResources`  | Registers the client's resources with the graph, at each build.                                       |
+| `commit`             | On the render owner, each run: writes the run's latches and opens gates.                              |
+| `active`, `declared` | Whether the client works this run, or this frame. Off, its passes record only barriers.               |
+| `executed`           | Called after the stage with this commit's values was submitted. The signal that work reached the GPU. |
+| `sharedConstants`    | The stage copies CS's shared constant buffers into graph buffers for the client.                      |
+
+A hook that several clients work at calls `FrameAnchors::Run(anchor)`, and `active` answers whether each has work. Code that knows whose work it
+has calls `FrameAnchors::Tap(id)`; that client needs no `active`. Both return whether a client's `commit` ran.
 
 ### Where it runs and in what order
 
@@ -169,6 +195,7 @@ bool FooPasses::Setup()
 | Whether the whole client takes part in a frame                                      | `declared`                                                                                     |
 | Which passes or shaders there are, when the user changes a setting                  | The client's key                                                                               |
 | Something that must happen once (a reset, a first fill, a capture)                  | A gate entry the commit opens while a `Frame::OneShot` is due                                  |
+| A lookup table or map made again when its settings change                           | A gate entry the commit opens while a `Frame::KeyedBake` is due for the key                    |
 
 - **A closed gate** gives zero groups or vertices, so the kept recording stays valid and does nothing (`src/RenderGraph/RunGate.h`).
 - **A `OneShot`** (`src/RenderGraph/Frame/OneShot.h`) completes when the stage is submitted. After a dropped frame it is still due, and it is due
@@ -197,11 +224,12 @@ waits for work the commit only started declares `WhenRecordable`. A late pass wi
 - **Latches** (`org::LatchBlock`, made with `RenderGraph::MakeLatch`): a small host-visible region per run. The commit writes with
   `latch->WriteValue(run, offset, value)`; `Record` finds it with `latch->At(a_recording.Run())`. A large block that a hot shader reads many times
   should bind the region's constant view (`Bind::Constants`, [shader-workflow.md](./shader-workflow.md#dual-target-shaders-vulkan-and-d3d12)).
-- **Run gates** (`RenderGraph::RunGate::Create(name, entries)`): dispatch or draw counts. The commit opens entries with `OpenDispatch` or `OpenDraw`.
+- **Run gates** (`RenderGraph::RunGate::Create(name, entries)`): dispatch or draw counts. Every run starts with them closed. The commit opens
+  entries with `OpenDispatch` or `OpenDraw`.
 - **Run slots** (`org::RunSlots<T>`): one immutable CPU object per run, stored by the commit and taken by a pass recorded at execution. For data too
   large or irregular for a latch.
 - **Staging** (`RenderGraph::AcquireStaging`, `src/RenderGraph/FrameStaging.h`): memory for a run's uploads.
-- **Shared constants** (`src/RenderGraph/SharedConstants.h`): CS's FrameBuffer, SharedData, FeatureData and Permutation. Set `sharedConstants` and
+- **Shared constants** (`src/RenderGraph/SharedConstants.h`): CS's FrameBuffer, SharedData and FeatureData. Set `sharedConstants` and
   bind `Bind::Shared()`.
 
 Read a setting in the commit with `.Adopted()`, the value of the frame being drawn. Take the run inside the commit (`RenderGraph::RunGate::Current()`)
@@ -232,7 +260,7 @@ copies the values into a block once per update, and every render of that snapsho
     void MyFeature::Capture(Snapshot::Builder& a_builder)
     {
     	Block block{};
-    	if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky))
+    	if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky))
     		block.cloudiness = GetCloudiness(*sky);
     	a_builder.Set(std::move(block));
     }
@@ -265,6 +293,8 @@ buffer). A resource of fixed size can be a plain `Texture2D`, `Texture3D` or `St
 
 - A transient's first use in a frame must be a write. Before it, the memory holds another resource's data.
 - A history is born zeroed, so it needs no clear pass. `Options::birth` sets other first contents (`Frame::Birth`).
+- A reset is a flag in the constants with which the pass takes nothing from the old contents, never a new version: that needs the memory twice, often
+  at the end of a load. Screen history has a helper for it, `Frame::TemporalHistory`. New versions are for a changed size or format.
 - `Options::d3d11` adds D3D11 views, only for code that still takes one.
 - A slot can have its next size before the pass is registered for it. So take a draw's render area from the bound version: `AnchorPasses::Draw`
   without a viewport does, and `FrameAnchors::Texture::PreparedSize` gives it in `Prepare`.
@@ -291,7 +321,7 @@ A client's resources are known only in its own stages. To let a pass elsewhere r
 - **Kinds.** `ComputeProgram` and `RasterProgram`. A raster program is a fullscreen triangle by default.
 - **Bindings.** A shader lists its resources with `Common/OrgResources.hlsli`, which turns the list into handles in the push block. In C++ a struct
   mirrors the block: a `ShaderBindings::Handle` per resource, then the constants. `Record` fills each handle with `a_recording.Index(token)`.
-  `ShaderBindings::Words<Block>()` checks the 32-word limit when compiling. Samplers come from `ShaderBindings::CreateSampler`, at setup.
+  `ShaderBindings::Words<Block>()` checks the 32-word limit when compiling. Samplers come from `ShaderBindings::Sampler(preset)`, or from `CreateSampler` for another description. Both share one sampler per description.
 - **Blend factors are fixed in a kept recording.** When one follows a setting, return the factor in the pixel's alpha and blend by `SrcAlpha`.
 - **Hot reload.** An edited shader reaches a running game ([dclf-hot-reload.md](./dclf-hot-reload.md)). The graphs are built
   again with the new pipelines, and one frame revision switches to them.
@@ -300,8 +330,8 @@ A client's resources are known only in its own stages. To let a pass elsewhere r
 
 A pass with several steps may synchronize them itself, on resources it declared. It must leave every resource in its declared state.
 
-- `a_recording.UavBarrier()` between a dispatch that writes a UAV and one that reads it. Dynamic Cubemaps does this between mips
-  (`src/Features/DynamicCubemaps/DynamicCubemapsPasses.cpp`).
+- `a_recording.UavBarrier()` between a dispatch that writes a UAV and one that reads it. Terrain Shadows does this
+  (`src/Features/TerrainShadows/TerrainShadowsPasses.cpp`).
 - `a_recording.BufferBarriers({ tokens }, before, after)` for declared buffers.
 - `Commands().Barriers(...)` with `InternalTransition` in the declaration when the pass moves a resource to another kind of access, as the Bink pass does
   between copying a chunk of a movie and drawing it (`src/EnginePorts/Bink/BinkGraph.cpp`).

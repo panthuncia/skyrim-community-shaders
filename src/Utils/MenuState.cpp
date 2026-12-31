@@ -1,6 +1,7 @@
 #include "Utils/MenuState.h"
 
-#include "Diagnostics/History/MenuTimes.h"
+#include "Diagnostics/History/History.h"
+#include "Diagnostics/History/MemoryHistory.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Snapshot/EngineReads.h"
 
@@ -24,7 +25,6 @@ namespace Util::MenuState
 
 		std::array<std::atomic<bool>, kCount> g_open{};
 		std::atomic<bool> g_watched{ false };
-		std::atomic<std::uint64_t> g_unwatchedReads{ 0 };
 
 		struct Sink final : RE::BSTEventSink<RE::MenuOpenCloseEvent>
 		{
@@ -36,8 +36,11 @@ namespace Util::MenuState
 					if (a_event->menuName == kNames[i]) {
 						g_open[i].store(a_event->opening, std::memory_order_release);
 						// The cursor comes with other menus.
-						if (const auto menu = static_cast<Menu>(i); menu != Menu::Cursor)
-							Diagnostics::History::MenuTimes::NoteMenu(kNames[i], a_event->opening, menu == Menu::Main || menu == Menu::Loading);
+						if (const auto menu = static_cast<Menu>(i); menu != Menu::Cursor) {
+							Diagnostics::History::Note(Diagnostics::History::Kind::Menu, kNames[i], a_event->opening ? "opened" : "closed");
+							if (menu == Menu::Main || menu == Menu::Loading)
+								Diagnostics::History::Memory::NoteMenu(kNames[i], a_event->opening);
+						}
 						break;
 					}
 				return RE::BSEventNotifyControl::kContinue;
@@ -52,7 +55,7 @@ namespace Util::MenuState
 			return true;
 		if (!::FrameAnchors::IsMainThread())
 			return false;
-		auto* ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
+		auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 		if (!ui)
 			return false;
 		ui->AddEventSink<RE::MenuOpenCloseEvent>(&sink);
@@ -64,13 +67,6 @@ namespace Util::MenuState
 
 	bool Open(Menu a_menu) noexcept
 	{
-		if (!g_watched.load(std::memory_order_acquire))
-			g_unwatchedReads.fetch_add(1, std::memory_order_relaxed);
 		return g_open[static_cast<std::size_t>(a_menu)].load(std::memory_order_acquire);
-	}
-
-	std::uint64_t UnwatchedReads() noexcept
-	{
-		return g_unwatchedReads.load(std::memory_order_relaxed);
 	}
 }

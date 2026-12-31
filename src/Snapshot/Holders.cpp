@@ -1,7 +1,9 @@
 #include "Snapshot/Holders.h"
 
-#include "RenderGraph/Async/LatestSlot.h"
+#include "Snapshot/Publication.h"
+#include "Utils/Switches.h"
 
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -23,10 +25,8 @@ namespace Snapshot::Holders
 		constexpr std::uint64_t kSettleEveryTicks = 30;
 		constexpr std::uint64_t kSettleDeadlineFrames = 600;
 		constexpr std::uint64_t kSettleDeadlineTicks = 3600;
-		constexpr std::size_t kScopes = 2;
 
 		std::size_t Index(Side a_side) { return static_cast<std::size_t>(a_side); }
-		std::size_t Index(Scope a_scope) { return static_cast<std::size_t>(a_scope); }
 
 		// Rows are only appended, and the count is published after the row, so a count reads them without a lock.
 		constexpr std::size_t kMaxRows = 512;
@@ -73,7 +73,7 @@ namespace Snapshot::Holders
 			}
 		};
 
-		using RequestSlot = RenderGraph::Frame::LatestSlot<std::shared_ptr<Request>, RenderGraph::Frame::WholeValue>;
+		using RequestSlot = org::async::LatestSlot<std::shared_ptr<Request>>;
 		struct Inbox
 		{
 			RequestSlot census, settle;
@@ -103,8 +103,9 @@ namespace Snapshot::Holders
 		constexpr std::size_t kDrains = 8;
 		std::array<std::array<std::atomic<void (*)()>, kDrains>, kSides> g_outOfWorldDrains{};
 
-		std::array<std::atomic<std::uint64_t>, kScopes> g_epochs{};
-		std::array<std::array<std::atomic<std::uint64_t>, kSides>, kScopes> g_ended{};
+		std::atomic<std::uint64_t> g_epoch{ 0 };
+		std::array<std::atomic<std::uint64_t>, kSides> g_ended{};
+		std::atomic<std::uint64_t> g_settled{ 0 };  // the newest epoch whose settle check finished
 
 		// Main thread, except renderFrames.
 		struct SettleState
@@ -173,7 +174,7 @@ namespace Snapshot::Holders
 			for (std::size_t s = 0; s < kSides; ++s)
 				if (!answered[s])
 					unanswered.push_back(Name(static_cast<Side>(s)));
-			const nlohmann::json epochs{ { "load", Epoch(Scope::Load) }, { "world", Epoch(Scope::World) } };
+			const nlohmann::json epochs{ { "loads", LoadEpoch() }, { "world", WorldStamp() } };
 			const nlohmann::json root{ { "rows", std::move(rows) }, { "unanswered", std::move(unanswered) }, { "epochs", epochs } };
 			std::error_code error;
 			std::filesystem::create_directories(a_request.file.parent_path(), error);
@@ -261,19 +262,18 @@ namespace Snapshot::Holders
 			return std::ranges::any_of(Registered(), [&](const Row& a_row) { return a_row.bound == Bound::World && a_row.end && a_row.endSide == a_side; });
 		}
 
-		/** @brief 0 before the scope's first end. */
-		std::uint64_t NewestEnd(Scope a_scope)
+		/** @brief The newest end if a_side has still to run its ends for it, else 0. The other sides wait for the Game side's. */
+		std::uint64_t DueEnd(Side a_side)
 		{
-			const auto epoch = Epoch(a_scope);
-			return epoch & 1 ? epoch - 1 : epoch;
+			const auto newest = WorldStamp() & ~std::uint64_t(1);
+			const bool due = Ended(a_side) < newest && (a_side == Side::Game || Ended(Side::Game) >= newest);
+			return due ? newest : 0;
 		}
 
-		/** @brief The scope's newest end if a_side has still to run its ends for it, else 0. The other sides wait for the Game side's. */
-		std::uint64_t DueEnd(Scope a_scope, Side a_side)
+		void FinishSettle()
 		{
-			const auto newest = NewestEnd(a_scope);
-			const bool due = Ended(a_scope, a_side) < newest && (a_side == Side::Game || Ended(a_scope, Side::Game) >= newest);
-			return due ? newest : 0;
+			g_settled.store(g_settle.epoch, std::memory_order_release);
+			g_settle = {};
 		}
 
 		void LogHeld(const Request& a_request)
@@ -296,8 +296,8 @@ namespace Snapshot::Holders
 				return;
 			auto& state = g_settle;
 			// A newer world began.
-			if (Epoch(Scope::World) != state.epoch) {
-				g_settle = {};
+			if (WorldStamp() != state.epoch) {
+				FinishSettle();
 				return;
 			}
 			++state.ticks;
@@ -321,17 +321,17 @@ namespace Snapshot::Holders
 					if (request.Answered(static_cast<Side>(s)))
 						if (const auto& records = request.records[s]; records && (records->pinsWithoutRecord || records->recordsWithoutPin))
 							logger::error("[HOLDERS] record mismatch: {} pins without a record, {} records without a pin", records->pinsWithoutRecord, records->recordsWithoutPin);
-				g_settle = {};
+				FinishSettle();
 				return;
 			}
-			const auto ran = [&](Side a_side) { return Ended(Scope::World, a_side) == state.epoch; };
+			const auto ran = [&](Side a_side) { return Ended(a_side) == state.epoch; };
 			if (!std::ranges::all_of(kAskedSides, ran)) {
 				if (!late)
 					return;
 				for (const auto side : kAskedSides)
 					if (!ran(side))
 						logger::error("[HOLDERS] held past world end: side {} did not run its ends for world {}", Name(side), state.epoch / 2);
-				g_settle = {};
+				FinishSettle();
 				return;
 			}
 			if (state.ticks % kSettleEveryTicks == 0 || late) {
@@ -393,7 +393,7 @@ namespace Snapshot::Holders
 		WatchRows(a_side);
 		if (a_side == Side::Render)
 			g_renderFrames.fetch_add(1, std::memory_order_relaxed);
-		if (!Open(Scope::World))
+		if (!WorldOpen())
 			for (auto& drain : g_outOfWorldDrains[Index(a_side)])
 				if (auto* run = drain.load(std::memory_order_acquire))
 					run();
@@ -443,51 +443,38 @@ namespace Snapshot::Holders
 		return census.written.load(std::memory_order_acquire) == census.requested.load(std::memory_order_acquire);
 	}
 
-	std::uint64_t Epoch(Scope a_scope) { return g_epochs[Index(a_scope)].load(std::memory_order_acquire); }
+	std::uint64_t WorldStamp() { return g_epoch.load(std::memory_order_acquire); }
 
-	bool Open(Scope a_scope) { return Epoch(a_scope) & 1; }
+	bool WorldOpen() { return WorldStamp() & 1; }
 
-	void Begin(Scope a_scope)
+	bool WorldLeft()
 	{
-		auto& epoch = g_epochs[Index(a_scope)];
-		std::uint64_t now = epoch.load(std::memory_order_acquire);
-		for (;;) {
-			const bool open = now & 1;
-			if (open && a_scope == Scope::World)
-				return;
-			if (epoch.compare_exchange_weak(now, now + (open ? 2 : 1), std::memory_order_acq_rel))
-				return;
-		}
-	}
-
-	bool Left(Scope a_scope)
-	{
-		const auto epoch = Epoch(a_scope);
+		const auto epoch = WorldStamp();
 		return epoch && !(epoch & 1);
 	}
 
-	std::uint64_t WorldStamp() { return Epoch(Scope::World); }
+	void BeginWorld()
+	{
+		std::uint64_t now = g_epoch.load(std::memory_order_acquire);
+		while (!(now & 1) && !g_epoch.compare_exchange_weak(now, now + 1, std::memory_order_acq_rel)) {}
+	}
 
 	bool Current(std::uint64_t a_stamp)
 	{
-		const auto epoch = Epoch(Scope::World);
+		const auto epoch = WorldStamp();
 		return a_stamp == epoch && (epoch & 1 || epoch == 0);
 	}
 
-	bool End(Scope a_scope)
+	bool EndWorld()
 	{
-		auto& epoch = g_epochs[Index(a_scope)];
-		std::uint64_t now = epoch.load(std::memory_order_acquire);
+		std::uint64_t now = g_epoch.load(std::memory_order_acquire);
 		do {
 			if (!(now & 1))
 				return false;
-		} while (!epoch.compare_exchange_weak(now, now + 1, std::memory_order_acq_rel));
+		} while (!g_epoch.compare_exchange_weak(now, now + 1, std::memory_order_acq_rel));
 		const std::uint64_t ended = now + 1;
-		// No row is bound to a load.
-		if (a_scope != Scope::World)
-			return true;
 		RunSideEnds(Side::Game);
-		g_ended[Index(a_scope)][Index(Side::Game)].store(ended, std::memory_order_release);
+		g_ended[Index(Side::Game)].store(ended, std::memory_order_release);
 		if (HasEnds(Side::SceneLane))
 			if (auto* wake = g_wakers[Index(Side::SceneLane)].load(std::memory_order_acquire))
 				wake();
@@ -495,19 +482,37 @@ namespace Snapshot::Holders
 		return true;
 	}
 
-	bool RunEnds(Scope a_scope, Side a_side)
+	bool RunEnds(Side a_side)
 	{
-		const auto due = DueEnd(a_scope, a_side);
+		const auto due = DueEnd(a_side);
 		if (!due)
 			return false;
 		RunSideEnds(a_side);
-		g_ended[Index(a_scope)][Index(a_side)].store(due, std::memory_order_release);
+		g_ended[Index(a_side)].store(due, std::memory_order_release);
 		return true;
 	}
 
-	bool EndsDue(Scope a_scope, Side a_side) { return DueEnd(a_scope, a_side) != 0; }
+	bool EndsDue(Side a_side) { return DueEnd(a_side) != 0; }
 
-	std::uint64_t Ended(Scope a_scope, Side a_side) { return g_ended[Index(a_scope)][Index(a_side)].load(std::memory_order_acquire); }
+	std::uint64_t Ended(Side a_side) { return g_ended[Index(a_side)].load(std::memory_order_acquire); }
+
+	bool Settled()
+	{
+		const auto epoch = WorldStamp();
+		return epoch && !(epoch & 1) && g_settled.load(std::memory_order_acquire) == epoch;
+	}
+
+	std::uint64_t StressFrames()
+	{
+		static const std::uint64_t frames = Switches::Number("CS_HOLDERS_STRESS", 0);
+		return frames;
+	}
+
+	bool WorldEnding()
+	{
+		const auto epoch = WorldStamp();
+		return epoch && !(epoch & 1) && Ended(Side::Render) != epoch;
+	}
 
 	const char* Name(Bound a_bound)
 	{

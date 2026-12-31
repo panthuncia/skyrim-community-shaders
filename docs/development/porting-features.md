@@ -60,7 +60,7 @@ by comparing.
 Replace the `register(...)` declarations with one resource list; the body stays. Then check that it builds for every backend:
 
 ```bash
-python tools/check-dual-target-shaders.py "features/My Feature/Shaders/MyFeature/MyCS.hlsl"
+python tools/validate-shaders.py "features/My Feature/Shaders/MyFeature/MyCS.hlsl"
 ```
 
 - **The push block holds 32 words**, one per resource. Per-frame values go in a latch.
@@ -129,7 +129,7 @@ Two features on one register stop the game at the install. A register the scene'
 | --------------------------------------------- | ----------------------------------------------------------------------------- |
 | The material                                  | `RegisterMaterialContributor`                                                 |
 | The mesh's extra data                         | `DeclareGeometryExtra`, read in the join rules with `LightingJoinView::Extra` |
-| A flag that picks a shader branch             | `RegisterLightingKeyBits`; the key has few spare bits                         |
+| A flag that picks a shader branch             | The Lighting key's spare bits: `Api::LightingKeyBitsOf`, which has few left   |
 | Something that changes per object during play | `RegisterShadingField`                                                        |
 
 It must be known when the object joins the scene. If something sets it later, report the write

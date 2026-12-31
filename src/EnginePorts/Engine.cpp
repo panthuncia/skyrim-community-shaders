@@ -5,9 +5,9 @@
 #include "EnginePorts/Bink/Bink.h"
 #include "EnginePorts/Bink/BinkGraph.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
-#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/DrawCensus/DrawCensus.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/Scaleform/Passes.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
@@ -16,7 +16,6 @@
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/Native/Native.h"
@@ -28,11 +27,9 @@ namespace RenderGraph::Engine
 {
 	void InstallGameHooks()
 	{
-		// First, so its DispatchCSShader detour sits inside ImageSpace's and Hooks.cpp's.
 		DrawCensus::Install();
 		Textures::InstallHooks();
 		Buffers::InstallGameHooks();
-		Constants::InstallGameHooks();
 		Bink::InstallHooks();
 		// The frame driver detours Renderer::Begin. After the Bink hooks, which mark their own ticks.
 		Frame::Driver::Install();

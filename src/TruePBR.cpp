@@ -7,16 +7,15 @@
 
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
-#include "TruePBR/GlintsNoise.h"
 
 #include "I18n/I18n.h"
+#include "RenderGraph/FileTexture.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "Util.h"
 #include "Utils/DebugSection.h"
 #include "Utils/EditorIDCache.h"
 #include "Utils/GameThread.h"
-#include "Utils/GameWrites.h"
 
 #define I18N_KEY_PREFIX "feature.true_pbr."
 
@@ -64,12 +63,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	VertexAOStrength,
 	EnableMicroShadows,
 	MicroShadowStrength);
-
-#define CHECK_PBR_TEXTURE(textureName)                                                                         \
-	if (!(pbrMaterial->textureName)) {                                                                         \
-		logger::warn("[TruePBR] {} missing {}; treating as nonPBR", pbrMaterial->inputFilePath, #textureName); \
-		return false;                                                                                          \
-	}
 
 namespace PNState
 {
@@ -259,7 +252,7 @@ void TruePBR::DrawSettings()
 			}
 			if (wasEdited) {
 				// A copy: the sliders can change the set again before the write runs.
-				GameThread::Write(GameWrite::kPBRMaterials, [selected = selectedPbrTextureSet, data = *selectedPbrTextureSet] {
+				GameThread::Queue("TruePBR: the menu's edit of the live materials", [selected = selectedPbrTextureSet, data = *selectedPbrTextureSet] {
 					std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
 					for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
 						if (extensions.textureSetData == selected) {
@@ -378,8 +371,8 @@ void TruePBR::DrawSettings()
 				ImGui::TreePop();
 			}
 			if (wasEdited) {
-				UpdateMaterialObjectBinding(*selectedPbrMaterialObject);
-				GameThread::Write(GameWrite::kPBRMaterials, [selected = selectedPbrMaterialObject, data = *selectedPbrMaterialObject] {
+				PublishMaterialObjects();
+				GameThread::Queue("TruePBR: the menu's edit of the live materials", [selected = selectedPbrMaterialObject, data = *selectedPbrMaterialObject] {
 					std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
 					for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
 						if (extensions.materialObjectData == selected) {
@@ -443,7 +436,11 @@ void TruePBR::SetupResources()
 	// Live materials and geometries retain their config pointers and indices across renderer setup.
 	if (pbrMaterialObjects.empty())
 		SetupMaterialObjectData();
+	PublishMaterialObjects();
+}
 
+void TruePBR::PublishMaterialObjects()
+{
 	if (pbrMaterialObjects.empty())
 		return;
 	auto rows = std::make_shared<HybridMaterials>(pbrMaterialObjects.size());
@@ -454,12 +451,7 @@ void TruePBR::SetupResources()
 
 void TruePBR::PostSetupResources()
 {
-	GlintsNoise::Get().Setup();
-}
-
-void TruePBR::ClearShaderCache()
-{
-	GlintsNoise::Get().ClearShaderCache();
+	glintsNoise = RenderGraph::PublishFileTexture("Data\\Shaders\\Common\\Glints\\noise.dds", kGlintsNoiseId);
 }
 
 void TruePBR::SetupTextureSetData()
@@ -502,15 +494,6 @@ const RE::BSFixedString& TruePBR::GetMaterialObjectKey() const
 {
 	static const RE::BSFixedString key(kMaterialObjectKey);
 	return key;
-}
-
-void TruePBR::UpdateMaterialObjectBinding(const PBRMaterialObjectData& data)
-{
-	const auto held = hybridMaterials.load();
-	auto next = held ? std::make_shared<HybridMaterials>(*held) : std::make_shared<HybridMaterials>();
-	next->resize(pbrMaterialObjects.size());
-	(*next)[data.bindingIndex] = RowOf(data);
-	hybridMaterials.store(std::move(next));
 }
 
 void TruePBR::SetupMaterialObjectData()
@@ -637,18 +620,17 @@ namespace Permutations
 void TruePBR::GenerateShaderPermutations(RE::BSShader* shader)
 {
 	auto state = globals::state;
-	auto shaderCache = globals::shaderCache;
 	if (shader->shaderType == RE::BSShader::Type::Lighting) {
 		const auto pixelPermutations = Permutations::GeneratePBRLightingPixelPermutations();
 		for (auto descriptor : pixelPermutations) {
 			auto vertexShaderDesriptor = descriptor;
 			auto pixelShaderDescriptor = descriptor;
 			state->ModifyShaderLookup(*shader, vertexShaderDesriptor, pixelShaderDescriptor);
-			shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, pixelShaderDescriptor);
+			DrawcallLimitFix::QueueStartupStages(*shader, true, pixelShaderDescriptor);
 		}
 	} else if (shader->shaderType == RE::BSShader::Type::Utility) {
 		for (auto descriptor : Permutations::GeneratePBRUtilityPixelPermutations()) {
-			shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, descriptor);
+			DrawcallLimitFix::QueueStartupStages(*shader, true, descriptor);
 		}
 	}
 }
@@ -840,7 +822,7 @@ struct BSLightingShaderProperty_PostLinkObject
 static bool HasDisplacementTexture(const BSLightingShaderMaterialPBR* material)
 {
 	return material->displacementTexture != nullptr &&
-	       material->displacementTexture != CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
+	       material->displacementTexture != CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
 }
 
 void SetupPBRLandscapeTextureParameters(BSLightingShaderMaterialPBRLandscape& material, const TruePBR::PBRTextureSetData& textureSetData, uint32_t textureIndex)
@@ -939,7 +921,7 @@ bool TruePBR::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* land)
 			}
 
 			auto material = static_cast<BSLightingShaderMaterialPBRLandscape*>(shaderProperty->material);
-			const auto& stateData = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)->GetRuntimeData();
+			const auto& stateData = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData();
 
 			for (uint32_t textureIndex = 0; textureIndex < BSLightingShaderMaterialPBRLandscape::NumTiles; ++textureIndex) {
 				material->landscapeBaseColorTextures[textureIndex] = stateData.defaultTextureBlack;
@@ -963,12 +945,12 @@ bool TruePBR::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* land)
 			// Written in place after SetMaterial's copy: DCLF's material records follow the material's writes.
 			DrawcallLimitFix::NoteMaterialWritten(material);
 
-			if (CS_ENGINE_READ(Ini, CapturePoint, globals::game::bEnableLandFade)->GetBool()) {
+			if (CS_ENGINE_READ(Ini, globals::game::bEnableLandFade)->GetBool()) {
 				shaderProperty->unk108 = false;
 			}
 
 			bool noLODLandBlend = false;
-			auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+			auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 			auto worldSpace = tes->GetRuntimeData2().worldSpace;
 			if (worldSpace != nullptr) {
 				if (auto terrainManager = worldSpace->GetTerrainManager()) {
@@ -988,7 +970,7 @@ bool TruePBR::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* land)
 			// The quad is in the scene already (the land's attach ran before this hook's call returned): a scene write.
 			DrawcallLimitFix::WriteShaderProperty(geometry, shaderProperty);
 
-			CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)->shadowSceneNode[0]->AttachObject(geometry);
+			CS_ENGINE_READ(ShaderManagerState, globals::game::smState)->shadowSceneNode[0]->AttachObject(geometry);
 		}
 
 		return true;
@@ -1017,7 +999,7 @@ void TruePBR::SetupGrassMaterial(RE::BSLightingShaderProperty* sourceProperty, R
 		grassMaterial.diffuseTexture = generatedMaterial->diffuseTexture;
 		grassMaterial.textureClampMode = generatedMaterial->textureClampMode;
 	}
-	const auto& stateData = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
+	const auto& stateData = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData();
 	if (grassMaterial.diffuseTexture == nullptr) {
 		grassMaterial.diffuseTexture = stateData.defaultTextureWhite;
 	}
@@ -1035,19 +1017,19 @@ void TruePBR::SetupGrassMaterial(RE::BSLightingShaderProperty* sourceProperty, R
 static bool HasGrassFeaturesTexture0(const BSLightingShaderMaterialPBR* material)
 {
 	return material->featuresTexture0 != nullptr &&
-	       material->featuresTexture0 != CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState)->GetRuntimeData().defaultTextureWhite;
+	       material->featuresTexture0 != CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData().defaultTextureWhite;
 }
 
 static bool HasGrassFeaturesTexture1(const BSLightingShaderMaterialPBR* material)
 {
 	return material->featuresTexture1 != nullptr &&
-	       material->featuresTexture1 != CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState)->GetRuntimeData().defaultTextureWhite;
+	       material->featuresTexture1 != CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData().defaultTextureWhite;
 }
 
 static bool HasGrassEmissive(const BSLightingShaderMaterialPBR* material)
 {
 	return material->emissiveTexture != nullptr &&
-	       material->emissiveTexture != CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
+	       material->emissiveTexture != CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
 }
 
 TruePBR::GrassPBRConstants TruePBR::GetGrassPBRConstants(const BSLightingShaderMaterialPBR* material)
@@ -1121,7 +1103,7 @@ struct BSTempEffectSimpleDecal_SetupGeometry
 
 			constexpr static RE::NiColor whiteColor(1.f, 1.f, 1.f);
 			*shaderProperty->emissiveColor = whiteColor;
-			const bool hasEmissive = pbrMaterial->emissiveTexture != nullptr && pbrMaterial->emissiveTexture != CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
+			const bool hasEmissive = pbrMaterial->emissiveTexture != nullptr && pbrMaterial->emissiveTexture != CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
 			shaderProperty->emissiveMult = hasEmissive ? 1.f : 0.f;
 
 			{
@@ -1160,7 +1142,7 @@ struct BSTempEffectGeometryDecal_Initialize
 
 			constexpr static RE::NiColor whiteColor(1.f, 1.f, 1.f);
 			*shaderProperty->emissiveColor = whiteColor;
-			const bool hasEmissive = pbrMaterial->emissiveTexture != nullptr && pbrMaterial->emissiveTexture != CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
+			const bool hasEmissive = pbrMaterial->emissiveTexture != nullptr && pbrMaterial->emissiveTexture != CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
 			shaderProperty->emissiveMult = hasEmissive ? 1.f : 0.f;
 
 			{

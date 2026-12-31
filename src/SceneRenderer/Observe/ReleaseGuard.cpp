@@ -4,10 +4,9 @@
 
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
-#include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "Scheduling/EngineJobs.h"
-#include "Snapshot/CopyGroup.h"
 
 #include <array>
 #include <cstring>
@@ -17,27 +16,20 @@ namespace SceneRenderer
 {
 	void ReleaseGuard::Install()
 	{
-		const auto& observe = DCLF::Diagnostics::Observe();
-		if (installed || (!observe.releaseGuard && !observe.lifetimeCheck))
+		if (installed || !DCLF::Diagnostics::Observe().releaseGuard)
 			return;
-		counting = observe.releaseGuard;
 		// DeleteThis is the same 16 bytes on SE 1.5.97 and AE 1.6.1170, if (this) this->vtable[0](this, 1).
 		// It is replaced whole by a 14-byte absolute jump to the same call with a count.
 		const std::uintptr_t at = REL::RelocationID(69177, 70538).address();
 		constexpr std::array<std::uint8_t, 16> kExpected{ 0x48, 0x85, 0xC9, 0x74, 0x0B, 0x48, 0x8B, 0x01, 0xBA, 0x01, 0x00, 0x00, 0x00, 0x48, 0xFF, 0x20 };
 		if (std::memcmp(reinterpret_cast<const void*>(at), kExpected.data(), kExpected.size()) != 0)
-			RenderGraph::Fatal("DCLF release guard", "CS_DCLF_RELEASE_GUARD or CS_DCLF_LIFETIME_CHECK is set, but NiRefObject::DeleteThis is not the expected code.");
-		if (observe.lifetimeCheck)
-			Engine::Lifetime::EnableCheck();
+			RenderGraph::Fatal("DCLF release guard", "CS_DCLF_RELEASE_GUARD is set, but NiRefObject::DeleteThis is not the expected code.");
 		std::array<std::uint8_t, 14> jump{ 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 };
 		const auto target = reinterpret_cast<std::uintptr_t>(&ReleaseGuard::DeleteThis);
 		std::memcpy(jump.data() + 6, &target, sizeof(target));
 		REL::safe_write(at, jump.data(), jump.size());
 		installed = true;
-		if (counting)
-			logger::info("[DCLF] release guard (CS_DCLF_RELEASE_GUARD): the engine's last releases on DCLF's threads are counted (NiRefObject::DeleteThis)");
-		if (observe.lifetimeCheck)
-			logger::info("[DCLF] lifetime check (CS_DCLF_LIFETIME_CHECK): freed engine objects are remembered (NiRefObject::DeleteThis), so Engine::Lifetime's refusals are reported as freed or alive");
+		logger::info("[DCLF] release guard (CS_DCLF_RELEASE_GUARD): the engine's last releases on DCLF's threads are counted (NiRefObject::DeleteThis)");
 	}
 
 	void ReleaseGuard::DeleteThis(void* a_object)
@@ -45,9 +37,8 @@ namespace SceneRenderer
 		if (!a_object)
 			return;
 		// Skyrim's job lists run on the scheduler's workers too; their releases are the engine's own.
-		if (counting && (Snapshot::CopyGroup::sceneWork || (::RenderGraph::Frame::OnExecutorThread() && !Scheduling::EngineJobs::InJob())))
+		if (Scene::Coordinator::sceneWorkThread || (::RenderGraph::Frame::OnExecutorThread() && !Scheduling::EngineJobs::InJob()))
 			Note(a_object);
-		Engine::Lifetime::NoteFreed(a_object);
 		// The scalar deleting destructor, vtable slot 0, called with 1 to delete.
 		using Destroy = void (*)(void*, std::uint32_t);
 		(*static_cast<Destroy* const*>(a_object))[0](a_object, 1);
@@ -55,7 +46,7 @@ namespace SceneRenderer
 
 	void ReleaseGuard::Note(void* a_object)
 	{
-		(Snapshot::CopyGroup::sceneWork || ::RenderGraph::Frame::OnExecutorThread(::RenderGraph::Frame::Executor::Scene) ? laneReleases : poolReleases).fetch_add(1, std::memory_order_relaxed);
+		(Scene::Coordinator::sceneWorkThread || ::RenderGraph::Frame::OnExecutorThread(::RenderGraph::Frame::Executor::Scene) ? laneReleases : poolReleases).fetch_add(1, std::memory_order_relaxed);
 		// The object is whole until its destructor runs. A class name lives as long as the module.
 		const char* name = nullptr;
 		try {

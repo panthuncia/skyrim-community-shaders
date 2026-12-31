@@ -7,7 +7,6 @@
 #include "SceneRenderer/Render/Resources/IndexPool.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
-#include "EnginePorts/Buffers/GeometryHistory.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/HostCopy.h"
 
@@ -76,7 +75,6 @@ namespace DCLF::Diagnostics::MeshCapture
 		bool lod = false;
 		std::uint64_t vertexContents = 0;
 		std::shared_ptr<const org::Range> vertexRange, indexRange;
-		std::optional<::RenderGraph::Engine::Buffers::GeometryHistory::Record> vertexRecord, indexRecord;
 		Draws::IndexRanges::Range pool;
 
 		Check vertices = Check::None, indices = Check::None, poolIndices = Check::None, draw = Check::None, inRange = Check::None;
@@ -109,17 +107,12 @@ namespace DCLF::Diagnostics::MeshCapture
 		ankerl::unordered_dense::map<std::uint32_t, std::uint32_t> byGeometry;
 	};
 
-	struct File
-	{
-		std::string name;  // in mesh/
-		std::vector<std::byte> bytes;
-	};
+	using File = org::capture::FrameRecord::File;  // named in mesh/
 
 	struct Totals
 	{
-		std::uint64_t bytes = 0, keptBytes = 0, lodBytes = 0;
+		std::uint64_t bytes = 0, keptBytes = 0;
 		std::uint32_t failed = 0, leftOut = 0;
-		double copyMs = 0.0, checkMs = 0.0;
 	};
 
 	/** @brief Render thread, at the Present that ends the frame. No tables: DCLF has no scene. */
@@ -165,5 +158,4 @@ namespace DCLF::Diagnostics::MeshCapture
 	std::string PoolsText();
 	/** @brief The files that list the objects, meshes, draws and histories. A worker's. a_picture may be null. */
 	void WriteTables(const FrameScene& a_scene, const DrawnMeshes& a_drawn, const ObjectPicture::Picture* a_picture, std::vector<File>& a_files);
-	void AddText(std::vector<File>& a_files, std::string a_name, const std::string& a_text);
 }

@@ -25,6 +25,7 @@
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include <ORGModuleServices/Passes/DispatchPass.h>
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
 #include <Render/PreparedTablePublisher.h>
@@ -41,83 +42,37 @@
 
 namespace SceneRenderer::Draws
 {
-	struct ShadowCasterRowsBindings
-	{
-		org::DeclaredViewToken rows, firsts, used;
-	};
-
-	struct ShadowCasterRowsPrepared
-	{
-		std::shared_ptr<const ComputeProgram> program;
-		std::shared_ptr<const org::LatchBlock> latch;
-		rhi::CommandSignatureHandle signature{};
-		std::uint32_t listOffset = 0, dispatchOffset = 0;  // in the frame slot's region (ShadowLatchLayout)
-		std::uint32_t rowCapacity = 0;                     // the rows the revision's version of the caster rows holds
-	};
-
 	/** @brief Hands out the frame's caster rows, which the culling writes and the views' draws read. */
-	class ShadowCasterRowsPass final : public org::TypedRenderGraphPass<ShadowCasterRowsPass, ShadowCasterRowsPrepared, ShadowCasterRowsBindings>
+	static std::shared_ptr<org::RenderPass> MakeShadowCasterRowsPass(std::shared_ptr<ShadowResources> a_resources)
 	{
-	public:
-		explicit ShadowCasterRowsPass(std::shared_ptr<ShadowResources> a_resources) :
-			resources(std::move(a_resources)) {}
-
-		ShadowCasterRowsBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			ShadowCasterRowsBindings bindings{};
-			bindings.rows = a_builder.UnorderedAccess(*resources->casterRows).View();
-			bindings.firsts = a_builder.UnorderedAccess(*resources->casterFirsts).View();
-			bindings.used = a_builder.UnorderedAccess(resources->casterRowsUsed).View();
-			return bindings;
-		}
-
-		void Revision(std::vector<std::uint64_t>&) const {}
-
-		ShadowCasterRowsPrepared Prepare(const ShadowCasterRowsBindings&, const org::PassPrepareContext& a_preparation) const
-		{
-			ShadowCasterRowsPrepared prepared{};
+		using Constants = BuildDrawsConstants;
+		org::services::DispatchPassDesc<Constants> desc;
+		desc.declare = [resources = a_resources](org::PassBuilder& a_builder, auto& a_views) {
+			a_views.Bind(&Constants::visibilityIndex, a_builder.UnorderedAccess(*resources->casterRows).View());
+			a_views.Bind(&Constants::sequencesIndex, a_builder.UnorderedAccess(*resources->casterFirsts).View());
+			a_views.Bind(&Constants::countIndex, a_builder.UnorderedAccess(resources->casterRowsUsed).View());
+		};
+		desc.prepare = [resources = std::move(a_resources)](const org::PassPrepareContext& a_preparation) {
+			org::services::Dispatch<Constants> dispatch;
 			const auto frame = CurrentShadowFrame(a_preparation);
-			if (!frame || frame->views.empty() || !resources->assignCasterRows || !frame->latch || !resources->rowsDispatchSignature)
-				return prepared;
-			prepared.program = resources->assignCasterRows;
-			prepared.latch = frame->latch;
-			prepared.signature = resources->rowsDispatchSignature->GetHandle();
-			prepared.listOffset = frame->latchLayout.RowsInputsOffset();
-			prepared.dispatchOffset = frame->latchLayout.RowsDispatchOffset();
-			prepared.rowCapacity = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, resources->casterRows));
-			return prepared;
-		}
-
-		static void Record(const ShadowCasterRowsBindings& a_bindings, const ShadowCasterRowsPrepared& a_prepared, org::PassRecordContext& a_recording)
-		{
-			if (!a_prepared.program || !a_prepared.latch)
-				return;
-			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_prepared.program->Layout(a_recording));
-			commands.BindPipeline(a_prepared.program->Pipeline(a_recording));
-			const auto at = a_prepared.latch->At(a_recording.Run());
-			const std::uint64_t region = at.offset;
-			BuildDrawsConstants constants{};
-			constants.latchIndex = at.srvIndex;
-			constants.latchOffset = static_cast<std::uint32_t>(region + a_prepared.listOffset);
-			constants.sequencesIndex = a_recording.Index(a_bindings.firsts);
-			constants.countIndex = a_recording.Index(a_bindings.used);
-			constants.visibilityIndex = a_recording.Index(a_bindings.rows);
-			constants.casterRowCapacity = a_prepared.rowCapacity;
-			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-			commands.ExecuteIndirect(a_prepared.signature, at.buffer->GetAPIResource().GetHandle(), region + a_prepared.dispatchOffset, {}, 0, 1);
-		}
-
-	private:
-		std::shared_ptr<ShadowResources> resources;
-	};
+			if (!frame || frame->views.empty() || !frame->latch)
+				return dispatch;
+			dispatch.kernel = resources->assignCasterRows;
+			dispatch.latch = frame->latch;
+			dispatch.latchOffset = frame->latchLayout.RowsInputsOffset();
+			dispatch.latchedGroups = frame->latchLayout.RowsDispatchOffset();
+			// The rows the revision's version of the caster rows holds.
+			dispatch.constants.casterRowCapacity = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, resources->casterRows));
+			return dispatch;
+		};
+		return org::services::MakeDispatchPass(std::move(desc));
+	}
 
 	struct ShadowBuildBindings
 	{
 		std::vector<org::DeclaredViewToken> drawArgs, count, bucketCounts;  // per view slot
 		org::DeclaredViewToken casterRows, casterFirsts;
-		org::DeclaredViewToken visibility, poolFirsts;
+		org::DeclaredViewToken poolFirsts;
 		org::DeclaredViewToken fadeRoots;
 		org::DeclaredViewToken objectGates;  // the cull binding ObjectGates: a portal-strict light's casters' gates
 	};
@@ -126,7 +81,6 @@ namespace SceneRenderer::Draws
 	{
 		std::shared_ptr<const ComputeProgram> program;
 		std::shared_ptr<const org::LatchBlock> latch;
-		rhi::CommandSignatureHandle signature{};
 		// latchOffset is set at record time.
 		BuildDrawsConstants constants{};
 		std::uint32_t dispatchOffset = 0;  // ShadowLatchLayout::BuildDispatchOffset
@@ -148,7 +102,7 @@ namespace SceneRenderer::Draws
 		{
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			ShadowBuildBindings bindings{};
-			Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::LightContexts, Api::CullBindingSlot::StrictGates });
+			Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::StrictGates });
 			bindings.casterRows = a_builder.UnorderedAccess(*resources->casterRows).View();
 			bindings.casterFirsts = a_builder.ShaderResource(*resources->casterFirsts).View();
 			// The live vectors grow on the render thread, so use the build state's copy.
@@ -157,7 +111,6 @@ namespace SceneRenderer::Draws
 				bindings.count.push_back(a_builder.UnorderedAccess(slots->count[s]).View());
 				bindings.bucketCounts.push_back(a_builder.UnorderedAccess(*slots->bucketCounts[s]).View());
 			}
-			bindings.visibility = a_builder.UnorderedAccess(*resources->visibility).View();
 			bindings.poolFirsts = a_builder.ShaderResource(*resources->pool->firsts).View();
 			// Casters under owned roots follow FadeStateCS's state, occluders their roots' OnVisible. The states are last frame's.
 			if (const auto& roots = Extensions::CullBindingBuffer(Api::CullBindingSlot::RootRows, *resources->scene))
@@ -175,7 +128,7 @@ namespace SceneRenderer::Draws
 		{
 			ShadowBuildPrepared prepared{};
 			const auto frame = CurrentShadowFrame(a_preparation);
-			if (!frame || frame->views.empty() || !resources->buildDraws || !frame->latch || !resources->dispatchSignature)
+			if (!frame || frame->views.empty() || !resources->buildDraws || !frame->latch)
 				return prepared;
 			std::vector<ShadowBuildView> rows;
 			rows.reserve(frame->views.size());
@@ -196,7 +149,6 @@ namespace SceneRenderer::Draws
 				return prepared;
 			prepared.program = resources->buildDraws;
 			prepared.latch = frame->latch;
-			prepared.signature = resources->dispatchSignature->GetHandle();
 			prepared.dispatchOffset = frame->latchLayout.BuildDispatchOffset();
 			prepared.views = static_cast<std::uint32_t>(rows.size());
 			auto& constants = prepared.constants;
@@ -212,21 +164,12 @@ namespace SceneRenderer::Draws
 		{
 			if (!a_prepared.program || !a_prepared.latch || !a_prepared.views)
 				return;
-			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_prepared.program->Layout(a_recording));
-			commands.BindPipeline(a_prepared.program->Pipeline(a_recording));
-			const auto at = a_prepared.latch->At(a_recording.Run());
-			const std::uint64_t region = at.offset;
 			auto constants = a_prepared.constants;
-			constants.latchIndex = at.srvIndex;
-			constants.latchOffset = static_cast<std::uint32_t>(region);
+			SetLatchWords(constants, *a_prepared.latch, a_recording.Run());
 			constants.poolFirstsIndex = a_recording.Index(a_bindings.poolFirsts);
-			// Every view writes the visibility words, though nothing reads them here.
-			constants.visibilityIndex = a_recording.Index(a_bindings.visibility);
 			constants.fadeRootsIndex = a_prepared.fadeRoots ? a_recording.Index(a_bindings.fadeRoots) : 0u;
 			constants.objectGatesIndex = a_bindings.objectGates.layout ? a_recording.Index(a_bindings.objectGates) : 0u;
-			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-			commands.ExecuteIndirect(a_prepared.signature, at.buffer->GetAPIResource().GetHandle(), region + a_prepared.dispatchOffset, {}, 0, 1);
+			a_prepared.program->DispatchIndirect(a_recording, ConstantWords(constants), *a_prepared.latch, a_prepared.dispatchOffset);
 		}
 
 	private:
@@ -257,7 +200,7 @@ namespace SceneRenderer::Draws
 
 	/**
 	 * @brief Draws each view's culled sequences into its slice and viewport.
-	 * The shadow map slices are cleared before this pass (ClearSlice). The engine's occlusion mask target is cleared here.
+	 * The shadow map slices are cleared before this pass (ShadowMapsNative.cpp). The occlusion maps are cleared here.
 	 */
 	class ShadowViewPass final : public org::TypedRenderGraphPass<ShadowViewPass, ShadowPrepared, ShadowPassBindings>
 	{
@@ -290,7 +233,7 @@ namespace SceneRenderer::Draws
 			FrameValues::Get().DeclareReads(a_builder);
 			Draws::DeclarePayloadReads(a_builder);
 			// The sun's window-clip casters read their view's clip texture by the index in its view block.
-			(void)Extensions::DeclareGraphTextures(a_builder, Extensions::SunCasterClipIds());
+			(void)Extensions::DeclareGraphTextures(a_builder, Extensions::SunCasters().clipIds);
 			return bindings;
 		}
 
@@ -307,7 +250,10 @@ namespace SceneRenderer::Draws
 				// A view the variant's frames leave unused has a zero latch, with nothing to draw or load.
 				if (i < 64 && !((frame->activeViews >> i) & 1))
 					continue;
-				if (!view.capacity || view.slot >= a_bindings.drawArgs.size() || view.target >= kShadowDepthTargets || !slots->depth[view.target])
+				// Without a caster an occlusion map still has to be cleared, or it keeps those of the last place.
+				if (!view.capacity && !IsOcclusionTarget(view.target))
+					continue;
+				if (view.slot >= a_bindings.drawArgs.size() || view.target >= kShadowDepthTargets || !slots->depth[view.target])
 					continue;
 				// Use the declared slices. A target grown since has slices these bindings cannot name.
 				if (view.slice >= slots->depthLayers[view.target] || view.slice >= a_bindings.depthViews[view.target].size())
@@ -339,11 +285,10 @@ namespace SceneRenderer::Draws
 				begin.height = view.height;
 				begin.minDepth = view.minDepth;
 				begin.maxDepth = view.maxDepth;
-				// The slice is already cleared, so load and store. The engine's mask target is not, so it starts cleared to the far plane.
+				// A shadow map's slice is already cleared. An occlusion map is not, so it starts cleared to the far plane.
 				auto& depth = depths[i];
 				depth.dsv = a_recording.View(a_bindings.depthViews[view.target][view.slice]);
-				const bool clear = IsOcclusionTarget(view.target) && Extensions::ClearsOcclusionMap(view.target - kFirstOcclusionTarget);
-				depth.depthLoad = clear ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+				depth.depthLoad = IsOcclusionTarget(view.target) ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
 				depth.clear.type = rhi::ClearValueType::DepthStencil;
 				depth.clear.depthStencil = { 1.0f, 0 };
 				depth.depthStore = rhi::StoreOp::Store;
@@ -416,7 +361,6 @@ namespace SceneRenderer::Draws
 						words[kShadowDrawPushSequences + 1] = casterRowsRef.byteOffset;
 						// 0, as in the Z-prepass's pulled draws: each draw's row is its sequence's.
 						split(words + kShadowDrawPushMaterialRows, 0);
-						split(words + kShadowDrawPushVertexLayout, frame.indirect.vertexLayouts[a_bucket.pipeline]);
 						a_list.BindPipeline(frame.indirect.pipelines[a_bucket.pipeline]);
 						a_list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDrawPushWords, words);
 						return true;
@@ -471,7 +415,7 @@ namespace DCLF::Features::Shadows::Engine
 
 		std::shared_ptr<org::RenderPass> CasterRows(const Api::PassContext& a_context)
 		{
-			return std::make_shared<Draws::ShadowCasterRowsPass>(a_context.Shadow());
+			return Draws::MakeShadowCasterRowsPass(a_context.Shadow());
 		}
 
 		std::shared_ptr<org::RenderPass> BuildDraws(const Api::PassContext& a_context)
@@ -484,12 +428,6 @@ namespace DCLF::Features::Shadows::Engine
 			return std::make_shared<Draws::ShadowViewPass>(a_context.Shadow(), a_context.Build().shadowSlots);
 		}
 
-		// Only while CS_DCLF_STATS runs.
-		std::shared_ptr<org::RenderPass> CullCounters(const Api::PassContext& a_context)
-		{
-			return Diagnostics::Observe().stats ? Draws::MakeShadowCullCounterPass(a_context.Shadow()) : nullptr;
-		}
-
 		using PassKind = Api::PassKind;
 		using PassQueue = Api::PassQueue;
 
@@ -499,7 +437,6 @@ namespace DCLF::Features::Shadows::Engine
 			{ .key = "shadows.caster-rows", .passName = "cs.dclf.shadow.caster-rows", .make = &CasterRows },
 			{ .key = "shadows.build-draws", .passName = "cs.dclf.shadow.build-draws", .make = &BuildDraws },
 			{ .key = "shadows.view", .passName = "cs.dclf.shadow.view", .kind = PassKind::Render, .make = &ViewDraws },
-			{ .key = "shadows.cull-counters", .passName = "cs.dclf.shadow.cull-counters", .kind = PassKind::Copy, .make = &CullCounters },
 		};
 	}
 

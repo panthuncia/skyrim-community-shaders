@@ -6,111 +6,62 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Api/MaterialWrites.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
-#include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <vector>
 
 namespace DCLF::Features::Effects
 {
 	namespace
 	{
-		// Says which member the controller writes.
-		std::uint32_t ControllerType(const RE::NiTimeController* a_controller)
-		{
-			return *reinterpret_cast<const std::uint32_t*>(reinterpret_cast<const std::byte*>(a_controller) + 0x50);
-		}
-
-		// What a controller can write in BSEffectShaderMaterial: the texture transforms, the falloff, the base colour, and its scale at +0x6C (the
-		// float controller's type 0, "Emissive Multiple").
-		constexpr std::size_t kEffectWrittenFirst = 0x0c, kEffectWrittenEnd = 0x70;
 		constexpr std::size_t kEffectBaseAlpha = 0x54;  // baseColor.alpha, read by the shading
-		using EffectWritten = std::array<std::byte, kEffectWrittenEnd - kEffectWrittenFirst>;
-		EffectWritten EffectWrittenOf(const RE::BSShaderMaterial* a_material)
+
+		/** @brief The base colour and its scale. The shading reads the alpha, and a particle light the rest. */
+		struct EffectColour
 		{
-			EffectWritten out{};
-			if (a_material)
-				std::memcpy(out.data(), reinterpret_cast<const std::byte*>(a_material) + kEffectWrittenFirst, out.size());
-			return out;
-		}
-		// With its scale (+0x6c). A particle light follows it.
-		std::array<float, 4> EffectColourOf(const RE::BSShaderMaterial* a_material)
+			std::array<float, 4> lit{};  // the colour and its scale
+			float alpha = 0.0f;
+		};
+		EffectColour EffectColourOf(const RE::BSShaderMaterial* a_material)
 		{
 			const auto* material = static_cast<const RE::BSEffectShaderMaterial*>(a_material);  // lifetime-ok: the property the controller updates holds it
 			if (!material)
 				return {};
-			return { material->baseColor.red, material->baseColor.green, material->baseColor.blue, material->baseColorScale };
+			const auto& colour = material->baseColor;
+			return { { colour.red, colour.green, colour.blue, material->baseColorScale }, colour.alpha };
 		}
-		// On a per-thread stack, because updates can nest and the bytes outgrow the event's scratch.
-		struct Update
-		{
-			RE::BSShaderProperty* property;
-			RE::BSShaderMaterial* material;
-			EffectWritten before;
-			bool propertyColour;
-			bool captured;  // the Effect class was on at PRE
-			std::array<float, 4> colour;
-		};
-		thread_local std::vector<Update> updates;
 
-		// A colour controller of another type writes a property colour (table AE 415358).
-		void EffectControllerUpdate(const SWF_EventHeader* a_event, bool a_propertyColour)
+		// The float controller (AE 108415) writes the colour's scale, the falloff, the alpha or a texture transform, the colour controller (AE 108432)
+		// the colour's rgb. A frame patch owns all of them (kEffectFrameVariables and the texture transforms), so the material's record follows only a
+		// swap and an alpha that crosses 1, which makes the object a blended one or an opaque one.
+		// scratch[0] is the property, [1] the material, the rest the colour.
+		void OnEffectController(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
+			static_assert(2 * sizeof(std::uintptr_t) + sizeof(EffectColour) <= SWF_SCRATCH_WORDS * sizeof(std::uintptr_t));
 			if (SceneWriter::IsPre(a_event)) {
-				// No effect record exists while the toggle is off.
-				auto* controller = SceneWriter::Arg<RE::NiTimeController*>(a_event, 0);
-				auto* property = static_cast<RE::BSShaderProperty*>(controller->target);
+				auto* property = static_cast<RE::BSShaderProperty*>(SceneWriter::Arg<RE::NiTimeController*>(a_event, 0)->target);
 				auto* material = property ? property->material : nullptr;
-				const bool captured = Extensions::ObjectClassOn(Api::ObjectClass::Effect);
-				updates.push_back({ property, material, captured ? EffectWrittenOf(material) : EffectWritten{}, a_propertyColour, captured,
-					captured ? EffectColourOf(material) : std::array<float, 4>{} });
+				const auto before = EffectColourOf(material);
+				a_scratch[0] = reinterpret_cast<std::uintptr_t>(property);
+				a_scratch[1] = reinterpret_cast<std::uintptr_t>(material);
+				std::memcpy(&a_scratch[2], &before, sizeof(before));
 				return;
 			}
-			const Update update = updates.back();
-			updates.pop_back();
-			auto* property = update.property;
-			auto* material = update.material;
-			if (!update.captured || !property)
+			auto* property = reinterpret_cast<RE::BSShaderProperty*>(a_scratch[0]);  // lifetime-ok: the controller's target, across its own update
+			if (!property)
 				return;
-			// Bytes that the frame patches are not the record's, so a write confined to them captures nothing. A swapped material is always captured, and
-			// the old one is not read: the swap may have released it.
-			const auto& before = update.before;
-			const bool swapped = property->material != material;
-			if (swapped)
-				material = nullptr;
-			const auto after = material ? EffectWrittenOf(material) : EffectWritten{};
-			const bool moved = material && (Extensions::FrameVSVariablePatched() ?
-												   Extensions::DifferOutsideFrameSpans(kMaterialKindEffect, before.data(), after.data(), kEffectWrittenFirst, kEffectWrittenEnd) :
-												   std::memcmp(after.data(), before.data(), after.size()) != 0);
-			// An alpha that crosses 1 makes the object a blended one or an opaque one.
-			const auto belowOne = [](const EffectWritten& a_bytes) {
-				float value;
-				std::memcpy(&value, a_bytes.data() + (kEffectBaseAlpha - kEffectWrittenFirst), sizeof(value));
-				return value < 1.0f;
-			};
-			const bool crossed = material && belowOne(before) != belowOne(after);
-			if ((swapped || moved || crossed) && property->material)
+			EffectColour before;
+			std::memcpy(&before, &a_scratch[2], sizeof(before));
+			// The old material of a swap is not read: the swap may have released it.
+			const bool swapped = reinterpret_cast<std::uintptr_t>(property->material) != a_scratch[1];
+			const auto after = swapped ? before : EffectColourOf(property->material);
+			if (property->material && (swapped || (before.alpha < 1.0f) != (after.alpha < 1.0f)))
 				Api::NoteMaterialWritten(property->material);
-			// From these bytes the shading reads the base colour's alpha, and the whole colour with its scale for an effect that lights.
-			const auto alpha = kEffectBaseAlpha - kEffectWrittenFirst;
-			if (swapped || update.propertyColour || (material && std::memcmp(after.data() + alpha, before.data() + alpha, sizeof(float)) != 0) ||
-				(material && EffectColourOf(material) != update.colour && EffectLights(*property)))
+			if (swapped || after.alpha != before.alpha || (after.lit != before.lit && EffectLights(*property)))
 				Api::NotePropertyShading(property);
-		}
-
-		void OnEffectFloatController(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
-		{
-			EffectControllerUpdate(a_event, false);
-		}
-
-		void OnEffectColorController(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
-		{
-			EffectControllerUpdate(a_event, SceneWriter::IsPre(a_event) && ControllerType(SceneWriter::Arg<RE::NiTimeController*>(a_event, 0)) != 0);
 		}
 
 		// SetMaterialAlpha (slot 0x31, AE 106898) stores baseColor.alpha inline. Decal fades and BSShaderUtil::SetMaterialAlpha (an effect shader's
@@ -127,7 +78,7 @@ namespace DCLF::Features::Effects
 				a_scratch[1] = alpha;
 				return;
 			}
-			if (!material || !Extensions::ObjectClassOn(Api::ObjectClass::Effect))
+			if (!material)
 				return;
 			if (reinterpret_cast<std::uintptr_t>(material) == a_scratch[0] && alpha == a_scratch[1])
 				return;
@@ -148,8 +99,8 @@ namespace DCLF::Features::Effects
 	void InstallWrites()
 	{
 		// Installed whatever the toggle.
-		SceneWriter::FollowCall(SWF_HOOK_EFFECT_FLOAT_CONTROLLER_UPDATE, &OnEffectFloatController);
-		SceneWriter::FollowCall(SWF_HOOK_EFFECT_COLOR_CONTROLLER_UPDATE, &OnEffectColorController);
+		SceneWriter::FollowCall(SWF_HOOK_EFFECT_FLOAT_CONTROLLER_UPDATE, &OnEffectController);
+		SceneWriter::FollowCall(SWF_HOOK_EFFECT_COLOR_CONTROLLER_UPDATE, &OnEffectController);
 		SceneWriter::FollowCall(SWF_HOOK_EFFECT_MATERIAL_COPY_MEMBERS, &OnEffectCopyMembers, SWF_PHASE_POST);
 		SceneWriter::FollowCall(SWF_HOOK_EFFECT_SET_MATERIAL_ALPHA, &OnEffectSetMaterialAlpha);
 		logger::info("[DCLF] effect write hooks subscribed: the effect controllers, material and material alpha");

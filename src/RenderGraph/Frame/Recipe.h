@@ -16,7 +16,7 @@ namespace org
 }
 
 /**
-* @brief CS's frame as a fixed, ordered list of stages, one recipe per frame kind (Frame/RecipeTable.h). Recipe order is pass order. A check
+* @brief CS's frame as a fixed, ordered list of stages (Frame/RecipeTable.h). Recipe order is pass order. A check
 * proves that every resource a pass reads is written earlier, comes from the previous frame, or from outside the graphs. It
 * reads the schedules of the graphs as built.
 *
@@ -59,19 +59,11 @@ namespace RenderGraph::Frame::Recipes
 	/** @brief Every epoch of the world recipe. Any thread, after init. */
 	std::vector<PositionedEpoch> PositionedEpochs();
 
-	/** @brief a_capture means a frozen world's capture frame. */
-	bool KindHas(Kind a_kind, bool a_capture, SegmentId a_segment);
-	/** @brief For the log. Empty when both kinds have the same recipe. */
-	std::string DiffKinds(Kind a_from, bool a_fromCapture, Kind a_to, bool a_toCapture);
-
 	/** @brief An epoch graph's schedule as it was built. Null before one is selected. */
 	std::shared_ptr<const org::ScheduleTrace> TraceEpochGraph(org::RenderGraph& a_graph, std::uint32_t a_epoch);
 
 	/** @brief Whether the check reads this epoch's schedule. Any thread, after init. */
 	bool Traced(std::uint32_t a_epoch);
-
-	/** @brief On the build thread: checks a new build before it attaches, once every epoch has a build. A bad read order stops development builds. */
-	void Accept(std::uint32_t a_epoch, const std::shared_ptr<const org::ScheduleTrace>& a_trace);
 
 	/** @brief The build manager calls it at attach. Any thread. */
 	void NoteTrace(std::uint32_t a_epoch, std::uint64_t a_generation, std::shared_ptr<const org::ScheduleTrace> a_trace);

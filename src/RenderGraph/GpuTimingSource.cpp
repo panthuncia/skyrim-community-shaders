@@ -1,23 +1,33 @@
+// GPU timings per present, and what the profiler, a diagnostic capture and the event timers make of them.
 
 #include "RenderGraph/GpuTimingSource.h"
 
+#include "Globals.h"
+#include "Profiler.h"
+#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
+#include "State.h"
 #include "Utils/Switches.h"
-
-#include <Render/Runtime/IStatisticsService.h>
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <chrono>
-#include <map>
-#include <mutex>
+#include <format>
 #include <unordered_map>
+#include <utility>
 
 namespace GpuTimingSource
 {
 	namespace
 	{
-		constexpr double kMinLoggedMs = 0.003;  // average ms a frame
+		using org::services::host::Epoch;
+		using org::services::host::QueueTimes;
+		using org::services::host::TimesOf;
+		using Segment = RenderGraphRuntime::Segment;
+
+		constexpr std::size_t kSegments = static_cast<std::size_t>(Segment::Count);
+		constexpr double kMinLoggedMs = 0.003;    // average ms a frame
+		constexpr double kProfilerMinMs = 0.003;  // passes with nothing to do cost a few microseconds
 
 		struct Totals
 		{
@@ -52,7 +62,14 @@ namespace GpuTimingSource
 			}
 		};
 
-		/** @brief The event timers' graph view. Render thread. */
+		/** @brief Frames logged as one block. */
+		struct Window
+		{
+			std::uint64_t firstPresent = 0;
+			std::string label;  // "-" is not logged
+		};
+
+		/** @brief The event timers' graph view. */
 		struct Events
 		{
 			std::uint32_t interval = 0;
@@ -62,26 +79,119 @@ namespace GpuTimingSource
 			double graphicsSpanMs = 0.0;
 			std::uint32_t frames = 0;
 			std::uint64_t dropped = 0;
-			std::vector<std::string> labels{ std::string{} };  // 0 is the interval's; "-" is not logged
-			std::uint32_t collecting = 0;
+			std::vector<Window> windows{ Window{} };  // the first is the interval's
+			std::size_t window = 0;                   // the one the frames now belong to
+			std::chrono::steady_clock::time_point windowBegin{};
 		};
 
+		struct Capture
+		{
+			bool on = false;
+			std::uint64_t fromRenderFrame = 0;  // epochs submitted after it count toward readiness
+			std::array<bool, kSegments> ready{};
+			std::vector<CapturedEpoch> epochs;
+			static constexpr std::size_t kMaxEpochs = 1u << 16;  // between two takes; the rest are dropped
+		};
+
+		/** @brief The render owner's, but for what the collector takes from other threads. */
 		struct State
 		{
-			org::services::host::PresentTimings timings;  // the Presents' frames, from the host's completed frames
-			std::vector<Frame> completed;                 // render thread
-			Events events;                                // render thread
-			std::uint32_t window = 0;                     // render thread; the window StartWindow began, 0 for the interval's
-			// The frames between two StartWindow calls. Render thread.
-			std::string windowLabel;
-			std::chrono::steady_clock::time_point windowBegin{};
-			std::uint64_t windowPresents = 0;
+			org::services::host::PresentTimings timings;
+			Events events;
+			Capture capture;
+			std::uint32_t dumps = 0;  // epochs still to dump
 		};
 
 		State& Get()
 		{
-			static State state;
+			static auto& state = *new State;  // the host's thread may report completions until the process ends
 			return state;
+		}
+
+		// "<Feature>::<segment> / <pass>", under the feature the pass's client belongs to. The profiler and the menu's cost chip group by it.
+		std::string ProfilerName(Segment a_segment, const std::string& a_pass)
+		{
+			static constexpr std::pair<Segment, const char*> kSceneRenderer[] = {
+				{ Segment::ZPrepass, "Z-prepass" },
+				{ Segment::MainOpaque, "Main opaque" },
+				{ Segment::ShadowView, "Shadow views" },
+				{ Segment::Forward, "Forward" },
+				{ Segment::FirstPerson, "First person" },
+				{ Segment::TerrainBake, "Terrain bake" },
+			};
+			for (const auto& [segment, label] : kSceneRenderer)
+				if (segment == a_segment)
+					return std::format("DrawcallLimitFix::{} / {}", label, a_pass);
+			const auto* anchor = FrameAnchors::NamesOf(static_cast<std::uint32_t>(a_segment));
+			if (!anchor)
+				return "RenderGraph::" + a_pass;
+			// "FrameAnchors::Tonemap / " becomes "PostProcessing::Tonemap / ".
+			const std::string_view profiler = anchor->profiler;
+			const auto separator = profiler.find("::");
+			if (const char* feature = RenderGraphRuntime::FeatureOf(a_pass); feature && separator != std::string_view::npos)
+				return std::format("{}::{}{}", feature, profiler.substr(separator + 2), a_pass);
+			return anchor->profiler + a_pass;
+		}
+
+		/** @brief Whether a range is a pass on the compute or copy queue. Their ticks stay out of the graphics queue's exclusive times. */
+		bool IsOtherQueuePass(const Range& a_range)
+		{
+			return a_range.queue != Queue::Graphics && a_range.kind == RangeKind::Pass && a_range.Timed();
+		}
+
+		/** @brief Adds an epoch's pass times to its present's, by the profiler's names. */
+		void Profile(std::vector<Profiler::PassTime>& a_to, const Epoch& a_epoch, const QueueTimes& a_passes)
+		{
+			const auto add = [&](const std::string& a_pass, double a_ms) {
+				if (a_ms >= kProfilerMinMs)
+					a_to.push_back({ ProfilerName(static_cast<Segment>(a_epoch.id), a_pass), static_cast<float>(a_ms) });
+			};
+			for (const auto& range : a_epoch.ranges)
+				if (IsOtherQueuePass(range))
+					add(range.name + " [compute]", range.ms);
+			for (const auto& pass : a_passes.items)
+				add(pass.range->name, pass.selfMs);
+		}
+
+		void CaptureEpoch(Capture& a_capture, const Epoch& a_epoch, const QueueTimes& a_passes, double a_msPerTick)
+		{
+			CapturedEpoch captured{ .renderFrame = a_epoch.ownerFrame, .segment = static_cast<Segment>(a_epoch.id), .spanMs = a_passes.spanMs };
+			const auto add = [&](const Range& a_range, double a_exclusiveMs, CapturedPass::Kind a_kind) {
+				captured.passes.push_back({ a_range.name, a_range.ms, a_exclusiveMs, a_kind, static_cast<double>(a_range.beginTick) * a_msPerTick });
+			};
+			for (const auto& pass : a_passes.items)
+				add(*pass.range, pass.selfMs, CapturedPass::Kind::Pass);
+			for (const auto& [kind, as] : { std::pair{ RangeKind::Sub, CapturedPass::Kind::Sub }, std::pair{ RangeKind::Barrier, CapturedPass::Kind::Barrier } })
+				for (const auto& range : a_epoch.ranges)
+					if (range.queue == Queue::Graphics && range.kind == kind && range.Timed())
+						add(range, range.ms, as);
+			bool otherQueue = false;
+			for (const auto& range : a_epoch.ranges)
+				if (IsOtherQueuePass(range)) {
+					add(range, range.ms, CapturedPass::Kind::OtherQueue);
+					otherQueue = true;
+				}
+			const bool timed = !a_passes.items.empty();
+			if (timed && a_epoch.ownerFrame > a_capture.fromRenderFrame)
+				a_capture.ready[a_epoch.id] = true;
+			if ((timed || otherQueue) && a_capture.epochs.size() < Capture::kMaxEpochs)
+				a_capture.epochs.push_back(std::move(captured));
+		}
+
+		void Dump(const Epoch& a_epoch, double a_msPerTick)
+		{
+			std::vector<const Range*> sorted;
+			for (const auto& range : a_epoch.ranges)
+				if (range.queue == Queue::Graphics && range.beginTick)
+					sorted.push_back(&range);
+			std::ranges::sort(sorted, [](auto* a, auto* b) { return a->beginTick < b->beginTick || (a->beginTick == b->beginTick && a->endTick < b->endTick); });
+			const std::uint64_t origin = sorted.empty() ? 0 : sorted.front()->beginTick;
+			const auto us = [&](std::uint64_t a_ticks) { return static_cast<double>(a_ticks) * a_msPerTick * 1000.0; };
+			logger::info("[TSDUMP] frame {} ({}): {} graphics ranges of {} timestamp pairs", a_epoch.hostFrame,
+				RenderGraphRuntime::SegmentName(static_cast<Segment>(a_epoch.id)), sorted.size(), a_epoch.ranges.size());
+			for (const auto* range : sorted)
+				logger::info("[TSDUMP] {:10.2f} {:10.2f} {:8.2f} k{} r{} o{} {}", us(range->beginTick - origin), us(range->endTick - origin),
+					us(range->endTick - range->beginTick), static_cast<int>(range->kind), range->replayed ? 1 : 0, range->occurrence, range->name);
 		}
 
 		const char* QueueName(Queue a_queue)
@@ -94,14 +204,6 @@ namespace GpuTimingSource
 			default:
 				return "graphics";
 			}
-		}
-
-		double MsPerTick(const std::vector<const Range*>& a_ranges, double a_fallback)
-		{
-			for (const auto* range : a_ranges)
-				if (range->endTick > range->beginTick && range->ms > 0.0)
-					return range->ms / static_cast<double>(range->endTick - range->beginTick);
-			return a_fallback;
 		}
 
 		void ResetEvents(Events& a_events)
@@ -118,7 +220,7 @@ namespace GpuTimingSource
 		void LogEvents(Events& a_events)
 		{
 			const double frames = std::max(1u, a_events.frames);
-			const auto& label = a_events.labels[a_events.collecting];
+			const auto& label = a_events.windows[a_events.window].label;
 			std::string text = fmt::format(
 				"[GpuEvents] graph {}{} frames ({} given up incomplete): graphics queue {:.2f} ms from the first graph range to the last, {:.2f} ms in graph ranges; "
 				"compute queue {:.2f} ms, copy queue {:.2f} ms in graph ranges; per frame, inclusive / self ms, calls:",
@@ -147,68 +249,94 @@ namespace GpuTimingSource
 
 		void AddEventFrame(Events& a_events, const Frame& a_frame)
 		{
-			for (std::uint32_t q = 0; q < 3; ++q) {
-				const auto queue = static_cast<Queue>(q);
-				std::vector<const Range*> ranges;
-				for (const auto& range : a_frame.ranges)
-					if (range.queue == queue && range.endTick >= range.beginTick && range.beginTick)
-						ranges.push_back(&range);
-				if (ranges.empty())
-					continue;
-				const double msPerTick = MsPerTick(ranges, a_frame.graphicsMsPerTick);
+			for (const auto queue : { Queue::Graphics, Queue::Compute, Queue::Copy }) {
 				// Sub-ranges sit inside their pass's range, so they stay out of the queue's walk.
-				std::vector<const Range*> top;
-				for (const auto* range : ranges) {
-					if (range->kind == RangeKind::Sub)
-						a_events.ranges.Of(range->name, queue, range->kind).Add(range->ms, range->ms);
-					else
-						top.push_back(range);
+				const auto addSubRange = [&](const Range& a_range) {
+					if (a_range.queue == queue && a_range.kind == RangeKind::Sub && a_range.Timed())
+						a_events.ranges.Of(a_range.name, queue, a_range.kind).Add(a_range.ms, a_range.ms);
+				};
+				for (const auto& epoch : a_frame.epochs)
+					std::ranges::for_each(epoch.ranges, addSubRange);
+				std::ranges::for_each(a_frame.external, addSubRange);
+				const auto times = TimesOf(a_frame.epochs, queue, { RangeKind::Pass, RangeKind::Barrier, RangeKind::List }, a_frame.msPerTick);
+				for (const auto& item : times.items) {
+					a_events.ranges.Of(item.range->name, queue, item.range->kind).Add(item.range->ms, item.selfMs);
+					const auto stage = RenderGraphRuntime::SegmentName(static_cast<Segment>(item.epoch->id)) + (queue == Queue::Graphics ? "" : " (async)");
+					a_events.stages.Of(stage, queue, RangeKind::Pass).Add(item.range->ms, item.selfMs);
 				}
-				if (top.empty())
-					continue;
-				std::ranges::sort(top, [](const Range* a, const Range* b) { return a->beginTick < b->beginTick; });
-				std::uint64_t previousEnd = top.front()->beginTick;
-				double busy = 0.0;
-				for (const auto* range : top) {
-					const std::uint64_t from = std::max(previousEnd, range->beginTick);
-					const double self = range->endTick > from ? static_cast<double>(range->endTick - from) * msPerTick : 0.0;
-					const double inclusive = static_cast<double>(range->endTick - range->beginTick) * msPerTick;
-					a_events.ranges.Of(range->name, queue, range->kind).Add(inclusive, self);
-					const auto stage = fmt::format("{}{}", range->stage ? range->stage : "(no stage)", queue == Queue::Graphics ? "" : " (async)");
-					a_events.stages.Of(stage, queue, RangeKind::Pass).Add(inclusive, self);
-					busy += self;
-					previousEnd = std::max(previousEnd, range->endTick);
-				}
-				a_events.busyMs[q] += busy;
+				a_events.busyMs[static_cast<std::size_t>(queue)] += times.busyMs;
 				if (queue == Queue::Graphics)
-					a_events.graphicsSpanMs += static_cast<double>(previousEnd - top.front()->beginTick) * msPerTick;
+					a_events.graphicsSpanMs += times.spanMs;
 			}
 			++a_events.frames;
 		}
 
-		void OnEventFrames(State& a_state, std::uint64_t a_dropped)
+		void OnEventFrame(Events& a_events, const Frame& a_frame)
 		{
-			auto& events = a_state.events;
-			if (!events.interval) {
-				events.interval = static_cast<std::uint32_t>(std::max<std::uint64_t>(1u, Switches::Number("CS_GPU_EVENT_TIMERS")));
-				logger::info("[GpuEvents] GPU event timers: every graph range's GPU time, logged every {} frames",
-					events.interval);
+			if (!a_events.interval) {
+				a_events.interval = static_cast<std::uint32_t>(std::max<std::uint64_t>(1u, Switches::Number("CS_GPU_EVENT_TIMERS")));
+				logger::info("[GpuEvents] GPU event timers: every graph range's GPU time, logged every {} frames", a_events.interval);
 			}
-			events.dropped += a_dropped;
-			for (const auto& frame : a_state.completed) {
-				// Frames come in order, so the window before is complete.
-				if (frame.window != events.collecting) {
-					if (events.labels[events.collecting] != "-")
-						LogEvents(events);
-					else
-						ResetEvents(events);
-					events.collecting = frame.window;
-				}
-				AddEventFrame(events, frame);
-				if (a_state.window == 0 && events.frames >= events.interval)
-					LogEvents(events);
+			// Frames come in order, so the window before is complete.
+			while (a_events.window + 1 < a_events.windows.size() && a_frame.present >= a_events.windows[a_events.window + 1].firstPresent) {
+				if (a_events.frames && a_events.windows[a_events.window].label != "-")
+					LogEvents(a_events);
+				else
+					ResetEvents(a_events);
+				++a_events.window;
 			}
+			if (!a_frame.complete) {
+				++a_events.dropped;
+				return;
+			}
+			AddEventFrame(a_events, a_frame);
+			if (a_events.windows.size() == 1 && a_events.frames >= a_events.interval)
+				LogEvents(a_events);
 		}
+	}
+
+	void OnEpochSubmitted(std::uint64_t a_hostFrame, RenderGraphRuntime::Segment a_segment)
+	{
+		Get().timings.OnEpochSubmitted(a_hostFrame, static_cast<std::uint32_t>(a_segment), globals::state->frameCountAtomic.load(std::memory_order_relaxed));
+	}
+
+	void OnCompletedFrame(std::uint64_t a_hostFrame, const org::runtime::IStatisticsService& a_stats)
+	{
+		Get().timings.OnCompletedFrame(a_hostFrame, a_stats);
+	}
+
+	void OnPresent()
+	{
+		if (!FrameAnchors::IsRenderOwner())
+			return;  // a loading screen's thread presents too
+		auto& state = Get();
+		std::vector<Profiler::PassTime> profiled;
+		const bool profile = globals::profiler && globals::profiler->IsActive();
+		for (const auto& frame : state.timings.OnPresent()) {
+			for (const auto& epoch : frame.epochs) {
+				if (profile || state.capture.on) {
+					const auto passes = TimesOf({ &epoch, 1 }, Queue::Graphics, { RangeKind::Pass }, frame.msPerTick);
+					if (profile)
+						Profile(profiled, epoch, passes);
+					if (state.capture.on)
+						CaptureEpoch(state.capture, epoch, passes, frame.msPerTick);
+				}
+				if (state.dumps && epoch.completed) {
+					--state.dumps;
+					Dump(epoch, frame.msPerTick);
+				}
+			}
+			if (profile && frame.complete)
+				globals::profiler->AddFrame(profiled);
+			profiled.clear();
+			if (Collecting())
+				OnEventFrame(state.events, frame);
+		}
+	}
+
+	void DumpEpochs(std::uint32_t a_epochs)
+	{
+		Get().dumps = a_epochs;
 	}
 
 	bool Collecting()
@@ -221,54 +349,50 @@ namespace GpuTimingSource
 #endif
 	}
 
-	void OnEpochSubmitted(std::uint64_t a_hostFrame, const char* a_stage)
-	{
-		if (!Collecting())
-			return;
-		LARGE_INTEGER now;
-		QueryPerformanceCounter(&now);
-		Get().timings.OnEpochSubmitted(a_hostFrame, a_stage, now.QuadPart);
-	}
-
 	void AddExternalRange(Range a_range)
 	{
-		if (!Collecting())
-			return;
-		Get().timings.AddExternalRange(std::move(a_range));
-	}
-
-	void OnCompletedFrame(std::uint64_t a_hostFrame, const org::runtime::IStatisticsService& a_stats)
-	{
-		if (!Collecting())
-			return;
-		Get().timings.OnCompletedFrame(a_hostFrame, a_stats);
-	}
-
-	void OnPresent()
-	{
-		++Get().windowPresents;
-		if (!Collecting())
-			return;
-		auto& state = Get();
-		const std::uint64_t dropped = state.timings.OnPresent(state.completed);
-		OnEventFrames(state, dropped);
+		if (Collecting())
+			Get().timings.AddExternalRange(std::move(a_range));
 	}
 
 	void StartWindow(std::string_view a_label)
 	{
-		auto& state = Get();
-		// The plain frame time, which the timestamps add to, is logged with the timers off too.
+		auto& events = Get().events;
 		const auto now = std::chrono::steady_clock::now();
-		const auto presents = std::exchange(state.windowPresents, 0);
-		if (!state.windowLabel.empty() && state.windowLabel != "-" && presents)
-			logger::info("[GpuEvents] frame time of window '{}': {} presents, {:.3f} ms each", state.windowLabel, presents,
-				std::chrono::duration<double, std::milli>(now - state.windowBegin).count() / static_cast<double>(presents));
-		state.windowLabel = a_label;
-		state.windowBegin = now;
-		if (!Collecting())
-			return;
-		state.events.labels.emplace_back(a_label);
-		state.window = static_cast<std::uint32_t>(state.events.labels.size() - 1);
-		state.timings.SetWindow(state.window);
+		const auto present = Get().timings.Presents();
+		// The plain frame time, which the timestamps add to, is logged with the timers off too.
+		const auto& last = events.windows.back();
+		if (const auto presents = present - last.firstPresent; !last.label.empty() && last.label != "-" && presents)
+			logger::info("[GpuEvents] frame time of window '{}': {} presents, {:.3f} ms each", last.label, presents,
+				std::chrono::duration<double, std::milli>(now - events.windowBegin).count() / static_cast<double>(presents));
+		events.windows.push_back({ present, std::string(a_label) });
+		events.windowBegin = now;
+	}
+
+	void BeginCapture()
+	{
+		Get().capture = { .on = true, .fromRenderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0u };
+		logger::info("[ORG] a diagnostic capture times every epoch's passes");
+	}
+
+	void EndCapture()
+	{
+		Get().capture = {};
+	}
+
+	bool Capturing()
+	{
+		return Get().capture.on;
+	}
+
+	bool CaptureReady(RenderGraphRuntime::Segment a_segment)
+	{
+		const auto& ready = Get().capture.ready;
+		return a_segment < Segment::Count ? ready[static_cast<std::size_t>(a_segment)] : std::ranges::contains(ready, true);
+	}
+
+	std::vector<CapturedEpoch> TakeCapturedEpochs()
+	{
+		return std::exchange(Get().capture.epochs, {});
 	}
 }

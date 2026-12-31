@@ -20,7 +20,6 @@ namespace SceneRenderer
 #include "SceneRenderer/Render/Impl/Views.h"
 #include "SceneRenderer/Render/Revision/Participant.h"
 #include "SceneRenderer/Render/Shadow/ShadowEngine.h"
-#include "Utils/SoleOwner.h"
 
 #include <atomic>
 #include <Render/RunRef.h>
@@ -80,31 +79,16 @@ namespace SceneRenderer
 		/** @brief Lays out every latch block. Call once per make, after every reserve. */
 		void RequireLatches(GrowthBuild& a_build);
 
-		// A t16+ input keeps its import only while its register still names that SRV.
-		struct FrameTextureBinding
-		{
-			ID3D11ShaderResourceView* view = nullptr;
-			DCLF::GpuTextures::Binding binding;
-		};
-		std::array<FrameTextureBinding, kTextureRegisters> frameTextureBindings{};
 		std::vector<std::shared_ptr<org::runtime::StagedUploadBatch>> commitStagedPool;
-		BuildCache mainCache;
+		ResidentRegion mainRegion;
 		void PostFit();
-		void PostAhead(std::unique_ptr<AheadPost> a_post, bool a_fit);
-		/** @brief Render thread. Makes the ahead context from the frame. False without main resources, and then no fit is posted. */
-		bool MakeAheadContext(AheadContext& a_out);
-		/** @brief Posts the context for main resources made at this frame's Setup, so the builder need not wait for a coordinator publication. */
-		void PostResourcesAhead();
-		/** @brief Builder. Swaps in the render thread's context when a work item was made for older main resources. True when its draws must be rebuilt. */
-		bool RefreshWorkContext();
-		/** @brief Render thread. Whether the adopted snapshot has a revision, complete draws, a ready payload and recordings of every attached build. */
-		bool AdoptedCurrent() const;
+		/** @brief Render thread. Brings aheadInputs up to date in place, so a frame that changes nothing allocates nothing. */
+		void UpdateAheadInputs();
+		/** @brief Render thread. Why no epoch can draw the adopted scene, or null when it can be drawn. */
+		const char* SceneRefusal() const;
 		/** @brief Render thread, at a scene's install. Warns once per recording that binds a version the frame does not read. */
 		void CheckSceneVersions(const SceneSnapshot& a_snapshot);
 
-		/** @brief Fills the buffer addresses, SRV indices and capacities a build embeds, and leaves other fields alone. */
-		static void AddressesOf(const NamedVersions& a_sealed, const MainLayout& a_layout, const Resources& a_resources, std::uint32_t a_frame, ResourceAddresses& a_out);
-		static void AddressesOf(const NamedVersions& a_sealed, const ShadowResources& a_resources, std::uint32_t a_frame, ResourceAddresses& a_out);
 		/** @brief The snapshot builder's pump. Never destroyed. */
 		org::async::SerializedTaskPump& SnapshotPump();
 		void SnapshotPass();
@@ -112,7 +96,9 @@ namespace SceneRenderer
 		bool ViewBatchesReady();
 		// True when the payload is made, failed or not wanted, so a snapshot can be posted.
 		bool PayloadSettled();
-		/** @brief Builder. Builds the work item's draws and embeds the buffer addresses of the sealed versions. */
+		/** @brief Builder. What draws built now would be built from. */
+		DrawPublication::Source DrawsSource(const NamedVersions* a_sealed) const;
+		/** @brief Builder. Builds the work item's draws from the producer's inputs and embeds the buffer addresses of the sealed versions. */
 		void BuildSnapshotDraws(const NamedVersions* a_sealed, const MainLayout* a_layout);
 		/**
 		 * @brief Builder. Makes and posts the payload for its draws once every part is GPU ready, one source at a time. It is published only
@@ -122,20 +108,17 @@ namespace SceneRenderer
 		/** @brief Builder. True when its draws have something to draw and so need a payload. */
 		bool PayloadWanted() const;
 		/** @brief Builder. Posts the snapshot of its work item with the completed revision. */
-		void PostSnapshot(org::async::RevisionAssembler::Lease a_revision);
+		void PostSnapshot(std::shared_ptr<const SceneRevision> a_revision);
 		// The report functions reset their counters.
-		std::string ProducerReport();
-		std::string StoresReport();
-		std::string SnapshotReport();
 		/** @brief Builder. Makes a publication's stream views and payloads, in publication order. */
-		std::shared_ptr<const DrawPublication> RunAhead(std::shared_ptr<const SceneTables> a_tables, const AheadContext& a_context, const Lookups& a_lookups,
-			std::uint32_t a_generation, std::uint32_t a_frame);
+		std::shared_ptr<const DrawPublication> RunAhead(std::shared_ptr<const SceneTables> a_tables, const NamedVersions* a_sealed, const MainLayout* a_layout,
+			const Lookups& a_lookups, std::uint32_t a_generation, std::uint32_t a_frame);
 		/** @brief Depth commit. Hands the last visibility events to the decode task. */
 		void ArmVisibilityReadback(SceneBuffers& a_scene, CommitUploads& a_uploads);
-		HeldDraws<"the installed draws"> installedDraws;
 		std::uint32_t InstalledPipelineSlots() const
 		{
-			return installedDraws && installedDraws->tables ? static_cast<std::uint32_t>(installedDraws->tables->pipelines.size()) : 0u;
+			const auto* draws = InstalledDraws();
+			return draws && draws->tables ? static_cast<std::uint32_t>(draws->tables->pipelines.size()) : 0u;
 		}
 		// Builds ahead run one at a time in publication order, so they can share these buffers.
 		std::shared_ptr<SceneBuffers> scene;
@@ -169,20 +152,25 @@ namespace SceneRenderer
 		ViewFamilyRows ViewFaceRows(ViewKind a_kind, const ViewFrame& a_shape, std::vector<std::shared_ptr<const void>>& a_owners);
 		/** @brief Writes the frame's local shadow volumes into the latch of a view that takes them (TakesShadowVolumes). */
 		void LatchViewShadowVolumes(const ViewFrame& a_shape, const org::RunRef& a_run);
-		/** @brief Render thread. Writes a view's faces and family rows into the shape's latch. Returns the faces drawn. */
-		std::uint32_t CommitView(const ViewFrame& a_shape, std::span<const ViewFace> a_faces, std::uint32_t a_inputs, const ViewFamilyRows* a_rows);
+		/** @brief Render thread. Writes a view's faces and family rows into the shape's latch. */
+		void CommitView(const ViewFrame& a_shape, std::span<const ViewFace> a_faces, std::uint32_t a_inputs, const ViewFamilyRows* a_rows);
 		// CPU mode. Posts a hosted epoch's committed view for the depth site to draw.
 		void PostHostedView(ViewKind a_view, std::uint32_t a_epoch, std::span<const ViewFace> a_faces);
-		IndirectDraws::ViewSubmit SubmitDirectViewEpoch(ViewKind a_view, std::uint32_t a_epoch, RenderGraphRuntime::Segment a_segment, const IndirectDraws::ViewListed& a_listed,
+		IndirectDraws::ViewSubmit SubmitDirectViewEpoch(ViewKind a_view, std::uint32_t a_epoch, RenderGraphRuntime::Segment a_segment,
 			std::span<const ViewFace> a_faces);
 		/** @brief Commits a hosted view epoch. Returns NoRevision outside its host's commit or when uncovered. */
-		IndirectDraws::ViewSubmit CommitHostedView(ViewKind a_view, std::uint32_t a_epoch, const IndirectDraws::ViewListed& a_listed, std::span<const ViewFace> a_faces,
-			std::uint32_t* a_drawn, std::array<std::uint64_t, 2>* a_nullTextures);
-		/** @brief What an epoch drawing a_payloads must keep alive until it retires. False without a cleanup lane. */
-		ExecutionOwners EpochOwners(std::span<const MainPayload* const> a_payloads);
-		/** @brief Render thread. False when the scene buffers have no device address. */
-		bool EnsureSceneBuffers(rhi::Device a_device);
-		std::shared_ptr<SceneBuffers> ShadowSceneBuffers(rhi::Device a_device) override { return EnsureSceneBuffers(a_device) ? scene : nullptr; }
+		IndirectDraws::ViewSubmit CommitHostedView(ViewKind a_view, std::uint32_t a_epoch, const IndirectDraws::ViewListed& a_listed, std::span<const ViewFace> a_faces);
+		/** @brief Render thread. This frame's colour commit, or null when the frame has none. */
+		const MainPayload* CommittedColour() const;
+		/** @brief What an epoch must keep alive until it retires. False without a cleanup lane. */
+		ExecutionOwners EpochOwners();
+		/** @brief Render thread. Makes the tables of the scene on the first call. */
+		void EnsureSceneBuffers(rhi::Device a_device);
+		std::shared_ptr<SceneBuffers> ShadowSceneBuffers(rhi::Device a_device) override
+		{
+			EnsureSceneBuffers(a_device);
+			return scene;
+		}
 		void ShadowResourcesMade(const std::shared_ptr<ShadowResources>& a_shadow) override
 		{
 			if (resources)
@@ -194,53 +182,25 @@ namespace SceneRenderer
 		ObjectRecordStore objectStore;
 		ExtrasStore extrasStore;
 		GeometryStore geometryStore;
-		/**
-		 * @brief The snapshot builder, at each pass. The stream views of an idle payload or body would keep a publication's tables, and
-		 * those their time's meshes.
-		 */
-		void ResetIdlePayloads()
-		{
-			for (auto& payload : payloadPool)
-				if (Util::SoleOwner(payload))
-					payload->Reset();
-			mainCache.ResetIdleBodies();
-			shadowEngine->ResetIdleShadowPayloads();
-		}
-		std::shared_ptr<MainPayload> AcquirePayload()
-		{
-			ResetIdlePayloads();
-			for (auto& payload : payloadPool)
-				if (Util::SoleOwner(payload))
-					return payload;
-			return payloadPool.emplace_back(std::make_shared<MainPayload>());
-		}
-		// The payloads this frame's main epochs committed. Forward and first person draw the colour one's.
+		// What this frame's main epochs committed. Forward and first person draw the colour one's.
 		std::array<const MainPayload*, 2> committedPayload{};
 		std::array<std::uint32_t, 2> committedFrame{};
 		MainRows mainRows;
 
 		/** @brief Render thread. Packs an epoch's per-frame constant blocks from CS's frame. */
 		void PackFrameBlocks(bool a_depthOnly, FrameBlocks& a_out);
-		/** @brief Render thread. Takes the build's inputs. */
-		MainInputs PrepareMainInputs(bool a_depthOnly, const Resources& a_resources, std::uint32_t a_vsMask, std::uint32_t a_psMask);
 
-		// The frame slots each main epoch last supplied, which the builds ahead are made for.
-		struct EpochMasks
-		{
-			std::uint32_t vsMask = 0, psMask = 0;
-			bool known = false;
-		};
-		std::array<EpochMasks, 2> epochMasks;
-		bool CommitMainPayload(const Draws::Capture& a_capture, const FrameBlocks& a_blocks, const MainInputs& a_frame, MainPayload& a_payload,
+		AheadInputs aheadInputs;  // the render thread's, as they are now
+		void CommitMainPayload(const Draws::Capture& a_capture, const FrameBlocks& a_blocks, bool a_depthOnly, const MainPayload& a_payload,
 			const std::shared_ptr<Resources>& a_resources, IndirectDraws::Stats& a_stats,
 			std::vector<std::shared_ptr<const void>>& a_bindingOwners, const EpochRevision& a_revision);
 		void CommitShadowInputs(bool a_depthOnly, const PassFrame& a_shape, std::uint32_t a_revisionEpoch);
 		void ResolveFrameTextures(const MainCommit& a_commit, std::array<std::uint32_t, kTextureRegisters>& a_frameTextures);
 		void UploadSceneStreams(const MainCommit& a_commit);
 		void ZeroCommitCounts(const MainCommit& a_commit);
-		std::uint32_t WriteDepthBuckets(const MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch);
-		void WriteShadowLatch(const MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch);
-		void WriteClassRegion(const MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch);
+		std::uint32_t WriteDepthBuckets(const MainCommit& a_commit, BuildDrawsLatch& a_latch);
+		void WriteShadowLatch(const MainCommit& a_commit, BuildDrawsLatch& a_latch);
+		void WriteClassRegion(const MainCommit& a_commit, BuildDrawsLatch& a_latch);
 
 		// Colour commits whose sun test ran without the sun's cascades.
 		DCLF::Reports::Window sunTestWindow;
@@ -265,36 +225,41 @@ namespace SceneRenderer
 		void RegisterGraphBuilds();
 		bool graphBuildsRegistered = false;
 		void UpdateConditionsAtAdoption();
-		/** @brief Render thread, after the scene step. */
-		void CountSceneKept();
 		/** @brief Render thread. Gives back ready tickets of epochs not in a_submitted while recordings are outstanding. */
 		void ReleaseTicketsForRecordings(org::GraphHost& a_host, std::uint64_t a_submitted);
 		void PostRevisionInputs() override;
-		/** @brief Builder. Makes and assembles a scene revision from the publication and the producer's inputs alone. */
-		void MakeRevision(const ScenePublication& a_publication, std::uint32_t a_frame);
+		/** @brief Builder. Makes and assembles a scene revision from the publication and the producer's inputs alone. False when it must wait for something. */
+		bool MakeRevision(const ScenePublication& a_publication, std::uint32_t a_frame);
 		void RequireRevisionSet(RevisionMake& a_make, GrowthBuild& a_build);
 		void RequireRevisionViews(RevisionMake& a_make, GrowthBuild& a_build);
 		void RequireRevisionLatched(RevisionMake& a_make, GrowthBuild& a_build);
 		void MakeMainShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout);
-		void MakeViewShapes(const RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout);
+		void MakeViewShapes(RevisionMake& a_make, const NamedVersions& a_sealed);
 		/** @brief Registers the latch handles once and lays out each latch once its resources exist. */
 		void EnsureRevisionLatches();
 
-		/** @brief Builder. Seals the revision. Does nothing while a needed build is pending. */
-		void AssembleRevision(std::uint32_t a_frame);
+		/** @brief Builder. Assembles the revision and asks for the recordings it lacks. False while a needed build is pending. */
+		bool AssembleRevision(std::uint32_t a_frame);
+		enum class Recordings : std::uint8_t
+		{
+			Pending,
+			Ready,
+			Dropped  // a graph build dropped one, so the revision must be made again
+		};
+		/** @brief Builder. Completes the last revision once every recording it waits for settled. */
+		Recordings TakeRecordings();
 		/** @brief The selected revision's shape and recordings, empty when coverage let a frame through without them. */
 		EpochRevision RevisionOf(std::uint32_t a_epoch);
-		/** @brief Whether the selected revision covers a_epoch and its graph still runs. True without revisions. */
+		/** @brief Whether this frame draws a_epoch. */
 		bool EpochCovered(std::uint32_t a_epoch) const;
-		void DecideEpochCoverage(org::GraphHost* a_host);
-		void DecideViewCoverage(ViewKind a_kind, org::GraphHost* a_host, bool a_main, std::uint32_t a_frame);
+		void DecideEpochCoverage();
+		void DecideViewCoverage(ViewKind a_kind, bool a_main, std::uint32_t a_frame);
 		void SubmitRevisionRecording(std::uint32_t a_epoch, const RevisionRecordings& a_recordings, std::size_t a_index);
 		std::string RevisionReport();
-		using FamilyPipelinesSet = std::array<const FamilyPipelines*, Extensions::kDrawFamilies>;
 		/** @brief The key of the make's shapes. */
-		ShapesKey RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make, std::size_t a_pipelines) const;
+		std::uint64_t RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make) const;
 		void MixMainShapesKey(const RevisionMake& a_make, ShapesKeyMixer& a_mixer) const;
-		void MixViewShapesKey(ShapesKeyMixer& a_mixer, const FamilyPipelinesSet& a_families) const;
+		void MixViewShapesKey(ShapesKeyMixer& a_mixer) const;
 		// Registered in ShapeKind order, which every loop over the participants relies on.
 		struct MainParticipant final : RevisionParticipant
 		{
@@ -314,8 +279,8 @@ namespace SceneRenderer
 			{}
 			Impl& owner;
 			void RequireSequences(RevisionMake& a_make, GrowthBuild& a_build) override { owner.RequireRevisionViews(a_make, a_build); }
-			void MixShapesKey(const RevisionMake& a_make, ShapesKeyMixer& a_mixer) const override;
-			void MakeShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout) override { owner.MakeViewShapes(a_make, a_sealed, a_layout); }
+			void MixShapesKey(const RevisionMake&, ShapesKeyMixer& a_mixer) const override { owner.MixViewShapesKey(a_mixer); }
+			void MakeShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout&) override { owner.MakeViewShapes(a_make, a_sealed); }
 		};
 		MainParticipant mainParticipant{ *this };
 		ViewParticipant viewParticipant{ *this };

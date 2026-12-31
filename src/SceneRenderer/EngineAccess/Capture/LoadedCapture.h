@@ -4,7 +4,6 @@
 #include "SceneRenderer/EngineAccess/Capture/WriteStamps.h"
 
 #include <cstdint>
-#include <variant>
 
 namespace SceneRenderer::LoadedCapture
 {
@@ -27,17 +26,6 @@ namespace SceneRenderer::LoadedCapture
 	{
 		if (a_key)
 			Detail::stamps.Mark(a_key);
-	}
-	inline void NoteUpdate(const SceneCapture::Update& a_update) noexcept
-	{
-		std::visit(
-			[](const auto& a_record) {
-				if constexpr (requires { a_record.skin; })
-					NoteWrite(a_record.key ? a_record.key : a_record.skin);
-				else
-					NoteWrite(a_record.key);
-			},
-			a_update.record);
 	}
 
 	/** @brief Fatal with a SceneWriterFramework that has no loaded event. */

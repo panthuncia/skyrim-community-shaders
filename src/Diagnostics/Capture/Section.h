@@ -36,12 +36,6 @@ namespace Diagnostics::Capture
 		Finish
 	};
 
-	enum class Perturbs : std::uint8_t
-	{
-		No,
-		Yes  // not in AsPlayed, whose sections show the frame as the player had it
-	};
-
 	/** @brief Where a section stands in its stage: the lower first. */
 	enum Order : int
 	{
@@ -49,26 +43,20 @@ namespace Diagnostics::Capture
 		kOrderRings = -1000,  // before anything else runs: a ring goes on while the worker writes
 		kOrderFrame = -10,    // before every section that disturbs the frames
 		// Contents.
-		kOrderFrameContents = -5,   // takes the anchor frame, which the screen and mesh sections need
-		kOrderScreen = 0,           // after frame/contents
-		kOrderMesh = 10,            // after frame/contents
-		kOrderPassStatistics = 20,  // after the sections that look at the anchor frame
-		kOrderEngineWaits = 100,    // after every section that holds the window's start for seconds
-		kOrderGpuTiming = 1000,     // last: the window's frames are timed without the other sections' passes
+		kOrderFrameContents = -5,  // takes the anchor frame, which the mesh section needs
+		kOrderMesh = 10,           // after frame/contents
+		kOrderEngineWaits = 100,   // after every section that holds the window's start for seconds
+		kOrderGpuTiming = 1000,    // last: the window's frames are timed without the other sections' passes
 		// Window.
 		kOrderReports = -100,   // first: puts the reports so far into the log, before the others look
 		kOrderTelemetry = -90,  // after the reports
 		kOrderDefault = 0,
-		// Finish.
-		kOrderIntelCode = 10,  // after the Intel counters, whose measurement it waits for
 	};
 
 	struct Section
 	{
 		std::string name;  // the manifest's key for a skip, a failure or a missed deadline of the whole section
 		Stage stage = Stage::Window;
-		Perturbs perturbs = Perturbs::No;
-		std::uint64_t maxBytes = 0;                  // of the files it writes through the core; a file past it is left out. 0: no limit
 		std::chrono::milliseconds deadline{ 3000 };  // for Poll: from Begin in the stages before the window, from the window's end otherwise
 		int order = kOrderDefault;                   // equal ones run in the order they registered
 	};

@@ -18,7 +18,7 @@ namespace DCLF::Features::OcclusionMaps
 				a_import.supplied = true;
 				a_import.texture = map->D3D11();
 				a_import.view = map->DSV();
-				a_import.graph = std::dynamic_pointer_cast<org::ExternalTextureResource>(map->Graph());
+				a_import.graph = map->Graph();
 			}
 		}
 
@@ -37,30 +37,24 @@ namespace DCLF::Features::OcclusionMaps
 			}
 			return bottom - Skylighting::OCCLUSION_BELOW_GRID_MARGIN;
 		}
-		constexpr bool kPrecipitationAvailable = true;
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterOcclusionMap({ .map = Api::OcclusionMap::Sky,
-				.available = &globals::features::skylighting.loaded,
-				.bits = { kSetOccluderSky, kViewSkyOccluder },
-				.technique = &SkylightingTechnique,
-				.minRadius = true,
-				.floorHeight = &SkyFloorHeight,
-				.target = Api::OcclusionTarget::ImportedTexture,
-				.labels = { "sky occlusion", "Skylighting", "DCLF Skylighting occlusion map" },
-				.importTarget = &ImportSkyTarget,
-				.camera = &SkyCamera });
+			// Skylighting loads, or fails to, before the features install.
 			const bool skylighting = globals::features::skylighting.loaded;
+			if (skylighting)
+				a_context.RegisterOcclusionMap({ .map = Api::OcclusionMap::Sky,
+					.name = "DCLF Skylighting occlusion map",
+					.technique = &SkylightingTechnique,
+					.minRadius = true,
+					.floorHeight = &SkyFloorHeight,
+					.importTarget = &ImportSkyTarget,
+					.camera = &SkyCamera });
 			a_context.RegisterOcclusionMap({ .map = Api::OcclusionMap::Precipitation,
-				.available = &kPrecipitationAvailable,
-				.bits = { kSetOccluderPrecipitation, kViewPrecipOccluder },
+				.name = "DCLF precipitation occlusion mask",
 				.technique = skylighting ? &PrecipitationTechnique : &EnginePrecipitationTechnique,
 				.minRadius = skylighting,
-				.target = Api::OcclusionTarget::EngineMask,
-				.labels = { "precipitation", "precipitation", "DCLF precipitation occlusion mask" },
 				.camera = &PrecipitationCamera });
-			RegisterReport(a_context);
 		}
 	}
 

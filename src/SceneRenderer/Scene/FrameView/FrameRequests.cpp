@@ -3,6 +3,7 @@
 
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
@@ -11,10 +12,7 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
@@ -24,14 +22,13 @@
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/EngineShaders.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Simulation/Publication.h"
-#include "Snapshot/CopyGroup.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Retire.h"
 #include "Utils/Hash.h"
 #include "Utils/Zones.h"
 
@@ -39,22 +36,7 @@ namespace SceneRenderer::Scene
 {
 	namespace
 	{
-		// The Actor node is walked whatever the actors' toggle says, since ClassifyFrame decides that live.
 		constexpr std::array<std::uint32_t, 4> kDrawnCategories{ 0 /*Actor*/, 3 /*Static*/, 4 /*Dynamic*/, 5 /*MultiBound*/ };
-
-		constexpr std::uint32_t kObjectClasses = static_cast<std::uint32_t>(Api::ObjectClass::Count);
-
-		/** @brief One bit per object class taken that lists a category root. */
-		std::uint32_t RootListing()
-		{
-			const auto& roots = Extensions::RegisteredCategoryRoots();
-			const auto& gathers = Extensions::RegisteredCategoryRootGathers();
-			std::uint32_t listing = 0;
-			for (std::uint32_t c = 0; c < kObjectClasses; ++c)
-				if ((roots[c] || gathers[c]) && Extensions::ObjectClassOn(static_cast<Api::ObjectClass>(c)))
-					listing |= 1u << c;
-			return listing;
-		}
 
 		/** @brief Skips null. */
 		template <class Sink, class AddFn>
@@ -74,14 +56,12 @@ namespace SceneRenderer::Scene
 		};
 
 		template <class AddFn>
-		void ForEachGatheredRoot(std::uint32_t a_listing, AddFn&& a_add)
+		void ForEachGatheredRoot(AddFn&& a_add)
 		{
-			const auto& gathers = Extensions::RegisteredCategoryRootGathers();
-			for (std::uint32_t c = 0; c < kObjectClasses; ++c)
-				if ((a_listing & (1u << c)) && gathers[c]) {
-					RootVisitor<Api::CategoryRootSink, std::remove_reference_t<AddFn>> visitor(a_add);
-					gathers[c](visitor);
-				}
+			RootVisitor<Api::CategoryRootSink, std::remove_reference_t<AddFn>> visitor(a_add);
+			for (const auto& roots : Extensions::RegisteredCategoryRoots())
+				if (roots.gather)
+					roots.gather(visitor);
 		}
 
 		/** @brief Only inside UnheldRootsScope. */
@@ -148,17 +128,17 @@ namespace SceneRenderer::Scene
 		{
 			Util::Fnv1a hash;
 			const auto& views = Extensions::Views();
-			std::uint32_t listing = RootListing();
+			std::uint32_t listing = 0;
 			for (std::uint32_t i = 0; i < views.rootCount; ++i)
-				listing |= Extensions::ViewRegistered(views.rootViews[i]) ? 1u << (kObjectClasses + i) : 0u;
+				listing |= Extensions::ViewRegistered(views.rootViews[i]) ? 1u << i : 0u;
 			hash.Mix(listing);
-			for (const auto root : Extensions::RegisteredCategoryRoots())
-				if (root)
-					hash.Mix(root());
-			ForEachGatheredRoot(listing, [&hash](RE::NiNode* a_root) { hash.Mix(a_root); });
+			for (const auto& roots : Extensions::RegisteredCategoryRoots())
+				if (roots.root)
+					hash.Mix(roots.root());
+			ForEachGatheredRoot([&hash](RE::NiNode* a_root) { hash.Mix(a_root); });
 			if (const auto& unheld = Extensions::RegisteredUnheldRoots(); unheld.owner)
 				hash.Mix(unheld.owner());
-			if (auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton())) {
+			if (auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton())) {
 				hash.Mix(tes->objRoot);
 				hash.Mix(tes->interiorCell);
 				if (const auto* graph = WorldspaceGraph(*tes)) {
@@ -222,18 +202,15 @@ namespace SceneRenderer::Scene
 				}
 				mixGraph(loaded ? loaded->portalGraph.get() : nullptr);
 			};
-			if (auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton())) {
+			if (auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton())) {
 				if (auto* objRoot = tes->objRoot)
 					hash.Mix(objRoot->GetChildren().size());
 				mix(tes->objRoot);
 				watch(tes->objRoot);
-				const std::uint32_t rootListing = RootListing();
-				const auto& roots = Extensions::RegisteredCategoryRoots();
-				for (std::uint32_t c = 0; c < kObjectClasses; ++c)
-					if (roots[c])
-						mix(rootListing & (1u << c) ? roots[c]() : nullptr);
-				ForEachGatheredRoot(rootListing, [&mix](RE::NiNode* a_root) { mix(a_root); });
-				hash.Mix(rootListing);
+				for (const auto& roots : Extensions::RegisteredCategoryRoots())
+					if (roots.root)
+						mix(roots.root());
+				ForEachGatheredRoot([&mix](RE::NiNode* a_root) { mix(a_root); });
 				MixViewRootInputs(mix);
 				mix(tes->interiorCell);
 				mixGraph(WorldspaceGraph(*tes));
@@ -242,7 +219,7 @@ namespace SceneRenderer::Scene
 			if (const auto& unheld = Extensions::RegisteredUnheldRoots(); unheld.owner)
 				mix(unheld.owner());
 			// Also without a loaded cell.
-			for (auto* sceneNode : CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode)
+			for (auto* sceneNode : CS_ENGINE_READ(ShaderManagerState, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode)
 				watch(sceneNode);
 			return hash.value;
 		}
@@ -339,24 +316,20 @@ namespace SceneRenderer::Scene
 				addGraph(loaded->portalGraph.get());
 			};
 
-			if (auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton())) {
+			if (auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton())) {
 				if (auto* objRoot = tes->objRoot) {
 					for (auto& child : Engine::Children(*objRoot)) {
 						if (auto* multiBound = child ? netimmerse_cast<RE::BSMultiBoundNode*>(child.get()) : nullptr)
 							current.insert(multiBound);
 					}
 				}
-				// Two classes may list one root.
-				if (const std::uint32_t rootListing = RootListing()) {
-					const auto& roots = Extensions::RegisteredCategoryRoots();
-					for (std::uint32_t c = 0; c < kObjectClasses; ++c)
-						if ((rootListing & (1u << c)) && roots[c])
-							if (auto* root = roots[c]()) {
-								current.insert(root);
-								a_capture.classRoots[c] = root;
-							}
-					ForEachGatheredRoot(rootListing, [&current](RE::NiNode* a_root) { current.insert(a_root); });
+				for (const auto& roots : Extensions::RegisteredCategoryRoots()) {
+					auto* root = roots.root ? roots.root() : nullptr;
+					if (root)
+						current.insert(root);
+					a_capture.listedRoots.push_back(root);
 				}
+				ForEachGatheredRoot([&current](RE::NiNode* a_root) { current.insert(a_root); });
 				addGraph(WorldspaceGraph(*tes));
 				Engine::ForEachLoadedCell(*tes, addCell);
 			}
@@ -383,7 +356,7 @@ namespace SceneRenderer::Scene
 		void DeriveUnheldCapture(const CategoryCapture& a_previous, CategoryCapture& a_out)
 		{
 			a_out.viewRoots = a_previous.viewRoots;
-			a_out.classRoots = a_previous.classRoots;
+			a_out.listedRoots = a_previous.listedRoots;
 			a_out.mapHidden = a_previous.mapHidden;
 			GatherUnheldRoots(a_out);
 			for (auto* node : a_previous.nodes)
@@ -398,7 +371,7 @@ namespace SceneRenderer::Scene
 		 * @brief Pushes new parentless roots and detaches gone ones, for the mirror only. Each is read and pushed at once, since other threads
 		 * attach and detach meanwhile. A gone unheld root is left to its own hooked detach.
 		 */
-		void PushCategoryRootsHeld(const CategoryCapture& a_capture, const CategoryCapture* a_previous, std::uint64_t& a_records, std::uint64_t& a_captures)
+		void PushCategoryRootsHeld(const CategoryCapture& a_capture, const CategoryCapture* a_previous)
 		{
 			const auto& currentRoots = a_capture.roots;
 			auto& tracker = SceneTracker::Get();
@@ -423,8 +396,6 @@ namespace SceneRenderer::Scene
 			for (const auto& [root, entry] : currentRoots)
 				if ((!a_previous || !a_previous->roots.contains(root)) && !followed(root))
 					if (auto records = SceneCapture::CaptureAttached(*root)) {
-						a_records += records->nodes.size();
-						++a_captures;
 						auto* event = new SceneTracker::Event{};
 						event->type = SceneTracker::EventType::Attached;
 						// Named as an attach's is, so a pass that drains this before the category capture keeps the pins of the subtree.
@@ -433,16 +404,15 @@ namespace SceneRenderer::Scene
 						tracker.PushCaptured(event, root);
 					}
 		}
-		void PushCategoryRoots(const CategoryCapture& a_capture, const CategoryCapture* a_previous, std::uint64_t& a_records, std::uint64_t& a_captures)
+		void PushCategoryRoots(const CategoryCapture& a_capture, const CategoryCapture* a_previous)
 		{
-			SceneCapture::HoldSequence("the parentless roots' capture", nullptr, [&] { PushCategoryRootsHeld(a_capture, a_previous, a_records, a_captures); });
+			SceneCapture::HoldSequence("the parentless roots' capture", nullptr, [&] { PushCategoryRootsHeld(a_capture, a_previous); });
 		}
 	}
 
 	void FrameView::ServeFrameRequests()
 	{
 		DCLF_ZONE("CS.DCLF.FrameRequests");
-		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::SceneCaptures);
 		{
 			std::vector<std::shared_ptr<SwitchCatchUp>> requests;
 			channels.switchCatchUps.Drain([&requests](std::shared_ptr<SwitchCatchUp>&& a_request) {
@@ -480,16 +450,11 @@ namespace SceneRenderer::Scene
 	{
 		DCLF_ZONE("CS.DCLF.Ingest.SwitchCatchUps");
 		// Makes the write of NiSwitchNode::OnVisible, so it reads the held switch's state as a hook does.
-		const Engine::LiveReads::HookScope hook;
-		const auto start = std::chrono::steady_clock::now();
-		std::uint64_t caughtUp = 0;
 		for (const auto& node : a_request) {
 			auto* switchNode = node ? node->AsSwitchNode() : nullptr;
 			if (!switchNode)
 				continue;
-			if (CatchUpSwitch(*switchNode))
-				++caughtUp;
-			else {
+			if (!CatchUpSwitch(*switchNode)) {
 				// The engine's own update may have made the child current first, as for a harvested plant, and raises no event. So this does what the
 				// event's handler does: the child stays out of the scene until its placements are published and the mirror has the switch.
 				if (const auto selection = Engine::SelectionOf(*switchNode, Engine::ReadSwitch(*switchNode)); selection.child && selection.current) {
@@ -499,9 +464,6 @@ namespace SceneRenderer::Scene
 				PushSwitch(switchNode);
 			}
 		}
-		channels.catchUps.fetch_add(caughtUp, std::memory_order_relaxed);
-		channels.catchUpNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
-			std::memory_order_relaxed);
 	}
 
 	bool FrameView::CatchUpSwitch(RE::NiSwitchNode& a_switch)
@@ -515,13 +477,6 @@ namespace SceneRenderer::Scene
 		return api && api->Write(SWF_WRITE_SWITCH_CHILD_CURRENT, &a_switch, 0) == SWF_OK;
 	}
 
-	bool FrameView::TakeSwitchChanges(std::vector<const RE::NiAVObject*>& a_out)
-	{
-		a_out.clear();
-		a_out.swap(frameSwitchChanges);
-		return std::exchange(frameSwitchResync, false);
-	}
-
 	void FrameView::LeaveWorldCategories()
 	{
 		// No world frame captures the empty set, and the last capture would keep the world's cells tracked and its nodes held.
@@ -532,7 +487,7 @@ namespace SceneRenderer::Scene
 		WakeScenePass(SceneWake::Capture);
 		// The engine lane lets go of the held captures' nodes on the main thread.
 		for (auto& held : categoryCapturesHeld)
-			SceneRenderer::EngineReleases::PushOwner(std::move(held));
+			Snapshot::Retire::PushOwner(std::move(held));
 		categoryCapturesHeld.clear();
 		categoryCapturesHeld.push_back(capture);
 		categoryCapture = std::move(capture);
@@ -543,15 +498,13 @@ namespace SceneRenderer::Scene
 	{
 		// The signature is read again only after a watched edit or an input move. The unheld roots change every few frames apart from it.
 		DCLF_ZONE("CS.DCLF.Ingest.CaptureCategories");
-		const auto start = std::chrono::steady_clock::now();
-		const auto timed = [&] { categoryCaptureNs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()); };
 		SceneTracker::RetireCategoryNodes();
 		// The coordinator dropped its copy before it moved the generation, so the references are released here.
 		const std::uint64_t applied = channels.categoryAppliedGeneration.load(std::memory_order_acquire);
 		while (categoryCapturesHeld.size() > 1 && categoryCapturesHeld.front()->generation < applied) {
 			// Perhaps the last reference to a root and its meshes, which are freed on the main thread.
 			if (!categoryCapturesHeld.front()->geometryRoots.empty())
-				SceneRenderer::EngineReleases::PushOwner(std::move(categoryCapturesHeld.front()));
+				Snapshot::Retire::PushOwner(std::move(categoryCapturesHeld.front()));
 			categoryCapturesHeld.pop_front();
 		}
 		// Otherwise the captured cells' nodes would be held until the next cell change.
@@ -564,7 +517,7 @@ namespace SceneRenderer::Scene
 		const std::uint64_t unheldEdits = SceneTracker::UnheldEdits();
 		const bool full = a_force || loadSinceCapture || !categoryCapture || signature != categoryCapture->signature;
 		if (!full && unheldEdits == categoryWatch.unheldEdits)
-			return timed();
+			return;
 		categoryWatch.unheldEdits = unheldEdits;
 		UnheldRootsScope unheldScope;
 		unheldScope.Enter();
@@ -572,7 +525,6 @@ namespace SceneRenderer::Scene
 		capture->generation = ++categoryCaptures;
 		capture->signature = signature;
 		if (full) {
-			++categoryCapturesMade;
 			GatherCategoryNodes(*capture);
 		} else {
 			DeriveUnheldCapture(*categoryCapture, *capture);
@@ -581,7 +533,7 @@ namespace SceneRenderer::Scene
 		for (auto* node : capture->nodes)
 			if (!capture->unheld.contains(node))
 				capture->held.emplace_back(node);
-		PushCategoryRoots(*capture, categoryCapture.get(), categoryMirrorRecords, categoryMirrorCaptures);
+		PushCategoryRoots(*capture, categoryCapture.get());
 		std::vector<const void*> keys(capture->nodes.begin(), capture->nodes.end());
 		for (const auto& [root, entry] : capture->roots)
 			keys.push_back(root);
@@ -593,7 +545,6 @@ namespace SceneRenderer::Scene
 		categoryCapturesHeld.push_back(capture);
 		categoryCapture = std::move(capture);
 		loadSinceCapture = false;
-		timed();
 	}
 
 	void FrameView::PostAccumulateInputs()
@@ -605,21 +556,19 @@ namespace SceneRenderer::Scene
 	void FrameView::PostAncestorMap()
 	{
 		// Light Limit Fix swaps its map at its own point, so a copy is posted.
-		if (!Extensions::AncestorValueOn())
+		if (!Api::AncestorValueOn())
 			return;
-		const auto& value = *Extensions::AncestorValue();
-		const std::uint64_t generation = value.generation();
+		const std::uint64_t generation = Api::AncestorMapGeneration();
 		if (generation == ancestorMapPostedGeneration)
 			return;
 		auto map = std::make_shared<Extensions::AncestorValueMap>();
 		Api::AncestorMapSink sink(*map);
-		value.fill(sink);
+		Api::FillAncestorMap(sink);
 		auto input = std::make_unique<AncestorMapInput>();
 		input->map = std::move(map);
 		input->generation = generation;
 		channels.ancestorMapPosted.Post(std::move(input));
 		ancestorMapPostedGeneration = generation;
-		channels.accumulateInputs.ancestorMapsPosted.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void FrameView::CaptureLightingShader()

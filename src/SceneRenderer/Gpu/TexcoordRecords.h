@@ -22,7 +22,7 @@ namespace SceneRenderer
 	 *
 	 * A history lives while DCLF holds a reference on the material, so its address names no other one.
 	 *
-	 * One follower may read a material again only after a write, and until the material is at rest.
+	 * A follower keeps the values it read. It reads a material again only after a write, and until the material is at rest.
 	 */
 	class TexcoordRecords
 	{
@@ -42,6 +42,14 @@ namespace SceneRenderer
 			NotHeld,
 			Moving,  // the next flip can name another value
 			AtRest   // the same value until the next write
+		};
+
+		/** @brief Who keeps values. Each is one thread at a time, and hears of every write itself. */
+		enum class Follower : std::uint8_t
+		{
+			MainRows,
+			ShadowRows,
+			kCount
 		};
 
 		/** @brief a_read gives the material's Record. It runs under the history's lock, so a later read never ends up under an earlier one. */
@@ -84,7 +92,7 @@ namespace SceneRenderer
 			auto& shard = ShardOf(a_material);
 			std::scoped_lock guard(shard.lock);
 			if (const auto it = shard.materials.find(a_material); it != shard.materials.end() && --it->second.references == 0) {
-				// The follower drops the material when it finds no history.
+				// A follower that keeps the material finds no history then.
 				NoteWritten(it->second, a_material);
 				shard.materials.erase(it);
 			}
@@ -98,74 +106,73 @@ namespace SceneRenderer
 			return At(shard, a_material, a_buffer, a_flips, a_out);
 		}
 
-		/** @brief False while a writer holds the record. a_held: At's answer. */
-		bool TryAt(const void* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, Value& a_out, bool& a_held) const
+		enum class Tried : std::uint8_t
+		{
+			Read,
+			Busy,  // a writer holds the record now
+			NotHeld
+		};
+		/** @brief At for the render thread, which never waits for a writer. a_out is written only for Read. */
+		Tried TryAt(const void* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, Value& a_out) const
 		{
 			const auto& shard = ShardOf(a_material);
 			std::unique_lock guard(shard.lock, std::try_to_lock);
 			if (!guard)
-				return false;
-			a_held = At(shard, a_material, a_buffer, a_flips, a_out);
-			return true;
+				return Tried::Busy;
+			return At(shard, a_material, a_buffer, a_flips, a_out) ? Tried::Read : Tried::NotHeld;
 		}
 
-		bool BuffersDiffer(const void* a_material) const
-		{
-			const auto& shard = ShardOf(a_material);
-			std::scoped_lock guard(shard.lock);
-			const auto it = shard.materials.find(a_material);
-			return it != shard.materials.end() && !it->second.newest.AtRest();
-		}
-
-		/** @brief Lets the follower ask for news without a read. A write counted here is found by a later TakeWritten and Follow. */
+		/** @brief Lets a follower ask for news without a read. A write counted here is found by a later TakeWritten and Follow. */
 		std::uint64_t Writes() const { return writes.load(std::memory_order_acquire); }
 
-		/** @brief The follower: visits the histories started, written or ended since it last read them, some twice. */
+		/** @brief Visits the histories started, written or ended since a_follower last read them, some twice. */
 		template <class Visit>
-		void TakeWritten(Visit&& a_visit)
+		void TakeWritten(Follower a_follower, Visit&& a_visit)
 		{
-			written.Drain([&](const void*&& a_material) { a_visit(a_material); });
+			written[std::to_underlying(a_follower)].Drain([&](const void*&& a_material) { a_visit(a_material); });
 		}
 
-		/** @brief The follower's At. After Moving it must read the material again at its next step, since no write names it before that. */
-		Read Follow(const void* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, Value& a_out)
+		/** @brief A follower's At. After Moving it must read the material again at its next step, since no write names it before that. */
+		Read Follow(Follower a_follower, const void* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, Value& a_out)
 		{
 			auto& shard = ShardOf(a_material);
 			std::scoped_lock guard(shard.lock);
 			if (!At(shard, a_material, a_buffer, a_flips, a_out))
 				return Read::NotHeld;
 			auto& history = shard.materials.find(a_material)->second;
-			history.noted = history.newest.flips > a_flips || !history.newest.AtRest();
-			return history.noted ? Read::Moving : Read::AtRest;
+			const bool moving = history.newest.flips > a_flips || !history.newest.AtRest();
+			history.noted[std::to_underlying(a_follower)] = moving;
+			return moving ? Read::Moving : Read::AtRest;
 		}
 
-		/** @brief The follower no longer reads the material, so its next write names it again. */
-		void Forget(const void* a_material)
+		/** @brief a_follower no longer reads the material, so its next write names it again. */
+		void Forget(Follower a_follower, const void* a_material)
 		{
 			auto& shard = ShardOf(a_material);
 			std::scoped_lock guard(shard.lock);
 			if (const auto it = shard.materials.find(a_material); it != shard.materials.end())
-				it->second.noted = false;
+				it->second.noted[std::to_underlying(a_follower)] = false;
 		}
 
-		/** @brief For a check of what the follower kept. False without a history, or when the follower will read the material again anyway. */
-		bool AtForCheck(const void* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, Value& a_out) const
+		/** @brief For a check of what a_follower kept. False without a history, or when it will read the material again anyway. */
+		bool AtForCheck(Follower a_follower, const void* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, Value& a_out) const
 		{
 			const auto& shard = ShardOf(a_material);
 			std::scoped_lock guard(shard.lock);
 			const auto it = shard.materials.find(a_material);
-			return it != shard.materials.end() && !it->second.noted && At(shard, a_material, a_buffer, a_flips, a_out);
+			return it != shard.materials.end() && !it->second.noted[std::to_underlying(a_follower)] && At(shard, a_material, a_buffer, a_flips, a_out);
 		}
 
 		std::uint64_t TooNew() const { return tooNew.load(std::memory_order_relaxed); }
 		std::uint64_t Missing() const { return missing.load(std::memory_order_relaxed); }
 
 	private:
+		static constexpr std::size_t kFollowers = static_cast<std::size_t>(Follower::kCount);
 		struct History
 		{
 			Record newest, older;
 			std::uint32_t references = 0;
-			bool noted = false;  // in written, or read at the follower's next step
+			std::array<bool, kFollowers> noted{};  // in written, or read at the follower's next step
 		};
 		struct Shard
 		{
@@ -181,8 +188,9 @@ namespace SceneRenderer
 		/** @brief Under the shard's lock, after the write, so whoever takes the note finds the record. */
 		void NoteWritten(History& a_history, const void* a_material)
 		{
-			if (!std::exchange(a_history.noted, true))
-				written.Push(a_material);
+			for (std::size_t f = 0; f < kFollowers; ++f)
+				if (!std::exchange(a_history.noted[f], true))
+					written[f].Push(a_material);
 			writes.fetch_add(1, std::memory_order_release);
 		}
 
@@ -207,7 +215,7 @@ namespace SceneRenderer
 		}
 
 		std::array<Shard, kShards> shards;
-		PushStack<const void*> written;
+		std::array<PushStack<const void*>, kFollowers> written;
 		std::atomic<std::uint64_t> writes{ 0 };
 		// Reads behind both records, and of materials with no history.
 		mutable std::atomic<std::uint64_t> tooNew{ 0 }, missing{ 0 };

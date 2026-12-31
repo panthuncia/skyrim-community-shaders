@@ -38,6 +38,7 @@ namespace RenderGraph
 			       outcome.answer == Util::Answer::Failed  ? Result::Failed(outcome.wake, outcome.why) :
 			                                                 Result::Never(outcome.why);
 		}
+		binding = textures.OfKind(std::move(binding), ::DCLF::GpuTextures::ViewKind::Texture2D);
 		Entry* entry = found != entries.end() ? &*found : &entries.emplace_back();
 		if (!entry->kept.view) {
 			// One reference for every frame that holds this view, released once the last of them retires.

@@ -1,4 +1,4 @@
-// The frame revision's fragment source: the fragments it posts, held for the revision in preparation or adopted alone.
+// The frame revision's fragment source: the fragments it offers, held for the revision in preparation or adopted alone.
 #include "RenderGraph/Frame/RevisionInternal.h"
 #include "Snapshot/Holders.h"
 
@@ -27,18 +27,6 @@ namespace RenderGraph::Frame::Revision
 			std::span<const std::uint32_t> a_epochs = {})
 		{
 			a_coordinator.source->source.drop(a_fragment.value, a_why, a_text, a_epochs);
-		}
-
-		/** @brief Hands a_fragment to the source's stale path when its stamp is no longer the source's. Returns whether it did. */
-		bool HandStale(const FragmentSource& a_source, std::optional<Fragment>& a_fragment)
-		{
-			if (!a_fragment || !a_source.current || a_source.current(a_fragment->stamp))
-				return false;
-			auto stale = std::move(*a_fragment);
-			a_fragment.reset();
-			if (a_source.stale)
-				a_source.stale(std::move(stale));
-			return true;
 		}
 
 		/**
@@ -121,29 +109,23 @@ namespace RenderGraph::Frame::Revision
 			return *manager;
 		}
 
-		/** @brief Holds a fragment recorded against the revision in preparation for its adoption. Any other is returned, to be adopted alone
-		*  or dropped. */
-		std::optional<Fragment> TakePosted(Coordinator& a_coordinator, std::optional<Fragment> a_fragment)
+		/** @brief Holds a fragment recorded against the revision in preparation for its adoption. Any other stays in a_fragment, to be adopted
+		*  alone or dropped. */
+		void HoldForRevision(Coordinator& a_coordinator, std::optional<Fragment>& a_fragment)
 		{
-			auto& state = *a_coordinator.source;
-			auto fragment = std::move(a_fragment);
-			if (!fragment || HandStale(state.source, fragment))
-				return std::nullopt;
-			if (state.source.taken)
-				state.source.taken(fragment->value);
 			const auto* preparing = a_coordinator.preparing.get();
-			const bool member = preparing && preparing->sourceMember;
-			if (fragment->frameVersions == kAnyFrameVersions || !member || fragment->frameVersions != preparing->serial) {
+			if (!a_fragment || a_fragment->frameVersions == kAnyFrameVersions || !preparing || !preparing->sourceMember)
+				return;
+			auto& state = *a_coordinator.source;
+			if (a_fragment->frameVersions != preparing->serial) {
 				// It is on other versions while a revision waits for this source.
-				if (fragment->frameVersions != kAnyFrameVersions && member)
-					state.watch.NoteMiss(fmt::format("fragment {} names the versions of revision {}, and revision {} waits", fragment->serial,
-						fragment->frameVersions, preparing->serial));
-				return fragment;
+				state.watch.NoteMiss(fmt::format("fragment {} names the versions of revision {}, and revision {} waits", a_fragment->serial,
+					a_fragment->frameVersions, preparing->serial));
+				return;
 			}
 			if (state.held)
 				DropFragment(a_coordinator, std::move(*state.held), FragmentDrop::Superseded, "a newer fragment was recorded for the same revision");
-			state.held = std::move(fragment);
-			return std::nullopt;
+			state.held = std::exchange(a_fragment, std::nullopt);
 		}
 
 		/** @brief The epochs whose graphs declare a slot that gets a new slice count. */
@@ -158,48 +140,30 @@ namespace RenderGraph::Frame::Revision
 			return host->EpochsDeclaring(slots);
 		}
 
-		/** @brief Whether the fragment is on the staged builds of a_revision's reshape epochs, where one is staged. */
-		bool FragmentOnReshapeBuilds(const PreparedRevision& a_revision, const Fragment& a_fragment)
+		/** @brief Drops the held fragment when it has a recording on another build than its epoch's staged one, or attached one with none staged. */
+		void DropHeldOnOldBuild(Coordinator& a_coordinator, const PreparedRevision& a_revision)
 		{
-			if (a_fragment.builds.empty())
-				return true;
-			auto* host = &RequireHost("a fragment's reshape builds");
-			for (const auto& [epoch, build] : a_fragment.builds) {
-				if (std::ranges::find(a_revision.reshapeEpochs, epoch) == a_revision.reshapeEpochs.end())
+			auto& state = *a_coordinator.source;
+			if (!state.held)
+				return;
+			const auto& host = *a_revision.host;
+			std::vector<std::uint32_t> replaced;
+			std::string why;
+			for (const auto& [epoch, build] : state.held->builds) {
+				const std::uint64_t staged = host.StagedGeneration(epoch);
+				const std::uint64_t newest = staged ? staged : host.BuildGeneration(epoch);
+				if (build == newest)
 					continue;
-				const std::uint64_t staged = host->StagedGeneration(epoch);
-				if (staged && build != staged)
-					return false;
+				why += fmt::format("{}{} was recorded on build {}, and its newest is {}", why.empty() ? "" : "; ", EpochText(epoch), build, newest);
+				if (staged)
+					replaced.push_back(epoch);
 			}
-			return true;
-		}
-
-		/**
-		* @brief Attaches the layout's staged builds, its stages' and its held fragment's as one set, and the host switches to the layout. On false
-		* nothing attached. Inside the adoption point.
-		*/
-		bool AttachLayoutBuilds(Coordinator& a_coordinator, PreparedRevision& a_revision, std::string& a_why)
-		{
-			auto& host = RequireHost("a frame placement's staged builds");
-			std::vector<std::uint32_t> epochs;
-			const auto add = [&](std::span<const std::uint32_t> a_epochs) {
-				for (const auto epoch : a_epochs)
-					if (host.StagedGeneration(epoch) && std::ranges::find(epochs, epoch) == epochs.end())
-						epochs.push_back(epoch);
-			};
-			add(a_revision.reshapeEpochs);
-			if (a_revision.recordings)
-				add(FrameAnchors::RevisionStagedEpochs(*a_revision.recordings));
-			if (a_revision.sourceMember && a_coordinator.source->held) {
-				std::vector<std::uint32_t> staged;
-				if (!FragmentBuildsReady(*a_coordinator.source->held, staged, a_why))
-					return false;
-				add(staged);
-			}
-			const Boundary::Caller caller("revision");
-			a_why = RequireBuilds("a frame placement's staged builds").AttachStaged(epochs);
-			a_revision.buildsAttached = a_why.empty();
-			return a_revision.buildsAttached;
+			if (why.empty())
+				return;
+			// A staged build is a new input of the source. Without one, fragments that never fit are a schedule bug.
+			if (replaced.empty())
+				state.watch.NoteMiss(fmt::format("a fragment for revision {} was dropped for its builds", a_revision.serial));
+			DropFragment(a_coordinator, std::move(*std::exchange(state.held, std::nullopt)), FragmentDrop::BuildReplaced, why, replaced);
 		}
 
 		/** @brief Attaches the staged builds a_fragment was recorded on, or drops it and returns false. Inside the adoption point. */
@@ -214,8 +178,7 @@ namespace RenderGraph::Frame::Revision
 			}
 			if (staged.empty())
 				return true;
-			const Boundary::Caller caller("fragment source");
-			// The source stops the game then. Nothing of the revision was adopted yet.
+			// The source stops the game then.
 			if (const auto refused = RequireBuilds("a fragment's staged builds").AttachStaged(staged); !refused.empty()) {
 				DropFragment(a_coordinator, std::move(a_fragment), FragmentDrop::Refused, refused, staged);
 				return false;
@@ -226,7 +189,6 @@ namespace RenderGraph::Frame::Revision
 		/** @brief Its builds are attached. Inside the adoption point. */
 		void InstallFragment(const Coordinator& a_coordinator, const Fragment& a_fragment)
 		{
-			const Boundary::Caller caller("fragment source");
 			a_coordinator.source->source.adopt(a_fragment.value);
 		}
 
@@ -254,18 +216,6 @@ namespace RenderGraph::Frame::Revision
 			InstallFragment(a_coordinator, fragment);
 		}
 
-		/** @brief Whether every build the fragment was recorded on pins pipeline generation a_generation or a newer one. */
-		bool FragmentPinned(const Fragment& a_fragment, std::uint64_t a_generation)
-		{
-			if (a_fragment.builds.empty())
-				return true;
-			auto* host = &RequireHost("a fragment's pipeline pins");
-			// Without a graph the epoch binds no pipeline.
-			return std::ranges::all_of(a_fragment.builds, [&](const auto& a_build) {
-				return !host->Graph(a_build.first) || PipelineVersions::BuildPin(*host, a_build.first, a_build.second) >= a_generation;
-			});
-		}
-
 		void DropHeldFragment(Coordinator& a_coordinator, std::string_view a_why)
 		{
 			if (!a_coordinator.source || !a_coordinator.source->held)
@@ -281,8 +231,8 @@ namespace RenderGraph::Frame::Revision
 		auto& coordinator = GetCoordinator();
 		if (coordinator.source)
 			RenderGraph::Fatal("frame revision", fmt::format("a second fragment source ({})", a_source.name));
-		if (!a_source.adopt || !a_source.drop)
-			RenderGraph::Fatal("frame revision", fmt::format("the fragment source {} has no adopt or drop", a_source.name));
+		if (!a_source.atBegin || !a_source.adopt || !a_source.drop)
+			RenderGraph::Fatal("frame revision", fmt::format("the fragment source {} has no atBegin, adopt or drop", a_source.name));
 		logger::info(
 			"[ORG] frame revision: fragment source {} registered for segments [{}]; a revision with its epochs adopts its fragment recorded "
 			"against it",
@@ -323,18 +273,6 @@ namespace RenderGraph::Frame::Revision
 		return source && source->source.drawsWorld && source->source.drawsWorld();
 	}
 
-	namespace
-	{
-		/** @brief a_what names the caller. */
-		SourceState& RequireSource(std::string_view a_what)
-		{
-			const auto& source = GetCoordinator().source;
-			if (!source)
-				RenderGraph::Fatal("frame revision", fmt::format("{} with no fragment source registered", a_what));
-			return *source;
-		}
-	}
-
 	FragmentVersions NextFragmentVersions()
 	{
 		const auto& coordinator = GetCoordinator();
@@ -346,59 +284,8 @@ namespace RenderGraph::Frame::Revision
 		return { coordinator.source->adoptedVersions, nullptr, Vars::Lane::Adopted() };
 	}
 
-	void PublishFragment(Fragment a_fragment)
-	{
-		auto& state = RequireSource("a fragment was published");
-		auto posted = std::make_unique<Fragment>(std::move(a_fragment));
-		auto* const mine = posted.get();
-		const std::uint64_t stamp = mine->stamp;
-		state.posted.Post(std::move(posted));
-		// Published, then checked: an end of the source that came first is seen here, and one that comes later takes the fragment. The source has
-		// one poster, so only its own fragment is taken back.
-		if (state.source.current && !state.source.current(stamp)) {
-			Fragment* expected = mine;
-			if (state.posted.slot.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel)) {
-				std::unique_ptr<Fragment> back(mine);
-				if (state.source.stale)
-					state.source.stale(std::move(*back));
-			}
-		}
-	}
-
-	std::optional<Fragment> TakePostedFragment()
-	{
-		auto& state = RequireSource("a fragment was taken");
-		auto posted = state.posted.Take();
-		std::optional<Fragment> taken = posted ? std::optional<Fragment>(std::move(*posted)) : std::nullopt;
-		HandStale(state.source, taken);
-		return taken;
-	}
-
-	bool FragmentPosted()
-	{
-		const auto& source = GetCoordinator().source;
-		return source && source->posted.slot.load(std::memory_order_acquire) != nullptr;
-	}
-
-	bool ReturnPostedFragment(Fragment a_fragment)
-	{
-		auto& state = RequireSource("a fragment was returned");
-		auto returned = std::make_unique<Fragment>(std::move(a_fragment));
-		Fragment* empty = nullptr;
-		if (!state.posted.slot.compare_exchange_strong(empty, returned.get(), std::memory_order_acq_rel))
-			return false;
-		returned.release();
-		return true;
-	}
-
 	namespace
 	{
-		[[maybe_unused]] const bool g_revisionRetiringHolders = ::Snapshot::Holders::Register({ .name = "Revision.Retiring", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Render, .count = [] {
-																								   const auto& retiring = GetCoordinator().retiring;
-																								   return ::Snapshot::Holders::Count{ .items = retiring.size(), .oldest = retiring.empty() ? 0 : retiring.front().first };
-																							   },
-			.watch = true,
-			.holds = "a replaced revision kept until the frames that ran it are done" });
 		[[maybe_unused]] const bool g_revisionReplacedHolders = ::Snapshot::Holders::Register({ .name = "Revision.ReplacedVersions", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Render, .count = [] {
 																								   ::Snapshot::Holders::Count count;
 																								   for (const auto& version : GetCoordinator().replaced)

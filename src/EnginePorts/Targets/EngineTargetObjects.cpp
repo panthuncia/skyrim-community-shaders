@@ -1,5 +1,6 @@
 /** @brief The engine targets' D3D11 objects and tripwire handles, and the handles' retarget when a revision is adopted. */
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Snapshot/Holders.h"
 
 namespace RenderGraph::Engine::Targets
@@ -338,8 +339,12 @@ namespace RenderGraph::Engine::Targets
 		void Retarget(const std::shared_ptr<org::Resource>& a_graph, Fields&... a_fields)
 		{
 			const auto retarget = [&]<class T, class D>(FieldObject<T, D>& a_field) {
-				if (a_field.handle)
-					Tripwire::Retarget(a_field.handle.get(), Tripwire::Target<D>{ a_field.object.get(), a_field.desc, a_graph, nullptr });
+				if (!a_field.handle)
+					return;
+				Tripwire::Retarget(a_field.handle.get(), Tripwire::Target<D>{ a_field.object.get(), a_field.desc, a_graph, nullptr });
+				// An import of the view still names the old version's image.
+				if constexpr (std::is_same_v<T, ID3D11ShaderResourceView>)
+					DCLF::GpuTextures::Get().NoteViewChanged(a_field.handle.get());
 			};
 			(retarget(a_fields), ...);
 		}
@@ -536,7 +541,7 @@ namespace RenderGraph::Engine::Targets
 			if (size.width != display.width || size.height != display.height)
 				size = { display.width, display.height, { display.width, display.height } };
 			// Game code reads the size (Scaleform's movie layout, the menu cursor's bounds). The render side has the adopted variables.
-			GameThread::Write(GameWrite::kScreenSizeAfterResize, [size] { WriteGameScreenSize(size); });
+			GameThread::Queue("the engine's screen size after a resize", [size] { WriteGameScreenSize(size); });
 			logger::info("[ORG] engine target set: adopted {}x{} ({} targets pointed at new versions)", display.width, display.height, retargeted);
 		}
 	}

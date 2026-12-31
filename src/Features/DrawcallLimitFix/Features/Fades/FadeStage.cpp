@@ -12,133 +12,75 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/ComputeProgram.h"
+#include "RenderGraph/LinearDispatch.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include <Render/LatchBlock.h>
+#include <ORGModuleServices/Passes/DispatchPass.h>
 #include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
 
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
 
 namespace SceneRenderer::Draws
 {
-	struct FadeStateBindings
+	/** @brief a_queries: the portal query stage, which writes queries instead of reading results. */
+	static std::shared_ptr<org::RenderPass> MakeFadeStatePass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment, bool a_queries)
 	{
-		org::DeclaredViewToken roots, states, frame, rootPrograms, animated, events, reported;
-		org::DeclaredViewToken queries, results;
-		std::array<org::DeclaredViewToken, 2> published;
-	};
-
-	struct FadeStatePrepared
-	{
-		std::shared_ptr<const ComputeProgram> program;
-		FadeStateConstants constants{};
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t groups = 0;
-		bool queries = false;  // true for the portal query stage, which writes queries instead of reading results
-		bool events = false;
-	};
-
-	class FadeStatePass final : public org::TypedRenderGraphPass<FadeStatePass, FadeStatePrepared, FadeStateBindings>
-	{
-	public:
-		FadeStatePass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment, bool a_queries) :
-			resources(std::move(a_resources)), fades(DCLF::Features::Fades::SharedSceneOf(*resources->scene)), segment(a_segment), queryStage(a_queries) {}
-
-		FadeStateBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(AsyncComputeQueue());
+		using Constants = FadeStateConstants;
+		const auto fades = DCLF::Features::Fades::SharedSceneOf(*a_resources->scene);  // never null, the setup requires it
+		org::services::DispatchPassDesc<Constants> desc;
+		desc.queue = AsyncComputeQueue();
+		desc.declare = [resources = std::move(a_resources), fades, a_queries](org::PassBuilder& a_builder, auto& a_views) {
 			const auto& scene = *fades;
-			FadeStateBindings bindings{};
-			if (queryStage)
-				bindings.queries = a_builder.UnorderedAccess(*scene.portalBatch->queries).View();
+			if (a_queries)
+				a_views.Bind(&Constants::portalQueriesIndex, a_builder.UnorderedAccess(*scene.portalBatch->queries).View());
 			else
-				bindings.results = a_builder.ShaderResource(*scene.portalBatch->results).View();
-			bindings.roots = a_builder.ShaderResource(*scene.fadeRoots).View();
-			bindings.states = a_builder.UnorderedAccess(*scene.fadeStates).View();
+				a_views.Bind(&Constants::portalResultsIndex, a_builder.ShaderResource(*scene.portalBatch->results).View());
+			a_views.Bind(&Constants::rootsIndex, a_builder.ShaderResource(*scene.fadeRoots).View());
+			a_views.Bind(&Constants::statesIndex, a_builder.UnorderedAccess(*scene.fadeStates).View());
 			for (std::uint32_t h = 0; h < 2; ++h)
-				bindings.published[h] = a_builder.UnorderedAccess(*scene.fadeStatesOut[h]).View();
-			bindings.frame = a_builder.ShaderResource(scene.fadeFrameBuffer).View();
+				a_views.Bind(&Constants::outIndices, h, a_builder.UnorderedAccess(*scene.fadeStatesOut[h]).View());
+			a_views.Bind(&Constants::frameIndex, a_builder.ShaderResource(scene.fadeFrameBuffer).View());
 			// An upload in the same execution fills the programs, so the late-bound buffer must be declared.
-			if (queryStage)
+			if (a_queries)
 				Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::Programs });
-			bindings.rootPrograms = a_builder.ShaderResource(*scene.fadeRootPrograms).View();
-			bindings.animated = a_builder.ShaderResource(*scene.fadeAnimated).View();
+			a_views.Bind(&Constants::rootProgramsIndex, a_builder.ShaderResource(*scene.fadeRootPrograms).View());
+			a_views.Bind(&Constants::animatedIndex, a_builder.ShaderResource(*scene.fadeAnimated).View());
 			if (scene.fadeEvents) {
-				bindings.events = a_builder.UnorderedAccess(*scene.fadeEvents).View();
-				bindings.reported = a_builder.UnorderedAccess(*scene.fadeReported).View();
+				a_views.Bind(&Constants::eventsIndex, a_builder.UnorderedAccess(*scene.fadeEvents).View());
+				a_views.Bind(&Constants::reportedIndex, a_builder.UnorderedAccess(*scene.fadeReported).View());
 			}
 			FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements | FrameValues::kReadRowSets);
-			return bindings;
-		}
-
+		};
 		// Counts are in the uploaded FadeFrame, not in the revision.
-		void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(queryStage); }
-
-		FadeStatePrepared Prepare(const FadeStateBindings&, const org::PassPrepareContext& a_preparation) const
-		{
-			FadeStatePrepared prepared{};
+		desc.revision = [a_queries](std::vector<std::uint64_t>& a_out) { a_out.push_back(a_queries); };
+		desc.prepare = [fades, a_segment, a_queries](const org::PassPrepareContext& a_preparation) {
+			org::services::Dispatch<Constants> dispatch;
 			const auto& scene = *fades;
-			const auto frame = CurrentFrame(a_preparation, segment);
+			const auto frame = CurrentFrame(a_preparation, a_segment);
 			std::uint64_t roots = ~0ull;
 			for (const auto* buffer : { &scene.fadeRoots, &scene.fadeStates, &scene.fadeStatesOut[0], &scene.fadeStatesOut[1], &scene.fadeRootPrograms, &scene.fadeAnimated })
 				roots = std::min(roots, NamedUnitsOf(a_preparation, *buffer));
 			if (scene.fadeReported)
 				roots = std::min(roots, NamedUnitsOf(a_preparation, scene.fadeReported));
 			if (!roots || !frame || !frame->latch)
-				return prepared;
-			prepared.program = queryStage ? scene.portalQueries : scene.fadeState;
-			prepared.latch = frame->latch;
-			auto& constants = prepared.constants;
-			prepared.queries = queryStage;
+				return dispatch;
+			dispatch.kernel = a_queries ? scene.portalQueries : scene.fadeState;
+			dispatch.latch = frame->latch;
 			// Only when a staging set can hold the whole list.
 			if (const auto events = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, scene.fadeEvents));
 				scene.fadeEvents && scene.fadeWriteBack && scene.fadeWriteBack->list->SetFor(events)) {
-				prepared.events = true;
-				constants.eventCapacity = events;
+				dispatch.constants.eventCapacity = events;
+			} else {
+				dispatch.LeaveOut(&Constants::eventsIndex);
+				dispatch.LeaveOut(&Constants::reportedIndex);
 			}
-			prepared.groups = static_cast<std::uint32_t>((roots + kFadeStateGroup - 1) / kFadeStateGroup);
-			return prepared;
-		}
-
-		static void Record(const FadeStateBindings& a_bindings, const FadeStatePrepared& a_frame, org::PassRecordContext& a_recording)
-		{
-			if (!a_frame.program || !a_frame.groups || !a_frame.latch)
-				return;
-			auto constants = a_frame.constants;
-			constants.rootsIndex = a_recording.Index(a_bindings.roots);
-			constants.statesIndex = a_recording.Index(a_bindings.states);
-			constants.frameIndex = a_recording.Index(a_bindings.frame);
-			constants.rootProgramsIndex = a_recording.Index(a_bindings.rootPrograms);
-			if (a_frame.queries)
-				constants.portalQueriesIndex = a_recording.Index(a_bindings.queries);
-			else
-				constants.portalResultsIndex = a_recording.Index(a_bindings.results);
-			constants.animatedIndex = a_recording.Index(a_bindings.animated);
-			for (std::uint32_t h = 0; h < 2; ++h)
-				constants.outIndices[h] = a_recording.Index(a_bindings.published[h]);
-			if (a_frame.events) {
-				constants.eventsIndex = a_recording.Index(a_bindings.events);
-				constants.reportedIndex = a_recording.Index(a_bindings.reported);
-			}
-			SetLatchWords(constants, *a_frame.latch, a_recording.Run());
-			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_frame.program->Layout(a_recording));
-			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
-			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kFadeStateConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-			const auto grid = ::RenderGraph::LinearGroups(a_frame.groups);
-			commands.Dispatch(grid.x, grid.y, 1);
-		}
-
-	private:
-		std::shared_ptr<Resources> resources;
-		std::shared_ptr<const DCLF::Features::Fades::FadeScene> fades;  // never null, the setup requires it
-		RenderGraphRuntime::Segment segment;
-		bool queryStage = false;
-	};
+			dispatch.Groups(::RenderGraph::LinearGroups(static_cast<std::uint32_t>((roots + kFadeStateGroup - 1) / kFadeStateGroup)));
+			return dispatch;
+		};
+		return org::services::MakeDispatchPass(std::move(desc));
+	}
 }
 
 namespace DCLF::Features::Fades
@@ -150,7 +92,7 @@ namespace DCLF::Features::Fades
 		template <bool a_queries>
 		std::shared_ptr<org::RenderPass> MakeFadeStateStage(const Api::PassContext& a_context)
 		{
-			return std::make_shared<Draws::FadeStatePass>(a_context.Main(), a_context.segment, a_queries);
+			return Draws::MakeFadeStatePass(a_context.Main(), a_context.segment, a_queries);
 		}
 
 		std::shared_ptr<org::RenderPass> MakePortalBatchStage(const Api::PassContext& a_context)

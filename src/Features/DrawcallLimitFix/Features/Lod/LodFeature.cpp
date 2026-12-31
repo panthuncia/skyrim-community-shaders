@@ -2,7 +2,7 @@
 #include "Features/DrawcallLimitFix/Features/Lod/LodCoverComponent.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
-#include "Features/DrawcallLimitFix/Features/Lod/LodSegmentEvents.h"
+#include "Features/DrawcallLimitFix/Features/Lod/LodSegmentHooks.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodSegments.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeLodWind.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -21,9 +21,7 @@ namespace DCLF::Features::Lod
 	namespace
 	{
 		using Technique = SIE::ShaderCache::LightingShaderTechniques;
-		using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 
-		constexpr std::uint64_t kObjectLodFlags = static_cast<std::uint64_t>(Flag::kLODObjects) | static_cast<std::uint64_t>(Flag::kHDLODObjects);
 		constexpr auto kSubIndexTriShape = static_cast<std::uint8_t>(RE::BSGeometry::Type::kSubIndexTriShape);
 		constexpr auto kSubIndexLandTriShape = static_cast<std::uint8_t>(RE::BSGeometry::Type::kSubIndexLandTriShape);
 
@@ -33,35 +31,28 @@ namespace DCLF::Features::Lod
 		// Holds the terrain manager's LOD blocks, one BSMultiBoundNode each, attached and detached as the camera moves.
 		RE::NiNode* LodLandRoot()
 		{
-			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+			const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 			return tes ? tes->lodLandRoot : nullptr;
-		}
-
-		bool LodRootsOwned(const Api::ViewRootFrame&)
-		{
-			return Extensions::ObjectClassOn(Api::ObjectClass::LodObjects) && Extensions::ObjectClassOn(Api::ObjectClass::LodTerrain);
 		}
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::LodObjects, .categoryRoot = &LodLandRoot });
-			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::LodTerrain, .categoryRoot = &LodLandRoot });
-			a_context.RegisterViewRoot({ .root = kOwnedRoot, .owned = &LodRootsOwned });
+			const auto landRoot = a_context.RegisterCategoryRoots({ .root = &LodLandRoot });
+			a_context.RegisterViewRoot({ .root = kOwnedRoot, .owned = [](const Api::ViewRootFrame&) { return true; } });
 			// Object LOD sub-index shapes are drawn as tri-shapes over their visible segment ranges. A block's shapes without the LOD
 			// flags, such as DynDOLOD's tree LOD and passthru shapes, are object LOD too: they draw with their own technique, never cast,
 			// and stay out of the water reflection, which the engine draws with the LOD techniques only. A sub-index shape elsewhere is drawn
 			// over its visible segments like any other shape.
 			for (const auto technique : { Technique::LODObjects, Technique::LODObjectHD })
 				a_context.RegisterTechnique({ .technique = static_cast<std::uint32_t>(technique) });
-			a_context.RegisterGeometryType({ .geometryType = kSubIndexTriShape, .ported = true, .propertyFlags = kObjectLodFlags, .rootClass = static_cast<std::uint8_t>(Api::ObjectClass::LodObjects), .ranges = &DrawnShapeRanges,
+			a_context.RegisterGeometryType({ .geometryType = kSubIndexTriShape, .categoryRoot = landRoot, .ranges = &DrawnShapeRanges,
 				// Tree Wind sways DynDOLOD's tree shapes.
 				.copy = &TreeWind::CopyLodShape });
-			a_context.RegisterGeometryType({ .geometryType = kSubIndexLandTriShape, .ported = true, .ranges = &DrawnLandRanges });
+			a_context.RegisterGeometryType({ .geometryType = kSubIndexLandTriShape, .ranges = &DrawnLandRanges });
 			for (const auto technique : { Technique::LODLand, Technique::LODLandNoise })
 				a_context.RegisterTechnique({ .technique = static_cast<std::uint32_t>(technique) });
-			// The gates register first, so their component runs before the segments' and every later feature's.
+			// The gates register first, so their component runs before the covers' and every later feature's.
 			Gates::RegisterGates(a_context);
-			RegisterSegmentChannel(a_context);
 			Covers::Register(a_context);
 		}
 	}

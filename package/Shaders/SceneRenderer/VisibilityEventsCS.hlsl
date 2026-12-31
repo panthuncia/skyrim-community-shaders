@@ -9,7 +9,7 @@
 // event's frame. Both words carry the reset epoch they were reported in, which the host raises when its decoder starts again (a new
 // world, grown words), and a word of an earlier epoch counts as never reported.
 
-#include "SceneRenderer/BuildDrawsLatch.hlsli"
+#include "SceneRenderer/BuildDrawsLayout.hlsli"
 #include "SceneRenderer/FadeRoots.hlsli"
 
 // Must match VisibilityEventsConstants in GpuLayouts.h.
@@ -19,7 +19,7 @@ cbuffer VisibilityEventsConstants : register(b0)
 	uint StatesIndex;          // StructuredBuffer<FadeNodeState>, FadeStateCS's rows after this frame's update
 	uint FrameIndex;           // StructuredBuffer<FadeFrame>, one row
 	uint FrustumIndex;         // ByteAddressBuffer, per object depth phase 1's frustum stamp
-	uint RootReportedIndex;    // RWStructuredBuffer<uint2>, per root the generation, and the reset epoch and bits last reported
+	uint RootReportedIndex;    // RWStructuredBuffer<uint4>, per root the generation, bits and reset epoch (w) last reported
 	uint ObjectReportedIndex;  // RWStructuredBuffer<uint>, per object the reset epoch and bits last reported
 	uint EventsIndex;          // RWStructuredBuffer<uint>, the header then the events
 	uint EventCapacity;        // the events the list and every readback slot hold
@@ -29,8 +29,6 @@ cbuffer VisibilityEventsConstants : register(b0)
 
 static const uint kNoObject = 0xFFFFFFFFu;  // Mirrors Fades::kNoObject
 // The stamp in the low 28 bits, the fade drop in bit 31.
-static const uint kFrustumStampMask = 0x0FFFFFFFu;   // Mirrors kFrustumStampMask
-static const uint kFrustumFadeHidden = 0x80000000u;  // Mirrors kFrustumFadeHidden
 // A header: the appended count, which may pass capacity, the run's stamp, and the reset epoch, which the host writes. Then four words
 // per event.
 static const uint kHeaderWords = 4;  // Mirrors kVisibilityEventHeaderWords
@@ -39,7 +37,7 @@ static const uint kKindObject = 1;   // Mirrors kVisibilityKindObject
 static const uint kBitVisible = 1u << 0;     // Mirrors kVisibilityBitVisible. Root InView, or an object stamped and not fade-hidden
 static const uint kBitVerdict = 1u << 2;     // Mirrors kVisibilityBitVerdict. FadeStateCS updated the root's listing this frame
 static const uint kBitFadeHidden = 1u << 3;  // Mirrors kVisibilityBitFadeHidden. An object stamped in view but dropped by its root's fade
-// A reported word: the bits, and the reset epoch above them.
+// An object's reported word: the bits, and the reset epoch above them.
 static const uint kReportedEpochShift = 4;
 static const uint kReportedBits = (1u << kReportedEpochShift) - 1u;
 
@@ -70,20 +68,22 @@ void RootSlot(uint a_slot, FadeFrame a_frame)
 	const FadeRootStatic root = roots[a_slot];
 	if (min(root.Object ^ kNoObject, root.Generation) == 0u)
 		return;
-	RWStructuredBuffer<uint2> reported = ResourceDescriptorHeap[RootReportedIndex];
-	const uint2 last = reported[a_slot];
-	const uint lastBits = (last.x == root.Generation && (last.y >> kReportedEpochShift) == ResetEpoch) ? (last.y & kReportedBits) : 0u;
-	uint bits = lastBits;
+	RWStructuredBuffer<uint4> reported = ResourceDescriptorHeap[RootReportedIndex];
+	uint4 last = reported[a_slot];
+	const uint lastBits = (last.x == root.Generation && last.w == ResetEpoch) ? last.y : 0u;
+	last.y = lastBits;
 	// Without a camera this frame FadeStateCS updated nothing, so the words stand.
 	if (a_frame.LodAdjust != 0.0f) {
 		StructuredBuffer<FadeNodeState> states = ResourceDescriptorHeap[StatesIndex];
 		const FadeNodeState state = states[a_slot];
 		const bool updated = state.Generation == root.Generation && state.Frame == SceneFrame;
-		bits = updated ? (kBitVerdict | ((state.Verdict & kFadeVerdictInView) != 0 ? kBitVisible : 0u)) : 0u;
-		if (bits != lastBits && !Append(a_slot, root.Generation, kKindRoot, bits))
-			bits = lastBits;
+		const uint bits = updated ? (kBitVerdict | ((state.Verdict & kFadeVerdictInView) != 0 ? kBitVisible : 0u)) : 0u;
+		if (lastBits != bits && Append(a_slot, root.Generation, kKindRoot, bits))
+			last.y = bits;
 	}
-	reported[a_slot] = uint2(root.Generation, (ResetEpoch << kReportedEpochShift) | bits);
+	last.x = root.Generation;
+	last.w = ResetEpoch;
+	reported[a_slot] = last;
 }
 
 void ObjectSlot(uint a_slot)

@@ -18,9 +18,8 @@ namespace DCLF::Features::Decals
 	Api::Feature Feature();
 
 	void InstallDecalHooks();
-	void RegisterDecalCapture(Api::InstallContext& a_context);
 	const void* DecalNodeRtti();
 
 	Api::CoordinatorComponentId RegisterOrder(Api::InstallContext& a_context);
-	void CandidateLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
+	void UnplacedLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
 }

@@ -43,7 +43,6 @@ namespace rhi
 
 namespace RenderGraph
 {
-	class RunGate;
 	namespace Frame
 	{
 		struct Description;
@@ -140,14 +139,12 @@ namespace FrameAnchors
 		DeferredPasses,      // the G-buffer is full, and its depth is final and copied. The scene is not lit yet: ambient occlusion and GI go here (Deferred::DeferredPasses)
 		DeferredComposite,   // the lit opaque world is put together in kMAIN (Deferred::DeferredPasses)
 		PostComposite,       // the lit opaque world is in kMAIN; no water, no blended objects (Deferred::DeferredPasses)
-		PostProcessing,      // the whole world is in kMAIN, in HDR at render size, first person included. Not upscaled, not tonemapped
 		Upscale,             // the upscaler, then the scene at display size for what draws after it (Upscaling::AroundEndOfFrame)
 		Tonemap,             // the tonemap's place, still HDR before it. Effects11 replaces it, Post Processing follows it
 		FrameGeneration,     // the finished picture without the interface, where frame generation's inputs are taken (Upscaling::AroundEndOfFrame)
 		Present,             // the game's interface is drawn; the overlay is not (CS's present hook)
 		Overlay,             // CS's own menu and overlays, over the interface (ImGuiRenderer)
-		HDROutput,           // everything is drawn: the output composite for an HDR display (HDRDisplay)
-		Capture,             // the picture as the display gets it, for the screenshot. The last point of a frame
+		HDROutput,           // everything is drawn: the output composite for an HDR display (HDRDisplay). The last point of a frame
 		// The game's own clears and copies. They run zero or more times a frame, so they come last.
 		EngineShadowClear,  // a shadow map slice's clear, where Drawcall Limit Fix's shadow views do not clear it
 		EngineFrameClear,   // every other clear
@@ -175,19 +172,10 @@ namespace FrameAnchors
 		Render,
 	};
 
-	/** @brief Compute and copy run on graphics by default. */
-	enum class PassQueue : std::uint8_t
-	{
-		Default,
-		Compute,  // the graph's async compute queue: the anchor's later graphics work waits for it
-	};
-
 	/** @brief Where Run was called from. The engine targets are -1 where the hook has none. */
 	struct Point
 	{
 		Anchor anchor = Anchor::Count;
-		std::int32_t input = -1;
-		std::int32_t output = -1;
 	};
 
 	/** @brief One pass of a client. order only decides between passes with no resource dependency. */
@@ -197,7 +185,6 @@ namespace FrameAnchors
 		Anchor anchor = Anchor::Count;
 		std::int32_t order = 0;
 		PassKind kind = PassKind::Compute;
-		PassQueue queue = PassQueue::Default;
 		std::function<std::shared_ptr<org::RenderPass>()> make;
 		// Replaces make for a client with instances: one pass per instance.
 		std::function<std::shared_ptr<org::RenderPass>(std::uint32_t a_instance)> makeInstance;
@@ -217,14 +204,11 @@ namespace FrameAnchors
 		std::vector<PassDesc> passes;
 		std::function<void(org::RenderGraph&)> registerResources;
 		std::function<void(const Point&)> commit;
+		// Whether it has work at a run of its anchor. Null: always. Not asked of the client a Tap names.
 		std::function<bool()> active;
 		bool sharedConstants = false;
-		std::vector<std::shared_ptr<RenderGraph::RunGate>> gates;
-
 		// Once per tap, after its stage was submitted. The tap's Run has returned by then.
 		std::function<void(const Point&)> executed;
-		// At the tap, right after the commit. Nothing is submitted yet.
-		std::function<void(const Point&)> tapped;
 
 		// Read at BeginFrame from settings and scene state, never from this frame's hooks. Off: the passes record only barriers and
 		// the commit is skipped. Null: always on.
@@ -237,16 +221,15 @@ namespace FrameAnchors
 		std::function<void(std::array<std::uint64_t, 4>&)> rows;
 		// Allows the commit at several taps of one segment run. Each writes entries no earlier tap wrote.
 		bool repeats = false;
-		// Only in the declared segments that hold it. Work outside an open window is a tap error and draws nothing.
-		bool segmentOnly = false;
 		// Orders passes by instance first, so the taps' order holds across targets. Scaleform displays draw over earlier ones.
 		bool instanceMajor = false;
 		// Declare and Register set the rest.
 
 		// A run finds its schedule's registration by id and calls that one's commit, so an older registration works until the build with
-		// the new one is in. Held finds the older one's state by this number (Placement::generation).
+		// the new one is in. Its state lives with it, and Held gives a hook both (Placement). The last build or schedule to hold the
+		// registration drops them, on any thread.
 		std::uint64_t generation = 0;
-		std::shared_ptr<const void> registration;
+		std::shared_ptr<const void> state;
 		// The rows the passes carry, a bit each.
 		std::array<std::uint64_t, 4> passRows{};
 	};
@@ -276,15 +259,20 @@ namespace FrameAnchors
 	struct RunResult
 	{
 		RunStatus status = RunStatus::Idle;
+		bool committed = false;  // the schedule had a place for a client's work
 		constexpr operator bool() const noexcept { return status == RunStatus::Ran; }
 	};
 
 	/** @brief Taps the stage whose step takes the anchor now. */
-	RunResult Run(const Point& a_point);
+	RunResult Run(Anchor a_anchor);
 
-	inline RunResult Run(Anchor a_anchor) { return Run(Point{ .anchor = a_anchor }); }
+	/**
+	* @brief Taps the step that takes client a_id's work now, for a caller that knows whose work it has. The client's passes are all at one
+	* anchor. Where the anchor has a step of its own, the step's other clients with work commit too, since this is their tap.
+	*/
+	RunResult Tap(std::string_view a_id);
 
-	/** @brief Whether this thread is inside Run. A run never starts another. Any thread. */
+	/** @brief Whether this thread is inside Run or Tap. A run never starts another. Any thread. */
 	bool InRun();
 
 	/** @brief Whether this thread last began an engine frame. A false answer is always safe. Any thread. */
@@ -306,24 +294,20 @@ namespace FrameAnchors
 	*/
 	Texture EngineTexture(TargetRef a_target, const std::source_location& a_caller = std::source_location::current());
 
-	/** @brief Set texture and its views, or depth, or texture and views. */
+	/** @brief Set texture and its D3D11 views, or texture and views. */
 	struct ImportSource
 	{
 		ID3D11Texture2D* texture = nullptr;
 		ID3D11ShaderResourceView* srv = nullptr;
 		ID3D11UnorderedAccessView* uav = nullptr;
 		ID3D11RenderTargetView* rtv = nullptr;
-		const RE::BSGraphics::DepthStencilData* depth = nullptr;  // a depth target outside the engine's table
-		const org::TextureDescription* views = nullptr;           // exactly these views, for targets like Scaleform's and ImGui's
+		const org::TextureDescription* views = nullptr;  // exactly these views, for targets like Scaleform's and ImGui's
 		// Loaded from a file and only read after, such as a noise or LUT texture. It becomes one untracked resource.
 		bool immutable = false;
 	};
 
 	/** @brief A D3D11 texture that a feature or the engine still owns. A feature names its own "cs.d3d11.<name>". Null for an empty id. */
 	Texture ImportTexture(std::string_view a_id, const ImportSource& a_source, const std::source_location& a_caller = std::source_location::current());
-
-	/** @brief A depth view that is no engine target, such as a shadow map. Null for a null view. */
-	Texture ImportDepthView(std::string_view a_id, ID3D11ShaderResourceView* a_view, const std::source_location& a_caller = std::source_location::current());
 
 	/** @brief For a graph outside the anchors, such as DCLF's epochs. Render thread. Keeps a_texture, so its handle is never reused. */
 	Texture ShareImage(ID3D11Texture2D* a_texture, const NativeImageInfo& a_image, const org::TextureDescription& a_desc, std::string_view a_name,
@@ -350,20 +334,14 @@ namespace FrameAnchors
 	/** @brief Inside a commit: a_done runs once the run is submitted, before the executed callbacks. Never when the work is dropped. */
 	void AfterSubmit(std::function<void()> a_done);
 
-	/** @brief Whether one stage holds a_anchor alone. False before init. Any thread. */
-	bool HeldByStage(Anchor a_anchor);
-
 	/** @brief A stage's state: None while its window is open, Absent while it has no schedule in this frame yet, NoStage otherwise. */
 	Placement Stage(std::uint32_t a_segment);
 
 	/** @brief For work that ends, such as a Bink movie: a late batch keeps what its last recording retained until it records again. */
 	void DropKeptRecordings(Anchor a_anchor, std::string_view a_why);
 
-	/** @brief The instance whose passes come first in the stage's graph. Empty without stages. Any thread, after init. */
-	std::optional<std::uint32_t> FirstGraphInstance(Anchor a_anchor);
-
-	/** @brief Whether a stage names client a_id at one of its steps. Any thread, after init. */
-	bool NamedByStage(std::string_view a_id);
+	/** @brief The instance whose passes come first in the graph of the stage that holds a_anchor alone. Any thread. */
+	std::uint32_t FirstGraphInstance(Anchor a_anchor);
 
 	/** @brief Writes a client's frame inputs outside its tap, such as the clear colour. False unless its stage is open and has it on. */
 	bool StageInputs(std::string_view a_id, const std::function<void()>& a_write);

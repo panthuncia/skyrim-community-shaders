@@ -7,7 +7,6 @@
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "State.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <format>
@@ -20,20 +19,18 @@ namespace DCLF::Features::ShadowMask
 		void SubmitMaskRun(std::shared_ptr<Run> a_run)
 		{
 			if (a_run->draws.empty()) {
-				ShadowMaskDraws::Keep(std::move(a_run->owners));
+				ShadowMaskDraws::Clients().Keep(std::move(a_run->owners));
 			} else {
 				DCLF_ZONE("CS.DCLF.ShadowMask.Submit");
-				ShadowMaskDraws::Submit(std::move(a_run));
+				ShadowMaskDraws::Clients().Submit(std::move(a_run));
 			}
 		}
 
 		/** @brief Clears kSHADOW_MASK for a batch of a_view and makes its run, or null when the batch is not taken. */
 		std::shared_ptr<Run> BeginMasks(View a_view, const float a_clear[4])
 		{
-			Family::BeginBatch();
-			if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kSHADOW_MASK, a_clear))
-				::RenderGraph::Fatal("shadow masks", std::format("kSHADOW_MASK's clear at the {} masks was not taken", NameOf(a_view)));
-			if (!ShadowMaskDraws::CanTake(a_view))
+			::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kSHADOW_MASK, a_clear);
+			if (!ShadowMaskDraws::Clients().CanTake(a_view))
 				return nullptr;
 			auto run = std::make_shared<Run>();
 			run->view = a_view;
@@ -45,7 +42,6 @@ namespace DCLF::Features::ShadowMask
 		{
 			static void thunk(bool)
 			{
-				NativeHooks::Fired<RenderShadowMasks>();
 				::RenderGraph::Engine::Native::RenderShadowMasks();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -67,8 +63,8 @@ namespace DCLF::Features::ShadowMask
 		if (!Native::Build(View::World, *run, lights.lights, lights.mask, lights.sun, why))
 			::RenderGraph::Fatal("shadow masks", std::format("native's world masks cannot be built: {}", why));
 		// Volumetric Shadows, Exponential Height Fog and Skylighting take the sun's cascades at the mask draw.
-		if (auto* sun = Native::SunMap(lights.lights))
-			globals::state->OnShadowMaskDraw(sun);
+		if (Native::DrawsSun(lights.lights))
+			globals::state->OnShadowMaskDraw();
 		SubmitMaskRun(std::move(run));
 	}
 
@@ -95,7 +91,6 @@ namespace DCLF::Features::ShadowMask
 	void InstallHooks()
 	{
 		stl::write_thunk_call<RenderShadowMasks>(RenderShadowMasksSite());
-		NativeHooks::Reached<RenderShadowMasks>();
 		Family::AddSetup("shadow mask", &ShadowMaskDraws::Setup);
 	}
 }

@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace Diagnostics::Sections
@@ -29,6 +30,12 @@ namespace Diagnostics::Sections
 	/** @brief A file's text, only its head and tail when it is longer than both. Nothing when it cannot be read. Any thread. */
 	std::optional<std::string> ReadClipped(const std::filesystem::path& a_path);
 
+	/** @brief Whether a file of the log folder, by its lower-case name, is a session's log or a settings file. The next session overwrites the logs. */
+	bool IsLogFile(std::string_view a_name);
+
+	/** @brief logs/: those in a_folder, and the hang and fault reports since this session's start. False when one is missing. */
+	bool WriteLogs(Capture::Writer& a_writer, const std::filesystem::path& a_folder);
+
 	/** @brief shader-variants/: the lists of shaders and pipelines this player's game used (Util::CompiledShaders::VariantLists). */
 	void WriteVariantLists(Capture::Writer& a_writer);
 
@@ -40,7 +47,4 @@ namespace Diagnostics::Sections
 	void RegisterLogs();
 	void RegisterMemory();
 	void RegisterTraces();
-
-	/** @brief Lets go of what a cancelled frame/ still holds of the graphs, once that is safe. Render thread, every Present. */
-	void ReleaseFrameCapture();
 }

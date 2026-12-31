@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
+#include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/PushStack.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 
@@ -53,7 +54,7 @@ namespace SceneRenderer
 			const void* detachedRoot = nullptr;
 			// A detach's (SceneCapture::NextSequence at its hook). The mirror keeps the records a capture took after it.
 			std::uint64_t sequence = 0;
-			// At the hook, identities only. Entry candidates among them are planned again.
+			// At the hook, identities only.
 			std::vector<const void*> ancestors;
 			// An Updated event's values, or an attach's write of its parent (SceneCapture::CaptureChildEdit), applied after its capture.
 			SceneCapture::Update update;
@@ -65,11 +66,9 @@ namespace SceneRenderer
 			// An unheld root leaving its owner's array. The category capture follows it with a diff, so it forces no full capture.
 			bool unheldExit = false;
 			// Push time (steady clock, ns) and frame, for latency reports.
-			std::uint64_t stampNs = 0;
-			std::uint32_t stampFrame = 0;
+			std::int64_t stampNs = 0;
 			// A Stacked event's. The pinned roots are held in `pins`, the named roots are keys the pusher holds.
 			std::uint32_t stackedChannel = ~0u;
-			bool stackedWakes = false;
 			std::uint64_t stackedToken = 0;
 			std::vector<const void*> stackedPinned, stackedNamed;
 		};
@@ -90,15 +89,18 @@ namespace SceneRenderer
 		/** @brief Main thread, at the game update's capture. Pushes detaches held back for an attach of the same child. */
 		void PushHeldDetaches();
 		static std::uint64_t HeldDetachRounds();
-		/** @brief Any thread, after a hook's write: a_read makes the update from the live object. */
+		/** @brief Any thread, after a hook's write to a_key: a_read makes the update from the live object. */
 		template <class Read>
-		void PushWritten(Read&& a_read)
+		void PushWritten(const void* a_key, Read&& a_read)
 		{
-			ChangeOrder::PushNumbered<SceneCapture::SequenceHold>(&SceneCapture::NextSequence, std::forward<Read>(a_read), [&](SceneCapture::Update&& a_update, std::uint64_t a_number) {
+			ChangeOrder::PushWrite<SceneCapture::SequenceHold>([&] { LoadedCapture::NoteWrite(a_key); }, &SceneCapture::NextSequence, std::forward<Read>(a_read), [&](SceneCapture::Update&& a_update, std::uint64_t a_number) {
 					a_update.sequence = a_number;
 					PushUpdate(std::move(a_update)); }, [] { SceneCapture::NoteAbandoned("a value's capture", nullptr); });
 		}
-		/** @brief Numbered by the caller, whose SequenceHold is open. On the one stack, so a reused address never gets an earlier object's values. */
+		/**
+		 * @brief The caller marked the write (LoadedCapture::NoteWrite), then numbered it, and its SequenceHold is open. On the one stack, so a
+		 * reused address never gets an earlier object's values.
+		 */
 		void PushUpdate(SceneCapture::Update&& a_update, std::vector<RE::NiPointer<RE::NiRefObject>>&& a_pins = {});
 		/**
 		 * @brief Game thread, in the game half. Pushes its own capture, marked mirror-only, and takes a_event. The held detach of a_root, an
@@ -106,8 +108,7 @@ namespace SceneRenderer
 		 */
 		void PushCaptured(Event* a_event, const RE::NiAVObject* a_root = nullptr);
 		/** @brief Applied after the attaches the thread pushed before. */
-		void PushStacked(std::uint32_t a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named,
-			bool a_wakes);
+		void PushStacked(std::uint32_t a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named);
 
 		/** @brief A hidden store, a detach or an attach under the watched subtree. The node is an identity, never dereferenced. */
 		struct SubtreeEvent

@@ -21,11 +21,7 @@ namespace DCLF::Diagnostics
 	{
 		// Always, whatever the switches.
 		Subscribe<RenderThreadReport>([](const RenderThreadReport& a_event) { Reports::RenderThread(a_event.frame); });
-		Subscribe<GameHalfReport>([](const GameHalfReport& a_event) { Reports::GameHalf(a_event.frame); });
 		Subscribe<ScenePassReport>([](const ScenePassReport& a_event) { Reports::ScenePassEnd(a_event.store, a_event.sceneFrame); });
-		Subscribe<PassStatsReport>([](const PassStatsReport& a_event) { Reports::PassStatsLine(a_event.totals, a_event.samples); });
-		Subscribe<ColourSunTestReport>([](const ColourSunTestReport& a_event) { Reports::ColourSunTestLine(a_event.empty, a_event.frames); });
-		Subscribe<EntryRangesChanged>([](const EntryRangesChanged& a_event) { MeshHistory::NoteEntryRanges(a_event.shape, a_event.ranges); });
 		Subscribe<MirrorCaptureApplied>([](const MirrorCaptureApplied& a_event) { MeshHistory::NoteCapture(a_event.records); });
 		Subscribe<MirrorUpdateApplied>([](const MirrorUpdateApplied& a_event) {
 			if (a_event.type == SceneRenderer::RecordType::Geometry && a_event.key && (a_event.fields & SceneRenderer::SceneCapture::GeometryRecord::kRenderer))
@@ -33,7 +29,6 @@ namespace DCLF::Diagnostics
 		});
 		Subscribe<MirrorDetached>([](const MirrorDetached& a_event) { MeshHistory::NoteDetach(a_event.geometries); });
 		Subscribe<MeshSlotWritten>([](const MeshSlotWritten& a_event) { MeshHistory::NoteSlot(a_event); });
-		Subscribe<IndexPoolUpdated>([](const IndexPoolUpdated& a_event) { MeshHistory::NotePool(a_event.update, a_event.pool); });
 		objectPicture = { .wanted = &ObjectPicture::Wanted, .emit = &ObjectPicture::Emit };
 
 		ReleaseGuard::Install();

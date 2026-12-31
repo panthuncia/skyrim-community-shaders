@@ -6,13 +6,13 @@
 #	define VOLUMETRIC_FOG_SHADOW_LIGHT DirectionalShadowLights[0]
 #endif
 
-// The volume passes' flags say which world shadow inputs they bind (VolumetricFogCSCommon.hlsli). A graph pass binds
-// nothing for an input that is not written yet, so the read must not run. Other includers bind every input.
-#if defined(VOLUMETRIC_FOG_FLAGS)
-#	define VOLUMETRIC_FOG_IF_BOUND(a_bound) [branch] if (a_bound)
-#else
-#	define VOLUMETRIC_FOG_IF_BOUND(a_bound)
-#endif
+// The includer defines VOLUMETRIC_FOG_FLAGS, its frame's inputs. The bits are ExponentialHeightFog::VolumetricFogInput in C++.
+#define VolumetricFogHasDirectionalShadowMap ((VOLUMETRIC_FOG_FLAGS & 1u) != 0u)
+#define VolumetricFogHasIBL ((VOLUMETRIC_FOG_FLAGS & 4u) != 0u)
+#define VolumetricFogHasSkylighting ((VOLUMETRIC_FOG_FLAGS & 8u) != 0u)
+#define VolumetricFogHasLocalLights ((VOLUMETRIC_FOG_FLAGS & 32u) != 0u)
+#define VolumetricFogHasLocalShadowCache ((VOLUMETRIC_FOG_FLAGS & 64u) != 0u)
+#define VolumetricFogHasEngineLocalShadows ((VOLUMETRIC_FOG_FLAGS & 128u) != 0u)
 
 float SampleDirectionalShadowPCF(float3 positionLS, uint cascadeIndex)
 {
@@ -86,24 +86,14 @@ float SampleDirectionalWorldShadow(float3 positionWS)
 
 	float worldShadow = 1.0f;
 #if defined(TERRAIN_SHADOWS)
-	VOLUMETRIC_FOG_IF_BOUND(VolumetricFogHasTerrainShadows)
-	{
-		worldShadow *= TerrainShadows::GetTerrainShadow(positionWS + FrameBuffer::CameraPosAdjust.xyz, LinearSampler);
-	}
+	worldShadow *= TerrainShadows::GetTerrainShadow(positionWS + FrameBuffer::CameraPosAdjust.xyz, LinearSampler);
 #endif
 #if defined(CLOUD_SHADOWS)
-	VOLUMETRIC_FOG_IF_BOUND(VolumetricFogHasCloudShadows)
-	{
-		worldShadow *= CloudShadows::GetCloudShadowMult(positionWS, LinearSampler);
-	}
+	worldShadow *= CloudShadows::GetOcclusionShadowMult(positionWS, LinearSampler);
 #endif
 #if defined(PHYSICAL_SKY)
-	if (SharedData::physSkyData.enabled) {
-		VOLUMETRIC_FOG_IF_BOUND(VolumetricFogHasPhysSkyShadowVolume)
-		{
-			worldShadow *= dot(PhysSky::GetDirlightTransmittance(positionWS + FrameBuffer::CameraPosAdjust.xyz, LinearSampler, true), 1.0f.xxx / 3.0f);
-		}
-	}
+	if (SharedData::physSkyData.enabled)
+		worldShadow *= dot(PhysSky::GetDirlightTransmittance(positionWS + FrameBuffer::CameraPosAdjust.xyz, LinearSampler, true), 1.0f.xxx / 3.0f);
 #endif
 	return worldShadow;
 }
@@ -149,14 +139,11 @@ float3 ComputeDirectionalLightColor(float3 positionWS)
 		if (SharedData::physSkyData.volCloudUseSun != 0u && !SharedData::InInterior && !SharedData::HideSky)
 			dirLightColor = Color::DirectionalLight(SharedData::physSkyData.sunlightColor);
 		// Only light Physical Sky owns crosses the atmosphere; surfaces receive a retained interior light unattenuated
-		VOLUMETRIC_FOG_IF_BOUND(VolumetricFogHasPhysSkyTransmittance)
+		[branch] if (SharedData::physSkyData.directionalLightEnabled)
 		{
-			[branch] if (SharedData::physSkyData.directionalLightEnabled)
-			{
-				const float3 planetPosition = PhysSky::GetMediumPlanetPosition(positionWS);
-				float3 physSkyTransmittance = lerp(1.0f, PhysSky::SampleAtmosphereLightTr(PhysSky::TexTrLut, LinearSampler, planetPosition, lightDirection), SharedData::physSkyData.trMix);
-				dirLightColor *= saturate(physSkyTransmittance);
-			}
+			const float3 planetPosition = PhysSky::GetMediumPlanetPosition(positionWS);
+			float3 physSkyTransmittance = lerp(1.0f, PhysSky::SampleAtmosphereLightTr(PhysSky::TexTrLut, LinearSampler, planetPosition, lightDirection), SharedData::physSkyData.trMix);
+			dirLightColor *= saturate(physSkyTransmittance);
 		}
 	}
 #endif

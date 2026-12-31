@@ -22,9 +22,7 @@ namespace SceneRenderer::PulledSource
 
 		PulledBlock PulledBlockOf(const std::string& a_name)
 		{
-			return a_name == "PerTechnique" ? PulledBlock{ "DCLFPipelineRowAddress", "kDCLFTechniqueBlock" } :
-			       a_name == "PerMaterial"  ? PulledBlock{ "DCLFMaterialRowAddress", "kDCLFMaterialBlock" } :
-			                                  PulledBlock{ "DCLFPipelineRowAddress", "kDCLFGeometryBlock" };
+			return a_name == "PerMaterial" ? PulledBlock{ "DCLFMaterialRowAddress", "kDCLFMaterialBlock" } : PulledBlock{ "DCLFPipelineRowAddress", "kDCLFEmptyBlock" };
 		}
 
 		const char* PulledRowLoad(const std::string& a_type)
@@ -217,6 +215,8 @@ namespace SceneRenderer::PulledSource
 		static const std::regex texture(R"(^(\s*)((?:Texture2D|TextureCube|Texture2DArray|Texture3D)(?:\s*<[^>]*>)?)\s+(\w+)\s*:\s*register\(\s*t(\d+)\s*\)\s*;(.*)$)");
 		static const std::regex sampler(R"(^(\s*)(SamplerState|SamplerComparisonState)\s+(\w+)\s*:\s*register\(\s*s(\d+)\s*\)\s*;(.*)$)");
 		static const std::regex cbuffer(R"(^\s*cbuffer\s+(PerTechnique|PerMaterial|PerGeometry)\s*:\s*register\(\s*b([012])\s*\).*$)");
+		// Lighting's declarations, which its menu build reads another way.
+		static const std::regex lighting(R"(^(\s*)LIGHTING_(SRV|SAMPLER)\((.+), (\w+), (\d+)\)(.*)$)");
 		std::istringstream in(text);
 		PulledRewrite rewrite;
 		rewrite.options = &a_options;
@@ -236,6 +236,8 @@ namespace SceneRenderer::PulledSource
 					return fail(line);
 				continue;
 			}
+			if (std::regex_match(line, m, lighting))
+				line = std::format("{}{} {} : register({}{});{}", m[1].str(), m[3].str(), m[4].str(), m[2].str() == "SRV" ? "t" : "s", m[5].str(), m[6].str());
 			if (std::regex_match(line, m, cbuffer)) {
 				rewrite.inBlock = true;
 				rewrite.opened = false;

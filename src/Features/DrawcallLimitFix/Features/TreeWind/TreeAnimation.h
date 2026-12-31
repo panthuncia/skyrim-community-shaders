@@ -5,12 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <vector>
-
-namespace RE
-{
-	class NiAVObject;
-}
 
 namespace DCLF::Features::TreeWind::TreeAnimation
 {
@@ -22,12 +16,12 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 	 * owned tree's result is set from DCLF's verdict, then put back. Main thread, under the tree list's lock (+0x10).
 	 */
 	void Install();
-	/** @brief The roots the list must not hold. Left is applied first, so a root in both stays owned. Main thread. */
-	void UpdateOwned(const std::vector<const RE::NiAVObject*>& a_left, const std::vector<const RE::NiAVObject*>& a_joined);
-	/** @brief Game side, where UpdateOwned runs. */
+	/** @brief Main thread. */
 	std::size_t OwnedCount();
-	/** @brief Main thread. No tree is written before the first. */
+	/** @brief Main thread. Owns the fade roots the installed tables list. No tree is written before the first. */
 	void AtUpdateEntry();
+	/** @brief Main thread, at the world's end. Every owned tree goes back onto the list. */
+	void EndWorld();
 	void BeforeListLoop(std::byte* a_manager);
 	void AfterListLoop();
 

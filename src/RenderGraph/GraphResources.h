@@ -3,9 +3,11 @@
 #include <array>
 #include <cstdint>
 #include <d3d11.h>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <source_location>
 #include <span>
 #include <string>
@@ -22,7 +24,6 @@ namespace RenderGraph
 
 namespace org
 {
-	class ExternalTextureResource;
 	class GloballyIndexedResource;
 	class RenderGraph;
 	class RenderPass;
@@ -33,9 +34,15 @@ namespace org
 	struct BufferVersion;
 }
 
+namespace org::services
+{
+	struct TextureVersionRequest;
+}
+
 /**
 * @brief The features' own textures and buffers, as render graph resources. Each twin owns an ORG resource named "Feature::Name", and can
-* export D3D11 views of the same memory for readers outside the graphs. Render thread, except where a function says otherwise.
+* export a D3D11 texture and views of the same memory for readers outside the graphs: a native handle that follows ORG's moves
+* (Native::WrapGraphTexture). Render thread, except where a function says otherwise.
 *
 * A twin keeps its size for life unless it is declared (Frame/Declare.h). Passes declare Graph(), or for a declared texture its slot
 * Versioned(), so that a new version needs no build. The revision lane makes that version (PlanPrepare, then Prepare), and a frame's
@@ -50,13 +57,13 @@ namespace GraphResources
 		Persistent,  // written once or on a settings change: never aliased
 	};
 
-	/** @brief D3D11 views for readers outside the graphs. */
+	/** @brief D3D11 views of a texture for readers outside the graphs. */
 	enum class Export : std::uint8_t
 	{
 		None = 0,
 		SRV = 1 << 0,
 		UAV = 1 << 1,
-		RTV = 1 << 2,  // textures only
+		RTV = 1 << 2,  // 2D textures only
 		DSV = 1 << 3,  // 2D depth textures and depth arrays only
 	};
 
@@ -85,9 +92,6 @@ namespace GraphResources
 		RenderGraph::Frame::Birth birth;
 		// The first version joins this slot instead of a new one, as kFRAMEBUFFER joins the swap chain's. Another shape class is fatal.
 		std::shared_ptr<org::VersionedTexture> joinSlot;
-		// Each version of an exported texture is an ORG texture, and its D3D11 texture a native handle that follows ORG's moves
-		// (Native::WrapGraphTexture). Lets frame placement take a Transient one. Ignored for a texture that joins a slot.
-		bool nativeOwned = false;
 		// For a versioned Transient whose contents must last between runs of a repeated epoch (Scaleform's scratch).
 		bool contentAcrossRuns = false;
 		// Its owner makes the texture again when its size changes, such as one of a set kept per size. Without this, development builds log
@@ -95,10 +99,8 @@ namespace GraphResources
 		bool remadeOnResize = false;
 	};
 
-	/** @brief Any thread. Whether a live aliasable twin has this graph resource name. */
-	bool IsTransientName(std::string_view a_name);
-
-	void NoteTransientName(const std::string& a_name, bool a_live);
+	/** @brief The graph resource names of the live twins whose memory others share within a frame. Any thread. */
+	std::set<std::string, std::less<>> TransientNames();
 
 	/** @brief One subresource's bytes for an upload: rows of texels, or of 4x4 blocks. */
 	struct SubresourceData
@@ -111,39 +113,11 @@ namespace GraphResources
 	/** @brief A texture's width, height, and depth (3D) or slice count (2D). */
 	using Extent = std::array<UINT, 3>;
 
-	/** @brief What a new version holds before its first write. All but Undefined are written before the version is ready. */
-	enum class Contents : std::uint8_t
-	{
-		Undefined,  // to be written before any read
-		Zero,
-		Value,  // every texel is PreparedVersion::value, in valueFormat
-		Fill,   // PreparedVersion::fill wrote it
-	};
-
-	/** @brief Writes one subresource. Any thread. */
-	using TexelWriter = org::TextureFillWriter;
-
 	/** @brief What adoption needs of an exported twin's version. Opaque outside GraphResources.cpp. */
 	struct PreparedExport;
 
 	/** @brief What Prepare reads of a twin. Opaque outside GraphResources.cpp. */
 	struct PreparePlan;
-
-	/** @brief A twin's next version, not yet adopted. The slot adopts it at a frame boundary, and then Resource::AdoptPrepared takes it. */
-	struct PreparedVersion
-	{
-		std::shared_ptr<org::VersionedTexture> slot;
-		std::shared_ptr<org::GloballyIndexedResource> resource;  // its memory is made
-		Contents contents = Contents::Undefined;
-		TexelWriter fill;                               // Contents::Fill only
-		std::array<float, 4> value{};                   // Contents::Value only
-		DXGI_FORMAT valueFormat = DXGI_FORMAT_UNKNOWN;  // Contents::Value only
-		Extent extent{};
-		const void* twin = nullptr;                      // the Resource it was prepared for
-		std::shared_ptr<const PreparedExport> exported;  // null for a graph-only twin
-		bool placed = false;                             // made in memory it shares, at its place in a frame placement
-		explicit operator bool() const { return resource != nullptr; }
-	};
 
 	class Resource;
 
@@ -182,8 +156,8 @@ namespace GraphResources
 		/** @brief Whether ORG's frame placement may move its versions into shared memory. Graphs don't, since others may bind the same version. */
 		bool FramePlaceable() const { return options.lifetime == Lifetime::Transient && !Exported() && options.versioned; }
 
-		/** @brief The same for a native-owned export. It is no transient name for the read-order check, since D3D11 users read it too. */
-		bool FramePlacedExport() const { return nativeOwned && options.lifetime == Lifetime::Transient; }
+		/** @brief The same for an export. It is no transient name for the read-order check, since D3D11 users read it too. */
+		bool FramePlacedExport() const { return options.lifetime == Lifetime::Transient && Exported() && options.versioned; }
 		bool ContentAcrossRuns() const { return options.contentAcrossRuns; }
 
 		/** @brief The exported views of the whole resource; null when not exported. */
@@ -199,7 +173,7 @@ namespace GraphResources
 		/** @brief Expires with the twin, for holders of a pointer to it. */
 		std::weak_ptr<const void> Alive() const { return alive; }
 
-		/** @brief Zeros for a buffer. Render thread. */
+		/** @brief A structured buffer's is its element count, one high and deep. Zeros for other buffers. Render thread. */
 		virtual Extent CurrentExtent() const { return {}; }
 
 		/** @brief Why Prepare makes no version at a_next, or nothing when it can. Any thread. */
@@ -220,31 +194,21 @@ namespace GraphResources
 			bool a_keepSlots = false) const;
 
 		/**
-		* @brief Any thread. Makes the version with its memory, and an exported twin's wrap and views, so that adoption only moves pointers.
-		* Throws when something cannot be made. A colour export is zeroed even when its birth is Undefined.
+		* @brief Any thread. Makes the version with its memory, and an exported twin's handle and views, so that adoption only moves pointers.
+		* The request names the image, what it is to be filled with, and the PreparedExport as its owner. Throws when something cannot be
+		* made. A colour export is zeroed even when its birth is Undefined.
 		*/
-		static PreparedVersion Prepare(const PreparePlan& a_plan);
+		static org::services::TextureVersionRequest Prepare(const PreparePlan& a_plan);
 
 		/**
-		* @brief Render thread, at a frame boundary, after the slot adopted a_prepared's version. The old D3D11 side is released after
-		* its last use. A version prepared for another twin or slot is fatal.
+		* @brief Render thread, at a frame boundary, after the slot adopted a_request's version. The old D3D11 side is released after
+		* its last use. A version prepared for another slot is fatal.
 		*/
-		void AdoptPrepared(const PreparedVersion& a_prepared);
+		void AdoptPrepared(const org::services::TextureVersionRequest& a_request);
 
 	protected:
-		Resource(std::string a_name, Options a_options) :
-			name(std::move(a_name)), options(a_options)
-		{
-			if (Aliasable() || FramePlaceable())
-				NoteTransientName(name, true);
-		}
-		virtual ~Resource()
-		{
-			ForgetTexture();
-			Reset();
-			if (Aliasable() || FramePlaceable())
-				NoteTransientName(name, false);
-		}
+		Resource(std::string a_name, Options a_options);
+		virtual ~Resource();
 
 		/** @brief The D3D11 shape at a_extent. False for a buffer, or when it changes the shape class. Needs the register lock. */
 		virtual bool ShapeAt(const Extent& a_extent, RenderGraph::TextureShape& a_out) const;
@@ -257,9 +221,6 @@ namespace GraphResources
 		/** @brief Makes a texture twin's graph resource and export. Refuses a shape the graph cannot make. */
 		void MakeTexture(const RenderGraph::TextureShape& a_shape);
 
-		/** @brief Drops the twin from LiveTextures, which a texture enters in AdoptSlot, once it is whole. */
-		void ForgetTexture() const;
-
 		void NameViews() const;
 
 		/** @brief Takes an exported version's D3D11 side. An empty one lets go of it. */
@@ -268,11 +229,9 @@ namespace GraphResources
 		/** @brief Lets go of the graph resource, after its last use when D3D11 had it. */
 		void ReleaseTexture();
 
-		/** @brief Sets up a versioned texture's slot, or joins a_join's as its next version. Fatal when the shape class or slice count differs. */
+		/** @brief Sets up a versioned texture's slot, or joins a_join's as its next version, and lists the texture (LiveTextures, FindBySlot).
+		*  Fatal when the shape class or slice count differs. */
 		void AdoptSlot(std::shared_ptr<org::VersionedTexture> a_join);
-
-		/** @brief AdoptSlot without telling ImageRegistry. */
-		void JoinSlot(std::shared_ptr<org::VersionedTexture> a_join);
 
 		std::string name;
 		Options options;
@@ -280,8 +239,6 @@ namespace GraphResources
 		std::shared_ptr<org::Resource> graph;
 		std::shared_ptr<org::VersionedTexture> slot;
 		std::shared_ptr<org::VersionedBuffer> bufferSlot;
-		std::uint32_t exportLayout = 0;  // the export's resting VkImageLayout, the same for every version
-		bool nativeOwned = false;        // Options::nativeOwned, decided at Create
 		winrt::com_ptr<ID3D11Resource> d3d11;
 		winrt::com_ptr<ID3D11ShaderResourceView> srv;
 		winrt::com_ptr<ID3D11UnorderedAccessView> uav;
@@ -351,7 +308,7 @@ namespace GraphResources
 		D3D11_TEXTURE3D_DESC desc;
 	};
 
-	/** @brief Exported views cover every element. A versioned one gets new element counts through Frame::DeclareBuffer. */
+	/** @brief It has no D3D11 export. A versioned one gets new element counts through Frame::DeclareBuffer. */
 	class StructuredBuffer : public Resource
 	{
 	public:
@@ -360,17 +317,13 @@ namespace GraphResources
 		/** @brief The current version's. Render thread. */
 		UINT Count() const { return count; }
 		UINT Stride() const { return stride; }
-		ID3D11Buffer* D3D11() const { return static_cast<ID3D11Buffer*>(d3d11.get()); }
+		Extent CurrentExtent() const override { return { count, 1, 1 }; }
 
-		/** @brief Render thread, at a frame boundary, after BufferVersions() adopted a_version. The old D3D11 side is released after its last use. */
+		/** @brief Render thread, at a frame boundary, after BufferVersions() adopted a_version. */
 		void AdoptVersion(const std::shared_ptr<const org::BufferVersion>& a_version, UINT a_count);
 
 	private:
-		/** @brief False when D3D11 refuses the buffer or a view. */
-		bool Export(org::Resource& a_buffer, UINT a_count, PreparedExport& a_exported) const;
-
 		UINT count = 0;
 		UINT stride = 0;
-		UINT bindFlags = 0;
 	};
 }

@@ -1,55 +1,27 @@
 #include "Deferred.h"
 #include "Features/ViewAtmosphere.h"
-#include "Snapshot/EngineReads.h"
 
 #include "ShaderCache.h"
 #include "State.h"
 #include "Utils/Logging.h"
 
-#include "Features/CSEditor.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/DynamicCubemaps.h"
-#include "Features/Effects11.h"
-#include "Features/ExponentialHeightFog.h"
-#include "Features/IBL.h"
-#include "Features/ScreenSpaceGI.h"
 #include "Features/Skylighting.h"
-#include "Features/SubsurfaceScattering.h"
-#include "Features/TerrainBlending.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/Upscaling.h"
 
 #include "DeferredClears.h"
 #include "DeferredComposite.h"
-#include "EnginePorts/Skeleton/Skeleton.h"
+#include "EnginePorts/Pipeline/Descriptions.h"
+#include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/SegmentId.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/Native/EngineAccess.h"
-#include "RenderGraph/Native/WorldPass.h"
-
-namespace
-{
-	/** The sun's cascaded shadow map depth array, which the engine renders before any shadow mask pass. */
-	ID3D11ShaderResourceView* GetSunCascadeDepth()
-	{
-		return REX::W32::AsReal(globals::game::renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM].depthSRV);
-	}
-}
-
-struct BlendStates
-{
-	ID3D11BlendState* a[7][2][13][2];
-
-	static BlendStates* GetSingleton()
-	{
-		static auto blendStates = reinterpret_cast<BlendStates*>(REL::RelocationID(524749, 411364).address());
-		return blendStates;
-	}
-};
 
 namespace
 {
@@ -81,6 +53,9 @@ void Deferred::SetupResources()
 {
 	DeferredComposite::Get().Setup();
 	DeferredClears::Get().Setup();
+	// Upscaling's display client fills the display pair itself, since the upscaler may write it.
+	if (!globals::features::upscaling.loaded)
+		RenderGraph::Engine::Targets::DisplayFill::Declare();
 }
 
 void Deferred::PlanTargets()
@@ -98,11 +73,40 @@ void Deferred::ReflectionsPrepasses()
 	state->activeReflections = true;
 	state->UpdateSharedData(false);
 
-	Feature::ForEachLoadedFeature("ReflectionsPrepass", [](Feature* feature) { feature->ReflectionsPrepass(); }, &Feature::FrameCallbacks::reflectionsPrepass);
+	Feature::ForEachLoadedFeature("ReflectionsPrepass", [](Feature* feature) { feature->ReflectionsPrepass(); });
 	FrameAnchors::Run(FrameAnchors::Anchor::ReflectionsPrepass);
+}
+
+namespace
+{
+	Deferred::SunShadow g_sunShadow;
+
+	/** @brief Keeps the light set's sun, once the shadow maps are rendered. */
+	void LatchSunShadow()
 	{
-		ZoneScopedN("CS.ViewAtmosphere.ObserveReflection");
-		globals::features::viewAtmosphere.ObserveReflection();
+		ZoneScoped;
+		const auto* set = DCLF::Features::Shadows::Native::RenderSet();
+		g_sunShadow.lit = set && set->sun.light;
+		// A sunlit interior can draw the cascades without drawing a shadow mask.
+		g_sunShadow.map = g_sunShadow.lit && Util::IsInterior() && globals::state->HasDirectionalShadows();
+		if (!g_sunShadow.lit)
+			return;
+		const auto& sun = set->sun;
+		auto& light = g_sunShadow.light;
+		light = {};
+		light.EndSplitDistances = float2{ sun.end[0], sun.end[1] };
+		light.StartSplitDistances = float2{ sun.start[0], sun.start[1] };
+		const auto transform = [&](std::size_t a_index) { return reinterpret_cast<const DirectX::XMFLOAT4X4*>(sun.descriptors[a_index].lightTransform.data()); };
+		constexpr std::size_t distant = std::extent_v<decltype(light.ShadowProj)>;
+		for (std::size_t i = 0; i < std::min(sun.descriptors.size(), distant); i++) {
+			const auto proj = DirectX::XMLoadFloat4x4(transform(i));
+			DirectX::XMStoreFloat4x4(&light.ShadowProj[i], proj);
+			DirectX::XMStoreFloat4x4(&light.InvShadowProj[i], DirectX::XMMatrixInverse(nullptr, proj));
+		}
+		if (sun.maps > distant && sun.descriptors.size() > distant) {
+			light.DistantEndSplit = sun.end[distant];
+			light.DistantShadowProj = *transform(distant);
+		}
 	}
 }
 
@@ -110,16 +114,13 @@ void Deferred::EarlyPrepasses()
 {
 	ZoneScoped;
 
-	// Main::RenderShadowMaps returned: a main depth copy from here on is RenderDepth's, not the reflection cubemap's.
-	RenderGraph::Engine::Skeleton::ShadowMapsReturned();
-
 	sceneDepthFinal = false;
 
 	globals::state->UpdateSharedData(false);
 
-	CopyShadowLightData();
+	LatchSunShadow();
 
-	Feature::ForEachLoadedFeature("EarlyPrepass", [](Feature* feature) { feature->EarlyPrepass(); }, &Feature::FrameCallbacks::earlyPrepass);
+	Feature::ForEachLoadedFeature("EarlyPrepass", [](Feature* feature) { feature->EarlyPrepass(); });
 	FrameAnchors::Run(FrameAnchors::Anchor::EarlyPrepass);
 }
 
@@ -131,328 +132,80 @@ void Deferred::PrepassPasses()
 		ZoneScopedN("CS.ViewAtmosphere.Prepare");
 		globals::features::viewAtmosphere.Prepare();
 	}
-	Feature::ForEachLoadedFeature("Prepass", [](Feature* feature) { feature->Prepass(); }, &Feature::FrameCallbacks::prepass);
+	Feature::ForEachLoadedFeature("Prepass", [](Feature* feature) { feature->Prepass(); });
 	FrameAnchors::Run(FrameAnchors::Anchor::Prepass);
-}
-
-void Deferred::StartDeferred()
-{
-	sceneDepthFinal = false;
-	if (!globals::state->inWorld)
-		return;
-	globals::state->UpdateSharedData(true);
-
-	const auto forward = RenderGraph::Engine::Native::WorldPass::ForwardTargets();
-	for (uint i = 0; i < 4; i++)
-		forwardRenderTargets[i] = forward[i];
-	deferredPass = true;
-	PrepassPasses();
-	OverrideBlendStates();
 }
 
 void Deferred::DeferredPasses()
 {
 	ZoneScoped;
 
-	// Publish the finished opaque depth before any post-geometry pass reads it. The z-prepass
-	// depth omits alpha-tested geometry (rocks, cliffs, road edges), so SSGI, SSS and the
-	// composite would otherwise see the background where those objects stand. Water also
-	// samples this copy for edge fade and refraction.
-	RenderGraph::Engine::Native::Access::MustTake(RenderGraph::Engine::Skeleton::CopyPostZPrepassDepth(), "the finished opaque depth's copy");
+	// The pre-main stage ends here at the latest. This stage's first pass copies the finished opaque depth (the skeleton's opaque-depth-copy).
+	(void)FrameAnchors::TapPoint(RenderGraph::Frame::SegmentId::PreMain);
 	sceneDepthFinal = true;
 	FrameAnchors::Run(FrameAnchors::Anchor::DeferredPasses);
-
-	bool interior = Util::IsInterior();
-
-	const auto& ssgi = globals::features::screenSpaceGI;
-
-	auto dispatchCount = Util::RenderDispatchCount();
-
-	auto& sss = globals::features::subsurfaceScattering;
-	if (sss.loaded) {
-		ZoneScopedN("CS.Deferred.SSS");
-		sss.AfterDeferredPasses();
-	}
-
-	auto& dynamicCubemaps = globals::features::dynamicCubemaps;
-	if (dynamicCubemaps.loaded) {
-		ZoneScopedN("CS.Deferred.UpdateCubemap");
-		dynamicCubemaps.UpdateCubemap();
-	}
 
 	// Deferred Composite
 	{
 		ZoneScopedN("CS.Deferred.CompositeInputs");
-		auto& composite = DeferredComposite::Get();
-		composite.SetFrame({ .interior = interior,
-			.ssgiSpecular = ssgi.loaded && ssgi.FrameSpecularGI(),
-			.main = static_cast<std::uint32_t>(forwardRenderTargets[0]),
-			.normals = static_cast<std::uint32_t>(forwardRenderTargets[2]),
-			.groupsX = dispatchCount.x,
-			.groupsY = dispatchCount.y });
-		FrameAnchors::Run(FrameAnchors::Anchor::DeferredComposite);
-
-		if (composite.Lagged()) {
-			static Util::ReasonLog s_lag("[ORG] Deferred composite: the composite lags (its stage's schedule does not hold it yet); nothing composites this frame");
-			s_lag.Report("first build");
-		} else if (!composite.Composited()) {
-			RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::Refused, RenderGraph::Frame::SegmentId::Count,
-				fmt::format("the deferred composite could not run on the graph: {}", composite.Refusal()));
+		if (!FrameAnchors::Run(FrameAnchors::Anchor::DeferredComposite).committed) {
+			static Util::ReasonLog s_lag("[ORG] Deferred composite: the stage's schedule does not hold it; nothing composites this frame");
+			s_lag.Report("no place");
 		}
 	}
 
-	if (dynamicCubemaps.loaded) {
+	if (auto& dynamicCubemaps = globals::features::dynamicCubemaps; dynamicCubemaps.loaded) {
 		ZoneScopedN("CS.Deferred.CubemapPostDeferred");
 		dynamicCubemaps.PostDeferred();
-	}
-
-	if (globals::features::effects11.loaded) {
-		ZoneScopedN("CS.Deferred.Effects11");
-		globals::features::effects11.DrawVolumetricRays();
-		globals::features::effects11.DrawSunRays();
 	}
 
 	FrameAnchors::Run(FrameAnchors::Anchor::PostComposite);
 }
 
-void Deferred::EndDeferred()
+ID3D11BlendState* Deferred::BlendState(std::uint32_t a_mode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra)
 {
-	if (!deferredPass)
-		return;
-
-	DeferredPasses();  // Perform deferred passes and composite forward buffers
-
-	deferredPass = false;
-
-	ResetBlendStates();
-}
-
-void Deferred::OverrideBlendStates()
-{
-	auto blendStates = BlendStates::GetSingleton();
-
-	static std::once_flag setup;
-	std::call_once(setup, [&]() {
-		auto device = globals::d3d::device;
-
-		for (int a = 0; a < 7; a++) {
-			for (int b = 0; b < 2; b++) {
-				for (int c = 0; c < 13; c++) {
-					for (int d = 0; d < 2; d++) {
-						forwardBlendStates[a][b][c][d] = blendStates->a[a][b][c][d];
-
-						if (forwardBlendStates[a][b][c][d]) {
-							D3D11_BLEND_DESC blendDesc;
-							forwardBlendStates[a][b][c][d]->GetDesc(&blendDesc);
-
-							blendDesc.IndependentBlendEnable = true;
-
-							// Default to original blending method
-							for (int i = 1; i < 8; i++) {
-								blendDesc.RenderTarget[i].BlendEnable = blendDesc.RenderTarget[0].BlendEnable;
-								blendDesc.RenderTarget[i].SrcBlend = blendDesc.RenderTarget[0].SrcBlend;
-								blendDesc.RenderTarget[i].DestBlend = blendDesc.RenderTarget[0].DestBlend;
-								blendDesc.RenderTarget[i].BlendOp = blendDesc.RenderTarget[0].BlendOp;
-								blendDesc.RenderTarget[i].SrcBlendAlpha = blendDesc.RenderTarget[0].SrcBlendAlpha;
-								blendDesc.RenderTarget[i].DestBlendAlpha = blendDesc.RenderTarget[0].DestBlendAlpha;
-								blendDesc.RenderTarget[i].BlendOpAlpha = blendDesc.RenderTarget[0].BlendOpAlpha;
-								blendDesc.RenderTarget[i].RenderTargetWriteMask = blendDesc.RenderTarget[0].RenderTargetWriteMask;
-							}
-
-							// Normals and motion vectors must use alpha blending
-							for (int i = 1; i < 3; i++) {
-								blendDesc.RenderTarget[i].BlendEnable = blendDesc.RenderTarget[0].BlendEnable;
-								blendDesc.RenderTarget[i].SrcBlend = D3D11_BLEND_SRC_ALPHA;
-								blendDesc.RenderTarget[i].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-								blendDesc.RenderTarget[i].BlendOp = D3D11_BLEND_OP_ADD;
-								blendDesc.RenderTarget[i].SrcBlendAlpha = D3D11_BLEND_SRC_ALPHA;
-								blendDesc.RenderTarget[i].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-								blendDesc.RenderTarget[i].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-								blendDesc.RenderTarget[i].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-							}
-
-							DX::ThrowIfFailed(device->CreateBlendState(&blendDesc, &deferredBlendStates[a][b][c][d]));
-						} else {
-							deferredBlendStates[a][b][c][d] = nullptr;
-						}
+	namespace Pipeline = RenderGraph::Engine::Pipeline;
+	constexpr std::uint32_t kModes = 7, kWriteModes = 13;
+	static const auto s_states = [] {
+		std::array<ID3D11BlendState*, kModes * 2 * kWriteModes * 2> states{};
+		std::size_t next = 0;
+		for (std::uint32_t mode = 0; mode < kModes; ++mode)
+			for (std::uint32_t alphaToCoverage = 0; alphaToCoverage < 2; ++alphaToCoverage)
+				for (std::uint32_t writeMode = 0; writeMode < kWriteModes; ++writeMode)
+					for (std::uint32_t extra = 0; extra < 2; ++extra) {
+						auto& state = states[next++];
+						auto* engine = Pipeline::EngineBlendState(mode, alphaToCoverage, writeMode, extra);
+						if (!engine)
+							continue;
+						D3D11_BLEND_DESC desc;
+						engine->GetDesc(&desc);
+						desc.IndependentBlendEnable = true;
+						for (int i = 1; i < 8; i++)
+							desc.RenderTarget[i] = desc.RenderTarget[0];
+						// Normals and motion vectors must use alpha blending
+						for (int i = 1; i < 3; i++)
+							desc.RenderTarget[i] = { desc.RenderTarget[0].BlendEnable, D3D11_BLEND_SRC_ALPHA, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD,
+								D3D11_BLEND_SRC_ALPHA, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL };
+						DX::ThrowIfFailed(globals::d3d::device->CreateBlendState(&desc, &state));
 					}
-				}
-			}
-		}
-	});
-
-	// Set modified blend states
-	for (int a = 0; a < 7; a++) {
-		for (int b = 0; b < 2; b++) {
-			for (int c = 0; c < 13; c++) {
-				for (int d = 0; d < 2; d++) {
-					blendStates->a[a][b][c][d] = deferredBlendStates[a][b][c][d];
-				}
-			}
-		}
-	}
-}
-
-void Deferred::ResetBlendStates()
-{
-	auto blendStates = BlendStates::GetSingleton();
-
-	// Restore modified blend states
-	for (int a = 0; a < 7; a++) {
-		for (int b = 0; b < 2; b++) {
-			for (int c = 0; c < 13; c++) {
-				for (int d = 0; d < 2; d++) {
-					blendStates->a[a][b][c][d] = forwardBlendStates[a][b][c][d];
-				}
-			}
-		}
-	}
-}
-
-namespace
-{
-	/** @brief a_transform gives a descriptor's light transform. */
-	Deferred::DirectionalShadowLightData CascadeRecord(const float* a_start, const float* a_end, std::size_t a_descriptors, std::size_t a_maps, auto&& a_transform)
-	{
-		Deferred::DirectionalShadowLightData dd{};
-		dd.EndSplitDistances = float2{ a_end[0], a_end[1] };
-		dd.StartSplitDistances = float2{ a_start[0], a_start[1] };
-		constexpr std::size_t distant = std::extent_v<decltype(dd.ShadowProj)>;
-		for (std::size_t i = 0; i < std::min(a_descriptors, distant); i++) {
-			const auto proj = DirectX::XMLoadFloat4x4(a_transform(i));
-			DirectX::XMStoreFloat4x4(&dd.ShadowProj[i], proj);
-			DirectX::XMStoreFloat4x4(&dd.InvShadowProj[i], DirectX::XMMatrixInverse(nullptr, proj));
-		}
-		if (a_maps > distant && a_descriptors > distant) {
-			dd.DistantEndSplit = a_end[distant];
-			dd.DistantShadowProj = *a_transform(distant);
-		}
-		return dd;
-	}
-}
-
-bool Deferred::GetDirectionalShadowLightData(DirectionalShadowLightData& a_out)
-{
-	ZoneScoped;
-	// Made on the game side after the maps' bookkeeping.
-	if (const auto* set = DCLF::Features::Shadows::Native::RenderSet(); set && !Snapshot::EngineReads::InCapture()) {
-		if (!set->sun.light)
-			return false;
-		const auto& sun = set->sun;
-		a_out = CascadeRecord(sun.start.data(), sun.end.data(), sun.descriptors.size(), sun.maps,
-			[&](std::size_t i) { return reinterpret_cast<const DirectX::XMFLOAT4X4*>(sun.descriptors[i].lightTransform.data()); });
-		return true;
-	}
-	auto* shadowSceneNode = CS_ENGINE_READ(ShaderManagerState, RecordTime, globals::game::smState)->shadowSceneNode[0];
-	if (!shadowSceneNode)
-		return false;
-
-	auto* sunShadowLight = shadowSceneNode->GetRuntimeData().sunShadowDirLight;
-	if (!sunShadowLight)
-		return false;
-
-	const auto& splits = sunShadowLight->GetShadowDirectionalLightRuntimeData();
-	const auto& descriptors = sunShadowLight->GetRuntimeData().shadowmapDescriptors;
-	a_out = CascadeRecord(splits.startSplitDistances, splits.endSplitDistances, descriptors.size(), sunShadowLight->shadowMapCount,
-		[&](std::size_t i) { return reinterpret_cast<const DirectX::XMFLOAT4X4*>(&descriptors[static_cast<std::uint32_t>(i)].lightTransform); });
-	return true;
-}
-
-Deferred::DirectionalShadowLatch Deferred::LatchDirectionalShadow()
-{
-	DirectionalShadowLatch latch;
-	if (!globals::deferred || !globals::deferred->GetDirectionalShadowLightData(latch.light))
-		return latch;
-	latch.lit = true;
-	latch.map = globals::deferred->GetDirectionalShadowMap();
-	return latch;
-}
-
-namespace
-{
-	Deferred::DirectionalShadowLightData g_lastDirectionalShadow{};
-}
-
-const Deferred::DirectionalShadowLightData& Deferred::LastDirectionalShadowLightData() { return g_lastDirectionalShadow; }
-
-void Deferred::CopyShadowLightData()
-{
-	ZoneScoped;
-	if (DirectionalShadowLightData dd{}; GetDirectionalShadowLightData(dd)) {
-		g_lastDirectionalShadow = dd;
-		directionalShadowDataFrame = globals::state->frameCount;
-	} else
-		directionalShadowDataFrame = UINT32_MAX;
-}
-
-void Deferred::CaptureDirectionalShadowMap(ID3D11ShaderResourceView* a_shadowMap)
-{
-	directionalShadowMap = nullptr;
-	directionalShadowMapFrame = UINT32_MAX;
-	if (!globals::state->HasDirectionalShadows())
-		return;
-
-	winrt::com_ptr<ID3D11ShaderResourceView> shadowMap;
-	shadowMap.copy_from(a_shadowMap);
-	if (!shadowMap)
-		return;
-
-	D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
-	shadowMap->GetDesc(&desc);
-	if (desc.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE2DARRAY || desc.Texture2DArray.ArraySize < 2)
-		return;
-
-	directionalShadowMap = std::move(shadowMap);
-	directionalShadowMapFrame = globals::state->frameCount;
-}
-
-ID3D11ShaderResourceView* Deferred::GetDirectionalShadowMap() const
-{
-	const auto frame = globals::state->frameCount;
-	if (directionalShadowDataFrame != frame || !globals::state->HasDirectionalShadows())
+		return states;
+	}();
+	if (a_mode >= kModes || a_alphaToCoverage >= 2 || a_writeMode >= kWriteModes || a_extra >= 2)
 		return nullptr;
-	if (directionalShadowMapFrame == frame)
-		return directionalShadowMap.get();
-	// Sunlit interiors can render cascades without drawing the vanilla shadow mask.
-	return Util::IsInterior() ? GetSunCascadeDepth() : nullptr;
+	return s_states[((a_mode * 2 + a_alphaToCoverage) * kWriteModes + a_writeMode) * 2 + a_extra];
 }
 
-std::vector<std::pair<const char*, const char*>> Deferred::CompositeDefines(bool a_interior, bool a_ssgiSpecular)
+const Deferred::SunShadow& Deferred::Sun() { return g_sunShadow; }
+
+void Deferred::NoteSunMask()
 {
-	std::vector<std::pair<const char*, const char*>> defines;
-
-	if (a_interior)
-		defines.push_back({ "INTERIOR", nullptr });
-
-	if (globals::features::dynamicCubemaps.loaded)
-		defines.push_back({ "DYNAMIC_CUBEMAPS", nullptr });
-
-	// Interiors have no sky to occlude.
-	if (!a_interior && globals::features::skylighting.loaded)
-		defines.push_back({ "SKYLIGHTING", nullptr });
-
-	if (globals::features::screenSpaceGI.loaded) {
-		defines.push_back({ "SSGI", nullptr });
-		if (a_ssgiSpecular)
-			defines.push_back({ "SSGI_SPECULAR", nullptr });
-	}
-
-	if (globals::features::ibl.loaded)
-		defines.push_back({ "IBL", nullptr });
-
-	// TERRAIN_BLENDING flips DepthTexture's HLSL type from `Texture2D<unorm float>`
-	// (R24_UNORM_X8_TYPELESS game depth) to `Texture2D<float>` (R32_FLOAT blendedDepth).
-	if (globals::features::terrainBlending.loaded)
-		defines.push_back({ "TERRAIN_BLENDING", nullptr });
-
-	return defines;
+	g_sunShadow.map = g_sunShadow.lit && globals::state->HasDirectionalShadows();
 }
 
 void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 {
 	if (PluginsOnly::active)
 		return;
-	NativeHooks::Fired<Main_RenderShadowMaps>();
 	// The scene graph and the main culling are final here, and the shadow views are drawn inside the call.
 	globals::features::drawcallLimitFix.BeforeShadowMaps();
 	// Set up and cleared before the shadow maps' own state. DCLF's shadow epoch below draws them with the shadow views.
@@ -464,63 +217,38 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 	globals::deferred->EarlyPrepasses();
 };
 
-void Deferred::Hooks::Main_RenderWorld::thunk(bool a1)
+void Deferred::Hooks::Main_RenderWorld::thunk(bool)
 {
-	NativeHooks::Fired<Main_RenderWorld>();
 	auto* const state = globals::state;
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
-	state->inWorld = true;
 	// CS drives Main::RenderWorld's work itself; the engine's function is not entered.
-	RenderGraph::Engine::Native::RenderWorld(a1);
-
-	state->inWorld = false;
+	RenderGraph::Engine::Native::RenderWorld();
 	state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 };
 
 void Deferred::WorldStart()
 {
-	if (globals::state->inWorld) {
-		// Here is where the first opaque objects start rendering
-		StartDeferred();
-		if (globals::features::drawcallLimitFix.loaded)
-			globals::features::drawcallLimitFix.BeforeOpaquePass();
-	}
+	sceneDepthFinal = false;
+	globals::state->UpdateSharedData(true);
+	PrepassPasses();
+	globals::features::drawcallLimitFix.BeforeOpaquePass();
 }
 
 void Deferred::WorldOpaqueEnd()
 {
-	if (globals::state->inWorld) {
-		// DCLF draws its objects where the engine would have, before anything that blends onto or tests against them.
-		if (globals::features::drawcallLimitFix.loaded)
-			globals::features::drawcallLimitFix.AfterOpaquePass();
+	// DCLF draws its objects where the engine would have, before anything that blends onto or tests against them.
+	globals::features::drawcallLimitFix.AfterOpaquePass();
 
-		auto& terrainBlending = globals::features::terrainBlending;
-		if (terrainBlending.loaded && (terrainBlending.FrameEnabled() || terrainBlending.useTerrainVT))
-			terrainBlending.RestoreDepthTable();
-	}
+	TerrainBlendingPasses::Get().EndOpaque();
 
-	EndDeferred();
+	DeferredPasses();
 
 	// The main pass's membrane group (AE 106587) follows the blended decals.
-	if (globals::state->inWorld && globals::features::drawcallLimitFix.loaded)
-		globals::features::drawcallLimitFix.DrawMembranes();
-}
-
-void Deferred::BeginReflectionFace(bool a_prepasses)
-{
-	if (a_prepasses)
-		ReflectionsPrepasses();
-	globals::state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::IsReflections);
-}
-
-void Deferred::EndReflectionFace()
-{
-	globals::state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::IsReflections);
+	globals::features::drawcallLimitFix.DrawMembranes();
 }
 
 void Deferred::Hooks::Main_RenderFirstPersonView::thunk(bool, bool)
 {
-	NativeHooks::Fired<Main_RenderFirstPersonView>();
 	auto* const state = globals::state;
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 	// CS draws first person itself; the engine's function is not entered.

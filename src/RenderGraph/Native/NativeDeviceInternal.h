@@ -1,6 +1,6 @@
 #pragma once
 
-// What the NativeDevice*.cpp files share. Only they include it.
+// What the files that make and use the native device itself share.
 
 #include "RenderGraph/Native/Native.h"
 
@@ -16,16 +16,12 @@
 #include <d3d11_1.h>
 
 #include "Aftermath.h"
-#include "EnginePorts/Skeleton/SkeletonSites.h"
-#include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/Upscaling.h"
-#include "Features/Upscaling/NativePresenter.h"
 #include "Features/Upscaling/Streamline.h"
 #include "Globals.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/DxgiFormats.h"
 #include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Fatal.h"
@@ -48,7 +44,6 @@
 #include "Utils/FrameTiming.h"
 #include "Utils/Logging.h"
 #include "Utils/Switches.h"
-#include <ORGModuleServices/Presenter.h>
 
 #include <OpenRenderGraph/DeviceMemory.h>
 #include <OpenRenderGraph/Runtime.h>
@@ -64,7 +59,6 @@
 #include <Resources/PixelBuffer.h>
 #include <Resources/Relocation.h>
 #include <Resources/TextureDescription.h>
-#include <Resources/VersionedTexture.h>
 
 #include <algorithm>
 #include <array>
@@ -91,9 +85,6 @@ namespace RenderGraph::Engine::Native
 			uint64_t offset = 0;
 			uint32_t rowPitch = 0;
 			uint32_t depthPitch = 0;
-			// Depth-stencil staging keeps the GPU's separate planes at these offsets. The CPU sees D3D11's interleaved texels at offset.
-			uint64_t depthOffset = 0, stencilOffset = 0;
-			uint32_t depthRowPitch = 0, stencilRowPitch = 0;
 		};
 
 		/** @brief A texture's shape. Rows and row bytes count blocks for compressed formats. */
@@ -124,8 +115,8 @@ namespace RenderGraph::Engine::Native
 			enum class Kind : uint8_t
 			{
 				Buffer,
-				Image,    // DEFAULT, IMMUTABLE or DYNAMIC
-				Staging,  // a buffer laid out by subresource
+				Image,    // DEFAULT or IMMUTABLE
+				Staging,  // STAGING or DYNAMIC, a buffer laid out by subresource
 				Shell,    // no storage, read through its window
 			};
 			/** @brief Who keeps an image's state: the importing graph, ORG, or nobody (made with contents, only read, always in shader-read). */
@@ -136,7 +127,8 @@ namespace RenderGraph::Engine::Native
 				Exempt,
 			};
 			Kind kind = Kind::Buffer;
-			Ownership ownership = Ownership::Host;
+			// Other threads act on Tracked through graphOwned, so graphOwned is set first and stays.
+			std::atomic<Ownership> ownership{ Ownership::Host };
 			// Before resource, so that the import below is destroyed first.
 			std::shared_ptr<org::PixelBuffer> graphOwned;
 			rhi::ResourcePtr resource;
@@ -158,15 +150,8 @@ namespace RenderGraph::Engine::Native
 			NativeImageInfo image{};
 			Shape shape;
 			std::vector<SubresourceLayout> layout;
-			// A DYNAMIC texture's CPU side. Map writes it and Unmap copies it into the image.
-			std::shared_ptr<NativeResource> upload;
 			// Map waits only for the last immediate work that used this resource.
 			std::atomic<uint64_t> lastUse{ 0 };
-			// A GPU copy wrote the depth-stencil planes since Map last rebuilt the CPU texels.
-			std::atomic<bool> planesNewer{ false };
-			bool planeFloat = false;
-			// A UAV twin that GenerateMips builds the chain in, made on first use.
-			std::shared_ptr<NativeResource> mipScratch;
 			std::mutex windowLock;
 			winrt::com_ptr<ID3D11ShaderResourceView> window;
 			winrt::com_ptr<ID3D11ShaderResourceView> Window()
@@ -194,6 +179,9 @@ namespace RenderGraph::Engine::Native
 			// A static vertex or index buffer (WrapGeometry), and under graphLock its range.
 			std::shared_ptr<org::RangeItem> geometry;
 			std::shared_ptr<const org::Range> described;
+
+			/** @brief A texture that no pass draws into or writes. It rests in shader-read between the context's writes. */
+			bool OnlyShadersRead() const { return kind == Kind::Image && bindFlags == D3D11_BIND_SHADER_RESOURCE; }
 
 			NativeResource();
 			~NativeResource();
@@ -307,13 +295,6 @@ namespace RenderGraph::Engine::Native
 					if (used)
 						used->lastUse.store(value, std::memory_order_release);
 				return value;
-			}
-
-			/** @brief Work that records its own barriers and touches no graph-tracked image. */
-			uint64_t RunUntracked(const std::string& a_label, const std::function<void(rhi::CommandList&, const Descriptors&)>& a_record,
-				std::vector<std::shared_ptr<const void>> a_keep, std::span<NativeResource* const> a_used)
-			{
-				return Run(a_label, { .untracked = a_used, .used = a_used }, a_record, std::move(a_keep));
 			}
 
 			bool Done(uint64_t a_value) { return !a_value || timeline->GetCompletedValue() >= a_value; }
@@ -458,7 +439,6 @@ namespace RenderGraph::Engine::Native
 
 		void LogOnce(std::atomic<bool>& a_logged, std::string_view a_name, std::string_view a_why);
 		DXGI_FORMAT ResolveTypeless(DXGI_FORMAT a_format, UINT a_bindFlags);
-		uint32_t StencilTexelBytes(const Shape& a_shape);
 
 		struct TextureRequest : ::RenderGraph::TextureShape
 		{
@@ -491,92 +471,18 @@ namespace RenderGraph::Engine::Native
 		void RecordZero(rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors, NativeResource& a_record, const rhi::Resource& a_texture,
 			const ZeroWork& a_work, rhi::ResourceAccessType a_restAccess, rhi::ResourceSyncState a_restSync);
 
-		struct PresentationState
-		{
-			std::uint64_t serial = 0;  // the request the swap chain was made for, 0 at startup
-			std::uint32_t format = 0;  // rhi::Format of the images
-			bool hdr10 = false;
-			bool presentationLayer = false;
-			bool vsync = false;  // with a presentation layer, the vsync it was made for
-		};
-
 		struct NativeState
 		{
 			std::shared_ptr<rhi::DevicePtr> device;
 			rhi::Queue graphics;
 			Immediate immediate;
 			Creations creations;
-			// GenerateMips' programs for 2D, and for arrays and cubes.
-			std::shared_ptr<const ComputeProgram> mips2D, mipsArray;
 			// Made with the device for the external client. RenderGraphRuntime::Initialize takes it.
 			std::shared_ptr<org::Runtime> graphRuntime;
-
-			/** @brief The swap chain and its present slots, latency wait, mode changes and lost device. Every call under presentLock. */
-			std::unique_ptr<org::services::Presenter> presenter;
-			HWND window = nullptr;
-			// kFRAMEBUFFER's format, the same as the swap chain images'.
-			DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM;
-			rhi::Format swapchainFormat = rhi::Format::R8G8B8A8_UNorm;
-			// The format the game asked for when the surface had none like it, since later ResizeBuffers calls name it again.
-			DXGI_FORMAT substitutedFormat = DXGI_FORMAT_UNKNOWN;
-			// The engine's last ResizeBuffers. Render thread, under presentLock.
-			uint32_t bufferCount = 2;
-			uint32_t width = 0, height = 0;
-			// The latest resize asked for. An older one still queued does nothing.
-			std::atomic<uint64_t> resizesAsked = 0;
-			std::atomic<uint64_t> resizesDone = 0;
-			std::atomic<uint32_t> frameLatency = 2;  // set by the engine
-			// What GetBuffer answers: the startup version, later the target set's field. Render thread.
-			winrt::com_ptr<ID3D11Texture2D> backBuffer;
-
-			/** @brief kFRAMEBUFFER's slot. Native makes its versions until the engine target set adopts it at Engine::Setup. */
-			std::shared_ptr<org::VersionedTexture> backBufferSlot;
-			// The set has adopted the slot, so a resize makes no version here. Under presentLock.
-			bool setAdopted = false;
-			struct PresentSource
-			{
-				std::shared_ptr<org::Resource> graph;
-				uint32_t width = 0, height = 0;
-				bool hdr10 = false;  // the frame composed it for HDR10, so only an HDR10 swap chain may show it
-			};
-			std::mutex presentLock;
-			// Guards the published presentation and is never held for long. The submission thread replaces the swap chain under presentLock.
-			std::mutex presentationLock;
-			PresentationState adoptedPresentation{};
-			PresentationState framePresentation{};  // render owner
-			// Read again when the swap chain is remade and after outputChanged.
-			std::atomic<bool> hdr10Supported = false;
-			// Set by the window's thread: another monitor, or a display mode change (also Windows' HDR switch).
-			std::atomic<bool> outputChanged = false;
-			// A presentation layer's surface is lost. The render thread asks for the new one, since the layer's plugin goes off first.
-			std::atomic<bool> layerSurfaceLost = false;
-			struct Replacement
-			{
-				FrameGen::PresentationConfig config;
-				uint64_t serial = 0;
-			};
-			// Under presentLock. A replacement the window could not take yet is made by the first present with a client area.
-			Replacement madeFor{};
-			std::optional<Replacement> waitingReplacement;
-			// Under presentLock. Presenter::Remakes when hdr10Supported was last read.
-			uint64_t outputReadAt = 0;
-			// Under presentLock. The output refused HDR10 although it may still offer it. Without this, HDR and SDR would take turns.
-			bool hdr10Refused = false;
-			// The render thread queues a present once the one before has finished.
-			std::atomic<uint64_t> queuedPresents = 0, donePresents = 0;
-			// Each queued present's copy value on the present timeline, which the render thread paces on. 0: it copied nothing.
-			static constexpr uint32_t kPacedPresents = 16;
-			std::array<std::atomic<uint64_t>, kPacedPresents> pacedCopies{};
-			// The number plus one of a queued present that is in its own waits, else 0. The render thread frees queued driver memory
-			// only meanwhile (FreeSlice::Window::PresentWait).
-			std::atomic<uint64_t> waitingPresent = 0;
-			// When each queued present left its waits, in steady_clock nanoseconds.
-			std::array<std::atomic<int64_t>, kPacedPresents> leftWaitingNs{};
 
 			bool validation = false;
 
 			winrt::com_ptr<IDXGIAdapter> adapter;
-			ID3D11Device* deviceHandle = nullptr;  // the engine holds it for the process
 			winrt::com_ptr<IDXGIDevice1> dxgiDevice;
 
 			std::atomic<bool> loggedCpuAccess = false, loggedFormat = false, loggedCreate = false, loggedUpload = false, loggedMultisample = false;
@@ -589,29 +495,6 @@ namespace RenderGraph::Engine::Native
 				std::array<std::atomic<uint64_t>, 4> ways{};  // by ZeroWay
 			} zeroCounts;
 
-			/** @brief Read and reset by LogPresentStats. */
-			struct PresentStepStats
-			{
-				uint64_t count = 0;
-				double totalMs = 0.0, maxMs = 0.0;
-				void Add(std::chrono::steady_clock::duration a_duration)
-				{
-					const double ms = std::chrono::duration<double, std::milli>(a_duration).count();
-					++count;
-					totalMs += ms;
-					maxMs = (std::max)(maxMs, ms);
-				}
-				std::string Take()
-				{
-					const auto text = fmt::format("{:.2f} ms (at most {:.2f})", count ? totalMs / static_cast<double>(count) : 0.0, maxMs);
-					*this = {};
-					return text;
-				}
-			};
-
-			// Submission thread, under presentLock: the swap chain's Present call, the whole queued present, and its wait in the thread's queue.
-			PresentStepStats presentCallStats, presentTaskStats, presentLagStats;
-
 			rhi::Device Rhi() { return device->Get(); }
 
 			/** @brief Exempt textures rest in shader-read, tracked ones are ORG textures once the graph is up, others are BasicRHI images in Common. */
@@ -621,17 +504,14 @@ namespace RenderGraph::Engine::Native
 			std::shared_ptr<NativeResource> MakeGraphOwned(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format, rhi::Format a_viewFormat,
 				const rhi::FormatSupport& a_support, bool a_typelessDepth);
 
-			/** @brief A DYNAMIC texture's upload side. Nothing for the others. */
-			HRESULT MakeUploadSide(NativeResource& a_record, const TextureRequest& a_request);
-
 			/** @brief Fills the shape and the description that importers read. a_resting is the layout the image rests in. */
 			static bool FillImage(NativeResource& a_record, const rhi::Resource& a_resource, const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
 				const rhi::FormatSupport& a_support, VkImageLayout a_resting);
 
 			static Shape ShapeOf(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format);
 
-			/** @brief A STAGING texture or DYNAMIC upload side, as a buffer with 512-byte subresource offsets and 256-byte rows. */
-			HRESULT MakeStaging(const TextureRequest& a_request, bool a_upload, std::shared_ptr<NativeResource>& a_out);
+			/** @brief A STAGING or DYNAMIC texture, as a buffer with 512-byte subresource offsets and 256-byte rows. */
+			HRESULT MakeStaging(const TextureRequest& a_request, std::shared_ptr<NativeResource>& a_out);
 
 			static void WriteSubresource(std::byte* a_base, const SubresourceLayout& a_entry, const Shape& a_shape, uint32_t a_mip, const D3D11_SUBRESOURCE_DATA& a_data);
 
@@ -647,14 +527,6 @@ namespace RenderGraph::Engine::Native
 			bool MakePlacedImage(NativeResource& a_record, const rhi::ResourceDesc& a_desc);
 
 			static bool DescribeBuffer(NativeResource& a_record, const rhi::Resource& a_buffer);
-
-			void LoadMipPrograms();
-
-			/** @brief GenerateMips' UAV scratch texture, resting in Common. Null when it cannot be made. */
-			std::shared_ptr<NativeResource> MakeMipScratch(const NativeResource& a_image, rhi::Format a_format);
-
-			/** @brief A device buffer for one copy. */
-			std::shared_ptr<NativeResource> MakeBounce(uint64_t a_size);
 
 			/** @brief An upload buffer for one operation. */
 			std::shared_ptr<NativeResource> MakeUpload(uint64_t a_size);
@@ -703,97 +575,11 @@ namespace RenderGraph::Engine::Native
 
 			/** @brief Device-local without CPU access or contents, else in upload memory. */
 			HRESULT MakeBuffer(const D3D11_BUFFER_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, std::shared_ptr<NativeResource>& a_out);
-
-			/** @brief kFRAMEBUFFER's next version until the engine target set adopts the slot. The first call makes the slot. Render thread. */
-			bool MakeBackBuffer();
-
-			/** @brief Its hooks time the copy for GpuTimingSource and run CS's steps around the swap chain's Present. */
-			bool MakePresenter(rhi::SwapchainPtr a_swapchain, uint32_t a_width, uint32_t a_height, uint32_t a_bufferCount);
-
-			/** @brief The device is lost or the window closed, so nothing more is shown. */
-			bool Lost() const { return !presenter || presenter->Lost(); }
-			/** @brief Shutdown ran, so showing nothing more is intended. */
-			std::atomic<bool> windowCloses{ false };
-
-			/** @brief The slot's current version. Empty when it has no readable description. Called by the slot's owner. */
-			PresentSource CurrentSource() const;
-
-			/** @brief GetBuffer answers a_field from now on. Render thread, at Engine::Setup, before the first frame that draws into it. */
-			void AdoptBackBufferSlot(const std::shared_ptr<org::VersionedTexture>& a_slot, winrt::com_ptr<ID3D11Texture2D> a_field);
-
-			struct ResizeRequest
-			{
-				uint32_t count = 0, width = 0, height = 0;
-				uint64_t serial = 0;
-			};
-
-			/**
-			 * @brief The engine's ResizeBuffers. Render thread, under presentLock. The swap chain is resized later by the submission thread
-			 * (QueueSwapchainResize). Until kFRAMEBUFFER has a version of the new size, presents copy the smaller extent.
-			 */
-			HRESULT Resize(uint32_t a_count, uint32_t a_width, uint32_t a_height, DXGI_FORMAT a_format, ResizeRequest& a_request);
-
-			/**
-			 * @brief Render owner, outside presentLock. Resizes after the presents queued so far; a newer request supersedes it. Put off while
-			 * the window is minimized; a failure is fatal.
-			 */
-			void QueueSwapchainResize(const ResizeRequest& a_request);
-
-			/** @brief Submission thread, under presentLock, after a call of the presenter. */
-			void NotePresenterOutcome(org::services::Presenter::Outcome a_outcome);
-			/** @brief Under presentLock, with a swap chain. */
-			void ReadHdr10Support();
-
-			/** @brief Submission thread. The queued present's own waits are over (waitingPresent). */
-			void LeaveWaiting();
-			/** @brief Under presentLock. */
-			void PublishPresentation(uint64_t a_serial, bool a_vsync);
-
-			/** @brief Submission thread, under presentLock: a loading screen's present must not use the swap chain in between. */
-			void ReplacePresentation(const FrameGen::PresentationConfig& a_config, uint64_t a_serial);
-
-			/**
-			 * @brief The engine's Present. The render owner queues it on the submission thread. Presents before RenderGraphRuntime::Initialize
-			 * and those of a thread that doesn't own rendering (a loading screen's) run on the calling thread.
-			 */
-			HRESULT Present(UINT a_syncInterval, UINT a_flags);
-
-			/** @brief One more than frameLatency, so that the swap chain's own wait never blocks: PaceQueuedPresent paces first. Under presentLock. */
-			bool SetSwapchainLatency();
-
-			/**
-			 * @brief Render owner: waits until the previous present has finished and the GPU has finished the one frameLatency + 1 back. The
-			 * native render thread also calls it before it takes Renderer::Lock for the frame's end. a_freeSlice: run queued driver frees in
-			 * the latency wait first (FreeSlice.h).
-			 */
-			void PaceQueuedPresent(bool a_freeSlice = false);
-
-			/** @brief Render owner only. Queues the present after the frame's epochs. */
-			HRESULT QueuePresent(UINT a_syncInterval);
-
-			/** @brief Every ten seconds, under presentLock on the submission thread. No CPU time readout shows a present that blocks. */
-			void LogPresentStats();
-
-			/**
-			 * @brief Copies a_source into the swap chain image and presents. Under presentLock. A swap chain that has to be remade takes the
-			 * window's client size, which can be ahead of the engine's own resize.
-			 */
-			void PresentLocked(UINT a_syncInterval, const PresentSource& a_source);
-
-			void FillDesc(DXGI_SWAP_CHAIN_DESC& a_out) const;
 		};
 
 		// Set once stage 3 made the device, never cleared.
 		extern NativeState* g_device;
 
-		/** @brief The records WrapGraphTexture made. FollowRelocations points those of moved textures at their new images. */
-		struct GraphTextureRecords
-		{
-			std::mutex lock;
-			std::vector<std::weak_ptr<NativeResource>> records;
-		};
-
-		GraphTextureRecords& GraphTextures();
 		bool FollowMovedImage(NativeResource& a_record, std::vector<std::pair<std::uint64_t, std::uint64_t>>* a_rekeys = nullptr);
 
 		HRESULT CreateTexture1D(const D3D11_TEXTURE1D_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture1D** a_out);
@@ -808,28 +594,17 @@ namespace RenderGraph::Engine::Native
 		/** @brief The record behind a streamed texture's current window, or null. */
 		std::shared_ptr<NativeResource> WindowOf(NativeResource& a_shell);
 		HRESULT ContextMap(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out);
-		void ContextUnmap(ID3D11Resource* a_resource, UINT a_subresource);
+		void ContextUnmap(ID3D11Resource* a_resource, UINT);
 		void ContextUpdateSubresource(ID3D11Resource* a_resource, UINT a_subresource, const D3D11_BOX* a_box, const void* a_data, UINT a_rowPitch, UINT a_depthPitch);
-		void ContextCopySubresourceRegion(ID3D11Resource* a_destination, UINT a_destinationSub, UINT a_x, UINT a_y, UINT a_z, ID3D11Resource* a_source,
-			UINT a_sourceSub, const D3D11_BOX* a_box);
 		void ContextCopyResource(ID3D11Resource* a_destination, ID3D11Resource* a_source);
-		void ContextGenerateMips(ID3D11ShaderResourceView* a_view);
 		void ContextClearRenderTargetView(ID3D11RenderTargetView* a_view, const FLOAT a_color[4]);
-		void ContextClearUnorderedAccessViewUint(ID3D11UnorderedAccessView* a_view, const UINT a_values[4]);
-		void ContextClearUnorderedAccessViewFloat(ID3D11UnorderedAccessView* a_view, const FLOAT a_values[4]);
 		void ContextClearDepthStencilView(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil);
 		void ContextEnd(ID3D11Asynchronous*);
 		HRESULT ContextGetData(ID3D11Asynchronous* a_query, void* a_data, UINT a_size, UINT);
 		HRESULT ContextQueryInterface(REFIID a_riid, void** a_out);
 
-		DXGI_FORMAT BackBufferFormat(DXGI_FORMAT a_format);
-		HRESULT SwapChainPresent(UINT a_syncInterval, UINT a_flags);
-		HRESULT SwapChainGetBuffer(UINT a_buffer, REFIID a_riid, void** a_out);
-		HRESULT SwapChainResizeBuffers(UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT);
-		HRESULT SwapChainGetDesc(DXGI_SWAP_CHAIN_DESC* a_out);
 		HRESULT SwapChainGetContainingOutput(IDXGIOutput** a_out);
 		HRESULT SwapChainGetFactory(REFIID a_riid, void** a_out);
-		UINT SwapChainLastPresentCount();
 	}
 
 	using namespace detail;

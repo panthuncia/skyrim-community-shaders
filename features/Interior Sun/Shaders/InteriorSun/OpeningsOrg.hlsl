@@ -15,35 +15,17 @@
 
 #if defined(OPENING_SHELL)
 
+#	include "InteriorSun/PulledShape.hlsli"
+
 struct ShellShape
 {
-	float4 ToClip[3];     // rows: world to the grid's clip space
-	uint2 VertexAddress;  // DeviceRef
-	uint2 IndexAddress;   // DeviceRef
-	uint2 VertexLayout;   // BSGraphics::VertexDesc
-	uint VertexStride;
-	uint FirstIndex;
-	uint Placements;  // the frame's placement rows' heap index (DCLFPlacement)
-	uint ObjectIndex;
-	uint Diffuse;  // the diffuse texture's heap index
-	uint Sampler;
-	float4 UVTransform;    // scale in xy, offset in zw
-	float AlphaThreshold;  // below zero: no alpha test
+	float4 ToClip[3];   // rows: world to the grid's clip space
+	PulledShape Shape;  // its texture is the diffuse. An alpha reference below zero: no alpha test
 };
 
-#	define OPENINGS_ORG_RESOURCES(X) X(PUSH, ShellShape, Shape, 0)
+#	define OPENINGS_ORG_RESOURCES(X) X(PUSH, ShellShape, Shell, 0)
 ORG_PUSH_BLOCK(OPENINGS_ORG_RESOURCES(ORG_HANDLE))
 OPENINGS_ORG_RESOURCES(ORG_RESOURCE)
-
-#	define DCLF_PULLED_VERTICES
-#	include "Common/DCLFVertexPull.hlsli"
-
-// Mirrors DCLFPlacement (SceneRenderer/Gpu/FrameValues): World's rows first, absolute.
-struct ShellPlacement
-{
-	float4 World[3];
-	float4 Rest[7];
-};
 
 struct ShellVertex
 {
@@ -53,33 +35,19 @@ struct ShellVertex
 
 ShellVertex ShellVS(uint a_vertexID : SV_VertexID)
 {
-	DCLFDrawVertexLayout = Shape.VertexLayout;
-	const uint indexNumber = Shape.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(Shape.IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
-	DCLFStream first = { Shape.VertexAddress, Shape.VertexStride };
-	DCLFStream second = { DeviceRef(0, 0), 0u };
-	DCLFStreamsAt(index, first, second);
-	const float4 positionMS = float4(DCLFPullPosition(first, second).xyz, 1);
-
-	StructuredBuffer<ShellPlacement> placements = ResourceDescriptorHeap[Shape.Placements];
-	const ShellPlacement placement = placements[Shape.ObjectIndex];
-	const float4 positionWS = float4(dot(placement.World[0], positionMS), dot(placement.World[1], positionMS), dot(placement.World[2], positionMS), 1);
+	const PulledVertex vertex = PullShape(Shell.Shape, a_vertexID);
+	const float4 positionWS = float4(dot(vertex.World[0], vertex.PositionMS), dot(vertex.World[1], vertex.PositionMS), dot(vertex.World[2], vertex.PositionMS), 1);
 
 	ShellVertex output;
-	output.Position = float4(dot(Shape.ToClip[0], positionWS), dot(Shape.ToClip[1], positionWS), dot(Shape.ToClip[2], positionWS), 1);
-	output.UV = DCLFPullHalf2(1, first, second) * Shape.UVTransform.xy + Shape.UVTransform.zw;
+	output.Position = float4(dot(Shell.ToClip[0], positionWS), dot(Shell.ToClip[1], positionWS), dot(Shell.ToClip[2], positionWS), 1);
+	output.UV = vertex.UV;
 	return output;
 }
 
 float ShellPS(ShellVertex a_input) : SV_Target0
 {
-	[branch] if (Shape.AlphaThreshold >= 0)
-	{
-		Texture2D<float4> diffuse = ResourceDescriptorHeap[Shape.Diffuse];
-		SamplerState diffuseSampler = SamplerDescriptorHeap[Shape.Sampler];
-		clip(diffuse.Sample(diffuseSampler, a_input.UV).a - Shape.AlphaThreshold);
-	}
+	[branch] if (Shell.Shape.AlphaReference >= 0)
+		clip(SampleAlpha(Shell.Shape, a_input.UV) - Shell.Shape.AlphaReference);
 	return a_input.Position.z;
 }
 

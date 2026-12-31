@@ -11,15 +11,13 @@
 #include <rhi_interop_vulkan.h>
 #include <rhi_memcheck.h>
 
-#include "DxvkLoader.h"
 #include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/GraphSwitches.h"
 #include "RenderGraph/MemoryWait.h"
-#include "RenderGraph/ShaderHazards.h"
 #include "RenderGraphRuntimeInternal.h"
-#include "Scheduling/EngineJobs.h"
 #include "Utils/CompiledShaders.h"
+#include "Utils/FileSystem.h"
 
 namespace
 {
@@ -35,12 +33,15 @@ namespace
 		describedDevice = std::move(a_description);
 	}
 
-	/** @brief As the vendor packs it on Windows: NVIDIA 10.8.8.6, Intel 18.14, the others as Vulkan does. */
-	std::string VulkanDriverText(std::uint32_t a_vendor, std::uint32_t a_driver)
+	std::string DriverText(const AdapterFeatureInfo& a_adapter)
 	{
-		return a_vendor == 0x10DE ? fmt::format("{}.{:02}", a_driver >> 22, (a_driver >> 14) & 0xFF) :
-		       a_vendor == 0x8086 ? fmt::format("{}.{}", a_driver >> 14, a_driver & 0x3FFF) :
-		                            fmt::format("{}.{}.{}", VK_API_VERSION_MAJOR(a_driver), VK_API_VERSION_MINOR(a_driver), VK_API_VERSION_PATCH(a_driver));
+		const auto driver = a_adapter.driverVersion;
+		if (RenderGraph::Backend::IsD3D12())
+			return fmt::format("{}.{}.{}.{}", driver >> 48, (driver >> 32) & 0xFFFF, (driver >> 16) & 0xFFFF, driver & 0xFFFF);
+		// As the vendor packs it on Windows: NVIDIA 10.8.8.6, Intel 18.14, the others as Vulkan does.
+		return a_adapter.vendorId == 0x10DE ? fmt::format("{}.{:02}", driver >> 22, (driver >> 14) & 0xFF) :
+		       a_adapter.vendorId == 0x8086 ? fmt::format("{}.{}", driver >> 14, driver & 0x3FFF) :
+		                                      fmt::format("{}.{}.{}", VK_API_VERSION_MAJOR(driver), VK_API_VERSION_MINOR(driver), VK_API_VERSION_PATCH(driver));
 	}
 }
 
@@ -119,8 +120,6 @@ void RenderGraphRuntime::Initialize()
 		return org::capture::Stamp{ globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0, render.width, render.height, display.width, display.height };
 	});
 
-	if (!frameConfigured)
-		CouldNotStart("Drawcall Limit Fix did not configure the frame's epochs");
 	auto state = std::make_unique<Impl>();
 	DescribeDevice(state);
 	MakeGraphHost(state);
@@ -131,7 +130,6 @@ void RenderGraphRuntime::Initialize()
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
 	StartShaderCompiler();
 #endif
-	RenderGraph::Engine::Native::OnShaderCompilerReady();
 	IndirectCommandsFeatureInfo indirect{};
 	if ((*impl->device)->QueryFeatureInfo(&indirect.header) == rhi::Result::Ok) {
 		logger::info("[ORG] Indirect commands: generated commands {}, index buffer arguments {}, pipeline sets {} (up to {} pipelines)",
@@ -144,40 +142,22 @@ void RenderGraphRuntime::DescribeDevice(std::unique_ptr<Impl>& state)
 	state->device = RenderGraph::Engine::Native::Device();
 	if (!state->device || !*state->device)
 		CouldNotStart("there is no BasicRHI device");
-	if (RenderGraph::Backend::IsD3D12()) {
+	const bool d3d12 = RenderGraph::Backend::IsD3D12();
+	AdapterFeatureInfo adapter{};
+	if ((*state->device)->QueryFeatureInfo(&adapter.header) == rhi::Result::Ok) {
 		// The shaders' workarounds need the vendor (CS_GPU_AMD).
-		AdapterFeatureInfo adapter{};
-		if ((*state->device)->QueryFeatureInfo(&adapter.header) == rhi::Result::Ok) {
-			describedVendorId.store(adapter.vendorId, std::memory_order_relaxed);
-			const std::uint64_t driver = RenderGraph::Engine::Native::AdapterDriverVersion();
-			SetDescribedDevice({ .backend = "d3d12 (native)",
-				.name = adapter.name,
-				.vendorId = adapter.vendorId,
-				.deviceId = adapter.deviceId,
-				.driverVersion = driver,
-				.driver = fmt::format("{}.{}.{}.{}", driver >> 48, (driver >> 32) & 0xFFFF, (driver >> 16) & 0xFFFF, driver & 0xFFFF),
-				.dedicatedVideoMemory = adapter.dedicatedVideoMemory });
-			logger::info("[RenderGraph] D3D12 device: {} (vendor {:#06x}, device {:#06x})", adapter.name, adapter.vendorId, adapter.deviceId);
-		}
-	} else {
-		// The loader BasicRHI's volk loaded. CS does not use volk's globals.
-		const auto loader = reinterpret_cast<PFN_vkGetInstanceProcAddr>(::GetProcAddress(::LoadLibraryW(L"vulkan-1.dll"), "vkGetInstanceProcAddr"));
-		if (const auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
-				loader(rhi::vulkan::get_instance(state->device->Get()), "vkGetPhysicalDeviceProperties"))) {
-			VkPhysicalDeviceProperties properties{};
-			getProperties(rhi::vulkan::get_physical_device(state->device->Get()), &properties);
-			describedVendorId.store(properties.vendorID, std::memory_order_relaxed);
-			SetDescribedDevice({ .backend = "vulkan (native)",
-				.name = properties.deviceName,
-				.vendorId = properties.vendorID,
-				.deviceId = properties.deviceID,
-				.driverVersion = properties.driverVersion,
-				.driver = VulkanDriverText(properties.vendorID, properties.driverVersion),
-				.apiVersion = properties.apiVersion,
-				.timestampPeriodNs = properties.limits.timestampPeriod });
-			logger::info("[RenderGraph] Vulkan device: {} (vendor {:#06x}, device {:#06x}), Vulkan {}.{}.{}", properties.deviceName, properties.vendorID,
-				properties.deviceID, VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion), VK_API_VERSION_PATCH(properties.apiVersion));
-		}
+		describedVendorId.store(adapter.vendorId, std::memory_order_relaxed);
+		SetDescribedDevice({ .backend = d3d12 ? "d3d12 (native)" : "vulkan (native)",
+			.name = adapter.name,
+			.vendorId = adapter.vendorId,
+			.deviceId = adapter.deviceId,
+			.driverVersion = adapter.driverVersion,
+			.driver = DriverText(adapter),
+			.apiVersion = adapter.apiVersion,
+			.timestampPeriodNs = adapter.timestampPeriodNs,
+			.dedicatedVideoMemory = adapter.dedicatedVideoMemory });
+		logger::info("[RenderGraph] {} device: {} (vendor {:#06x}, device {:#06x}){}", d3d12 ? "D3D12" : "Vulkan", adapter.name, adapter.vendorId, adapter.deviceId,
+			d3d12 ? std::string() : fmt::format(", Vulkan {}.{}.{}", VK_API_VERSION_MAJOR(adapter.apiVersion), VK_API_VERSION_MINOR(adapter.apiVersion), VK_API_VERSION_PATCH(adapter.apiVersion)));
 	}
 	RenderGraph::Engine::Native::Stage("render graph", "the graph host runs natively on BasicRHI's device (epochs submit directly)");
 }
@@ -229,11 +209,8 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 		desc.scopedFrameWait = true;
 		// The build manager rebuilds these off the render thread.
 		desc.reportStaleAliasPlacements = true;
-		// DCLF's schedule, then the CS stages.
-		desc.epochOrder = frameConfig.epochOrder;
-		FrameAnchors::AddToFrame(desc.epochOrder);
-		if (!desc.epochOrder.empty())
-			logger::info("[ORG] epoch order: {}", fmt::format("{}", fmt::join(desc.epochOrder, ",")));
+		desc.epochOrder = FrameAnchors::EpochOrder();
+		logger::info("[ORG] epoch order: {}", fmt::format("{}", fmt::join(desc.epochOrder, ",")));
 		state->graphRuntime = RenderGraph::Engine::Native::TakeGraphRuntime();
 		if (!state->graphRuntime)
 			CouldNotStart("no ORG runtime was made with the device");
@@ -259,12 +236,12 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 			if (RenderGraph::Frame::Driver::MismatchFatal())
 				RenderGraph::Fatal("sealed write", fmt::format("{}. Development builds stop here (CS_ORG_MISMATCH_FATAL=0 logs it instead).", a_message));
 		});
-		// A thread that waits for a later stage of the frame, or while it holds the sequencer, can close a circle.
-		org::runtime::SetWaitOrderHooks({ &Scheduling::EngineJobs::BeforeRenderSafe, [](std::string_view a_message) {
-											 logger::error("[ORG] wait order: {}", a_message);
-											 if (RenderGraph::Frame::Driver::MismatchFatal())
-												 RenderGraph::Fatal("wait order", fmt::format("{}. Development builds stop here (CS_ORG_MISMATCH_FATAL=0 logs it instead).", a_message));
-										 } });
+		// A thread that waits for a later stage of the frame while it holds the sequencer can close a circle.
+		org::runtime::SetWaitOrderViolation([](std::string_view a_message) {
+			logger::error("[ORG] wait order: {}", a_message);
+			if (RenderGraph::Frame::Driver::MismatchFatal())
+				RenderGraph::Fatal("wait order", fmt::format("{}. Development builds stop here (CS_ORG_MISMATCH_FATAL=0 logs it instead).", a_message));
+		});
 		// Before any build, since packets bind it. DCLF's frame values need it.
 		auto timeline = std::make_shared<rhi::TimelinePtr>();
 		if ((*state->device)->CreateTimeline(*timeline, 0, "CS frame values") != rhi::Result::Ok || !*timeline)
@@ -290,15 +267,11 @@ void RenderGraphRuntime::InstallHostCallbacks(std::unique_ptr<Impl>& state)
 	if (state->graphRuntime)
 		if (const auto& statistics = state->graphRuntime->Statistics())
 			statistics->SetSharedTimestamps(state->startupTimestampMode != org::RecordingTimestampMode::Off);
-	state->host->SetCompletedFrameCallback([self = state.get()](std::uint64_t a_frameNumber, const org::runtime::IStatisticsService& a_stats) {
-		self->OnCompletedFrame(a_frameNumber, a_stats);
-	});
+	state->host->SetCompletedFrameCallback(&GpuTimingSource::OnCompletedFrame);
 	// On the host's thread with async epochs.
 	state->host->SetRetiredCallback([self = state.get()](std::uint64_t a_submissions) {
-		self->retiredSubmissions.store(a_submissions, std::memory_order_release);
-		self->AdvanceGpuCompleted();
-		// With CPU pipeline frames, a point retires only once its frames' signals did too.
 		RenderGraph::Frame::Retirement::NoteGraphSubmissionsRetired(a_submissions);
+		self->AdvanceGpuCompleted();
 	});
 	state->host->SetEpochFailedCallback([this](const org::EpochFailure& a_failure) {
 		OnEpochFailed(a_failure.epoch, a_failure.error);
@@ -313,20 +286,13 @@ void RenderGraphRuntime::InstallHostCallbacks(std::unique_ptr<Impl>& state)
 void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 {
 	try {
-		// Revision-driven epochs submit their revision's recording and need no live ticket.
-		std::vector<std::uint32_t> epochs = frameConfig.epochOrder;
-		std::vector<std::uint32_t> revisionEpochs = frameConfig.revisionEpochs;
-		FrameAnchors::AddToFrame(epochs);
-		if (const auto segments = FrameAnchors::SegmentEpochs(); !segments.empty()) {
-			revisionEpochs.insert(revisionEpochs.end(), segments.begin(), segments.end());
-			// Each stage submission writes its staging run whole (FrameAnchors' commit), so the host skips its clear.
-			state->host->SetStagedEpochs(segments);
-			// Each stage has a range of its own in the frame arena, so alias plans repeat every frame. In a shared arena another epoch would
-			// take the memory between frames, and every admission would plan again.
-			RenderGraph::Frame::Transients::Install(*state->host);
-			logger::info("[ORG] frame segments: epochs {} are revision-driven and open", fmt::format("{}", fmt::join(segments, ",")));
-		}
-		logger::info("[ORG] async epochs: {}; revision-driven: {}", fmt::format("{}", fmt::join(epochs, ",")), fmt::format("{}", fmt::join(revisionEpochs, ",")));
+		const auto segments = FrameAnchors::SegmentEpochs();
+		// Each stage submission writes its staging run whole (FrameAnchors' commit), so the host skips its clear.
+		state->host->SetStagedEpochs(segments);
+		// Each stage has a range of its own in the frame arena, so alias plans repeat every frame. In a shared arena another epoch would
+		// take the memory between frames, and every admission would plan again.
+		RenderGraph::Frame::Transients::Install(*state->host);
+		logger::info("[ORG] frame segments: epochs {} are revision-driven and open", fmt::format("{}", fmt::join(segments, ",")));
 		state->host->SetInlineAtExecution(true);
 		logger::info(
 			"[ORG] every epoch submits directly, and passes recorded at execution are recorded "
@@ -342,7 +308,9 @@ void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 		org::SetLateRecordingStrict(strict ? +[](std::string_view a_what) { RenderGraph::Fatal("late recording", a_what); } : nullptr);
 		logger::info("[ORG] late batches are recorded on {} late recording worker(s){}", workers,
 			strict ? "; a batch recorded elsewhere is fatal (CS_ORG_LATE_RECORD_STRICT)" : "");
-		state->host->SetAsyncEpochs(std::move(epochs), std::move(revisionEpochs));
+		// Every epoch is revision-driven: it submits its revision's recording and needs no live ticket.
+		const auto epochOrder = FrameAnchors::EpochOrder();
+		state->host->SetAsyncEpochs(epochOrder, epochOrder);
 		logger::info("[ORG] Async epochs: each epoch is prepared and recorded ahead on the graph host's thread; the render thread submits (the fragment sources' from their fragments)");
 	} catch (const std::exception& e) {
 		CouldNotStart(std::string("async epochs unavailable: ") + e.what());
@@ -360,11 +328,6 @@ void RenderGraphRuntime::MakeBuildManager(std::unique_ptr<Impl>& state)
 			if (std::ranges::find(builds.laneOnly, epoch) == builds.laneOnly.end())
 				builds.laneOnly.push_back(epoch);
 		}
-	// Staged builds are recorded first and switch in whole, so they never blank a stage.
-	builds.staged = FrameAnchors::SegmentEpochs();
-	for (const auto epoch : builds.laneOnly)
-		if (std::ranges::find(builds.staged, epoch) == builds.staged.end())
-			builds.staged.push_back(epoch);
 	builds.label = [](std::uint32_t a_epoch) -> std::string {
 		return a_epoch < static_cast<std::uint32_t>(Segment::Count) ? std::string(Impl::SegmentLabel(static_cast<Segment>(a_epoch))) :
 		                                                              fmt::format("epoch {}", a_epoch);
@@ -394,21 +357,14 @@ void RenderGraphRuntime::Activate(std::unique_ptr<Impl>& state)
 void RenderGraphRuntime::StartShaderCompiler()
 {
 	// From CS's runtime folder, since another dxcompiler.dll without SPIR-V may already be loaded.
-	const std::filesystem::path compilerDirectory = DxvkLoader::GetRuntimeDir();
+	const std::filesystem::path compilerDirectory = Util::PathHelpers::GetRuntimeDir();
 	impl->shaderCompiler = std::make_unique<org::services::ShaderCompiler>(std::filesystem::path{}, compilerDirectory, Util::SharedShaderStore());
 	// DCLF points it at its build pump once it compiles stages.
 	impl->shaderCompiler->Configure([](org::services::ServiceTask a_task) {
 		return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Background, "ORG shader compile", std::move(a_task));
 	});
-	{
-		org::services::ShaderCompiler::Inspector check;
-#	if defined(CS_SHADER_CHECK)
-		check = RenderGraph::MakeShaderHazardCheck(*impl->shaderCompiler);
-#	endif
-		check = Util::CompiledShaders::Inspect(std::move(check));
-		if (check)
-			impl->shaderCompiler->Inspect(std::move(check));
-	}
+	if (auto inspector = Util::CompiledShaders::Inspect({}))
+		impl->shaderCompiler->Inspect(std::move(inspector));
 	// Files may have changed after a reload. This also runs after a publish, which changes none.
 	PipelineRegistry()->AddListener([sourcesGeneration = PipelineRegistry()->SourcesGeneration()]() mutable {
 		const auto current = PipelineRegistry()->SourcesGeneration();
@@ -425,20 +381,17 @@ void RenderGraphRuntime::StartShaderCompiler()
 RenderGraphRuntime::~RenderGraphRuntime()
 {
 	// At process exit the driver may already be gone, so no Vulkan call is safe: the graph state is leaked.
-	if (impl) {
-		(void)impl->host.release();
-		(void)impl.release();
-	}
+	(void)impl.release();
 }
 
 bool RenderGraphRuntime::IsActive() const
 {
-	return impl && impl->host;
+	return impl != nullptr;
 }
 
 org::GraphHost* RenderGraphRuntime::Host()
 {
-	return IsActive() ? impl->host.get() : nullptr;
+	return impl ? impl->host.get() : nullptr;
 }
 
 void RenderGraphRuntime::JoinLateRecording()
@@ -449,17 +402,10 @@ void RenderGraphRuntime::JoinLateRecording()
 
 org::RangePool* RenderGraphRuntime::GeometryPool()
 {
-	return IsActive() ? impl->geometry.get() : nullptr;
+	return impl ? impl->geometry.get() : nullptr;
 }
 
 RenderGraph::BuildManager* RenderGraphRuntime::Builds()
 {
 	return impl ? impl->builds.get() : nullptr;
-}
-
-void RenderGraphRuntime::ConfigureFrame(FrameConfig a_config)
-{
-	auto& runtime = Get();
-	runtime.frameConfig = std::move(a_config);
-	runtime.frameConfigured = true;
 }

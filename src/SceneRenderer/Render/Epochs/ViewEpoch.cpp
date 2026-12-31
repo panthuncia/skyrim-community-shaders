@@ -1,6 +1,6 @@
 // The view epochs on the render thread. Their passes are in ViewEpochRecord.cpp, and their captures belong to the view features.
 
-#include "SceneRenderer/Extensions/LightVolumes.h"
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
@@ -24,17 +24,8 @@ namespace SceneRenderer
 			// First read after InstallFeatures.
 			static const auto kTraits = [] {
 				std::array<ViewTraits, kViews> traits{};
-				for (const auto& slot : ViewSlots()) {
-					const auto& entry = Extensions::ViewEntryOf(slot.view);
-					const auto& shape = entry.shape;
-					const auto& epochs = ViewEpochsOf(slot.view);
-					const auto& pipeline = shape.pipeline;
-					traits[ViewIndex(slot.view)] = { slot.view, shape.faces, shape.trees, shape.forwardPart, pipeline.depth == Api::ViewPipeline::Depth::Main, shape.viewBits,
-						epochs.epochs, { epochs.segments[0], epochs.segments[1] }, shape.name.data(), shape.prefix.data(), shape.blocks.data(), shape.target.data(),
-						{ shape.labels.map.data(), shape.labels.tables.data(), shape.labels.latches.data(), shape.labels.blocks.data(), shape.labels.trees.data() },
-						pipeline.cull != Api::ViewPipeline::Cull::None, entry.targetImport == Api::ViewTargetImport::Owned,
-						Api::ViewPipelineStages(pipeline) };
-				}
+				for (const auto& slot : ViewSlots())
+					traits[ViewIndex(slot.view)] = { Extensions::ViewEntryOf(slot.view).shape, slot.view };
 				return traits;
 			}();
 			return kTraits[ViewIndex(a_kind)];
@@ -42,7 +33,7 @@ namespace SceneRenderer
 
 		bool HasViewStage(const ViewTraits& a_traits, std::string_view a_key)
 		{
-			return std::ranges::find(a_traits.stages, a_key) != a_traits.stages.end();
+			return std::ranges::contains(Api::ViewStages(a_traits.targets), a_key);
 		}
 
 		bool ViewForwardKey(ViewKind a_kind, const SceneTables& a_tables, std::size_t a_slot, std::uint64_t a_leftOut, ForwardPipelineKey& a_key)
@@ -57,8 +48,7 @@ namespace SceneRenderer
 			// Without Deferred, since view sets draw forward. The set's rule decides whether and with what it draws the slot.
 			const auto& entry = Extensions::ViewEntryOf(a_kind);
 			Api::ViewSetPipeline pipeline{ pipelineKey.vertexDescriptor, pipelineKey.pixelDescriptor & ~kLightingPixelDeferred };
-			if (entry.pipelines &&
-				!entry.pipelines({ pipelineKey.vertexDescriptor, pipelineKey.pixelDescriptor, pipelineKey.rasterFlags, pipelineKey.passDescriptor }, pipeline))
+			if (entry.pipelines && !entry.pipelines(pipelineKey, pipeline))
 				return false;
 			a_key = ForwardPipelineKey{ pipeline.vertexDescriptor, pipeline.pixelDescriptor, entry.keys.keyFlags | raster, pipelineKey.runtimeVertex,
 				pipelineKey.runtimePixel };
@@ -81,52 +71,19 @@ namespace SceneRenderer
 				a_slots[p] = a_tables.PipelineUsed(p) && RasterForward(a_tables.pipelines[p].rasterFlags) && !RasterRefraction(a_tables.pipelines[p].rasterFlags) ? 1 : 0;
 		}
 
-		std::uint32_t ZGroupOf(const Lookups* a_lookups, const IndirectState& a_indirect, std::uint32_t a_slot)
-		{
-			// As PlanZBuckets takes it.
-			if (!a_lookups || a_slot >= a_lookups->pipelines.size())
-				return kNoBucket;
-			const auto setIndex = a_lookups->pipelines[a_slot].setIndex;
-			return setIndex != Lookups::kNone && setIndex < a_indirect.zGroups.size() ? a_indirect.zGroups[setIndex] : kNoBucket;
-		}
-
-		void ApplyViewCullShape(const org::cpu::CullShape& a_cull, BuildDrawsLatch& a_latch)
-		{
-			if (!a_latch.cullFlags)
-				return;
-			const std::uint32_t planes = a_cull.planeMask & 0x1Fu;
-			for (std::uint32_t p = 0; p < 5; ++p)
-				if (planes & (1u << p))
-					std::memcpy(a_latch.cullPlanes[p], a_cull.planes[p].data(), sizeof(a_latch.cullPlanes[p]));
-			a_latch.cullPlaneMask = planes;
-			if (a_cull.flags & org::cpu::CullShape::kSphere) {
-				std::memcpy(a_latch.cullPlanes[5], a_cull.sphere.data(), sizeof(a_latch.cullPlanes[5]));
-				a_latch.cullFlags |= kCullSphere;
-			}
-			if ((a_cull.flags & org::cpu::CullShape::kMinProjected) && a_cull.pixelScale > 0.0f) {
-				a_latch.minPixels = a_cull.minPixels;
-				a_latch.pixelScale = a_cull.pixelScale;
-				a_latch.cullFlags |= kCullMinProjected;
-			}
-			if (a_cull.flags & org::cpu::CullShape::kNoNearPlane)
-				a_latch.cullFlags |= kCullNoNearPlane;
-		}
-
 		namespace
 		{
 			// Render thread. The latch regions already holding the shape's maps and face tables.
 			std::array<Draws::LatchRegionsHeld, Api::kMaxViewSets> viewShapeRegions;
 
-			bool HasSetPipeline(const Lookups* a_lookups, const IndirectState& a_indirect, std::uint32_t a_slot)
+			/** @brief Lookups::kNone, which is past every table by set index, for a slot without one. */
+			std::uint32_t SetIndexOf(const Lookups& a_lookups, std::uint32_t a_slot)
 			{
-				if (!a_lookups || a_slot >= a_lookups->pipelines.size())
-					return false;
-				const auto setIndex = a_lookups->pipelines[a_slot].setIndex;
-				return setIndex != Lookups::kNone && setIndex < a_indirect.plainColour.size() && a_indirect.plainColour[setIndex].valid();
+				return a_slot < a_lookups.pipelines.size() ? a_lookups.pipelines[a_slot].setIndex : Lookups::kNone;
 			}
 		}
 
-		void PlanViewBuckets(const ViewTraits& a_traits, const MainLayout& a_main, const Lookups* a_lookups, const IndirectState& a_indirect,
+		void PlanViewBuckets(const ViewTraits& a_traits, const MainLayout& a_main, const Lookups& a_lookups, const IndirectState& a_indirect,
 			std::span<const rhi::PipelineHandle> a_slotPipelines, std::span<const std::uint8_t> a_forwardSlots, ViewPlan& a_out)
 		{
 			const auto slots = static_cast<std::uint32_t>(a_main.zBucketCapacity.size());
@@ -138,8 +95,10 @@ namespace SceneRenderer
 				if (p >= a_slotPipelines.size() || !a_slotPipelines[p].valid() || !a_main.zBucketCapacity[p])
 					continue;
 				rhi::PipelineHandle depth{};
-				if (a_traits.depthPass) {
-					const std::uint32_t group = ZGroupOf(a_lookups, a_indirect, p);
+				if (a_traits.OverMainView()) {
+					// As PlanZBuckets takes it.
+					const std::uint32_t set = SetIndexOf(a_lookups, p);
+					const std::uint32_t group = set < a_indirect.zGroups.size() ? a_indirect.zGroups[set] : kNoBucket;
 					if (group >= a_indirect.zPipelines.size() || !a_indirect.zPipelines[group].valid())
 						continue;
 					depth = a_indirect.zPipelines[group];
@@ -153,9 +112,11 @@ namespace SceneRenderer
 			}
 			a_out.draws = org::services::LayOutBuckets(std::span(a_out.buckets));
 			a_out.forward = false;
-			for (std::uint32_t p = 0; p < slots && p < a_forwardSlots.size() && !a_out.forward; ++p)
+			for (std::uint32_t p = 0; p < slots && p < a_forwardSlots.size() && !a_out.forward; ++p) {
+				const std::uint32_t set = SetIndexOf(a_lookups, p);
 				a_out.forward = a_forwardSlots[p] && a_out.map[p] == kNoBucket && p < a_main.slotCapacity.size() && a_main.slotCapacity[p] &&
-				                HasSetPipeline(a_lookups, a_indirect, p);
+				                set < a_indirect.plainColour.size() && a_indirect.plainColour[set].valid();
+			}
 		}
 
 		std::shared_ptr<ViewFrame> MakeViewShape(const ViewResources& a_resources, const ViewShapeInputs& a_in)
@@ -181,7 +142,7 @@ namespace SceneRenderer
 				const auto& in = a_in.faces[d];
 				if (!in.pipeline.valid())
 					continue;
-				const auto& faces = Extensions::DrawFamilies()[d].contribution.faces;
+				const auto& faces = Extensions::DrawFamilies()[d].faces;
 				frame->faces[d].pipeline = in.pipeline;
 				frame->faces[d].signature = in.signature;
 				frame->faces[d].groups = static_cast<std::uint32_t>((std::uint64_t(in.units) * faces.unitWords + faces.cullGroup - 1) / faces.cullGroup);
@@ -214,9 +175,10 @@ namespace SceneRenderer
 				fromLatch.copies.push_back({ a_resources.blocks.get(), face, kViewBlockBytes, std::uint64_t(f) * kViewBlockBytes });
 				for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
 					if (frame->faces[d].pipeline.valid() && a_resources.faceRows[d][f] && a_resources.faceLists[d][f]) {
-						const auto& entry = Extensions::DrawFamilies()[d];
-						fromLatch.copies.push_back({ a_resources.faceRows[d][f].get(), face + entry.faceLayout.rowInFace, entry.contribution.faces.rowBytes, 0 });
-						fromLatch.copies.push_back({ a_resources.faceLists[d][f]->Key(), face + entry.faceLayout.headerInFace, entry.contribution.faces.headerBytes, 0 });
+						const auto& faces = Extensions::DrawFamilies()[d].faces;
+						const auto& place = Extensions::DrawFamilyFacePlace(d);
+						fromLatch.copies.push_back({ a_resources.faceRows[d][f].get(), face + place.rowInFace, faces.rowBytes, 0 });
+						fromLatch.copies.push_back({ a_resources.faceLists[d][f]->Key(), face + place.headerInFace, faces.headerBytes, 0 });
 					}
 			}
 			if (!a_in.frameCopies.empty()) {
@@ -254,26 +216,23 @@ namespace SceneRenderer
 	{
 		const auto& latch = *a_shape.latch;
 		const auto& layout = a_shape.latchLayout;
-		const auto& label = TraitsOf(a_shape.kind).labels.latches;
 		// The frame's shadow maps are drawn before the main depth, so these are the volumes the colour commit samples later.
 		viewShadowVolumes.clear();
-		Api::LightVolumeSink sink(viewShadowVolumes);
-		Extensions::SampleLightVolumes(sink);
+		Api::SampleLightVolumes(viewShadowVolumes);
 		if (viewShadowVolumes.size() > layout.shadowVolumes) {
 			if (hostedCommit.host != kNoEpoch)
 				++revisions.latchClamped[hostedCommit.host];
 			viewShadowVolumes.resize(layout.shadowVolumes);
 		}
 		const std::uint32_t header[4] = { static_cast<std::uint32_t>(viewShadowVolumes.size()), 0, 0, 0 };
-		LatchWrite(latch, label, a_run, layout.ShadowVolumeOffset(), std::as_bytes(std::span(header)));
+		latch.Write(a_run, layout.ShadowVolumeOffset(), std::as_bytes(std::span(header)));
 		if (!viewShadowVolumes.empty())
-			LatchWrite(latch, label, a_run, layout.ShadowVolumeOffset() + kSunRegionHeader, std::as_bytes(std::span(viewShadowVolumes)));
+			latch.Write(a_run, layout.ShadowVolumeOffset() + kSunRegionHeader, std::as_bytes(std::span(viewShadowVolumes)));
 	}
 
-	std::uint32_t IndirectDraws::Impl::CommitView(const ViewFrame& a_shape, std::span<const ViewFace> a_faces, std::uint32_t a_inputs, const ViewFamilyRows* a_rows)
+	void IndirectDraws::Impl::CommitView(const ViewFrame& a_shape, std::span<const ViewFace> a_faces, std::uint32_t a_inputs, const ViewFamilyRows* a_rows)
 	{
 		const auto& traits = TraitsOf(a_shape.kind);
-		const auto& labels = traits.labels;
 		const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
 		const auto& latchBlock = *a_shape.latch;
 		const auto& layout = a_shape.latchLayout;
@@ -286,14 +245,13 @@ namespace SceneRenderer
 		TracyCZoneN(mapsZone, "CS.DCLF.View.Maps", true);
 		TracyCZoneValue(mapsZone, slots);
 		if (!Draws::LatchRegionsHeld::Hold(held, 0))
-			WriteBucketMap(latchBlock, labels.map, latchRun, layout.MapOffset(), map, slots);
+			WriteBucketMap(latchBlock, latchRun, layout.MapOffset(), map, slots);
 		TracyCZoneEnd(mapsZone);
 		TracyCZoneN(facesZone, "CS.DCLF.View.Faces", true);
 		const std::uint32_t frameNumber = Scene::FrameView::Get().SceneStep();
 		auto& state = View(a_shape.kind);
 		auto* own = state.resources.get();
 		std::vector<std::uint32_t> table;
-		std::uint32_t drawn = 0;
 		if (TakesShadowVolumes(traits))
 			LatchViewShadowVolumes(a_shape, latchRun);
 		// One scan for every face, with face 0's dispatch. A face not drawn tests nothing.
@@ -308,7 +266,7 @@ namespace SceneRenderer
 					table.push_back(bucket.capacity);
 				}
 				if (!table.empty())
-					LatchWrite(latchBlock, labels.tables, latchRun, layout.TableOffset(f), std::as_bytes(std::span(table)));
+					latchBlock.Write(latchRun, layout.TableOffset(f), std::as_bytes(std::span(table)));
 			}
 			const std::uint32_t inputs = face.drawn ? a_inputs : 0u;
 			BuildDrawsLatch latch{};
@@ -316,41 +274,39 @@ namespace SceneRenderer
 			latch.dispatch[1] = 1;
 			latch.dispatch[2] = 1;
 			latch.drawCount = inputs;
-			latch.cullFlags = traits.frustumCull ? 1u : 0u;  // near plane included, 0 for untested
+			latch.cullFlags = traits.OverMainView() ? 0u : 1u;  // near plane included, 0 for untested
 			latch.viewBits = traits.viewBits;
 			latch.visibilityStamp = frameNumber & kFrustumStampMask;
 			latch.placementsIndex = FrameValues::Get().PlacementsIndex();
 			latch.fadeSeedsIndex = CullBindingIndex(Api::CullBindingSlot::RootSeeds, *scene, frameNumber, Adopted());
 			PayloadLatch(*InstalledPayload(), latch);
 			LatchCullCamera(latch, face.viewProj, face.eye);
-			ApplyViewCullShape(face.cull, latch);
 			LatchMapHide(latch);
 			latch.bucketMapOffset = region + layout.MapOffset();
 			latch.bucketTableOffset = region + layout.TableOffset(f);
 			if (TakesShadowVolumes(traits)) {
 				latch.localShadowOffset = region + layout.ShadowVolumeOffset();
-				latch.lightContextsIndex = CullBindingIndex(Api::CullBindingSlot::LightContexts, *scene, frameNumber, Adopted());
 				latch.strictGatesIndex = CullBindingIndex(Api::CullBindingSlot::StrictGates, *scene, frameNumber, Adopted());
 			}
-			LatchWriteValue(latchBlock, labels.latches, latchRun, f * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
+			latchBlock.WriteValue(latchRun, f * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
 			if (!face.block.empty())
-				LatchWrite(latchBlock, labels.blocks, latchRun, layout.FaceOffset(f), face.block);
+				latchBlock.Write(latchRun, layout.FaceOffset(f), face.block);
 			for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
 				if (!a_shape.faces[d].pipeline.valid())
 					continue;
-				const auto& entry = Extensions::DrawFamilies()[d];
+				const auto& faces = Extensions::DrawFamilies()[d].faces;
+				const auto& place = Extensions::DrawFamilyFacePlace(d);
 				auto& written = state.faces[d];
 				// Without rows the face reads zeros. A copy's region keeps what its last run wrote, which names another frame's rows.
-				written.faceRow.assign(entry.contribution.faces.rowBytes, std::byte{});
-				written.faceHeader.assign(entry.contribution.faces.headerBytes, std::byte{});
+				written.faceRow.assign(faces.rowBytes, std::byte{});
+				written.faceHeader.assign(faces.headerBytes, std::byte{});
 				if (a_rows && own && !(*a_rows)[d].empty()) {
 					Api::DrawFamilyFaceWrite write{ (*a_rows)[d], RefOf(Adopted().Of(own->faceLists[d][f])), face.drawn, written.faceRow, written.faceHeader };
-					entry.contribution.faces.face(write);
+					faces.face(write);
 				}
-				LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + entry.faceLayout.rowInFace, written.faceRow);
-				LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + entry.faceLayout.headerInFace, written.faceHeader);
+				latchBlock.Write(latchRun, layout.FaceOffset(f) + place.rowInFace, written.faceRow);
+				latchBlock.Write(latchRun, layout.FaceOffset(f) + place.headerInFace, written.faceHeader);
 			}
-			drawn += face.drawn ? 1u : 0u;
 		}
 		TracyCZoneEnd(facesZone);
 		ZoneNamedN(recordZone, "CS.DCLF.View.FrameRecord", true);
@@ -387,27 +343,14 @@ namespace SceneRenderer
 			ZeroSharedLightOnce(uploads, own->frameConstants, own->sharedLightZeroed);
 			LatchFrameRows(frame, own->frameConstants, traits.viewBits);
 			(void)frame.Finish();
-			revisions.latchedMisses += frame.Misses();
-			// For the view's report.
-			state.nullTextures = {};
-			for (std::uint32_t t = kPixelTextureSlots; t < kTextureRegisters; ++t)
-				if (record.textures[t] == FrameNullIndex(t))
-					state.nullTextures[t / 64] |= 1ull << (t % 64);
 		}
-		return drawn;
 	}
 
-	ExecutionOwners IndirectDraws::Impl::EpochOwners(std::span<const MainPayload* const> a_payloads)
+	ExecutionOwners IndirectDraws::Impl::EpochOwners()
 	{
 		auto owners = ExecutionOwners::Make();
 		if (!owners)
 			return owners;
-		for (const auto* payload : a_payloads)
-			if (payload)
-				owners.AddPayload(*payload);
-		// The colour segment's record names these, and the shared epochs and first person read it.
-		for (const auto& held : frameTextureBindings)
-			owners.Add(held.binding.owner);
 		owners.Add(adoptedSnapshot);
 		return owners;
 	}

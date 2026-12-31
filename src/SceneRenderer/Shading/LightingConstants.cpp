@@ -6,6 +6,7 @@
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
+#include "SceneRenderer/Shading/GeometryPort.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "ShaderCache.h"
@@ -25,7 +26,7 @@ namespace SceneRenderer
 		constexpr Engine::Offset kStateGridLerpStart{ { 390980 }, { 513239 } };  // State+0xb8: gridArrayLerpStart
 		constexpr Engine::Offset kLandFadeFraction{ { 470010 }, {} };            // AE only. SE's code divides by 5
 
-		// In dwords, or ~0 when the permutation or a_variables lacks it. Reflection also gives 0 for missing variables, so offset 0 only counts for the
+		// In dwords, or ~0 when the permutation or a_variables lacks it. The places are 0 for undeclared variables too, so 0 only counts for the
 		// group's first.
 		std::uint32_t OffsetOf(std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_variable, std::uint32_t a_firstVariable)
 		{
@@ -75,57 +76,45 @@ namespace SceneRenderer
 		return technique == Technique::MTLand || technique == Technique::MTLandLODBlend ? kPbrLandscape : kPbr;
 	}
 
-	bool SameBindlessGeometry(const GeometryConstants& a_a, const GeometryConstants& a_b)
+	std::span<const std::uint8_t> ConstantPlaces(const PipelineKey& a_key, bool a_pixel)
 	{
-		for (std::uint32_t stage = 0; stage < 2; ++stage) {
-			const auto& layout = stage ? LightingPSLayout() : LightingVSLayout();
-			const std::uint64_t read = (stage ? kPSGroups[kPerGeometry] & ~kPSBindlessGeometryUnread : kVSGroups[kPerGeometry] & ~kVSBindlessGeometryUnread);
-			const auto& a = stage ? a_a.ps : a_a.vs;
-			const auto& b = stage ? a_b.ps : a_b.vs;
-			for (std::uint32_t v = 0; v < layout.count; ++v)
-				if (((read >> v) & 1) && std::memcmp(&a.floats[layout.offset[v]], &b.floats[layout.offset[v]], layout.size[v] * sizeof(float)) != 0)
-					return false;
+		if (const std::uint8_t kind = Extensions::FamilyRules(a_key.rasterFlags).kind)
+			return MaterialPlaces(kind, a_key.passDescriptor, a_pixel);
+		return a_pixel ? LightingPSPlaces(a_key.pixelDescriptor) : LightingVSPlaces();
+	}
+
+	std::span<const std::uint8_t> MaterialPlaces(std::uint8_t a_kind, std::uint32_t a_pass, bool a_pixel)
+	{
+		if (a_kind) {
+			const auto& space = Extensions::MaterialSpaceOf(a_kind);
+			return a_pixel ? space.ps.places : space.vs.places;
 		}
-		return true;
+		// The places depend on TruePbr and the landscape techniques, which the pixel descriptor takes from the pass unless the split drops them.
+		return a_pixel ? LightingPSPlaces(a_pass & ~Extensions::LightingPixelDropped()) : LightingVSPlaces();
 	}
 
-	namespace
+	void WriteFrameFog(const TechniqueInputs& a_inputs, FrameFog& a_out)
 	{
-		/** @brief a_visit(stage, block float, FrameFog index). FogColor has none. */
-		template <class F>
-		void ForEachFogFloat(F&& a_visit)
-		{
-			const auto& vs = LightingVSLayout();
-			for (std::uint32_t row = 0; row < kFrameFogRows; ++row)
-				for (std::uint32_t c = 0; c < 4 && c < vs.size[kVSFrameFog[row]]; ++c)
-					a_visit(false, vs.offset[kVSFrameFog[row]] + c, row * 4 + c);
-			const auto& ps = LightingPSLayout();
-			for (std::uint32_t c = 0; c < 4 && c < ps.size[kPSFogColor]; ++c)
-				a_visit(true, ps.offset[kPSFogColor] + c, ~0u);
+		if (a_inputs.fogFar != 0.0f || a_inputs.fogNear != 0.0f) {
+			const float inverseRange = 1.0f / (a_inputs.fogFar - a_inputs.fogNear);
+			a_out[0] = inverseRange * a_inputs.fogNear;
+			a_out[1] = inverseRange;
+			a_out[2] = a_inputs.fogPower;
+			a_out[3] = a_inputs.fogClamp;
+		} else {
+			a_out[0] = 5000000.0f;
+			a_out[1] = 0.1f;
+			a_out[2] = 1.0f;
+			a_out[3] = 0.0f;
 		}
-	}
-
-	void MergeFrameFog(const TechniqueConstants& a_technique, FrameFog& a_out, std::uint32_t& a_written)
-	{
-		static_assert(std::tuple_size_v<FrameFog> <= 32);
-		ForEachFogFloat([&](bool a_pixel, std::uint32_t a_float, std::uint32_t a_index) {
-			if (!a_pixel && !((a_written >> a_index) & 1) && a_technique.vs.Written(a_float)) {
-				a_out[a_index] = a_technique.vs.floats[a_float];
-				a_written |= 1u << a_index;
-			}
-		});
-	}
-
-	void KeepTechniqueFog(const TechniqueConstants& a_from, TechniqueConstants& a_to)
-	{
-		ForEachFogFloat([&](bool a_pixel, std::uint32_t a_float, std::uint32_t) {
-			(a_pixel ? a_to.ps : a_to.vs).floats[a_float] = (a_pixel ? a_from.ps : a_from.vs).floats[a_float];
-		});
+		std::ranges::copy(a_inputs.fogNearColor, &a_out[4]);
+		a_out[7] = a_inputs.invFrameBufferRange;
+		std::ranges::copy(a_inputs.fogFarColor, &a_out[8]);
 	}
 
 	void CaptureExtrasInputs(std::array<float, 2>& a_landBlend, std::array<float, 4>& a_projectedGlobals)
 	{
-		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
+		CS_ENGINE_READ_MARK(ShaderManagerState);
 		auto at = [](std::uintptr_t a_offset) { return *reinterpret_cast<const float*>(REL::Offset(a_offset).address()); };
 		// SetupGeometry for techniques 8 and 19 blends two positions by its clock. Each runtime's own arithmetic, to match bits: AE multiplies by 0.2
 		// (AE 470010) over the fade seconds, SE (SE 100583) divides by fade seconds times 5.
@@ -148,6 +137,25 @@ namespace SceneRenderer
 		const auto& globals = FrameGlobals::Current();
 		std::ranges::copy(globals.landBlend, frame.landBlend);
 		std::memcpy(frame.projectedGlobals, globals.projectedGlobals.data(), sizeof(frame.projectedGlobals));
+		return frame;
+	}
+
+	LightingFrameVertex SampleLightingFrameVertex(const std::array<float, 4>& a_highDetailRange)
+	{
+		LightingFrameVertex frame;
+		std::ranges::copy(a_highDetailRange, frame.highDetailRange);
+		return frame;
+	}
+
+	LightingFramePixel SampleLightingFramePixel(const FrameFog& a_fog)
+	{
+		LightingFramePixel frame;
+		const auto& globals = FrameGlobals::Current();
+		std::copy_n(globals.pipeline->ssrParams, 2, frame.ssrParams);
+		if (globals.technique.shadowMaskSized)
+			std::ranges::copy(globals.technique.shadowMaskInverseSize, frame.shadowMaskOffset);
+		std::ranges::copy(globals.pipeline->worldMapPS, frame.worldMapOverlay);
+		std::copy_n(&a_fog[4], 4, frame.fogColor);
 		return frame;
 	}
 
@@ -294,10 +302,10 @@ namespace SceneRenderer
 			return;
 		}
 		const auto& property = static_cast<const RE::BSLightingShaderProperty&>(a_base);
-		SampleShadingFrom(ReadShadingInputs(property), property, a_geometry ? Engine::Lifetime::FadeNodeOf(*a_geometry, &property) : nullptr, a_pass, a_member, a_out, units);
+		SampleShadingFrom(ReadShadingInputs(property), a_geometry ? Engine::Lifetime::FadeNodeOf(*a_geometry, &property) : nullptr, a_pass, a_member, a_out, units);
 	}
 
-	void SampleShadingFrom(const LightingShadingInputs& a_inputs, const RE::BSShaderProperty& a_property, const RE::BSFadeNode* a_fadeNode,
+	void SampleShadingFrom(const LightingShadingInputs& a_inputs, const RE::BSFadeNode* a_fadeNode,
 		std::uint32_t a_pass, bool a_member, BindlessShading& a_out, const EmissiveUnits& a_units)
 	{
 		using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
@@ -327,25 +335,9 @@ namespace SceneRenderer
 			c *= a_inputs.emissiveMult * a_units.scale;
 		shading.ssrSpecular = specular ? a_inputs.specularLODFade : 0.0f;
 		a_out.padding = 0u;
-		float block[Api::kShadingBlockWords]{};
-		Extensions::DeriveShading(a_property, a_inputs.flags, a_fadeNode, block);
-		const std::uint32_t words = Extensions::ShadingBlockRule().blockWords;
-		std::memcpy(a_out.featureBlock, block, words * sizeof(float));
-		std::fill(std::begin(a_out.featureBlock) + words, std::end(a_out.featureBlock), 0.0f);
-	}
-
-	std::uint32_t PackedPositionOf(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable,
-		std::uint32_t a_float)
-	{
-		for (std::uint32_t i = 0; i < a_layout.count; ++i) {
-			const std::uint32_t first = a_layout.offset[i];
-			const std::uint32_t end = first + a_layout.size[i];
-			if (!((a_variables >> i) & 1) || a_float < first || a_float >= end)
-				continue;
-			const auto offset = OffsetOf(a_table, a_variables, i, a_firstVariable);
-			return offset == ~0u ? ~0u : offset + (a_float - first);
-		}
-		return ~0u;
+		std::ranges::fill(a_out.featureBlock, 0.0f);
+		if (Api::DerivesShading(a_inputs.flags))
+			Api::DeriveShading(a_fadeNode, a_out.featureBlock);
 	}
 
 	std::size_t ConstantGroupSize(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable)
@@ -355,15 +347,6 @@ namespace SceneRenderer
 			if (const auto offset = OffsetOf(a_table, a_variables, i, a_firstVariable); offset != ~0u)
 				end = std::max<std::size_t>(end, (offset + a_layout.size[i]) * 4);
 		return (end + 15) & ~std::size_t(15);
-	}
-
-	bool ConstantGroupServes(const StageLayout& a_layout, std::span<const std::uint8_t> a_packed, std::span<const std::uint8_t> a_read, std::uint64_t a_variables,
-		std::uint32_t a_firstVariable)
-	{
-		for (std::uint32_t i = 0; i < a_layout.count; ++i)
-			if (const auto offset = OffsetOf(a_read, a_variables, i, a_firstVariable); offset != ~0u && OffsetOf(a_packed, a_variables, i, a_firstVariable) != offset)
-				return false;
-		return true;
 	}
 
 	std::size_t PackConstantGroup(const ConstantBlock& a_block, const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables,

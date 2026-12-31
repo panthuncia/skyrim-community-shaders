@@ -8,7 +8,6 @@
 #include <array>
 #include <cstdint>
 #include <memory>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -25,14 +24,7 @@
 namespace SceneRenderer
 {
 	struct PipelineCatalog;
-	struct EntrySpace;
-
-	/** @brief What a scene revision sizes by besides its publication's own parts. */
-	struct RevisionRequest
-	{
-		std::uint32_t pipelines = 0;
-		std::size_t shadowSlotKeys = 0, shadowKeys = 0;
-	};
+	struct EntryRoots;
 
 	/**
 	 * @brief The newest tables and lookups for a reader off the frame's path, such as texture streaming, which so holds no retirement node.
@@ -56,7 +48,6 @@ namespace SceneRenderer
 		LayerPartner,
 		ShadowPipelines,
 		ReflectionPipeline,
-		Constants,
 		BufferGrowth,
 		RefractionPipeline,
 		PastShadowBuffers,
@@ -81,7 +72,6 @@ namespace SceneRenderer
 		{ WaitReason::LayerPartner, "layer partner", false },
 		{ WaitReason::ShadowPipelines, "shadow pipelines", true },
 		{ WaitReason::ReflectionPipeline, "reflection pipeline", false },
-		{ WaitReason::Constants, "constants", true },
 		{ WaitReason::BufferGrowth, "scene buffers' growth", true },
 		{ WaitReason::RefractionPipeline, "refraction pipeline", false },
 		{ WaitReason::PastShadowBuffers, "past the scene buffers (shadow)", true },
@@ -99,25 +89,18 @@ namespace SceneRenderer
 	struct ScenePublication
 	{
 		std::uint64_t sequence = 0;
-		std::uint32_t commitFrame = 0;  // of the commit it applies, for stats
-		// Of its pass's frame inputs, set even when the pass committed nothing. A load's hold reads it.
-		std::uint32_t passFrame = 0;
+		std::uint32_t commitFrame = 0;  // of its pass's frame inputs
 		bool mapHidesWorld = false;
-		std::uint32_t togglesGeneration = 0;  // of the commit
-		ToggleSet toggles{};
 		std::uint32_t tablesGeneration = 0;
 		HeldTables<"scene publication (tables)"> tables;
 		// Slots and imports retired after this node are freed once no older publication lives. Only the frame's path holds it, so its
 		// holders are bounded by the frames in flight.
 		HeldRetirement<"scene publication (retirement)"> retirementHold;
 		std::shared_ptr<const SetSnapshot> claims;
-		std::array<std::uint32_t, 3> lackingCount{};
 		// By the first reason of the wait, for a load's hold.
 		std::array<std::uint32_t, kSetWaitReasons> waiting{};
 		bool built = false;
-		// The pass built the scene and no slot waits on a transient reason.
-		bool settled = false;
-		// Null unless SceneCoverage wants it.
+		// Null outside a load's hold, since the copy costs the scene lane time.
 		std::shared_ptr<const SceneCoverage::Tracked> tracked;
 
 		std::uint32_t TransientWaiting() const
@@ -127,13 +110,11 @@ namespace SceneRenderer
 				count += kSetWaits[why].transient ? waiting[why] : 0u;
 			return count;
 		}
+		/** @brief The pass built the scene and no slot waits on a transient reason. */
+		bool Settled() const { return built && !TransientWaiting(); }
 		std::shared_ptr<const Lookups> lookups;
 		std::shared_ptr<const PipelineCatalog> catalog;
-		std::shared_ptr<const EntrySpace> entryCandidates;
-		RevisionRequest revision;
-		// For the event-to-adoption latency: the oldest event this is the first publication of, 0 for none.
-		std::uint64_t eventNs = 0;
-		std::uint32_t eventFrame = 0;
+		std::shared_ptr<const EntryRoots> entryRoots;
 		::Snapshot::Holders::Live<ScenePublication> live;
 	};
 	inline ::Snapshot::VersionHolds::Record* HoldsOf(const ScenePublication& a_publication) { return a_publication.tables ? a_publication.tables->holds : nullptr; }
@@ -148,40 +129,33 @@ namespace SceneRenderer
 	 */
 	struct PlacementPlan
 	{
-		struct Item
+		/** @brief What a planned object's rows depend on. Its pointers are never dereferenced. */
+		struct Key
 		{
-			RE::NiPointer<RE::BSGeometry> geometry;
-			RE::NiPointer<RE::NiAVObject> listedRoot;  // its sun entry. None leaves the entry unbounded
+			const void* object = nullptr;
 			std::uint32_t slot = kNoObjectSlot;
 			std::uint32_t layerSlot = kNoObjectSlot;  // the same placement with its layer property's fade node
 			std::uint32_t boneOffset = 0, boneRows = 0;
-			// Never dereferenced. RaceMenu's body morphs store a new partition into the skin instance with no hook, so the producer compares
-			// with this and captures the geometry again.
-			const void* skinPartition = nullptr;
+			const void* sunEntry = nullptr;
 			// The engine moves the first-person skeleton into its root's space later in the game half (AE 107123), so the game half takes the
 			// row at its start and the producer never samples it.
 			bool firstPerson = false;
 			// The class's registration fills its block every frame, as for a particle system's quads.
 			Api::FrameValueItemClass itemClass = Api::FrameValueItemClass::None;
-			// Owner generations (SceneTables::slotGeneration, boneGeneration). FrameValues continues a row or block only for the same owner.
-			std::uint64_t slotGeneration = 0, layerGeneration = 0, blockGeneration = 0;
-		};
-		/** @brief Never dereferenced. */
-		struct Key
-		{
-			const void* object = nullptr;
-			std::uint32_t slot = kNoObjectSlot, layerSlot = kNoObjectSlot, boneOffset = 0, boneRows = 0;
-			const void* sunEntry = nullptr;
-			bool firstPerson = false;
-			Api::FrameValueItemClass itemClass = Api::FrameValueItemClass::None;
+			// RaceMenu's body morphs store a new partition into the skin instance with no hook, so the producer compares with this and captures
+			// the geometry again.
 			const void* skinPartition = nullptr;
+			// Owner generations (LiveTables::slotGeneration, boneGeneration). FrameValues continues a row or block only for the same owner.
 			std::uint64_t slotGeneration = 0, layerGeneration = 0, blockGeneration = 0;
 			bool operator==(const Key&) const = default;
-			static Key Of(const Item& a_item)
-			{
-				return { a_item.geometry.get(), a_item.slot, a_item.layerSlot, a_item.boneOffset, a_item.boneRows, a_item.listedRoot.get(), a_item.firstPerson,
-					a_item.itemClass, a_item.skinPartition, a_item.slotGeneration, a_item.layerGeneration, a_item.blockGeneration };
-			}
+		};
+		/** @brief A key with the references that keep its object and sun entry alive. */
+		struct Item : Key
+		{
+			RE::NiPointer<RE::BSGeometry> geometry;
+			RE::NiPointer<RE::NiAVObject> listedRoot;  // its sun entry. None leaves the entry unbounded
+
+			const Key& AsKey() const { return *this; }
 		};
 		struct Root
 		{
@@ -189,7 +163,7 @@ namespace SceneRenderer
 			std::vector<Item> dependents;  // by geometry. Their sun entry is the root's bound, not listedRoot
 		};
 		// In the order they are applied: the owners released, what left, then what joined or changed. An item naming a released owner is stale.
-		std::vector<SceneTables::ReleasedOwner> slotsReleased, blocksReleased;
+		std::vector<LiveTables::ReleasedOwner> slotsReleased, blocksReleased;
 		std::vector<const void*> moversLeft;
 		std::vector<const void*> rootsLeft;                               // with every dependent
 		std::vector<std::pair<const void*, const void*>> dependentsLeft;  // (root node, geometry) of a root that stays
@@ -237,15 +211,10 @@ namespace SceneRenderer
 	struct PublicationDeltas
 	{
 		std::uint64_t publication = 0;
-		std::uint64_t eventNs = 0;
-		std::uint32_t eventFrame = 0;
 		std::uint64_t stamp = 0;  // at its pass's start, so the frame side can let go of an ended world's
-		std::vector<const RE::BSGeometry*> joined;
 		std::vector<std::shared_ptr<const PlacementPlan>> plans;
 		std::vector<ShadingItem> shading;
 		std::vector<std::vector<FadeSeedItem>> componentSeeds;  // by Api::CoordinatorComponentId
-		std::vector<const RE::NiAVObject*> switches;
-		bool switchResync = false;
 		std::vector<std::shared_ptr<const void>> retiredImports;
 		std::array<std::vector<Api::ClassMemberChange>, Extensions::kPublishedEntryClasses> classMembers;
 		std::vector<std::vector<std::shared_ptr<const void>>> componentDeltas;
@@ -269,35 +238,16 @@ namespace SceneRenderer
 		Needed<std::uint64_t> materialLog;
 		Needed<std::uint64_t> extrasLog;
 		Needed<std::uint64_t> versionCounter;
-		Needed<std::uint64_t> constantsStamp;
 		Needed<std::uint64_t> familyStamps;
 		Needed<std::uint64_t> objects;
 		Needed<std::uint64_t> geometries;
 		Needed<std::uint64_t> pipelines;
 		Needed<std::uint64_t> materials;
-		Needed<std::uint64_t> entryCandidates;
-		Needed<std::uint64_t> commitToggles;
+		Needed<std::uint64_t> entryRoots;
 		Needed<std::uint64_t> streamRows;
 		Needed<Lookups::Key> lookups;
 		Needed<const void*> catalog;
 		bool operator==(const PublishKey&) const = default;
-
-		static constexpr std::array kNames{ "tables generation", "change log", "geometry log", "material log", "extras log", "version counter", "constants stamp",
-			"family stamps", "objects", "geometries", "pipelines", "materials", "entry candidates", "commit toggles", "stream rows", "lookups", "catalog" };
-		/** @brief In kNames' order. */
-		std::array<bool, kNames.size()> Moved(const PublishKey& a_before) const
-		{
-			// Names every member, so a new one doesn't compile until it is here and in kNames.
-			const auto members = [](const PublishKey& a_key) {
-				const auto& [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16] = a_key;
-				return std::tie(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16);
-			};
-			const auto now = members(*this), before = members(a_before);
-			static_assert(std::tuple_size_v<decltype(members(a_before))> == kNames.size());
-			return [&]<std::size_t... I>(std::index_sequence<I...>) {
-				return std::array<bool, sizeof...(I)>{ !(std::get<I>(now) == std::get<I>(before))... };
-			}(std::make_index_sequence<kNames.size()>{});
-		}
 	};
 	namespace Scene
 	{

@@ -3,7 +3,6 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <cstring>
-#include <string>
 
 namespace DCLF::Features::Sky
 {
@@ -24,12 +23,10 @@ namespace DCLF::Features::Sky
 			Family::AddSetup("sky", &SkyDraws::Setup);
 			logger::info("[DCLF] sky: the sky and its cloud layers are drawn at the Sky and SkyReflections anchors");
 		}
-
-		std::string Status() { return SkyDraws::Status(); }
 	}
 
 	Api::Feature Feature()
 	{
-		return { .name = "sky", .install = &Install, .status = &Status };
+		return { .name = "sky", .install = &Install };
 	}
 }

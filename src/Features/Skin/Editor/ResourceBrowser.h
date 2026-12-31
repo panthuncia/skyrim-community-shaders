@@ -3,7 +3,6 @@
 #include "../Runtime/FileJobs.h"
 #include "I18n/I18n.h"
 
-#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -22,10 +21,10 @@ namespace SkinEditor
 		};
 		std::string directory;  ///< The folder asked for.
 		std::string filter;
-		Listing shown;                                      ///< The last complete listing.
-		std::shared_ptr<SkinFiles::Load<Listing>> listing;  ///< A file job's, null once shown.
-		bool listed = false;                                ///< directory was asked for since it changed.
-		bool nearest = false;                               ///< List the nearest folder above directory that exists.
+		Listing shown;  ///< The last complete listing.
+		Util::FileRead<Listing> listing;
+		bool listed = false;   ///< directory was asked for since it changed.
+		bool nearest = false;  ///< List the nearest folder above directory that exists.
 	};
 	/// Draws a button that opens the browser. `a_start` is a resource path whose folder is shown first;
 	/// `a_suffix` is the lower-case file name ending to list, such as ".dds". Returns the chosen resource path.

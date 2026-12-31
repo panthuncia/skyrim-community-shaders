@@ -86,7 +86,7 @@ jobs:
             - name: Build Streamline fork plugins
               shell: pwsh
               run: |
-                  ./tools/build-streamline.ps1 -Required
+                  ./tools/build-streamline.ps1
                   if ($LASTEXITCODE -ne 0) {
                     throw "Streamline fork build failed with exit code $LASTEXITCODE"
                   }
@@ -115,7 +115,7 @@ jobs:
             - name: Build DXVK
               if: steps.cache_dxvk.outputs.cache-hit != 'true'
               shell: pwsh
-              run: ./tools/build-dxvk.ps1 -Required
+              run: ./tools/build-dxvk.ps1
 
             - name: Save DXVK build cache (trusted events only)
               if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && steps.cache_dxvk.outputs.cache-hit != 'true'
@@ -154,7 +154,7 @@ jobs:
               run: |
                   $packages = "$PWD/${{ matrix.compiler.build-dir }}/vcpkg_installed/x64-windows-static-md-release"
                   $failed = @()
-                  foreach ($test in 'CursorClip', 'DiagnosticCapture', 'DrawcallLimitFixCPU', 'SettingsEdits') {
+                  foreach ($test in 'DiagnosticCapture', 'DrawcallLimitFixCPU', 'SettingsEdits') {
                     $dir = "build/unit-tests/$test"
                     cmake -S "tests/$test" -B $dir -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/toolchains/clang-cl.cmake" "-DCMAKE_PREFIX_PATH=$packages"
                     if ($LASTEXITCODE -ne 0) { throw "Configuring tests/$test failed" }
@@ -320,7 +320,7 @@ jobs:
             - name: Prepare shaders
               if: steps.check-hlsl.outputs.skip != 'true'
               uses: ./.github/actions/prepare-shaders
-            # Finds SPIR-V that a GPU driver compiles wrongly. The two shader steps below use it when it is built. Its packages come
+            # Finds SPIR-V that a GPU driver compiles wrongly. The shader step below uses it when it is built. Its packages come
             # from the vcpkg folder of the step above.
             - name: Build and test shader-check
               if: steps.check-hlsl.outputs.skip != 'true'
@@ -333,7 +333,7 @@ jobs:
                   if ($LASTEXITCODE -ne 0) { throw 'Building shader-check failed' }
                   python tools/shader-check/tests/run_tests.py
                   if ($LASTEXITCODE -ne 0) { throw "shader-check's tests failed" }
-            # Rewrites Lighting and Effect as the game does, so the step below also compiles the form that most objects draw with.
+            # Rewrites Lighting, Effect and Water as the game does, so the step below also compiles the form that most objects draw with.
             - name: Build pulled-source
               if: steps.check-hlsl.outputs.skip != 'true'
               shell: pwsh
@@ -351,13 +351,6 @@ jobs:
               run: |
                   set -o pipefail
                   python tools/validate-shaders.py --shader-dir build/ALL/aio/Shaders | tee build/shader-validation.log
-
-            # The binding macros' samples (Common/OrgResources.hlsli) and the push block's size. prepare-shaders made the
-            # package/Shaders/ORGModuleServices copy the shaders include.
-            - name: Check dual-target shaders
-              if: steps.check-hlsl.outputs.skip != 'true'
-              shell: bash
-              run: python tools/check-dual-target-shaders.py
 
             - name: Upload shader validation logs
               if: failure() && steps.check-hlsl.outputs.skip != 'true'

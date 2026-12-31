@@ -52,9 +52,7 @@ public:
 	DefinesPtr shaderDefines = std::make_shared<const Defines>();  // the user's defines, then the feature defines; needed to avoid dangling pointers
 	Defines userShaderDefines;                                     // parsed from shaderDefinesString
 	std::vector<std::string> featureShaderDefines;                 // set by features through SetFeatureDefine()
-	// Guarded by shaderDefinesMutex. Moves when shaderDefines changes; each revision's list is kept (GetDefinesAt).
-	std::uint64_t shaderDefinesRevision = 1;
-	std::vector<DefinesPtr> shaderDefinesHistory{ shaderDefines };  // index: revision - 1
+	std::uint64_t shaderDefinesRevision = 1;                       // moves when shaderDefines changes, under the same mutex
 	// Guarded by shaderDefinesMutex: the loaded features' common defines as last published, and the whole list the graph's programs build with.
 	Defines featureCommonDefines;
 	DefinesPtr commonDefines = std::make_shared<const Defines>();
@@ -63,10 +61,8 @@ public:
 	DefinesPtr imageSpaceDefines = std::make_shared<const Defines>();
 	std::mutex shaderDefinesMutex;
 
-	float smoothPresentTimeMs = 0.0f;  ///< EMA-smoothed CPU time blocked in Present, in milliseconds.
-
-	/** @brief A draw of the sun's shadow mask: the features that need the shadow cascades (a_shadowMap, its t4) take them now. Render thread. */
-	void OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap);
+	/** @brief A draw of the sun's shadow mask: the features that need the shadow cascades (depth target a_shadowMap, its t4) take them now. Render thread. */
+	void OnShadowMaskDraw();
 	/** @brief The render frame's end, after its Present: feature resets and the render frame counter. */
 	void Reset();
 
@@ -122,8 +118,8 @@ public:
 	 * @param a_allowReload If true, retries once after a parse error.
 	 */
 	void Load(bool a_allowReload = true);
-	/** @brief Writes the user's edits and the core settings to SettingsUser.json. */
-	void Save();
+	/** @brief Writes the user's edits and the core settings to SettingsUser.json. @return False when that failed, which is logged. */
+	bool Save();
 	/**
 	 * @brief Writes every feature's code defaults to FeatureDefaults.json, for reference.
 	 * @return The written file, or an empty path if the write failed.
@@ -282,8 +278,6 @@ public:
 	 * value they follow publishes, then reloads the shaders (ShaderCache::Reload does both).
 	 */
 	void PublishCommonDefines();
-	/** @brief Any thread. GetDefines() as it was at a revision, or null for a revision there never was. */
-	DefinesPtr GetDefinesAt(std::uint64_t revision);
 	/** @brief Returns a copy of the normalized define string; safe to call from any thread. */
 	std::string GetDefinesString();
 
@@ -311,10 +305,10 @@ public:
 	 * @param a_shader The shader being compiled.
 	 * @param a_vertexDescriptor Vertex descriptor flags (modified in place).
 	 * @param a_pixelDescriptor Pixel descriptor flags (modified in place).
-	 * @param a_forceDeferred If true, forces the Deferred flag regardless of current pass.
+	 * @param a_deferred Whether the draw is the deferred pass's, which sets the Deferred flag.
 	 */
-	void ModifyShaderLookup(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_forceDeferred = false);
-	void ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_forceDeferred = false);
+	void ModifyShaderLookup(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_deferred = false);
+	void ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_deferred = false);
 
 	/**
 	 * @brief Pixel descriptor bits a shader type reads at runtime although they also take part in the lookup.
@@ -322,17 +316,8 @@ public:
 	 */
 	[[nodiscard]] static uint32_t GetRuntimePixelBits(const RE::BSShader& a_shader);
 
-	/** @brief Whether Frame Annotations' per-draw events are worth building: the setting is on and a Tracy client is connected. */
-	[[nodiscard]] bool AnnotateDraws() const;
-	/** @brief Opens a named perf event: a Tracy CPU zone on this thread, while a Tracy client is connected. */
-	void BeginPerfEvent(std::string_view title);
-	/** @brief Closes the most recent perf event of this thread. */
-	void EndPerfEvent();
-
 	/** @brief Converts and stores the GPU adapter description from wide string. */
 	void SetAdapterDescription(const std::wstring& description);
-
-	bool frameAnnotations = false;
 
 	/// Size limit of the shader store in MB. It applies at startup, and never evicts what recent starts used.
 	/// Atomic: written from the UI thread.
@@ -361,8 +346,8 @@ public:
 		IsAurora = 1 << 10,
 		IsMoon = 1 << 11,
 		ProjectedTextureIsSRGB = 1 << 12,
+		Forward = 1 << 13,  ///< DCLF draw of the engine's blended pass, whose second target takes the color
 		IsSecunda = 1 << 14,
-		WaterFlowmapAtlas = 1 << 15,  ///< Water draw whose ObjectUV and CellTexCoordOffset hold Unified Water flowmap atlas values
 		HairNormalFlow = 1 << 16,     ///< Hair normal map holds the normal xy in RG and the flow xy in BA (HairSpecular)
 	};
 
@@ -379,8 +364,6 @@ public:
 		THLandHasDisplacement = 1 << 9
 	};
 
-	/** @brief This thread draws the main world pass now. Another plugin can draw a scene of its own on the game thread at the same time. */
-	static inline thread_local bool inWorld = false;
 	bool activeReflections = false;
 
 	// The adopted snapshot's menu states, set at each render frame's Begin (AdoptMenus).
@@ -549,21 +532,9 @@ private:
 	 */
 	void UpdateLateSharedData(bool a_inWorld);
 	std::uint64_t sharedDataRender = UINT64_MAX;  // the FrameClock frame MakeSharedData last ran in
+	bool terrainPagesCrowded = false;             // ExtendedMaterials::TerrainPagesCrowded in that frame
 	uint historyResetFrame = UINT_MAX;
 	uint historyBreakFrame = UINT_MAX;  // the frame historyBreaks last counted
 	std::uint32_t historyBreaks = 0;
 };
 #pragma warning(pop)
-
-/** @brief A perf event around one scope, opened only while Frame Annotations is on. */
-class ScopedPerfEvent
-{
-public:
-	explicit ScopedPerfEvent(std::string_view a_name);
-	~ScopedPerfEvent();
-	ScopedPerfEvent(const ScopedPerfEvent&) = delete;
-	ScopedPerfEvent& operator=(const ScopedPerfEvent&) = delete;
-
-private:
-	bool active = false;
-};

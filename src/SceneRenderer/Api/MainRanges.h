@@ -5,7 +5,6 @@
 
 #include "SceneRenderer/Api/ClassifyInputs.h"
 #include "SceneRenderer/Api/ObjectContributors.h"
-#include "SceneRenderer/Api/Settings.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -34,7 +33,6 @@ namespace SceneRenderer::Api
 	 * @brief A main range, drawn by ascending order under the nvperf range "cs.dclf.colour.<name>".
 	 *
 	 * - depthPrepass: fixed slots only. Draws depth first, so a host fragment under an opaque texel fails the colour pass's EQUAL test.
-	 * - objectClass: Count for a held group's range.
 	 */
 	struct MainRangeContribution
 	{
@@ -42,7 +40,6 @@ namespace SceneRenderer::Api
 		std::string_view name;
 		std::uint8_t order = 0;
 		bool depthPrepass = false;
-		ObjectClass objectClass = ObjectClass::Count;
 	};
 
 	/**
@@ -51,24 +48,18 @@ namespace SceneRenderer::Api
 	 */
 	struct HeldGroupContribution
 	{
-		ClassifyInputId heldWhile;
+		ClassifyInput heldWhile = ClassifyInput::Count;
 		MainRangeSlot slot = MainRangeSlot::Count;
 		std::string_view name;
 		std::uint8_t order = 0;
 		std::uint64_t propertyFlags = 0;
 	};
 
-	/**
-	 * @brief Draws Appended0's near objects a second time in the depth segment, into the feature's own depth target. One registration.
-	 *
-	 * - nearTest: render thread, per depth commit. Writes eye xyz and distance w. False means no test this frame.
-	 * - graph: render thread. The target, with the main depth's description. Empty when the feature is not loaded.
-	 */
-	struct NearTwinContribution
-	{
-		std::string_view name;
-		std::string_view resource;
-		bool (*nearTest)(float (&a_eyeDistance)[4]) = nullptr;
-		FrameAnchors::Texture (*graph)() = nullptr;
-	};
+	// The near twin draws Appended0's near objects a second time in the depth segment, into the feature's own depth target.
+	// Integrations/TerrainBlending defines both.
+
+	/** @brief Render thread, per depth commit. Writes eye xyz and distance w. False means no test this frame. */
+	bool NearTwinTest(float (&a_eyeDistance)[4]);
+	/** @brief Render thread. The target, with the main depth's description. Empty when the feature is not loaded. */
+	FrameAnchors::Texture NearTwinDepth();
 }

@@ -73,7 +73,7 @@ What recordings bind must change in one frame for every pass that uses it. A fra
 textures, new element counts of declared buffers, new contents of versioned buffers, staged graph builds, and changed frame-wide variables (render
 size, settings). A worker lane makes the new versions and records the affected stages against them. When all of it is ready, one frame's Begin adopts
 it whole. One revision is prepared at a time, and the newest input wins meanwhile. A new size therefore needs no code in a feature and no device wait,
-apart from the [driver workaround below](#hazard-nvidias-d3d12-driver-keeps-old-descriptor-indices).
+apart from the [driver workaround](./driver-traps.md#replaced-shaders-old-descriptor-indices).
 
 An import or a version may only change at that adoption point. Anywhere else it is a tap error (`TapError::OutsideAdoption`).
 
@@ -81,7 +81,7 @@ An import or a version may only change at that adoption point. Anywhere else it 
 
 An epoch that fails to build, prepare or submit stops the game (`RenderGraph::Fatal`) with the epoch's name and the error. A stage's failed build also
 names its clients. A frame that would otherwise be drawn wrongly, such as work no stage took, is a **tap error**
-(`src/RenderGraph/Frame/FrameDriver.h`). It stops the game only in builds with `CS_STOP_ON_MISMATCH`: Dev-Fast and Debug.
+(`src/RenderGraph/Frame/TapErrors.h`). It stops the game only in builds with `CS_STOP_ON_MISMATCH`: Dev-Fast and Debug.
 Every build that may reach a player (`ALL`, `PR`, `Release`, and so everything CI makes) leaves the work out, logs the error and shows a warning in
 the menu. `CS_ORG_MISMATCH_FATAL=0` or `=1` overrides that for a run.
 
@@ -96,8 +96,8 @@ counts nobody read yet.
 
 - **Order.** In an anchor, passes run by order key, lowest first. The key only matters between passes that don't depend on each other. Leave gaps of 100.
 - **Idle.** An anchor whose clients are all inactive submits nothing.
-- **A client that left** still has passes in graphs built before it left. The anchors close its run gates at each run until those graphs are replaced,
-  so its passes do nothing.
+- **A client that left** still has passes in graphs built before it left. Its commit is not called, and a run's gates start closed, so its passes
+  do nothing until those graphs are replaced.
 - **DCLF has a schedule of its own** (`src/Features/DrawcallLimitFix/Schedule/Frame.cpp`), because its passes follow scene revisions.
 
 ### Rebuilds during play
@@ -112,8 +112,7 @@ client's key.
 ### Engine draws the graph takes over
 
 The engine's context keeps every bind and drops every draw and dispatch (`src/EnginePorts/DrawCensus/DrawCensus.h`), so work no client takes is not drawn. Each
-dropped draw is logged once per caller. `CS_ORG_ENGINE_DRAW_TAP=1` makes it a tap error. A game draw outside the engine's known draw functions is one
-already (`CS_ORG_ENGINE_CENSUS_TAP=0` logs it instead).
+dropped draw is logged once per call stack, with the bound shaders' ids, and is a tap error in development builds.
 
 A family that draws the engine's work of a batch (sky, water, blood) uses `src/SceneRenderer/EngineAccess/Family/`. It declares its client once, at
 setup, and gates each run. Before a run it asks whether an open stage holds the client (`Client::CanTake`), then runs it (`RunClient`). If either says
@@ -125,8 +124,6 @@ to `FrameAnchors::HoldForRun`, which lets go when the GPU is done.
 An SDK's GPU work (Streamline, FSR, XeSS) is recorded inside a graph pass, into the pass's own list. The pass binds the graph's descriptor heaps again
 afterwards. Do new SDK work the same way. An SDK that reads descriptor heaps in a command buffer of its own, right behind an epoch that binds heaps,
 reads wrong descriptors on NVIDIA.
-
-`RenderGraphRuntime::EmitCommands` records commands outside any epoch, between full barriers. It is for the few things that cannot be a pass.
 
 ## Graph-backed feature resources
 
@@ -183,8 +180,7 @@ retires finished resources on the thread that asked.
 **Why.** On Windows, freeing a GPU address can wait for the GPU inside the kernel. The GPU may be waiting for a timeline value that only later work
 gives, and the host thread or the render thread prepares that work. A free on either one is then a deadlock.
 
-For the same reason a deletion waits for more than ORG's own queues: values signalled outside ORG are noted with `Runtime::NoteExternalPoint`, and a
-batch is not sealed while a submission holds values it has not published (`Runtime::AssignmentScope`).
+For the same reason a batch is not sealed while a submission holds values it has not published (`Runtime::AssignmentScope`).
 
 **Reading a slow free.** One over 100 ms logs `ORG runtime: freeing <kind> '<name>' (<bytes> bytes) took N ms`, with where it was marked, the timeline
 values it waited for and where they stand. `A sealed point is not reached` means the object was retired while the GPU still used it.
@@ -192,28 +188,10 @@ values it waited for and where they stand. `A sealed point is not reached` means
 logs `the deleter thread has been in one free for`. The allocator frees under its own locks, so a blocked free can also block other threads'
 allocations.
 
-## Hazard: NVIDIA's D3D12 driver keeps old descriptor indices
+## Hazard: driver faults
 
-**What the driver does.** Shaders get textures as descriptor indices in root constants. The driver makes versions of a shader with the constants'
-values built in. After a size change our lists push the new textures' indices, and the driver can still run a version with the old ones. The shader
-then reads a destroyed texture and the device is lost. In a build with `CS_GPU_LEDGER`, `ORG_GPU_LEDGER=2` with `ORG_GPU_LEDGER_HANDLES=1` shows the
-pushed words in the device loss report: only new indices, and a fault on an old texture.
-
-**The workaround**, only on NVIDIA with D3D12 (`OpenRenderGraph/DriverWorkarounds.h`): a revision that changes the display or render size makes its
-new textures and buffers in the descriptor slots of the ones they replace. An index that is built in then names the new texture. The slots may only be
-written while nothing reads them, so the adoption waits until the GPU has finished (`WriteKeptSlots` in `src/RenderGraph/Frame/RevisionAdopt.cpp`).
-That is one long frame per size change. The frame placement that follows from the size change does the same. The log line is
-`NVIDIA D3D12 driver workaround`.
-
-**What it does not cover:** slots that change for another reason, such as a transient made per registration, streamed textures or a growing buffer. So
-declare a transient of the render size with `DeclareTexture2D` and a Transient lifetime, not per registration, when its memory goes away after a size
-change.
-
-**Rule.** The workaround is no cover for a stale index of ours. The ledger compares the resource a slot names, not the slot's number, so it still
-finds a list that should have been recorded again.
-
-**Testing a later driver.** Run with `ORG_NV_STABLE_SLOTS=0` and change the upscaler's quality many times while other programs load the CPU. If the
-device survives a long series, the workaround can go. Its header says what depends on it.
+Some driver faults decide how the graph submits lists, makes images and gives out descriptor slots. [Driver traps](./driver-traps.md) has each one with its
+rule. The one to know when you declare a texture: [a size change must keep descriptor slots](./driver-traps.md#replaced-shaders-old-descriptor-indices).
 
 ## ImGui on the graph
 
@@ -223,11 +201,12 @@ texture. An `ImTextureID` may be a D3D11 view; the adapter resolves it to a grap
 
 ## GPU timers from the graph
 
-The graph's own timestamp queries are the only GPU timers. The profiler (the menu's profiling window and the performance overlay) shows each pass as
-`<stage> / <pass>`. `CS_GPU_EVENT_TIMERS=<frames>` logs them every that many frames in development builds, as `[GpuEvents]` lines. Kept recordings are
-timed as a whole unless `CS_ORG_RECORDING_TIMESTAMPS=1`. Upload lists are not in any pass's time.
+The graph's own timestamp queries are the only GPU timers. `GpuTimingSource` collects them per present, and once all epochs of a present completed
+it hands them to the profiler, a diagnostic capture and the event timers' log. The profiler (the menu's profiling window and the
+performance overlay) shows each pass as `<stage> / <pass>`. `CS_GPU_EVENT_TIMERS=<frames>` logs them every that many frames in development builds, as
+`[GpuEvents]` lines. Kept recordings are timed as a whole unless `CS_ORG_RECORDING_TIMESTAMPS=1`. Upload lists are not in any pass's time.
 
-To see what the graph executes (passes, barriers, waits between queues), use the [schedule inspector](./render-graph-schedule.md).
+To see what the graph executes (passes, barriers, waits between queues), read its [schedule](./render-graph-schedule.md).
 
 ## The device, startup and the present
 
@@ -249,11 +228,11 @@ From the checks on, each part logs an `[ORG native] stage` line, so a start that
 
 The engine still makes textures, buffers and states through its device handle. The handle makes BasicRHI objects:
 
-- **Textures and buffers** are real GPU resources that the graph imports. `STAGING` and `DYNAMIC` ones have upload or readback memory. A texture the
+- **Textures and buffers** are real GPU resources that the graph imports. `STAGING` and `DYNAMIC` ones have CPU memory, and no pass reads such a texture. A texture the
   graph tracks gets its barriers from the graph.
 - **Views, states, shaders and layouts** only keep their description, which the ports read.
-- **The context** keeps binds and does copies, clears, `Map`, `UpdateSubresource` and mip generation. `Map` waits for the GPU only if the GPU still
-  uses that memory. Draws and dispatches do nothing.
+- **The context** does whole-texture copies, clears, `Map` and `UpdateSubresource`. `Map` waits for the GPU only if the GPU still
+  uses that memory. Binds, draws and dispatches do nothing.
 - **Queries** measure nothing. Events answer when the GPU is done, and occlusion counts are zero.
 - **The swap chain** gives its one back buffer. Fullscreen calls change nothing.
 
@@ -261,7 +240,7 @@ A call the handle does not answer fails and is logged with the caller.
 
 ### Present
 
-`Native::Present` runs at the end of CS's present chain. OMS's `Presenter` copies the finished back buffer into the swap chain image and presents it.
+`Presentation::Present` runs at the end of CS's present chain. OMS's `Presenter` copies the finished back buffer into the swap chain image and presents it.
 Both go through the submission thread, behind the frame's epochs, so the copy follows the frame's last write by queue order. On D3D12 it first waits
 for the swap chain's frame-latency object, because D3D12's Present does not wait for it.
 
@@ -307,20 +286,20 @@ Texture contents, host-visible memory and D3D12 are not covered.
 
 The objects in the engine's `ID3D11*` fields are tripwire handles (`src/EnginePorts/Tripwire/Tripwire.h`). A handle counts references, answers its own
 interfaces and returns its description. Every other method fails harmlessly and logs its caller once, as module and offset, so the log's tripwire
-lines name code that still expects a real D3D11 device. `CS_ORG_TRIPWIRE_LOG=1` adds reports with counts.
+lines name code that still expects a real D3D11 device.
 
 - A wrapping handle has another object behind it and forwards calls to it. The device, context and swap chain wrap nothing; CS answers them.
 - `Tripwire::GraphResourceOf(pointer)` gives the ORG resource behind a handle.
-- The last release can come from any thread. The ORG resource goes through `ReleaseAfterGpu`, so the memory outlives the GPU's use.
+- The last release can come from any thread. The ORG resource goes through `RenderGraphRuntime::ReleaseAtFrameEnd`, so the memory outlives the GPU's use.
 - Never give a handle to another D3D11 device, such as the one for other plugins' overlays. It takes the object for one of its own class and crashes.
 
-`tools/generate-tripwire-interfaces.py` makes the method lists (`TripwireInterfaces.inl`) from the Windows SDK's headers. A list that does not match
-the SDK does not compile.
+`TripwireInterfaces.inl` lists the methods of each D3D11 and DXGI interface. A list that does not match the Windows SDK does not compile.
 
 ## Switches
 
-`src/Utils/SwitchTable.h` lists every switch with its description; the graph's start with `CS_ORG_`, `ORG_` and `BASICRHI_`.
-[How switches are read](./dclf-validation.md#how-switches-are-read) says where to set one. Code reads one only through `src/Utils/Switches.h`, which keeps
+`src/Utils/SwitchTable.h` lists CS's switches with their descriptions; the graph's start with `CS_ORG_`. The libraries list their own:
+[ORG's](../../extern/OpenRenderGraph/docs/switches.md) (`ORG_*`) and [BasicRHI's](../../extern/BasicRHI/SWITCHES.md) (`BASICRHI_*`).
+[How switches are read](./debugging.md#how-switches-are-read) says where to set one. Code reads one only through `src/Utils/Switches.h`, which keeps
 its value for the session.
 
 ## Building

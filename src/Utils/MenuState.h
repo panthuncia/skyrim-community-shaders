@@ -47,11 +47,7 @@ namespace Util::MenuState
 	bool Watch();
 
 	/**
-	* @brief Any thread. Whether a_menu is on the menu stack, from its flag. False until Watch ran; such reads are counted
-	* (UnwatchedReads).
+	* @brief Any thread. Whether a_menu is on the menu stack, from its flag. False until Watch ran.
 	*/
 	bool Open(Menu a_menu) noexcept;
-
-	/** @brief Any thread. How many Open calls came before Watch added the sink. */
-	std::uint64_t UnwatchedReads() noexcept;
 }

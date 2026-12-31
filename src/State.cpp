@@ -20,7 +20,6 @@
 #include "CSEditor/SceneManager/SceneSettingsManager.h"
 #include "Deferred.h"
 #include "Diagnostics/Sections/Sections.h"
-#include "EngineFixes/LandscapeSeamsFix.h"
 #include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "FeatureIssues.h"
@@ -28,6 +27,7 @@
 #include "Features/DrawcallLimitFix.h"
 #include "Features/Effects11.h"
 #include "Features/ExponentialHeightFog.h"
+#include "Features/ExtendedMaterials.h"
 #include "Features/HDRDisplay.h"
 #include "Features/InteriorSun.h"
 #include "Features/LinearLighting.h"
@@ -36,6 +36,7 @@
 #include "Features/PostProcessing/HistogramAutoExposure.h"
 #include "Features/RealRain.h"
 #include "Features/RemoteControl/DevBenchBridge.h"
+#include "Features/RenderDoc.h"
 #include "Features/SkySync.h"
 #include "Features/Skylighting.h"
 #include "Features/TreeWind.h"
@@ -48,19 +49,14 @@
 #include "Presets/UnifiedPresetCatalog.h"
 #include "RenderGraph/Port.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "SceneDepth.h"
 #include "ShaderCache.h"
 #include "TruePBR.h"
 #include "Utils/FileSystem.h"
 #include "Utils/SettingsCatalog.h"
 #include "Utils/SphericalHarmonics.h"
 #include "Utils/Switches.h"
-#include "VanillaBinding.h"
 #include "Wind.h"
-
-#ifdef TRACY_ENABLE
-// The thread's open perf events. One that began with no Tracy client connected is empty, so ends stay paired if a client comes or goes.
-static thread_local std::vector<std::optional<TracyCZoneCtx>> s_perfEventZones;
-#endif
 
 namespace
 {
@@ -75,7 +71,7 @@ namespace
 	{
 		const bool changesDefines = !a_feature->GetShaderDefineName().empty() || !a_feature->GetCommonShaderDefines().empty();
 		if (changesDefines && !globals::shaderCache->backgroundCompilation) {
-			globals::shaderCache->SetBackgroundCompilation(true);
+			globals::shaderCache->backgroundCompilation = true;
 			logger::info("{}: shaders compile in the background, on demand (no startup precompile)", a_switch);
 		}
 	}
@@ -107,11 +103,11 @@ void State::UpdateSkyShaderPermutation(std::uint32_t a_skyObjectType, const void
 	}
 }
 
-void State::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
+void State::OnShadowMaskDraw()
 {
 	if (globals::features::volumetricShadows.loaded)
-		globals::features::volumetricShadows.OnShadowMaskDraw(a_shadowMap);
-	globals::deferred->CaptureDirectionalShadowMap(a_shadowMap);
+		globals::features::volumetricShadows.OnShadowMaskDraw();
+	Deferred::NoteSunMask();
 	if (globals::features::skylighting.loaded)
 		globals::features::skylighting.sunMaskDrawn = true;
 }
@@ -159,6 +155,7 @@ State::TonemapOwner State::PeekTonemapOwner() const
 void State::Reset()
 {
 	globals::profiler->EndFrame();
+	globals::features::renderDoc.Poll();
 	DevBenchBridge::RunRenderJobs();
 
 	// From the adopted snapshot's context, for the next render's BeginRender.
@@ -178,15 +175,13 @@ void State::Reset()
 
 void State::BeginRender()
 {
-	Feature::ForEachLoadedFeature("BeginRender", [](Feature* feature) { feature->BeginRender(); }, &Feature::FrameCallbacks::beginRender);
+	Feature::ForEachLoadedFeature("BeginRender", [](Feature* feature) { feature->BeginRender(); });
 }
 
 void State::WriteCsEngineState()
 {
-	// Landscape Seams Fix releases land geometry the engine dropped (DecRefCount runs engine destructors).
-	LandscapeSeamsFix::GetInstance().Reset();
 	// Reflections are applied to water only: the console's ToggleAR is the engine's only writer of ApplyReflections' flag.
-	if (auto* manager = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton())) {
+	if (auto* manager = CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton())) {
 		// CommonLib types this field as the effect, but the engine keeps a 16-byte struct there. The effect's own `active` (+0x98)
 		// would land in the next heap block.
 		struct ApplyReflectionsParams
@@ -198,7 +193,7 @@ void State::WriteCsEngineState()
 			params->active = false;
 	}
 	// The "improved" snow shader is unsupported.
-	static RE::Setting* const improvedSnow = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bEnableImprovedSnow:Display"));
+	static RE::Setting* const improvedSnow = CS_ENGINE_READ(Ini, RE::GetINISetting("bEnableImprovedSnow:Display"));
 	if (improvedSnow)
 		improvedSnow->data.b = false;
 }
@@ -519,7 +514,6 @@ void State::SaveCoreToJson(json& settings)
 	advanced["Developer Mode"] = enableDeveloperMode;
 	advanced["Shader Defines"] = GetDefinesString();
 	advanced["Use FileWatcher"] = shaderCache->UseFileWatcher();
-	advanced["Frame Annotations"] = frameAnnotations;
 	advanced["Shader Store Max MB"] = shaderStoreMaxMB.load(std::memory_order_relaxed);
 	advanced["Update Rate Cap"] = updateRateCap.load(std::memory_order_relaxed);
 	advanced["Simulation Lane"] = { { "Mode", Simulation::Setting() == Simulation::Variant::EngineUpdate ? "Off" : "Decoupled" },
@@ -663,8 +657,6 @@ void State::LoadFromJson(nlohmann::json& settings)
 			SetDefines(advanced["Shader Defines"]);
 		if (advanced.contains("Use FileWatcher") && advanced["Use FileWatcher"].is_boolean())
 			shaderCache->SetFileWatcher(advanced["Use FileWatcher"]);
-		if (advanced.contains("Frame Annotations") && advanced["Frame Annotations"].is_boolean())
-			frameAnnotations = advanced["Frame Annotations"];
 		if (advanced.contains("Shader Store Max MB") && advanced["Shader Store Max MB"].is_number_unsigned())
 			shaderStoreMaxMB.store(static_cast<uint32_t>(std::clamp<uint64_t>(advanced["Shader Store Max MB"].get<uint64_t>(), kShaderStoreMinMB, kShaderStoreMaxMB)), std::memory_order_relaxed);
 		if (advanced.contains("Update Rate Cap") && advanced["Update Rate Cap"].is_number_unsigned())
@@ -721,7 +713,7 @@ void State::LoadFromJson(nlohmann::json& settings)
 	InvalidateEditsUnderBaselines();
 }
 
-void State::Save()
+bool State::Save()
 {
 	const auto configPath = Util::PathHelpers::GetSettingsUserPath().string();
 
@@ -736,15 +728,16 @@ void State::Save()
 		settings[UnifiedPresetCatalog::kUserSettingsKey] = catalog.SerializeActiveState();
 	} catch (const std::exception& e) {
 		logger::error("Failed to serialize settings, leaving {} untouched. Error: {}", configPath, e.what());
-		return;
+		return false;
 	}
 
-	if (Util::FileHelpers::WriteJsonAtomically(configPath, settings, 1, "config")) {
-		logger::info("Saving settings to {}", configPath);
-		userFeatureEdits = std::move(savedEdits);
-		releasedFeatureEdits.clear();
-		MarkSettingsSaved();
-	}
+	if (!Util::FileHelpers::WriteJsonAtomically(configPath, settings, 1, "config"))
+		return false;
+	logger::info("Saving settings to {}", configPath);
+	userFeatureEdits = std::move(savedEdits);
+	releasedFeatureEdits.clear();
+	MarkSettingsSaved();
+	return true;
 }
 
 std::filesystem::path State::DumpFeatureDefaults() const
@@ -1062,8 +1055,7 @@ void State::PublishShaderDefines()
 	if (defines == *shaderDefines)
 		return;
 	shaderDefines = std::make_shared<const Defines>(std::move(defines));
-	shaderDefinesHistory.push_back(shaderDefines);
-	shaderDefinesRevision = shaderDefinesHistory.size();
+	++shaderDefinesRevision;
 	logger::info("Shader Defines compiled: {} (revision {})", compiled, shaderDefinesRevision);
 	JoinCommonDefines();
 }
@@ -1140,12 +1132,6 @@ std::uint64_t State::GetDefinesRevision()
 	return shaderDefinesRevision;
 }
 
-State::DefinesPtr State::GetDefinesAt(std::uint64_t a_revision)
-{
-	std::scoped_lock lock(shaderDefinesMutex);
-	return a_revision >= 1 && a_revision <= shaderDefinesHistory.size() ? shaderDefinesHistory[a_revision - 1] : nullptr;
-}
-
 bool State::IsDeveloperMode()
 {
 	return enableDeveloperMode || GetLogLevel() <= spdlog::level::debug;
@@ -1161,19 +1147,15 @@ void State::SetupResources()
 {
 	featureDataBytes = static_cast<std::uint32_t>(GetFeatureBufferData(false, true).size());
 	lastFeatureData.clear();
-
-	globals::profiler->Initialize();
 }
 
-void State::ModifyShaderLookup(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_forceDeferred)
+void State::ModifyShaderLookup(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_deferred)
 {
-	ModifyShaderLookup(a_shader.shaderType.get(), a_vertexDescriptor, a_pixelDescriptor, a_forceDeferred);
+	ModifyShaderLookup(a_shader.shaderType.get(), a_vertexDescriptor, a_pixelDescriptor, a_deferred);
 }
 
-void State::ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_forceDeferred)
+void State::ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_deferred)
 {
-	auto deferred = globals::deferred;
-
 	if (a_shaderType != RE::BSShader::Type::Utility && a_shaderType != RE::BSShader::Type::ImageSpace) {
 		switch (a_shaderType) {
 		case RE::BSShader::Type::Lighting:
@@ -1227,7 +1209,7 @@ void State::ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDe
 				if (SIE::ShaderCache::GetLightingTechnique(a_pixelDescriptor) == SIE::ShaderCache::LightingShaderTechniques::MTLandLODBlend)
 					a_pixelDescriptor = (a_pixelDescriptor & ~(0x3Fu << 24)) | ((uint32_t)SIE::ShaderCache::LightingShaderTechniques::MTLand << 24);
 
-				if (deferred->deferredPass || a_forceDeferred)
+				if (a_deferred)
 					a_pixelDescriptor |= (uint32_t)SIE::ShaderCache::LightingShaderFlags::Deferred;
 
 				{
@@ -1267,19 +1249,19 @@ void State::ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDe
 				a_vertexDescriptor &= flags;
 				a_pixelDescriptor &= flags;
 
-				if (deferred->deferredPass || a_forceDeferred)
+				if (a_deferred)
 					a_pixelDescriptor |= (uint32_t)SIE::ShaderCache::EffectShaderFlags::Deferred;
 			}
 			break;
 		case RE::BSShader::Type::DistantTree:
 			{
-				if (deferred->deferredPass || a_forceDeferred)
+				if (a_deferred)
 					a_pixelDescriptor |= (uint32_t)SIE::ShaderCache::DistantTreeShaderFlags::Deferred;
 			}
 			break;
 		case RE::BSShader::Type::Sky:
 			{
-				if (deferred->deferredPass || a_forceDeferred)
+				if (a_deferred)
 					a_pixelDescriptor |= 256;
 			}
 			break;
@@ -1293,60 +1275,6 @@ uint32_t State::GetRuntimePixelBits(const RE::BSShader& a_shader)
 {
 	// Water's pixel stage branches on Wading at runtime; losing the bit skips the wading displacement without any error.
 	return a_shader.shaderType.get() == RE::BSShader::Type::Water ? static_cast<uint32_t>(SIE::ShaderCache::WaterShaderFlags::Wading) : 0u;
-}
-
-bool State::AnnotateDraws() const
-{
-#ifdef TRACY_ENABLE
-	return frameAnnotations && TracyIsConnected;
-#else
-	return false;
-#endif
-}
-
-void State::BeginPerfEvent([[maybe_unused]] std::string_view title)
-{
-#ifdef TRACY_ENABLE
-	auto& zone = s_perfEventZones.emplace_back();
-	if (!TracyIsConnected)
-		return;
-	// Use dynamic source location so Tracy displays the title as the zone name
-	// rather than the static function name "BeginPerfEvent".
-	const auto srcloc = ___tracy_alloc_srcloc_name(
-		static_cast<uint32_t>(__LINE__),
-		__FILE__, sizeof(__FILE__) - 1,
-		__func__, sizeof(__func__) - 1,
-		title.data(), title.size(),
-		0);
-	zone = ___tracy_emit_zone_begin_alloc(srcloc, true);
-#endif
-}
-
-void State::EndPerfEvent()
-{
-#ifdef TRACY_ENABLE
-	if (s_perfEventZones.empty()) {
-		logger::warn("EndPerfEvent called without a matching BeginPerfEvent");
-		return;
-	}
-	const auto zone = s_perfEventZones.back();
-	s_perfEventZones.pop_back();
-	if (zone)
-		TracyCZoneEnd(*zone);
-#endif
-}
-
-ScopedPerfEvent::ScopedPerfEvent(std::string_view a_name) :
-	active(globals::state && globals::state->frameAnnotations)
-{
-	if (active)
-		globals::state->BeginPerfEvent(a_name);
-}
-
-ScopedPerfEvent::~ScopedPerfEvent()
-{
-	if (active)
-		globals::state->EndPerfEvent();
 }
 
 void State::SetAdapterDescription(const std::wstring& description)
@@ -1498,7 +1426,11 @@ void State::UpdateLateSharedData(bool a_inWorld)
 		if (temporal && upscaleMethod != Upscaling::UpscaleMethod::kTAA) {
 			// Only a frame that draws the world renders below the display size.
 			const auto renderSize = Upscaling::FrameRendersWorld() ? Util::RenderSize() : display;
-			data.MipBias = std::log2f(renderSize.x / display.x) - 1.0f;
+			data.MipBias = std::log2f(renderSize.x / display.x);
+			// DLSS keeps detail a mip sharper. At 1080p the terrain page pool is small, and a view that asks for more pages than it holds
+			// shows coarse ones, so the extra mip waits until they fit.
+			if (upscaleMethod == Upscaling::UpscaleMethod::kDLSS && !(display.y <= 1080.0f && terrainPagesCrowded))
+				data.MipBias -= 1.0f;
 		} else {
 			data.MipBias = 0;
 		}
@@ -1512,8 +1444,11 @@ void State::UpdateSharedData(bool a_inWorld)
 	ZoneScopedN("CS.State.UpdateSharedData");
 	const auto render = RenderGraph::FrameClock::BeginFrame();
 	const bool newRender = std::exchange(sharedDataRender, render) != render;
-	if (newRender)
+	if (newRender) {
+		// Once a render, since its depth and colour draws need the same mips.
+		terrainPagesCrowded = globals::features::extendedMaterials.TerrainPagesCrowded();
 		MakeSharedData();
+	}
 	UpdateLateSharedData(a_inWorld);
 
 	{
@@ -1522,7 +1457,7 @@ void State::UpdateSharedData(bool a_inWorld)
 		lastFeatureData.assign(data.begin(), data.end());
 	}
 
-	VanillaBinding::NoteSceneDepth();
+	SceneDepth::Note();
 }
 
 void State::ClearDisabledFeatures()

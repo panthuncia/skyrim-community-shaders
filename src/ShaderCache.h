@@ -1,261 +1,15 @@
 #pragma once
 
-#include <ORGModuleServices/Async/GraphScheduler.h>
 #include <atomic>
-#include <deque>
-#include <efsw/efsw.hpp>
+#include <cstdint>
 #include <functional>
-#include <span>
-#include <string_view>
-#include <unordered_set>
-#include <variant>
-#include <vector>
+#include <memory>
+#include <string>
 
-#include "Utils/WinApi.h"
-
-using namespace std::chrono;
-
-namespace ShaderConstants
-{
-	struct LightingPS
-	{
-		static const LightingPS& Get()
-		{
-			static LightingPS instance{};
-			return instance;
-		}
-
-		const int32_t NumLightNumShadowLight = 0;
-		const int32_t PointLightPosition = 1;
-		const int32_t PointLightColor = 2;
-		const int32_t DirLightDirection = 3;
-		const int32_t DirLightColor = 4;
-		const int32_t DirectionalAmbient = 5;
-		const int32_t AmbientSpecularTintAndFresnelPower = 6;
-		const int32_t MaterialData = 7;
-		const int32_t EmitColor = 8;
-		const int32_t AlphaTestRef = 9;
-		const int32_t ShadowLightMaskSelect = 10;
-		const int32_t VPOSOffset = 11;
-		const int32_t ProjectedUVParams = 12;
-		const int32_t ProjectedUVParams2 = 13;
-		const int32_t ProjectedUVParams3 = 14;
-		const int32_t SplitDistance = 15;
-		const int32_t SSRParams = 16;
-		const int32_t WorldMapOverlayParametersPS = 17;
-		const int32_t AmbientColor = 18;
-		const int32_t FogColor = 19;
-		const int32_t ColourOutputClamp = 20;
-		const int32_t EnvmapData = 21;
-		const int32_t ParallaxOccData = 22;
-		const int32_t TintColor = 23;
-		const int32_t LODTexParams = 24;
-		const int32_t SpecularColor = 25;
-		const int32_t SparkleParams = 26;
-		const int32_t MultiLayerParallaxData = 27;
-		const int32_t LightingEffectParams = 28;
-		const int32_t IBLParams = 29;
-		const int32_t LandscapeTexture1to4IsSnow = 30;
-		const int32_t LandscapeTexture5to6IsSnow = 31;
-		const int32_t LandscapeTexture1to4IsSpecPower = 32;
-		const int32_t LandscapeTexture5to6IsSpecPower = 33;
-		const int32_t SnowRimLightParameters = 34;
-		const int32_t CharacterLightParams = 35;
-		const int32_t PBRFlags = 36;
-		const int32_t PBRParams1 = 37;
-		const int32_t LandscapeTexture2PBRParams = 38;
-		const int32_t LandscapeTexture3PBRParams = 39;
-		const int32_t LandscapeTexture4PBRParams = 40;
-		const int32_t LandscapeTexture5PBRParams = 41;
-		const int32_t LandscapeTexture6PBRParams = 42;
-		const int32_t PBRParams2 = 43;
-		const int32_t LandscapeTexture1GlintParameters = 44;
-		const int32_t LandscapeTexture2GlintParameters = 45;
-		const int32_t LandscapeTexture3GlintParameters = 46;
-		const int32_t LandscapeTexture4GlintParameters = 47;
-		const int32_t LandscapeTexture5GlintParameters = 48;
-		const int32_t LandscapeTexture6GlintParameters = 49;
-
-		const int32_t MaterialObjectRGBScale = 50;  // Projected material RGB scale in xyz, fuzz roughness in w
-	};
-}
+#include "ShaderTools/EngineShaderDefines.h"
 
 namespace SIE
 {
-	enum class ShaderClass
-	{
-		Vertex,
-		Pixel,
-		Compute,
-		Total,
-	};
-
-	class ShaderCompilationTask
-	{
-	public:
-		enum Status
-		{
-			Pending,
-			Failed,
-			Completed
-		};
-		ShaderCompilationTask(ShaderClass shaderClass, const RE::BSShader& shader,
-			uint32_t descriptor);
-		/** @brief Builds the stages the graph draws the descriptor with. */
-		void Perform() const;
-
-		/** @brief Returns a unique hash identifying this shader class, type, and descriptor combo. */
-		size_t GetId() const;
-		/** @brief Returns a human-readable string describing this task (shader file, class, defines). */
-		std::string GetString() const;
-
-		/**
-		 * LPT scheduling score: higher = more expensive = should be dispatched first.
-		 * Based on shader type, class, descriptor complexity, and known heavy defines.
-		 * Computed once at construction and cached.
-		 */
-		/** Gets the cached LPT scheduling priority. */
-		int GetPriority() const { return cachedPriority; }
-		/** @brief Records the QPC timestamp when this task was enqueued. */
-		void SetEnqueuedQpc(int64_t qpc) { enqueuedQpc = qpc; }
-		/** @brief Gets the QPC timestamp when this task was enqueued. */
-		int64_t GetEnqueuedQpc() const { return enqueuedQpc; }
-
-		bool operator==(const ShaderCompilationTask& other) const;
-
-	protected:
-		ShaderClass shaderClass;
-		const RE::BSShader& shader;
-		uint32_t descriptor;
-
-	private:
-		static int ComputePriority(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor);
-		int cachedPriority;
-		int64_t enqueuedQpc = 0;
-	};
-}
-
-struct TaskPriorityLess
-{
-	bool operator()(const SIE::ShaderCompilationTask& a, const SIE::ShaderCompilationTask& b) const
-	{
-		if (a.GetPriority() != b.GetPriority()) {
-			return a.GetPriority() < b.GetPriority();
-		}
-		return a.GetId() < b.GetId();
-	}
-};
-
-namespace SIE
-{
-	/**
-	 * Threshold above which a shader task is considered "heavy" and benefits
-	 * from P-core placement on hybrid CPUs. Used for thread-priority hints,
-	 * telemetry, and developer-facing diagnostics.
-	 */
-	constexpr int kHeavyPriorityThreshold = 500;
-
-	class ShaderCache;
-
-	class CompilationSet
-	{
-		friend class ShaderCache;
-
-	public:
-		LARGE_INTEGER lastReset;
-		LARGE_INTEGER lastCalculation;
-		std::atomic<int64_t> completionTime;  // When compilation completed (QuadPart equivalent)
-		LARGE_INTEGER frequency;
-		LARGE_INTEGER totalTime = { 0 };
-
-		CompilationSet()
-		{
-			QueryPerformanceFrequency(&frequency);
-			QueryPerformanceCounter(&lastReset);
-			QueryPerformanceCounter(&lastCalculation);
-			completionTime.store(0, std::memory_order_relaxed);
-		}
-
-		/** @brief What a starting compile job works on: a direct job first, else the queued task of the highest priority, or nothing. Under compilationMutex. */
-		std::function<void(const org::async::TaskContext&)> TakeNextLocked();
-		/** @brief Under compilationMutex. */
-		size_t QueuedWorkLocked() const { return directTasks.size() + availableTasks.size(); }
-		void EnqueueDirect(std::function<void()> work);
-		/** @brief Enqueues a task for compilation. */
-		void Add(const ShaderCompilationTask& task);
-		/** @brief Marks a task as finished and records its timing metrics. */
-		void Complete(const ShaderCompilationTask& task);
-		/** @brief Frees the slot of a compile job that ended, or was dropped before it started, and dispatches more. */
-		void ReleaseDispatchSlot(bool a_started);
-		/** @brief Resets all task queues and counters for a fresh compilation pass. */
-		void Clear();
-		/** @brief Formats a millisecond duration into a human-readable time string. */
-		static std::string GetHumanTime(double a_totalMs);
-		/** @brief Returns elapsed time alone or with the compilation statistics. */
-		std::string GetStatsString(bool a_timeOnly = false);
-		std::atomic<uint64_t> completedTasks = 0;
-		std::atomic<uint64_t> totalTasks = 0;
-		std::atomic<uint32_t> dispatchedTasksInFlight = 0;  // queued or running, at most the background arena's width
-		uint32_t jobsNotStarted = 0;                        // of those, the queued ones; under compilationMutex
-		std::atomic<uint64_t> diskHitTasks = 0;             // tasks resolved from disk cache rather than compiled
-		std::atomic<uint64_t> slowTasks = 0;                // shaders taking >= 2s
-		std::atomic<uint64_t> verySlowTasks = 0;            // shaders taking >= 8s
-		std::atomic<uint32_t> heavyTasksInFlight = 0;       // number of dispatched heavy (>= kHeavyPriorityThreshold) tasks still running
-		std::mutex compilationMutex;
-
-		/** Per-task timing record stored for post-mortem analysis and developer UI. */
-		struct SlowTaskRecord
-		{
-			std::string key;  // ShaderCompilationTask::GetString() — "fxpFile:Class:defines"
-			double elapsedMs = 0.0;
-			double queueWaitMs = 0.0;
-			int priority = 0;               // estimated compile weight (see ComputePriority)
-			int defineCount = 0;            // popcount of descriptor — active define permutations
-			uintmax_t sourceSizeBytes = 0;  // HLSL source file size at compile time
-		};
-
-		/** On-demand parallelism metrics derived from task timings. */
-		struct ParallelismStats
-		{
-			double workMs = 0.0;                  // W = sum of all task times
-			double spanMs = 0.0;                  // S ~= longest single task
-			double makespanMs = 0.0;              // T_p = wall-clock compile duration
-			double avgParallelism = 0.0;          // W / S
-			double infiniteCoreEfficiency = 0.0;  // S / T_p
-			double infiniteCoreGapPercent = 0.0;  // 100 * (1 - S / T_p)
-			double avgQueueWaitMs = 0.0;          // average enqueue -> dispatch delay
-			double maxQueueWaitMs = 0.0;          // worst enqueue -> dispatch delay
-			size_t sampleCount = 0;
-		};
-
-		/**
-		 * All per-task timing records for this build (appended from multiple threads).
-		 * Protected by slowTasksMutex.
-		 */
-		std::vector<SlowTaskRecord> slowTaskRecords;
-		mutable std::mutex slowTasksMutex;
-
-		/** @brief Returns a copy of the N records with the highest elapsedMs, sorted descending. */
-		std::vector<SlowTaskRecord> GetTopSlowTasks(size_t n = 3) const;
-
-		/** @brief Computes parallelism metrics on demand from collected task timings. */
-		std::optional<ParallelismStats> GetParallelismStats() const;
-
-	private:
-		/** Tasks awaiting dispatch, ordered by cached priority and task id. */
-		std::set<ShaderCompilationTask, TaskPriorityLess> availableTasks;
-		std::set<ShaderCompilationTask, TaskPriorityLess> tasksInProgress;
-		std::set<ShaderCompilationTask, TaskPriorityLess> processedTasks;  // completed or failed
-		std::deque<std::function<void()>> directTasks;
-	};
-
-	struct ShaderCacheResult
-	{
-		ShaderCompilationTask::Status status;
-		system_clock::time_point compileTime = system_clock::now();
-		bool loadedFromDisk = false; /**< true when the stages were read from the disk cache rather than compiled */
-	};
-
 	namespace SShaderCache
 	{
 		/** @brief Extracts the technique field (bits 24-29) from a shader descriptor. */
@@ -265,12 +19,9 @@ namespace SIE
 		}
 	}
 
-	class UpdateListener;
-
+	/** @brief The shader options and what a user does to all shaders: reload, clear the store, watch the files. The scene renderer and the render graph build the shaders. */
 	class ShaderCache
 	{
-		friend class CompilationSet;
-
 	public:
 		static ShaderCache& Instance()
 		{
@@ -278,121 +29,27 @@ namespace SIE
 			return instance;
 		}
 
-		/** @brief Returns true if any shader compilation tasks are in progress. */
-		bool IsCompiling();
-		/** @brief Queues a compile job outside the permutation matrix, such as DCLF's stage precompiles. IsCompiling counts it too. Any thread. */
-		void RunCompileJob(std::function<void()> a_job);
-		/** Gets whether compiled shaders are dumped to disk as raw blobs. */
-		bool IsDump() const;
-		/** Sets whether compiled shaders are dumped to disk as raw blobs. */
-		void SetDump(bool value);
-		/** @brief Signals all compilation threads to stop and clears pending tasks. */
+		/** @brief Whether stages of the start are still to compile. */
+		bool IsCompiling() const;
+		/** @brief The game closes: drops the stages not asked for yet. */
 		void StopCompilation();
+		/** @brief Requests and stages of the start, done and in all. */
+		uint64_t GetCompletedTasks() const;
+		uint64_t GetTotalTasks() const;
+		/** @brief How long the start's compilation took, or takes so far. */
+		std::string GetCompileTime() const;
 
-		/** Gets whether the persistent disk cache is enabled. */
-		bool IsDiskCache() const;
-		/** Sets whether the persistent disk cache is enabled. */
-		void SetDiskCache(bool value);
+		/** @brief Whether the compiled shaders are written as raw blobs. */
+		bool IsDump() const { return isDump; }
+		void SetDump(bool a_value) { isDump = a_value; }
+
+		/** @brief Whether compiled shaders are kept on disk. */
+		bool IsDiskCache() const { return isDiskCache; }
+		void SetDiskCache(bool a_value) { isDiskCache = a_value; }
 		/** @brief Deletes the shader store. */
 		void DeleteDiskCache();
 		/** @brief Deletes the drivers' pipeline caches. */
 		void DeletePipelineCaches();
-		/** @brief True after a user action cleared every shader, until the menu banner is dismissed. */
-		bool IsRecachePending() const { return recachePending; }
-		void SetRecachePending(bool value) { recachePending = value; }
-		/** Gets whether the filesystem watcher for hot-reload is active. */
-		bool UseFileWatcher() const;
-		/** Sets whether the filesystem watcher for hot-reload is active. */
-		void SetFileWatcher(bool value);
-
-		/** @brief Starts the efsw filesystem watcher for shader hot-reload. */
-		void StartFileWatcher();
-		/** @brief Stops the filesystem watcher and releases its resources. */
-		void StopFileWatcher();
-
-		/**
-		 * @brief Updates the shader modification time for the given shader type.
-		 *
-		 * This function checks if the shader's file modification time has changed or
-		 * forces an update based on the a_forceUpdate flag. If the file does not exist,
-		 * or the shader type is invalid, the update is skipped.
-		 *
-		 * @param a_type The shader type as a string (case insensitive).
-		 * @param a_forceUpdate If true, forces an update regardless of the actual file modification time.
-		 * @return true if the shader modification time was updated, false otherwise.
-		 */
-		bool UpdateShaderModifiedTime(const std::string& a_type, boolean a_forceUpdate = false);
-		/**
-		 * @brief Checks if the shader has been modified since the given time.
-		 *
-		 * This function compares the shader's last modification time against the provided
-		 * time point to determine if it has been updated.
-		 *
-		 * @param a_type The shader type as a string (case insensitive).
-		 * @param a_current The time point to compare against.
-		 * @return true if the shader has been modified after the given time point, false otherwise.
-		 */
-		bool ShaderModifiedSince(const std::string& a_type, system_clock::time_point a_current);
-
-		/** @brief Drops every shader and tells the features. Render owner. */
-		void Clear();
-		/** @brief Clears at the end of the frame. Any thread. */
-		void RequestClear() { clearRequested.store(true, std::memory_order_release); }
-		/**
-		 * @brief Stops the compile jobs, calls activate to change what shaders compile with, then clears. Render owner. While jobs still run
-		 * that waits for a later frame's end, and calls until then are ignored, so call it each frame until activate ran.
-		 */
-		void Reload(const std::function<void()>& activate);
-		/** @brief Does a requested clear, and a reload whose compile jobs have ended. Render owner, after each present. */
-		void ServiceFrameEnd();
-		void Clear(RE::BSShader::Type a_type);
-		/**
-   		* @brief Clears and marks shaders for recompilation based on the given path.
- 		*
- 		* This function looks up the provided `a_path` in the `hlslToShaderMap`.
-		* If the path exists in the map, it iterates through all the shader entries associated
-		* with that path, clears the shaders, and marks them for recompilation by updating their
-		* modified times, and logs the operation.
-		*
-		* @param a_path The file path associated with the shaders to be marked for recompilation.
-		*
-		* @returns bool whether a shader was found in the `hlslToShaderMap`
-		*
-		* @note The function assumes that `a_path` corresponds to shaders stored in `hlslToShaderMap`.
-		* If the path is not found in the map, the function does nothing. Also, only files compiled
-		* during session will be identified. Disk cached shaders will not be cleared and a further
-		* cache clear may be necessary.
-		*
-		* @threadsafe The function locks the internal map (`mapMutex`) to ensure thread safety when
-		* accessing or modifying shared shader map data.
-		*/
-		bool Clear(const std::string& a_path);
-
-		/** @brief Records a compile task's result. */
-		void AddBuiltStages(ShaderClass a_class, const RE::BSShader& a_shader, uint32_t a_descriptor, bool a_built, bool a_fromStore);
-
-		/** @brief Whether the key compiled successfully since its source last changed. */
-		bool IsShaderCompleted(const std::string& a_key);
-		bool IsShaderLoadedFromDisk(const std::string& a_key);
-		ShaderCompilationTask::Status GetShaderStatus(const std::string& a_key);
-		std::string GetShaderStatsString(bool a_timeOnly = false);
-
-		/** @brief Queues the build of a descriptor's stages. Nothing in background mode, or when they are built elsewhere
-		*  (DrawcallLimitFix::HasShaderStages). */
-		void QueueStages(const RE::BSShader& a_shader, ShaderClass a_class, uint32_t a_descriptor);
-
-		/** @brief The next builds read the source files again. */
-		void ReloadShaderSources();
-
-		/** @brief The defines a permutation is compiled with, without the developer mode's debug defines. */
-		static std::vector<std::pair<std::string, std::string>> GetCompileDefines(const RE::BSShader& shader, ShaderClass shaderClass, uint32_t descriptor);
-
-		/** @brief From the shader type alone. Not for ImageSpace, whose defines come from the shader object. */
-		static std::vector<std::pair<std::string, std::string>> GetCompileDefines(RE::BSShader::Type type, ShaderClass shaderClass, uint32_t descriptor);
-
-		uint64_t GetCompletedTasks();
-		uint64_t GetTotalTasks();
-		uint64_t GetDiskHitTasks();
 		struct ShaderStoreUsage
 		{
 			std::string path;  // absolute, UTF-8
@@ -404,36 +61,30 @@ namespace SIE
 		};
 		/** @brief Walks the folder on disk, so call it away from the frame. */
 		ShaderStoreUsage GetShaderStoreUsage();
-		void ToggleErrorMessages();
-		bool IsHideErrors();
+		/** @brief True after a user action cleared every shader, until the menu banner is dismissed. */
+		bool IsRecachePending() const { return recachePending; }
+		void SetRecachePending(bool a_value) { recachePending = a_value; }
 
-		// Overlay stats
-		int GetHeavyTasksInFlight();
-		uint64_t GetSlowTasks();
-		uint64_t GetVerySlowTasks();
+		/** @brief Whether an edited shader file reloads the shaders built from it. */
+		bool UseFileWatcher() const { return fileWatcher != nullptr; }
+		void SetFileWatcher(bool a_value);
 
-		/** @brief Returns a copy of the top-N slowest task records from the last build, sorted descending. */
-		std::vector<CompilationSet::SlowTaskRecord> GetTopSlowTasks(size_t n = 3);
-		std::optional<CompilationSet::ParallelismStats> GetParallelismStats();
-
+		/** @brief Builds every shader again from the files on disk, and tells the features. Render owner. */
+		void Clear();
+		/** @brief Clears at the end of the frame. Any thread. */
+		void RequestClear() { clearRequested.store(true, std::memory_order_release); }
 		/**
-		 * @brief Clears all shaders of a specific type from the shader map.
-		 *
-		 * This function removes all shaders of the specified type (`RE::BSShader::Type`) from the shader map.
-		 *
-		 * @param a_type The shader type (e.g., Grass, Sky, Water) to be cleared from the map.
+		 * @brief Calls a_activate to change what shaders compile with, then clears. Render owner. While a request of the start's stages runs,
+		 * that waits for a later frame's end, and calls until then are ignored, so call it each frame until a_activate ran.
 		 */
-		void ClearShaderMap(RE::BSShader::Type a_type);
-		void InsertModifiedShaderMap(const std::string& a_shader, std::chrono::time_point<std::chrono::system_clock> a_time);
-		std::chrono::time_point<std::chrono::system_clock> GetModifiedShaderMapTime(const std::string& a_shader);
+		void Reload(const std::function<void()>& a_activate);
+		/** @brief Does a requested clear, and a reload that had to wait. Render owner, after each present. */
+		void ServiceFrameEnd();
 
-		/** @brief Starts compile jobs for what is queued, up to GetCompilationJobLimit. Any thread, without compilationMutex. */
-		void DispatchCompilations();
-		/** @brief Queued or running. */
-		uint32_t GetCompilationJobs() const { return compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed); }
-		static uint32_t GetCompilationJobLimit();
-		/** @brief Background mode drops the precompiles not started yet. */
-		void SetBackgroundCompilation(bool value);
+		bool IsHideErrors() const { return hideError; }
+		void ToggleErrorMessages() { hideError = !hideError; }
+
+		/** @brief The user, or a change of the defines, let the game go on while shaders still compile. */
 		std::atomic_bool backgroundCompilation{ false };
 		bool menuLoaded = false;
 
@@ -537,9 +188,6 @@ namespace SIE
 		enum class GrassShaderFlags
 		{
 			AlphaTest = 0x10000,
-			SimpleShading = 0x20000,
-			PbrNoFuzz = 0x40000,
-			PbrNoDisplacement = 0x80000,
 		};
 
 		enum class ParticleShaderTechniques
@@ -642,75 +290,19 @@ namespace SIE
 		};
 
 	private:
-		ShaderCache();
-		void ProcessCompilationSet(const org::async::TaskContext& a_context, SIE::ShaderCompilationTask task);
+		struct FileWatcher;
 
+		ShaderCache();
 		~ShaderCache();
+		/** @brief Runs pendingReload once no request reads what it changes. */
+		void FinishReload();
 
 		bool isDiskCache = true;
 		bool isDump = false;
 		bool hideError = false;
-		bool useFileWatcher = false;
 		bool recachePending = false;
-
-		CompilationSet compilationSet;
-		void CancelCompilations();
-		/** @brief Runs pendingReload once no compile job is queued or running. */
-		void FinishReload();
-
 		std::function<void()> pendingReload;  // until it ran; render owner
 		std::atomic<bool> clearRequested{ false };
-		// Made at the first dispatch, and cancelled by StopCompilation and Reload. With compilationStopped, under compilationMutex.
-		org::async::Scope compileScope;
-		bool compilationStopped = false;
-		ankerl::unordered_dense::map<std::string, ShaderCacheResult> shaderMap{};
-		std::mutex mapMutex;                                                                      // guard for shaderMap
-		ankerl::unordered_dense::map<std::string, system_clock::time_point> modifiedShaderMap{};  // hashmap when a shader source file last modified
-		std::mutex modifiedMapMutex;                                                              // guard for modifiedShaderMap
-		ankerl::unordered_dense::map<std::string, std::set<std::string>> hlslToShaderMap{};       // hashmap linking specific hlsl files to shader keys in shaderMap
-		std::mutex hlslMapMutex;                                                                  // guard for hlslToShaderMap
-
-		// efsw file watcher
-		efsw::FileWatcher* fileWatcher = nullptr;
-		efsw::WatchID watchID;
-		UpdateListener* listener = nullptr;
-	};
-
-	// Inherits from the abstract listener class, and implements the the file action handler
-	class UpdateListener : public efsw::FileWatchListener
-	{
-	public:
-		/**
-		 * @brief Updates the shader cache for a specific file path and determines whether to clear the cache.
-		 *
-		 * This function checks if the given file exists and is a shader file (with the ".hlsl" extension).
-		 * It then updates the cache with the modified time for the shader file and marks shaders for recompilation
-		 * based on the given path. If a specific shader is not found in the cache, it may trigger a cache clear.
-		 *
-		 * @param filePath The path of the shader file to update.
-		 * @param cache Reference to the shader cache to update.
-		 * @param clearCache A boolean flag indicating whether the entire cache should be cleared.
-		 *
-		 * @note The function only processes files with an ".hlsl" extension and ignores directories.
-		 * It assumes case-insensitive handling for shader types and extensions.
-		 */
-		void UpdateCache(const std::filesystem::path& filePath, SIE::ShaderCache* cache, bool& clearCache);
-		void processQueue();
-		void handleFileAction(efsw::WatchID, const std::string& dir, const std::string& filename, efsw::Action action, std::string) override;
-
-	private:
-		struct fileAction
-		{
-			efsw::WatchID watchID;
-			std::string dir;
-			std::string filename;
-			efsw::Action action;
-			std::string oldFilename;
-		};
-		std::mutex actionMutex;
-		std::vector<fileAction> queue{};
-
-	public:
-		std::jthread fileWatcherThread;
+		std::unique_ptr<FileWatcher> fileWatcher;
 	};
 }

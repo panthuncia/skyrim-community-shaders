@@ -1,12 +1,10 @@
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 
+#include "SceneRenderer/Api/LatePoses.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
-#include "SceneRenderer/Extensions/LatePoses.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
-#include "Utils/AtomicStats.h"
 
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Snapshot/EngineReads.h"
@@ -47,14 +45,13 @@ namespace SceneRenderer::LatePoses
 			};
 			std::vector<Skin> skins;
 			std::vector<std::pair<RE::NiPointer<RE::BSGeometry>, std::uint16_t>> rigid;
-			bool rooted = false;  // a root was named
 
 			bool Empty() const { return nodes.empty(); }
 		};
 
 		struct State
 		{
-			std::uint64_t frame = 0;      // PrepareFrame's count
+			std::uint64_t frame = 0;  // PrepareFrame's count
 			Search last;
 			std::uint64_t lastFrame = 0;  // when it was taken
 			Search inUse;                 // what the frame's plan came from. Its objects outlive the frame's producer
@@ -65,14 +62,6 @@ namespace SceneRenderer::LatePoses
 			static State state;
 			return state;
 		}
-
-		// Any thread.
-		struct Counters
-		{
-			std::atomic<std::uint64_t> rooted{ 0 }, hidden{ 0 }, planned{ 0 }, confirmed{ 0 }, refused{ 0 }, unplanned{ 0 };
-			std::atomic<std::uint64_t> skins{ 0 }, rigid{ 0 }, missing{ 0 }, maxNodes{ 0 };
-		};
-		Counters counters;
 
 		bool Hidden(const RE::NiAVObject& a_node)
 		{
@@ -197,14 +186,12 @@ namespace SceneRenderer::LatePoses
 		{
 			Search search;
 			// A load rebuilds the actors' 3D, so a walk can read a freed child and crash, and the player sees none of those frames.
-			if (Scene::FrameView::LoadShownNow())
+			if (Scene::FrameView::LoadPhaseNow() != Scene::LoadPhase::None)
 				return search;
-			for (const auto& pose : Extensions::LatePoses())
-				if (const void* root = pose.root ? pose.root() : nullptr) {
-					CS_ENGINE_READ_MARK(Scene, CapturePoint);
-					search.rooted = true;
-					SearchRoot(const_cast<RE::NiAVObject*>(static_cast<const RE::NiAVObject*>(root)), search);
-				}
+			if (const void* root = Api::LatePoseRoot()) {
+				CS_ENGINE_READ_MARK(Scene);
+				SearchRoot(const_cast<RE::NiAVObject*>(static_cast<const RE::NiAVObject*>(root)), search);
+			}
 			return search;
 		}
 
@@ -269,7 +256,7 @@ namespace SceneRenderer::LatePoses
 		// The last references run the engine's destructors, so they go through the engine lane.
 		const auto release = [](Search& a_search) {
 			if (!a_search.nodes.empty() || !a_search.skins.empty() || !a_search.rigid.empty())
-				SceneRenderer::EngineReleases::PushOwner(std::make_shared<Search>(std::exchange(a_search, {})));
+				Snapshot::Retire::PushOwner(std::make_shared<Search>(std::exchange(a_search, {})));
 			else
 				a_search = {};
 		};
@@ -312,7 +299,6 @@ namespace SceneRenderer::LatePoses
 		if (plan->skins.empty() && plan->rigid.empty())
 			return nullptr;
 		s.planned = true;
-		++counters.planned;
 		return plan;
 	}
 
@@ -320,20 +306,10 @@ namespace SceneRenderer::LatePoses
 	{
 		auto& s = S();
 		auto search = SearchRoots();
-		if (search.rooted)
-			++counters.rooted;
-		if (!search.Empty()) {
-			++counters.hidden;
-			Util::AtomicMax(counters.maxNodes, search.nodes.size());
-		}
 		// Once the plugin stops hiding one of the nodes, the frame draws its own rows.
 		bool holds = s.planned;
 		for (std::size_t i = 0; holds && i < s.inUse.worlds.size(); ++i)
 			holds = std::ranges::find(search.worlds, s.inUse.worlds[i]) != search.worlds.end();
-		if (s.planned)
-			++(holds ? counters.confirmed : counters.refused);
-		else if (!search.Empty())
-			++counters.unplanned;
 		s.last = std::move(search);
 		s.lastFrame = s.frame;
 		return holds;
@@ -349,12 +325,10 @@ namespace SceneRenderer::LatePoses
 		for (const auto& skin : a_plan.skins) {
 			Location at;
 			if (!a_find(skin.geometry, at) || at.boneRows != skin.boneRows) {
-				++counters.missing;
 				continue;
 			}
 			const auto block = PaletteRowsOf(at.boneOffset, at.boneRows);
 			if (std::size_t(block.current) + 2ull * at.boneRows > a_palettes.size()) {
-				++counters.missing;
 				continue;
 			}
 			// Current then previous.
@@ -368,13 +342,11 @@ namespace SceneRenderer::LatePoses
 					shrink.Apply(a_out.palettes[first + at.boneRows + row].v);
 				}
 			a_out.paletteRuns.emplace_back(block.current, 2 * at.boneRows);
-			++counters.skins;
 		}
 		for (const auto& rigid : a_plan.rigid) {
 			Location at;
 			const auto* scale = scaleOf(rigid.scale);
 			if (!scale || !a_find(rigid.geometry, at)) {
-				++counters.missing;
 				continue;
 			}
 			for (const auto& [slot, sampled] : { std::pair{ at.slot, at.sampledWorld }, std::pair{ at.layerSlot, at.sampledLayerWorld } }) {
@@ -387,24 +359,7 @@ namespace SceneRenderer::LatePoses
 				a_out.placements.push_back(row);
 				a_out.placementSlots.push_back(slot);
 			}
-			++counters.rigid;
 		}
-	}
-
-	std::string TakeReport()
-	{
-		auto& c = counters;
-		const auto rooted = c.rooted.exchange(0);
-		const auto hidden = c.hidden.exchange(0), planned = c.planned.exchange(0), confirmed = c.confirmed.exchange(0), refused = c.refused.exchange(0);
-		const auto unplanned = c.unplanned.exchange(0);
-		const auto skins = c.skins.exchange(0), rigid = c.rigid.exchange(0), missing = c.missing.exchange(0), maxNodes = c.maxNodes.exchange(0);
-		if (!rooted)
-			return {};
-		return fmt::format(
-			"late poses: {} frames with a root, {} with hidden nodes (at most {}); {} plans, "
-			"{} used, {} refused (a node shown again), {} frames hidden without a plan (a hide's first frame); {} skins and {} rigid "
-			"geometries shrunk, {} not among the producer's movers (the engine's own draws, which its hide covers)",
-			rooted, hidden, maxNodes, planned, confirmed, refused, unplanned, skins, rigid, missing);
 	}
 
 	namespace
@@ -417,7 +372,7 @@ namespace SceneRenderer::LatePoses
 			.end = [] {
 				auto& s = S();
 				for (auto* search : { &s.last, &s.inUse })
-					SceneRenderer::EngineReleases::PushOwner(std::make_shared<Search>(std::exchange(*search, {}))); },
+					Snapshot::Retire::PushOwner(std::make_shared<Search>(std::exchange(*search, {}))); },
 			.order = Snapshot::Holders::EndOrder::LatePoses });
 	}
 }

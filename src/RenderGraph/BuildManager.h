@@ -1,8 +1,8 @@
 #pragma once
 
 // The graph host's structural builds, off the render thread. A request (Builds::Ask) is kept until the frame's adoption point. At each
-// frame boundary the render thread attaches finished builds and hands the next requests to the build thread; the old graph runs
-// until then. Staged epochs' builds wait for a frame revision or a fragment adoption, which attaches them with their recordings.
+// frame boundary the render thread stages finished builds and hands the next requests to the build thread. They wait for a frame
+// revision or a fragment adoption, which attaches them with their recordings. The old graph runs until then.
 
 #include <ORGModuleServices/Host/BuildRequests.h>
 #include <ORGModuleServices/StagedBuilds.h>

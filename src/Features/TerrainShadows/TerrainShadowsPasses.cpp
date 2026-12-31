@@ -5,7 +5,8 @@
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/Frame/Observed.h"
+#include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -21,8 +22,6 @@
 #include <Resources/VersionedTexture.h>
 
 #include <algorithm>
-#include <iterator>
-#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -62,20 +61,17 @@ namespace
 
 struct TerrainShadowsPasses::Heightmap
 {
-	std::uint64_t id = 0;
 	std::uint32_t width = 0, height = 0;
 	int format = 0;
 	std::uint32_t maxDispatches = 0;
 	std::unique_ptr<GraphResources::Texture2D> texture;
+	// Its first full refresh, in Impl::refresh. The shadow height map holds other contents until then.
+	std::uint64_t firstRefresh = 0;
 
 	// Held until the commit latches them.
 	std::vector<Constants> pending;
 	std::uint32_t pendingGroups = 0;
 	bool pendingRefresh = false;
-	// A full refresh ran in a graph holding this heightmap's client and its upload.
-	bool refreshed = false;
-	// A commit took a full refresh, and its stage was not submitted yet. A dropped stage leaves it set.
-	bool refreshTaken = false;
 };
 
 struct TerrainShadowsPasses::Impl
@@ -84,18 +80,22 @@ struct TerrainShadowsPasses::Impl
 	// 1x1 until the first heightmap.
 	RenderGraph::Frame::DeclaredTexture2D shadowHeights;
 	RenderGraph::Frame::DeclaredClient client;
-	// The newest heightmap. Submit fills its stripes.
-	std::shared_ptr<Heightmap> current;
-	// Heightmaps no client was made for yet, by id.
-	std::map<std::uint64_t, std::shared_ptr<Heightmap>> staged;
-	std::uint64_t lastId = 0;
+	// The heightmap set last. A revision's client and shadow height map are its own.
+	RenderGraph::Frame::Observed<std::shared_ptr<Heightmap>> heightmap{ "TerrainShadows.HeightMap" };
+	RenderGraph::Frame::OneShot refresh{ "the terrain shadows' full refresh" };
+
+	/** @brief Submit fills its stripes. Null before the first. */
+	Heightmap* Newest() const
+	{
+		const auto* newest = heightmap.Latest();
+		return newest ? newest->get() : nullptr;
+	}
 };
 
 namespace
 {
 	using Impl = TerrainShadowsPasses::Impl;
 	using Heightmap = TerrainShadowsPasses::Heightmap;
-	using HeightMapIdentity = RenderGraph::Frame::Vars::HeightMapIdentity;
 
 	struct UpdateBindings
 	{
@@ -108,14 +108,13 @@ namespace
 	};
 
 	/**
-	* @brief One gated dispatch per stripe, so the recording stays the same. The steady update (stripe 0) is recorded ahead.
-	* The refresh (stripes 1 and up) records at execution and skips unless stripe 1 is open, so steady frames skip its barriers.
+	* @brief A refresh's stripes 1 and up, one gated dispatch each. Records at execution and skips unless stripe 1 is open, so steady
+	* frames, which update stripe 0 only, skip its barriers.
 	*/
-	template <bool Refresh>
-	class ShadowUpdatePass final : public org::TypedRenderGraphPass<ShadowUpdatePass<Refresh>, UpdateFrame, UpdateBindings>
+	class RefreshPass final : public org::TypedRenderGraphPass<RefreshPass, UpdateFrame, UpdateBindings>
 	{
 	public:
-		explicit ShadowUpdatePass(std::shared_ptr<const UpdateSpec> a_spec) :
+		explicit RefreshPass(std::shared_ptr<const UpdateSpec> a_spec) :
 			spec(std::move(a_spec)) {}
 
 		UpdateBindings Declare(org::PassBuilder& a_builder)
@@ -134,21 +133,18 @@ namespace
 		// Record reads only its run, bindings and frame data, so a late recording worker may call it.
 		static constexpr bool kRecordOnWorker = true;
 
-		// A run that did not open stripe 1 is not a refresh.
 		static bool SkipsAtExecution(const UpdateBindings&, const UpdateFrame& a_frame, const org::PassRecordContext& a_recording)
 		{
-			return Refresh && !a_frame.spec->gate->IsOpen(a_recording.Run(), 1);
+			return !a_frame.spec->gate->IsOpen(a_recording.Run(), 1);
 		}
 
 		static void Record(const UpdateBindings& a_bindings, const UpdateFrame& a_frame, org::PassRecordContext& a_recording)
 		{
 			const auto& spec = *a_frame.spec;
 			const org::RunRef run = a_recording.Run();
-			const std::uint32_t first = Refresh ? 1 : 0;
-			const std::uint32_t end = Refresh ? spec.maxDispatches : (std::min)(1u, spec.maxDispatches);
-			for (std::uint32_t i = first; i < end; ++i) {
+			for (std::uint32_t i = 1; i < spec.maxDispatches; ++i) {
 				// Each stripe reads the one before it.
-				if (i > first)
+				if (i > 1)
 					a_recording.UavBarrier();
 				const ShadowUpdateBlock block{ a_recording.Index(a_bindings.heightMap), a_recording.Index(a_bindings.shadowHeights),
 					ShaderBindings::LatchOf(*spec.latch, run, i * static_cast<std::uint32_t>(sizeof(Constants))) };
@@ -176,75 +172,69 @@ namespace
 	}
 
 	/** @brief Runs only in a graph holding this heightmap's client. Its contents were uploaded when it was staged. */
-	void Commit(Heightmap& a_heightmap, org::LatchBlock& a_latch, RenderGraph::RunGate& a_gate)
+	void Commit(Impl& a_impl, Heightmap& a_heightmap, org::LatchBlock& a_latch, RenderGraph::RunGate& a_gate)
 	{
 		if (a_heightmap.pending.empty())
 			return;
 		a_latch.Write(RenderGraph::RunGate::Current(), 0, std::as_bytes(std::span(a_heightmap.pending)));
 		for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(a_heightmap.pending.size()); ++i)
 			a_gate.OpenDispatch(i, a_heightmap.pendingGroups);
-		a_heightmap.refreshTaken = a_heightmap.pendingRefresh;
+		if (a_heightmap.pendingRefresh)
+			a_impl.refresh.Take();
 		a_heightmap.pending.clear();
 	}
 
-	void MakeUpdateClient(Impl& a_impl, const HeightMapIdentity& a_key, FrameAnchors::ClientDesc& a_client)
+	void MakeUpdateClient(Impl& a_impl, const std::shared_ptr<Heightmap>& a_heightmap, FrameAnchors::ClientDesc& a_client)
 	{
-		const auto found = a_impl.staged.find(a_key.id);
-		if (found == a_impl.staged.end())
-			RenderGraph::Fatal(TerrainShadowsPasses::kName, fmt::format("heightmap #{} was never staged", a_key.id));
-		const auto heightmap = found->second;
-		// Revisions carry heightmaps in the order they were set, so the older ones never get a client.
-		a_impl.staged.erase(a_impl.staged.begin(), std::next(found));
-
+		using Bind = RenderGraph::AnchorPasses::Bind;
+		const auto& heightmap = a_heightmap;
 		const std::uint32_t maxDispatches = heightmap->maxDispatches;
 		const auto latch = RenderGraph::MakeLatch("TerrainShadows::UpdateLatch", maxDispatches * static_cast<std::uint32_t>(sizeof(Constants)));
 		auto gate = RenderGraph::RunGate::Create("TerrainShadows::UpdateGate", maxDispatches);
 		const auto spec = std::make_shared<const UpdateSpec>(
 			UpdateSpec{ a_impl.program.Get(), latch, gate, heightmap->texture->Graph(), a_impl.shadowHeights->Versioned(), maxDispatches });
 
-		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::EarlyPrepass, kClientId, 100);
-		builder.Add(
-			"update", FrameAnchors::PassKind::Compute,
-			[spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<ShadowUpdatePass<false>>(spec); });
+		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::EarlyPrepass, kClientId, 100, latch, gate);
+		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "update",
+			.program = spec->program,
+			.bindings = { Bind::Srv(*heightmap->texture), Bind::Uav(*a_impl.shadowHeights), Bind::Latch(0) },
+			.gate = 0u });
 		// Records nothing in a run that is not a refresh.
 		if (maxDispatches > 1)
 			builder.Add(
 				"refresh", FrameAnchors::PassKind::Compute,
-				[spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<ShadowUpdatePass<true>>(spec); }, true);
+				[spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<RefreshPass>(spec); }, true);
 		a_client.id = kClientId;
 		a_client.passes = builder.TakeOrFatal(TerrainShadowsPasses::kName);
 		a_client.registerResources = [heightmap, shadowHeights = a_impl.shadowHeights](org::RenderGraph& a_graph) {
 			heightmap->texture->Register(a_graph);
 			shadowHeights->Register(a_graph);
 		};
-		a_client.commit = [heightmap, latch, gate](const FrameAnchors::Point&) { Commit(*heightmap, *latch, *gate); };
+		a_client.commit = [impl = &a_impl, heightmap, latch, gate](const FrameAnchors::Point&) { Commit(*impl, *heightmap, *latch, *gate); };
 		a_client.active = [heightmap] { return !heightmap->pending.empty(); };
 		a_client.executed = [heightmap, sealed = std::make_shared<bool>(false)](const FrameAnchors::Point&) {
-			if (std::exchange(heightmap->refreshTaken, false))
-				heightmap->refreshed = true;
 			// The upload, its only write, is in by this run's submission. ORG may move the heightmap from here on (ReadOnly).
 			if (!std::exchange(*sealed, true))
 				::RenderGraph::Relocation::Seal(heightmap->texture->Graph());
 		};
-		a_client.gates = { gate };
-		logger::info("[ORG] Terrain Shadows: {}x{} heightmap #{} (format {}) made its client, up to {} stripes a refresh", heightmap->width, heightmap->height,
-			heightmap->id, heightmap->format, maxDispatches);
+		logger::info("[ORG] Terrain Shadows: {}x{} heightmap (format {}) made its client, up to {} stripes a refresh", heightmap->width, heightmap->height,
+			heightmap->format, maxDispatches);
 	}
 }
 
 void TerrainShadowsPasses::Setup()
 {
-	impl.reset();
-	SetupHost();
+	if (!BeginSetup())
+		return;
 	auto next = std::make_shared<Impl>();
 	next->program = RenderGraph::Programs::Queue("TerrainShadows", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<ShadowUpdateBlock>() });
 	using namespace RenderGraph::Frame;
 	next->shadowHeights = DeclareTexture2D(
-		std::string(kShadowHeightId), DependsOn(Vars::HeightMap()),
-		[](const Inputs& a_in) {
-			const auto size = a_in.Get(Vars::HeightMap()).size;
-			return D3D11_TEXTURE2D_DESC{ .Width = (std::max)(size.width, 1u),
-				.Height = (std::max)(size.height, 1u),
+		std::string(kShadowHeightId), DependsOn(next->heightmap.Var()),
+		[state = next.get()](const Inputs& a_in) {
+			const auto* heightmap = state->heightmap.Get(a_in);
+			return D3D11_TEXTURE2D_DESC{ .Width = heightmap ? (*heightmap)->width : 1u,
+				.Height = heightmap ? (*heightmap)->height : 1u,
 				.MipLevels = 1,
 				.ArraySize = 1,
 				.Format = DXGI_FORMAT_R16G16_UNORM,
@@ -254,18 +244,15 @@ void TerrainShadowsPasses::Setup()
 		},
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Zero() });
 	PublishedResources::Publish(*next->shadowHeights);
-	const std::weak_ptr<Impl> state = next;
-	next->client = DeclareClient<HeightMapIdentity>(
-		kClientId, DependsOn(Vars::HeightMap()),
-		[](const Inputs& a_in) -> std::optional<HeightMapIdentity> {
-			const auto heightMap = a_in.Get(Vars::HeightMap());
-			return heightMap.id ? std::optional(heightMap) : std::nullopt;
+	next->client = DeclareClient<std::shared_ptr<Heightmap>>(
+		kClientId, DependsOn(next->heightmap.Var()),
+		[state = next.get()](const Inputs& a_in) {
+			const auto* heightmap = state->heightmap.Get(a_in);
+			return heightmap ? std::optional(*heightmap) : std::nullopt;
 		},
-		[state](const HeightMapIdentity& a_key, FrameAnchors::ClientDesc& a_client) {
-			const auto current = state.lock();
-			if (current)
-				MakeUpdateClient(*current, a_key, a_client);
-			return current != nullptr;
+		[state = next.get()](const std::shared_ptr<Heightmap>& a_heightmap, FrameAnchors::ClientDesc& a_client) {
+			MakeUpdateClient(*state, a_heightmap, a_client);
+			return true;
 		});
 	impl = next;
 	logger::info("[ORG] Terrain Shadows: heightmaps go to the render graph, each in textures of its own size");
@@ -285,7 +272,6 @@ bool TerrainShadowsPasses::SetHeightmap(const DirectX::Image& a_image)
 	if (!image)
 		return false;
 	auto next = std::make_shared<Heightmap>();
-	next->id = ++impl->lastId;
 	next->width = static_cast<std::uint32_t>(image->width);
 	next->height = static_cast<std::uint32_t>(image->height);
 	next->format = static_cast<int>(image->format);
@@ -303,40 +289,44 @@ bool TerrainShadowsPasses::SetHeightmap(const DirectX::Image& a_image)
 	const GraphResources::SubresourceData bytes{ image->pixels, static_cast<UINT>(image->rowPitch), static_cast<UINT>(image->slicePitch) };
 	next->texture->Upload(std::span<const GraphResources::SubresourceData>(&bytes, 1));
 	next->pending.reserve(next->maxDispatches);
+	next->firstRefresh = impl->refresh.Request();
+	// Stripes that still wait for the last heightmap's client would take this one's request.
+	if (auto* last = impl->Newest())
+		last->pending.clear();
 	// No stripes run until the revision that carries this value.
-	impl->staged[next->id] = next;
-	impl->current = next;
-	RenderGraph::Frame::Vars::Set(RenderGraph::Frame::Vars::HeightMap(), { next->id, { next->width, next->height } }, "Terrain Shadows");
-	logger::info("[ORG] Terrain Shadows: {}x{} heightmap #{} (format {}) staged; it switches in with the frame revision that carries it", next->width,
-		next->height, next->id, next->format);
+	impl->heightmap.Observe(next);
+	logger::info("[ORG] Terrain Shadows: {}x{} heightmap (format {}) staged; it switches in with the frame revision that carries it", next->width,
+		next->height, next->format);
 	return true;
 }
 
 void TerrainShadowsPasses::Submit(std::span<const TerrainShadows::ShadowUpdateCB> a_dispatches, std::uint32_t a_groups, bool a_refresh)
 {
-	auto& heightmap = *impl->current;
-	// A full refresh that has not run yet stays: a single stripe in its place would let the old sun's shadows fade out stripe by stripe.
-	if (heightmap.pendingRefresh && !a_refresh && !heightmap.pending.empty())
-		return;
+	auto& heightmap = *impl->Newest();
 	const auto count = (std::min)(static_cast<std::uint32_t>(a_dispatches.size()), heightmap.maxDispatches);
 	heightmap.pending.assign(a_dispatches.begin(), a_dispatches.begin() + count);
 	heightmap.pendingGroups = a_groups;
 	heightmap.pendingRefresh = a_refresh;
 }
 
-bool TerrainShadowsPasses::NeedsRefresh() const
+void TerrainShadowsPasses::RequestRefresh()
 {
-	return HasHeightmap() && !impl->current->refreshed;
+	impl->refresh.Request();
 }
 
 bool TerrainShadowsPasses::RefreshDue() const
 {
-	return HasHeightmap() && (!impl->current->refreshed || impl->current->refreshTaken);
+	return impl->refresh.Due();
+}
+
+bool TerrainShadowsPasses::HoldsShadows() const
+{
+	return HasHeightmap() && impl->refresh.Completed() >= impl->Newest()->firstRefresh;
 }
 
 bool TerrainShadowsPasses::HasHeightmap() const
 {
-	return IsActive() && impl->current;
+	return IsActive() && impl->Newest();
 }
 
 TerrainShadowsPasses::TerrainShadowsPasses() = default;

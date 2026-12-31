@@ -2,6 +2,7 @@
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayBodies.h"
 
+#include "Features/DrawcallLimitFix/Features/RayScene/RayBudget.h"
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/Commits.h"
@@ -21,6 +22,7 @@ namespace DCLF::Features::RayScene
 	{
 		constexpr std::uint32_t kPositionBytes = 12;
 		constexpr std::uint32_t kStreamVertexBytes = 16;
+		constexpr std::uint32_t kFirstTriangles = 4'000'000;  // of the first builds in a run
 		constexpr std::uint64_t kStructurePage = 16ull << 20, kPositionPage = 8ull << 20;
 		constexpr auto kFlags = static_cast<rhi::RayTracingAccelerationStructureBuildFlags>(rhi::RTASBuild_AllowUpdate | rhi::RTASBuild_PreferFastBuild);
 
@@ -73,21 +75,21 @@ namespace DCLF::Features::RayScene
 
 	void Bodies::Add(std::uint32_t a_index, std::shared_ptr<const Geometry> a_geometry) { bodies[a_index] = { .geometry = std::move(a_geometry) }; }
 
-	void Bodies::Remove(std::uint32_t a_index, std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions)
+	void Bodies::Remove(std::uint32_t a_index, Leaving& a_leaving)
 	{
 		const auto at = bodies.find(a_index);
 		if (at == bodies.end())
 			return;
-		Release(at->second, a_structures, a_positions);
+		Release(at->second, a_leaving);
 		bodies.erase(at);
 	}
 
-	void Bodies::Release(Body& a_body, std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions)
+	void Bodies::Release(Body& a_body, Leaving& a_leaving)
 	{
 		if (a_body.structure.place)
-			a_structures.push_back(std::exchange(a_body.structure, {}));
+			a_leaving.structures.push_back(std::exchange(a_body.structure, {}));
 		if (a_body.positions)
-			a_positions.push_back(std::exchange(a_body.positions, {}));
+			a_leaving.positions.push_back(std::exchange(a_body.positions, {}));
 		a_body.pose.reset();
 		a_body.evidence.reset();
 		a_body.proven = a_body.hidden = false;
@@ -99,11 +101,10 @@ namespace DCLF::Features::RayScene
 			body.distance = a_distanceOf(index);
 	}
 
-	bool Bodies::LetRest(const Scene& a_scene, float a_reach, std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions, std::map<std::uint32_t, std::uint64_t>& a_addresses)
+	void Bodies::LetRest(const Scene& a_scene, float a_reach, Leaving& a_leaving, std::map<std::uint32_t, std::uint64_t>& a_addresses)
 	{
 		// Farther out than where it wakes, so a tree at the edge does not come and go.
 		constexpr float kRestBeyond = 1.1f;
-		bool any = false;
 		rigidTrees = false;
 		for (auto& [index, body] : bodies) {
 			if (!a_scene.skins[index]->OnlySways())
@@ -112,32 +113,16 @@ namespace DCLF::Features::RayScene
 			body.resting = body.distance > a_reach * (body.structure.place ? kRestBeyond : 1.0f);
 			if (!body.resting || !body.structure.place)
 				continue;
-			Release(body, a_structures, a_positions);
+			Release(body, a_leaving);
 			a_addresses[index] = 0;
-			any = true;
 		}
-		return any;
 	}
 
-	bool Bodies::MakeRoom(std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions, std::map<std::uint32_t, std::uint64_t>& a_addresses)
+	std::uint64_t Bodies::RoomFor() const
 	{
-		if (!waiting)
-			return false;
-		std::vector<std::pair<const std::uint32_t, Body>*> farther;
-		for (auto& item : bodies)
-			if (item.second.structure.place && item.second.distance > waiting->distance)
-				farther.push_back(&item);
-		std::sort(farther.begin(), farther.end(), [](const auto* a_left, const auto* a_right) { return a_left->second.distance > a_right->second.distance; });
-		std::uint64_t indices = 0;
-		for (auto* item : farther) {
-			if (indices >= waiting->skin->indexCount)
-				break;
-			auto& body = item->second;
-			indices += body.skin->indexCount;
-			Release(body, a_structures, a_positions);
-			a_addresses[item->first] = 0;
-		}
-		return indices != 0;
+		// Pages that are there stay when the limit falls. The last one of either kind may be nearly empty.
+		const std::uint64_t room = std::max(limit, PageBytes());
+		return room - std::min(room / 2, structures.PageSize() + positions.PageSize());
 	}
 
 	bool Bodies::Make(const BodyFrame& a_frame, Body& a_body)
@@ -161,9 +146,10 @@ namespace DCLF::Features::RayScene
 		const std::uint64_t alignment = a_frame.resources.scratchAlignment;
 		a_body.buildScratch = (sizes.scratchDataSizeInBytes + alignment - 1) & ~(alignment - 1);
 		a_body.updateScratch = (sizes.updateScratchDataSizeInBytes + alignment - 1) & ~(alignment - 1);
+		a_body.bytes = sizes.resultDataMaxSizeInBytes + a_body.positions.bytes;
 		const bool built = sized && std::max(a_body.buildScratch, a_body.updateScratch) <= kScratchBytes;
 		// One that takes most of a small budget would send all others away.
-		if (!built || sizes.resultDataMaxSizeInBytes + a_body.positions.bytes > most / 2) {
+		if (!built || a_body.bytes > most / 2) {
 			a_body.refused = true;
 			positions.Free(std::exchange(a_body.positions, {}));
 			if (!built)
@@ -240,20 +226,13 @@ namespace DCLF::Features::RayScene
 		return candidate;
 	}
 
-	bool Bodies::Late() const
-	{
-		if (poses && poses->chosen.IsOpen())
-			late = poses->late;
-		return late;
-	}
-
-	void Bodies::Plan(const BodyFrame& a_frame, const std::shared_ptr<Run>& a_run, std::map<std::uint32_t, std::uint64_t>& a_addresses)
+	void Bodies::Plan(const BodyFrame& a_frame, const std::shared_ptr<Run>& a_run, Leaving& a_leaving, std::map<std::uint32_t, std::uint64_t>& a_addresses)
 	{
 		using namespace BodyBuilds;
-		(void)Late();
-		noRoom = false;
-		waiting = nullptr;
+		waits = false;
 		std::vector<std::pair<const std::uint32_t, Body>*> order;
+		std::vector<Share> shares;
+		const auto ShareOf = [](const Body& a_body) { return Share{ a_body.distance, a_body.skin->indexCount / 3, a_body.bytes }; };
 		for (auto& item : bodies) {
 			auto& body = item.second;
 			body.skin = a_frame.scene.skins[item.first];
@@ -261,12 +240,25 @@ namespace DCLF::Features::RayScene
 				continue;
 			Follow(a_frame, body);
 			if (body.refused) {
-				noRoom = true;
+				waits = true;
 				continue;
 			}
 			order.push_back(&item);
+			shares.push_back(ShareOf(body));
 		}
-		// The order only says which ones get a structure first. ChoosePoses has its own for those that changed.
+		const auto cut = CutOf(std::move(shares), RoomFor());
+		std::erase_if(order, [&](auto* a_item) {
+			auto& [index, body] = *a_item;
+			if (cut.Keeps(ShareOf(body), static_cast<bool>(body.structure.place)))
+				return false;
+			waits = true;
+			if (body.structure.place || body.positions) {
+				Release(body, a_leaving);
+				a_addresses[index] = 0;
+			}
+			return true;
+		});
+		// The order only says which ones get a structure first.
 		if (std::ranges::any_of(order, [](const auto* a_item) { return !a_item->second.proven; }))
 			std::sort(order.begin(), order.end(), [](const auto* a_left, const auto* a_right) {
 				const auto& left = a_left->second;
@@ -284,7 +276,6 @@ namespace DCLF::Features::RayScene
 		run->windFadeStart = a_frame.wind.fadeStart;
 		run->windFades = a_frame.wind.fades;
 		run->stamp = a_run->stamp;
-		run->mostTriangles = MostPosedTriangles();
 		run->candidates.reserve(order.size());
 		std::uint64_t triangles = 0;  // of those that have to be built
 		for (auto* item : order) {
@@ -292,8 +283,8 @@ namespace DCLF::Features::RayScene
 			const auto& skin = *body.skin;
 			// Rows past the adopted version wait for the next one, as the draws do.
 			const bool noRows = skin.streamCount && std::uint64_t(skin.streamFirst) + skin.streamCount > streamVertices;
-			if (noRows || (!body.proven && triangles && triangles + skin.indexCount / 3 > kBodyTriangles)) {
-				run->late = true;
+			if (noRows || (!body.proven && triangles && triangles + skin.indexCount / 3 > kFirstTriangles)) {
+				waits = true;
 				// The run that was to build it may have been let go after its address went out.
 				if (!body.proven && body.structure.place) {
 					a_addresses[index] = 0;
@@ -301,11 +292,8 @@ namespace DCLF::Features::RayScene
 				}
 				continue;
 			}
-			// The rest of the room is kept for the nearest one that found too little.
-			if ((waiting && !body.structure.place) || !Make(a_frame, body)) {
-				if (!waiting && !body.refused)
-					waiting = &body;
-				noRoom = true;
+			if (!Make(a_frame, body)) {
+				waits = true;
 				continue;
 			}
 			SendParts(a_frame, body);
@@ -318,12 +306,10 @@ namespace DCLF::Features::RayScene
 					body.evidence = a_run;
 			}
 		}
-		poses = run;
 		if (!run->candidates.empty()) {
 			a_run->poses = std::move(run);
 			Weigh(a_frame, a_run);
-		} else
-			run->chosen.Open();
+		}
 	}
 
 	void Bodies::Weigh(const BodyFrame& a_frame, const std::shared_ptr<Run>& a_run)

@@ -11,7 +11,6 @@ Usage:
   python tools/re/address_audit.py --forms-only        # no libraries: only check that every id use is in a form this tool reads
   python tools/re/address_audit.py --skip-missing      # the libraries from CS_ADDRESS_LIBRARY if set, else --forms-only
   python tools/re/address_audit.py --list ...          # also print every id use found
-  python tools/re/address_audit.py --commonlib ...     # also report CommonLib's own ids (information only: most are never called)
   python tools/re/address_audit.py --source <tree> ... # check another source tree than this checkout
 
 Libraries: --se/--ae/--ae17/--gog name files; --library-dir (repeatable) and the CS_ADDRESS_LIBRARY environment variable (directories,
@@ -27,15 +26,14 @@ Forms read, and the runtimes each id is looked up on (Engine::Offset and REL::Re
   - REL::VariantID(se, ae, vrOffset);
   - DCLF's Engine::Offset { {ae[, at]}, {se[, at]}, {ae17[, at]} } in any initializer of a declaration typed Offset, an id
     written as a literal or as one of the file's constexpr constants;
-  - helpers whose integer parameters are named a_se / a_ae / a_ae17 / a_ae1799 (with an optional Fn, Id or ID suffix), or whose
-    template parameters are named Se / Ae, and reach an id lookup, called with literal ids or a literal plus the index of an
-    enclosing `for (i = A; i < B; ...)` (a_ae1799 and a_ae17 are AE 1.7.104's id; calls with other id arguments are not read);
+  - Util::VersionedRelocation::ResolveID(se, ae, ae17);
   - the id tables listed in TABLES (struct arrays whose columns hold ids);
   - bare REL::ID(n), whose runtimes come from BARE_IDS (each is behind a runtime branch the tool cannot read);
-  - every id AE looks up is looked up on the GOG build too (CommonLib treats 1.6.1179 as AE before 1.7.99);
+  - every id AE looks up is looked up on the GOG build too (CommonLib treats 1.6.1179 as AE before 1.7.99), unless GOG_RENAMED
+    names the id the GOG build's library has for it;
   - SceneWriterFramework's per-runtime hook id tables (extern/SceneWriterFramework/src/tables/*_Hooks.cpp). SWF resolves them
     itself and leaves a family off for an id its library lacks (a lost family, not a stop), but a miss is still reported.
-An id use the tool cannot read (RelocationID/REL::ID/VariantID with a non-literal argument outside a helper or a listed table, a
+An id use the tool cannot read (RelocationID/ResolveID/REL::ID/VariantID with a non-literal argument outside a listed table, a
 bare REL::ID not in BARE_IDS, an Engine::Offset id that is neither a literal nor a constant) is reported as unread, so a new form
 fails here until the tool reads it.
 """
@@ -67,7 +65,6 @@ ENV_LIBRARIES = "CS_ADDRESS_LIBRARY"
 REPO = Path(__file__).resolve().parents[2]
 SOURCE_DIRS = ("src", "include")
 SWF_TABLES = "extern/SceneWriterFramework/src/tables"
-COMMONLIB = "extern/CommonLibSSE-NG"
 
 AE_BOTH = ("ae", "ae17")
 
@@ -87,11 +84,12 @@ BARE_IDS = {
     ("src/EngineFixes/TextureDoubleReleaseFix.cpp", 77322): ("ae17", "gog"),  # Install returns unless IsAtLeastAE1799 or IsGog
     ("src/Features/UnifiedWater.cpp", 564236): ("ae17",),  # inside IsAE() && IsAtLeast(1.7.99)
     ("src/Utils/Game.cpp", 564236): ("ae17",),  # inside IsAE() && IsAtLeast(1.7.99)
-    ("src/RenderGraph/Native/WaterEffects.cpp", 415082): AE_BOTH,  # IsAE() ? REL::ID : REL::Offset
     ("src/Utils/Game.cpp", 15443): AE_BOTH,  # inside IsAE()
     ("src/Utils/Game.cpp", 25746): ("se",),  # the else of IsAE()
 }
 
+# AE ids the GOG build's library names otherwise, where the source picks the GOG id itself: (file, AE id) -> GOG id.
+GOG_RENAMED = {}
 
 @dataclasses.dataclass(frozen=True)
 class Table:
@@ -102,16 +100,17 @@ class Table:
     columns: dict
     reads: tuple  # the non-literal id expressions that resolve this table's entries
 
-
 TABLES = (
-    Table("src/Simulation/Lane/LaneTailReads.cpp", "kReadSites", {0: ("se",), 1: AE_BOTH}, ()),
-    # Compared with the id Tripwire finds for a caller, not resolved: a miss means the function is never recognised.
-    Table("src/EnginePorts/DrawCensus/DrawCensus.cpp", "kDrawFunctions", {0: ("se",), 1: AE_BOTH}, ()),
+    Table("src/Simulation/Lane/LaneTailReads.cpp", "kReadSites", {0: ("se",), 1: AE_BOTH}, ("REL::RelocationID(a_se, a_ae)",)),
 )
 
-# Engine::Offset's resolve, whose ids are read from its initializers.
-OTHER_READS = {("src/SceneRenderer/EngineAccess/EngineAccess.h", "REL::ID(a_id)")}
-
+# Lookups of an id that is read elsewhere.
+OTHER_READS = {
+    ("src/SceneRenderer/EngineAccess/EngineAccess.h", "REL::ID(a_id)"),  # Engine::Offset's resolve: its initializers are read
+    ("src/Utils/VersionedRelocation.h", "REL::ID(a_ae1799)"),  # ResolveID: its calls are read
+    ("src/Utils/VersionedRelocation.h", "REL::RelocationID(a_se, a_ae)"),
+    ("src/EnginePorts/ImageSpace/NativePost.h", "REL::ID(a_first.id() + i)"),  # SevenAt: the first id is read
+}
 
 @dataclasses.dataclass
 class Use:
@@ -119,7 +118,6 @@ class Use:
     line: int
     form: str
     ids: dict  # runtime -> id; a runtime absent from it does not look the use up
-
 
 def load_library(path):
     """An Address Library bin (format 1: SE, 2: AE 1.6, 5: AE 1.7) as (version, {id: offset})."""
@@ -168,7 +166,6 @@ def load_library(path):
         ids[previous_id] = previous_offset
     return version, ids
 
-
 def find_libraries(args):
     """runtime -> library path, from --se/--ae/--ae17/--gog, then --library-dir, then CS_ADDRESS_LIBRARY."""
     found = {}
@@ -185,7 +182,6 @@ def find_libraries(args):
                 found[runtime] = candidate
     return found
 
-
 class Source:
     def __init__(self, rel, text):
         self.rel = rel
@@ -195,15 +191,12 @@ class Source:
     def line(self, offset):
         return bisect.bisect_right(self.starts, offset)
 
-
 INT = re.compile(r"^(0[xX][0-9a-fA-F']+|\d[\d']*)[uUlL]*$")
-
 
 def literal(text):
     """An integer literal's value, else None."""
     m = INT.match(text.strip())
     return int(m.group(1).replace("'", ""), 0) if m else None
-
 
 def id_value(text):
     """An id argument's value: a literal, or AE_CHECK(version, older, newer)'s newer id (CS's AE runtimes are all newer than it)."""
@@ -214,14 +207,13 @@ def id_value(text):
     parts = split_top(m.group(1)) if m else []
     return literal(parts[2]) if len(parts) == 3 else None
 
-
 # A call, a temporary or a named object: RelocationID(se, ae), RelocationID{ se, ae }, RelocationID name(se, ae).
-CALL_FORMS = re.compile(r"\b(?:REL::)?(RelocationID|VariantID|RELOCATION_ID)(?:\s+\w+)?\s*[({]")
+# ResolveID's own declaration starts with a type, not an id.
+CALL_FORMS = re.compile(r"\b(?:REL::)?(RelocationID|VariantID|RELOCATION_ID|ResolveID)(?:\s+\w+)?\s*[({](?!\s*std::)")
 BARE_ID = re.compile(r"\bREL::ID(?:\s+\w+)?\s*[({]")
 
-
-def relocation_uses(source, unread, helper_params):
-    """REL::RelocationID / RELOCATION_ID / REL::VariantID and bare REL::ID calls."""
+def relocation_uses(source, unread):
+    """REL::RelocationID / RELOCATION_ID / REL::VariantID / ResolveID and bare REL::ID calls."""
     uses = []
     code = source.code
 
@@ -230,8 +222,8 @@ def relocation_uses(source, unread, helper_params):
         end = matching(code, m.end() - 1)
         return split_top(code[m.end() : end - 1]), " ".join(code[m.start() : end].split())
 
-    def not_read(m, args, expression):
-        if not passes_parameters(args, helper_params) and not acknowledged(source.rel, expression):
+    def not_read(m, expression):
+        if not acknowledged(source.rel, expression):
             unread.append((source.rel, source.line(m.start()), expression))
 
     for m in CALL_FORMS.finditer(code):
@@ -239,16 +231,17 @@ def relocation_uses(source, unread, helper_params):
         if len(args) < 2 or not args[0]:
             continue  # a declaration (RelocationID a_id) or a default construction
         se, ae = id_value(args[0]), id_value(args[1])
-        if se is None or ae is None:
-            not_read(m, args[:2], expression)
+        ae17 = ae if m.group(1) != "ResolveID" else id_value(args[2]) if len(args) == 3 else None
+        if se is None or ae is None or ae17 is None:
+            not_read(m, expression)
             continue
-        ids = {runtime: value for runtime, value in (("se", se), ("ae", ae), ("ae17", ae)) if value}
+        ids = {runtime: value for runtime, value in (("se", se), ("ae", ae), ("ae17", ae17)) if value}
         uses.append(Use(source.rel, source.line(m.start()), m.group(1), ids))
     for m in BARE_ID.finditer(code):
         args, expression = call(m)
         value = literal(args[0]) if len(args) == 1 else None
         if value is None:
-            not_read(m, args, expression)
+            not_read(m, expression)
             continue
         runtimes = BARE_IDS.get((source.rel, value))
         if runtimes is None:
@@ -257,19 +250,11 @@ def relocation_uses(source, unread, helper_params):
         uses.append(Use(source.rel, source.line(m.start()), "REL::ID", {r: value for r in runtimes}))
     return uses
 
-
 def acknowledged(rel, expression):
     return (rel, expression) in OTHER_READS or any(t.file == rel and expression in t.reads for t in TABLES)
 
-
-def passes_parameters(args, helper_params):
-    """Whether every argument is a helper's id parameter (the helper's callers are read instead)."""
-    return bool(args) and all(a in helper_params for a in args)
-
-
 OFFSET_TYPE = re.compile(r"\bOffset\b")
 OFFSET_DECLARATOR = re.compile(r"\s*>?\s*(?:,\s*\d+\s*>)?\s*(?:\w+)?\s*(?:\[\s*\d*\s*\])?\s*=?\s*\{")
-
 
 def group_children(code, start, end):
     """The children of the brace group code[start:end] (start at '{'): ('group', s, e) or ('text', str)."""
@@ -286,10 +271,8 @@ def group_children(code, start, end):
     text(end - 1)
     return children
 
-
 CONSTANT = re.compile(r"\bconstexpr\b[^;{}()]*;")
 CONSTANT_VALUE = re.compile(r"(\w+)\s*=\s*([^,;]+)")
-
 
 def constants(code):
     """The file's integer constexpr constants (name -> value), for ids written by name."""
@@ -300,7 +283,6 @@ def constants(code):
             if value is not None:
                 out[m.group(1)] = value
     return out
-
 
 def offset_groups(code, start, end, named, out):
     """The Engine::Offset initializers inside a brace group: groups of one to three {id[, at]} groups. A slot whose id is neither a
@@ -325,9 +307,7 @@ def offset_groups(code, start, end, named, out):
     for _, s, e in groups:
         offset_groups(code, s, e, named, out)
 
-
 NEXT_DECLARATOR = re.compile(r"\s*,\s*\w+\s*\{")
-
 
 def offset_uses(source, unread):
     """Engine::Offset initializers: { {ae}, {se}, {ae17} }, AE 1.7.104 falling back to the AE id (Offset::Get)."""
@@ -356,171 +336,6 @@ def offset_uses(source, unread):
             if ids := {runtime: value for runtime, value in (("se", se), ("ae", ae), ("ae17", ae17 or ae)) if value}:
                 uses.append(Use(source.rel, source.line(at), "Engine::Offset", ids))
     return uses
-
-
-# Helpers: function parameters or template parameters naming a runtime's id.
-PARAM_RUNTIME = re.compile(r"^(?:a_)?(se|ae|ae17|ae1799)(?:Fn|Id|ID)?$", re.I)
-INTEGER_TYPE = re.compile(r"\b(?:std::)?(?:u?int(?:64|32)_t|int|unsigned|std::size_t|size_t|long)\b")
-FUNCTION_HEAD = re.compile(r"\b(?P<name>\w+)\s*\((?P<params>[^()]*)\)\s*(?:const\s*)?(?:noexcept\s*)?\{")
-TEMPLATE_HEAD = re.compile(r"\btemplate\s*<(?P<tparams>[^<>]*)>[^;{(]*?\b(?P<name>\w+)\s*\(")
-
-
-@dataclasses.dataclass
-class Helper:
-    name: str
-    file: str
-    header: bool
-    template: bool  # ids are template arguments
-    count: int  # parameters
-    required: int  # parameters without a default
-    positions: dict  # parameter index -> runtimes
-
-
-def parameter_runtimes(names):
-    """Parameter index -> runtimes, for the parameters that name an id."""
-    kinds = {}
-    for index, name in enumerate(names):
-        m = PARAM_RUNTIME.match(name or "")
-        if m:
-            kinds[index] = m.group(1).lower()
-    has_ae17 = any(k in ("ae17", "ae1799") for k in kinds.values())
-    runtimes = {"se": ("se",), "ae": ("ae",) if has_ae17 else AE_BOTH, "ae17": ("ae17",), "ae1799": ("ae17",)}
-    return {index: runtimes[kind] for index, kind in kinds.items()}
-
-
-def split_parameter(text):
-    """(type, name, has default) of a parameter declaration."""
-    default = "=" in text
-    head = text.split("=")[0].strip()
-    m = re.match(r"^(.*?)(\w+)\s*$", head, re.S)
-    return (m.group(1).strip(), m.group(2), default) if m else (head, None, default)
-
-
-def candidate_helpers(source):
-    """(name, template, parameters, positions, body) for every function or function template with id-named integer parameters."""
-    code = source.code
-    out = []
-
-    def id_parameters(text):
-        parts = [split_parameter(p) for p in split_top(text)]
-        return parts, {i: r for i, r in parameter_runtimes([n for _, n, _ in parts]).items() if INTEGER_TYPE.search(parts[i][0])}
-
-    for m in TEMPLATE_HEAD.finditer(code):
-        parts, positions = id_parameters(m.group("tparams"))
-        if not positions:
-            continue
-        body = re.compile(r"[^;{]*\{").match(code, matching(code, m.end() - 1))
-        if body:
-            out.append((m.group("name"), True, parts, positions, code[body.end() - 1 : matching(code, body.end() - 1)]))
-    for m in FUNCTION_HEAD.finditer(code):
-        if m.group("name") in ("if", "for", "while", "switch", "catch", "return"):
-            continue
-        parts, positions = id_parameters(m.group("params"))
-        if positions:
-            out.append((m.group("name"), False, parts, positions, code[m.end() - 1 : matching(code, m.end() - 1)]))
-    return out
-
-
-LOOKUPS = ("RelocationID", "RELOCATION_ID", "VariantID", "REL::ID", "ResolveID")
-
-
-def find_helpers(sources):
-    """The helpers: functions whose id-named parameters reach an id lookup (directly or through another helper)."""
-    candidates = [(source, c) for source in sources for c in candidate_helpers(source)]
-    lookups = set(LOOKUPS)
-    helpers, params, accepted = [], set(), set()
-    changed = True
-    while changed:
-        changed = False
-        call = re.compile(r"(?:" + "|".join(re.escape(n) for n in sorted(lookups, key=len, reverse=True)) + r")\s*(?:<[^<>;]*>)?\s*\(([^;]*?)\)")
-        for index, (source, (name, template, parts, positions, body)) in enumerate(candidates):
-            if index in accepted:
-                continue
-            names = {parts[i][1] for i in positions}
-            if not any(names & set(re.findall(r"\w+", m.group(1))) for m in call.finditer(body)):
-                continue
-            accepted.add(index)
-            changed = True
-            lookups.add(name)
-            header = source.rel.endswith((".h", ".hpp", ".inl"))
-            helpers.append(Helper(name, source.rel, header, template, len(parts), sum(1 for p in parts if not p[2]), positions))
-            params.update(names)
-    return helpers, params
-
-
-def helper_uses(sources, helpers, unread):
-    """Calls of the helpers with literal ids (or a literal plus a bounded loop index). A helper declared in a .cpp is only called in
-    that file."""
-    by_name = {}
-    for helper in helpers:
-        by_name.setdefault(helper.name, []).append(helper)
-    if not by_name:
-        return []
-    call = re.compile(r"\b(" + "|".join(map(re.escape, by_name)) + r")\b\s*(<)?")
-    uses = []
-    for source in sources:
-        code = source.code
-        for m in call.finditer(code):
-            template_args = None
-            after = m.end()
-            if m.group(2):
-                close = matching(code, m.end() - 1)
-                template_args = split_top(code[m.end() : close - 1])
-                after = close
-            paren = re.compile(r"\s*\(").match(code, after)
-            if not paren:
-                continue
-            open_at = paren.end() - 1
-            end = matching(code, open_at)
-            inner = code[open_at + 1 : end - 1]
-            args = split_top(inner) if inner.strip() else []
-            for helper in by_name[m.group(1)]:
-                if not helper.header and helper.file != source.rel:
-                    continue
-                values = template_args if helper.template else args
-                if values is None or not (helper.required <= len(values) <= helper.count):
-                    continue
-                ids = {}
-                for index, runtimes in helper.positions.items():
-                    if index >= len(values):
-                        continue
-                    found = id_values(values[index], code, m.start())
-                    if found is None:
-                        ids = None
-                        break
-                    if found == "unread":
-                        unread.append((source.rel, source.line(m.start()), f"{m.group(1)}({inner.strip()}): an id over a loop this tool cannot bound"))
-                        ids = None
-                        break
-                    for runtime in runtimes:
-                        ids[runtime] = [v for v in found if v]
-                if ids:
-                    for k in range(max(len(v) for v in ids.values())):
-                        uses.append(Use(source.rel, source.line(m.start()), f"{m.group(1)}() helper",
-                                        {r: v[k] for r, v in ids.items() if k < len(v)}))
-                    break
-    return uses
-
-
-LOOP_ID = re.compile(r"^(\d+)\s*\+\s*(\w+)$")
-
-
-def id_values(text, code, at):
-    """The ids an argument names: [a literal], or base + i over the enclosing `for (... i = A; i < B; ...)`; None for anything
-    else, and "unread" for base + i without such a loop."""
-    value = literal(text)
-    if value is not None:
-        return [value]
-    m = LOOP_ID.match(text.strip())
-    if not m:
-        return None
-    base, var = int(m.group(1)), m.group(2)
-    loops = list(re.finditer(r"\bfor\s*\(\s*[\w:]+\s+" + var + r"\s*=\s*(\d+)\s*;\s*" + var + r"\s*<\s*(\d+)\s*;", code[max(0, at - 1000) : at]))
-    if not loops:
-        return "unread"
-    first, stop = int(loops[-1].group(1)), int(loops[-1].group(2))
-    return [base + k for k in range(first, stop)]
-
 
 def table_uses(root, sources_by_rel):
     uses, problems = [], []
@@ -561,11 +376,9 @@ def table_uses(root, sources_by_rel):
                     uses.append(Use(table.file, source.line(s), f"table {table.name} column {index}", {r: value for r in runtimes}))
     return uses, problems
 
-
 SWF_FILES = {"se": "Se_1_5_97_Hooks.cpp", "ae": "Ae_1_6_1170_Hooks.cpp", "ae17": "Ae_1_7_104_Hooks.cpp"}
 SWF_ID = re.compile(r"(?<![\w.])([1-9]\d{3,})(?![\w.])")  # decimal; the tables' counts are single digits and offsets hex
 SWF_KEY = re.compile(r"\b(?:([sf])\[\s*(\w+)\s*\]|\.(\w+)\s*=)")
-
 
 def swf_ids(source):
     """(line, id, key) for every id in a SWF hook table; key names the HookIds member that holds it."""
@@ -577,7 +390,6 @@ def swf_ids(source):
         index = bisect.bisect_right(starts, m.start()) - 1
         out.append((source.line(m.start()), int(m.group(1)), keys[index][1] if index >= 0 else None))
     return out
-
 
 def swf_uses(root):
     """SWF's per-runtime hook ids. The 1.7.104 table copies AE's and replaces some members (i.callSites[...] = ...)."""
@@ -608,21 +420,17 @@ def swf_uses(root):
                     uses.append(Use(sources["ae"].rel, line, "SWF hook table (1.7.104 keeps AE's)", {"ae17": value}))
     return uses, problems
 
-
 def read_sources(root, dirs):
     return [Source(rel, text) for directory in dirs for rel, text in files_of(root, directory)]
 
-
-def collect(root, commonlib=False):
+def collect(root):
     """(uses, unread) for the source tree at root."""
     sources = read_sources(root, SOURCE_DIRS)
-    helpers, helper_params = find_helpers(sources)
     unread = []
     uses = []
     for source in sources:
-        uses += relocation_uses(source, unread, helper_params)
+        uses += relocation_uses(source, unread)
         uses += offset_uses(source, unread)
-    uses += helper_uses(sources, helpers, unread)
     table, problems = table_uses(root, {s.rel: s for s in sources})
     uses += table
     unread += problems
@@ -631,13 +439,8 @@ def collect(root, commonlib=False):
     unread += problems
     for use in uses:
         if "ae" in use.ids:
-            use.ids["gog"] = use.ids["ae"]
-    commonlib_uses = []
-    if commonlib:
-        for source in read_sources(root, (f"{COMMONLIB}/include", f"{COMMONLIB}/src")):
-            commonlib_uses += relocation_uses(source, [], set())
-    return uses, sorted(set(unread)), commonlib_uses
-
+            use.ids["gog"] = GOG_RENAMED.get((use.file, use.ids["ae"]), use.ids["ae"])
+    return uses, sorted(set(unread))
 
 def misses(uses, libraries):
     """(use, runtime, id) for each id a loaded library lacks."""
@@ -647,7 +450,6 @@ def misses(uses, libraries):
             if runtime in libraries and value not in libraries[runtime]:
                 out.append((use, runtime, value))
     return out
-
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -660,11 +462,10 @@ def main(argv=None):
     parser.add_argument("--skip-missing", action="store_true",
                         help="with no library found, check the forms only and say so, instead of failing (the pre-commit hook)")
     parser.add_argument("--list", action="store_true", help="print every id use found")
-    parser.add_argument("--commonlib", action="store_true", help="also report CommonLib's own ids (information only: most are never called)")
     args = parser.parse_args(argv)
 
     root = args.source.resolve()
-    uses, unread, commonlib_uses = collect(root, args.commonlib)
+    uses, unread = collect(root)
     if args.list:
         for use in sorted(uses, key=lambda u: (u.file, u.line)):
             ids = " ".join(f"{r}={use.ids[r]}" for r in RUNTIMES if r in use.ids)
@@ -710,14 +511,8 @@ def main(argv=None):
     found = misses(uses, libraries)
     for use, runtime, value in sorted(found, key=lambda x: (x[0].file, x[0].line, x[1])):
         print(f"{use.file}:{use.line}: {RUNTIME_NAMES[runtime]} has no id {value} ({use.form})")
-    if args.commonlib:
-        lib_misses = misses(commonlib_uses, libraries)
-        print(f"address_audit: CommonLib (information only): {len(commonlib_uses)} id uses, {len(lib_misses)} lookups missing")
-        for use, runtime, value in sorted(lib_misses, key=lambda x: (x[0].file, x[0].line, x[1])):
-            print(f"  {use.file}:{use.line}: {RUNTIME_NAMES[runtime]} has no id {value}")
     print(f"address_audit: {len(found)} missing, {len(unread)} unread")
     return 1 if found or unread else 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -2,7 +2,6 @@
 
 #include "RenderGraph/Port.h"
 
-#include <d3d11.h>
 #include <memory>
 #include <string_view>
 
@@ -18,8 +17,8 @@ public:
 
 	static constexpr std::string_view kShadowTextureId = "ScreenSpaceShadows::ShadowTexture";
 
-	/** @brief Once, at SetupResources. a_desc describes the output, whose size follows the render size. */
-	void Setup(const D3D11_TEXTURE2D_DESC& a_desc);
+	/** @brief Once, at SetupResources. The output's size follows the render size. */
+	void Setup();
 
 	~ScreenSpaceShadowsPasses();
 

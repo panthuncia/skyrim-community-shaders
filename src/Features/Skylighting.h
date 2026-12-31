@@ -3,7 +3,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/PrecipitationOcclusion.h"
-#include "Utils/Setting.h"
 
 /** @brief Simulates realistic ambient lighting by calculating sky occlusion via a 3D probe array. */
 struct Skylighting : Feature
@@ -12,8 +11,6 @@ private:
 	static constexpr std::string_view MOD_ID = "139352";
 
 public:
-	Skylighting();
-
 	virtual inline std::string GetName() override { return "Skylighting"; }
 	virtual std::string GetDisplayName() override { return T("feature.skylighting.name", "Skylighting"); }
 	virtual inline std::string GetShortName() override { return "Skylighting"; }
@@ -113,10 +110,9 @@ public:
 	// cached variables
 	// Set by the game thread at the end of a load, taken by the render side.
 	std::atomic<bool> queuedResetSkylighting = true;
-	// Raised by each reset, for the probe volumes' declarations. Not a saved setting.
-	CS::Setting<std::uint32_t> resets = 0;
-	// The probes hold another place, from before an interior or a reset: the next update takes none of them as history.
-	bool probesStale = false;
+	// The probes hold nothing, or another place from before an interior or a reset. The next update takes none of them as history and
+	// writes the reset state where it has no sample. Nothing else reads them before it (GetCommonBufferData).
+	bool probesStale = true;
 	// World height of the probe grid's bottom layer, from the snapped grid origin.
 	float probeGridBottomZ = -FLT_MAX;
 	// The probe grid's centre cell in this frame's constants, and in those of the last probe update. Render owner.
@@ -136,7 +132,7 @@ public:
 	// This frame's capture is the zenith one: due (BeginOcclusionFrame), and taken (PlaceSkyOcclusionMap).
 	bool zenithDue = false;
 	bool zenithFrame = false;
-	// DCLF drew the sky map this frame (occlusionFrame). A map it did not draw is empty, which would count as open sky.
+	// DCLF drew the sky map this frame (occlusionFrame). A map it did not draw holds an earlier frame's.
 	bool skyMapDrawn = false;
 
 	// The render frame BeginOcclusionFrame last ran for, and the sky direction it chose.
@@ -152,6 +148,8 @@ public:
 	void BeginOcclusionFrame();
 	/** @brief Whether the probe update takes this frame's sky map, once the occlusion point has passed. */
 	bool UpdatesThisFrame() const;
+	/** @brief Whether this frame's Prepass updates the probes. As UpdatesThisFrame, and all that the update needs is there. */
+	bool UpdatesProbes() const;
 	/**
 	 * @brief The sky map's camera and projection from the frame's precipitation block, and DCLF's view of the map.
 	 */
@@ -159,10 +157,8 @@ public:
 	/** @brief Narrows the sky map's frustum to the frame's quarter of it (frameCount). */
 	static void QuarterFrustum(RE::NiFrustum& a_frustum);
 
-	/** @brief Queues a full rebuild of the probes. */
+	/** @brief Takes a queued reset: the next update rebuilds all probes. */
 	void ResetSkylighting();
-	// A Prepass under the sky ran, so the main view's draws read the volumes also in a frame that does not update them.
-	bool probeVolumesStand = false;
 
 	//////////////////////////////////////////////////////////////////////////////////
 
@@ -195,7 +191,7 @@ public:
 		static bool Register()
 		{
 			static MenuOpenCloseEventHandler singleton;
-			auto ui = CS_ENGINE_READ(UI, Other, globals::game::ui);
+			auto ui = CS_ENGINE_READ(UI, globals::game::ui);
 
 			if (!ui) {
 				logger::error("UI event source not found");

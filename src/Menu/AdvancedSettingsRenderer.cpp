@@ -2,6 +2,7 @@
 #include "CSEditor/Browser/BrowserWidgets.h"
 #include "Snapshot/EngineReads.h"
 
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <algorithm>
 #include <atomic>
 #include <format>
@@ -37,7 +38,6 @@
 #include "Vram/VramLedger.h"
 
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "RenderGraph/MemoryWindow.h"
 
 namespace
@@ -48,13 +48,12 @@ namespace
 	constexpr SettingsSearchEntry kSearchIndex[] = {
 		// Shaders & Cache (compiler controls)
 		{ Ids::kShadersCache, "menu.advanced.dump_shaders", "Dump Shaders" },
-		{ Ids::kShadersCache, "menu.advanced.clear_shader_cache", "Clear Shader Cache" },
+		{ Ids::kShadersCache, "menu.advanced.reload_shaders", "Reload shaders" },
 		// Developer
 		{ Ids::kDeveloper, "menu.advanced.enable_developer_mode", "Enable Developer Mode" },
 		{ Ids::kDeveloper, "menu.advanced.enable_file_watcher", "Enable File Watcher" },
 		{ Ids::kDeveloper, "menu.advanced.dump_feature_defaults", "Dump All Feature Defaults to JSON" },
 		{ Ids::kDeveloper, "menu.advanced.statistics", "Statistics" },
-		{ Ids::kDeveloper, "menu.advanced.frame_annotations", "Frame Annotations" },
 		{ Ids::kDeveloper, "menu.advanced.shader_store_limit", "Shader Store Size Limit" },
 		// Logging
 		{ Ids::kLogging, "menu.advanced.log_level", "Log Level" },
@@ -81,7 +80,7 @@ namespace
 	{
 		// Measuring walks the whole store, so it runs on the blocking lane every few seconds.
 		static SIE::ShaderCache::ShaderStoreUsage usage;
-		static RenderGraph::Frame::LatestSlot<SIE::ShaderCache::ShaderStoreUsage, RenderGraph::Frame::WholeValue> measured;
+		static org::async::LatestSlot<SIE::ShaderCache::ShaderStoreUsage> measured;
 		static std::atomic<bool> measuring{ false };
 		static double lastRefresh = -kStoreUsageRefreshSeconds;
 		const double now = ImGui::GetTime();
@@ -111,7 +110,7 @@ namespace
 									  .c_str());
 		Util::HoverTip(T("menu.advanced.pipeline_cache_usage_tooltip",
 			"Pipelines the graphics driver has already compiled, for each graphics card and setup this game ran with. "
-			"Files that were not used for a month of play are deleted by themselves. Clear Shader Cache deletes all of them."));
+			"Files that were not used for a month of play are deleted by themselves. Full Recache deletes all of them."));
 
 		auto limitMB = static_cast<int>(globals::state->shaderStoreMaxMB.load(std::memory_order_relaxed));
 		if (ImGui::SliderInt(T("menu.advanced.shader_store_limit", "Shader Store Size Limit"), &limitMB,
@@ -190,8 +189,8 @@ void AdvancedSettingsRenderer::RenderSimulationSection()
 		if (!available)
 			return;
 		ImGui::Text(T("menu.advanced.motion_debug_state", "Blending now: %s, clock resets: %llu"),
-			Presentation::Active() ? T("menu.advanced.motion_debug_yes", "yes") : T("menu.advanced.motion_debug_no", "no (off, paused, a menu or a cut)"),
-			static_cast<unsigned long long>(Presentation::Resets()));
+			Presentation::Current().active ? T("menu.advanced.motion_debug_yes", "yes") : T("menu.advanced.motion_debug_no", "no (off, paused, a menu or a cut)"),
+			static_cast<unsigned long long>(Presentation::Current().epoch));
 		const auto drawClock = [](const char* a_format, Presentation::Clock a_clock) {
 			const auto stats = Presentation::GetStats(a_clock);
 			ImGui::Text(a_format, stats.periodMs, stats.delayMs, stats.marginMs, stats.alpha, static_cast<unsigned long long>(stats.samples),
@@ -203,10 +202,6 @@ void AdvancedSettingsRenderer::RenderSimulationSection()
 		drawClock(T("menu.advanced.motion_debug_lane_clock",
 					  "NPC and physics clock: period %.2f ms, delay %.2f ms, margin %.2f ms, alpha %.2f; %llu samples, %llu anchors, %llu late renders"),
 			Presentation::Clock::Lane);
-		const auto held = [](Presentation::Held a_kind) { return static_cast<unsigned long long>(Presentation::HeldCount(a_kind)); };
-		ImGui::Text(T("menu.advanced.motion_debug_held", "Blending: rows %llu, palette blocks %llu, lights %llu, grass bodies %llu, texture transforms %llu"),
-			held(Presentation::Held::Rows), held(Presentation::Held::Palettes), held(Presentation::Held::Lights), held(Presentation::Held::Grass),
-			held(Presentation::Held::TextureTransforms));
 		ImGui::TextDisabled("%s", T("menu.advanced.motion_debug_input_hint", "The mouse and gamepad source is in Camera Latency Fix's Debug section."));
 	}
 }
@@ -299,8 +294,6 @@ void AdvancedSettingsRenderer::RenderDeveloperSection()
 		"Automatically recompile shaders on file change. "
 		"Intended for developing."));
 
-	Util::CheckboxTip(T("menu.advanced.frame_annotations", "Frame Annotations"), &state->frameAnnotations, T("menu.advanced.frame_annotations_tooltip", "Enable detailed frame annotations for debugging render passes and draw calls."));
-
 	if (Util::LabeledButton("##DumpDefaults", Icons::TI(ICON_TI_FILE_EXPORT), T("menu.advanced.dump_feature_defaults", "Dump All Feature Defaults to JSON"))) {
 		if (const auto path = state->DumpFeatureDefaults(); !path.empty())
 			Util::FileHelpers::OpenWithShell(path);
@@ -320,120 +313,34 @@ void AdvancedSettingsRenderer::RenderDeveloperSection()
 	// Engine object addresses, for attaching a debugger; each button copies its address
 	Util::SeparatorTextWithFont(T("menu.advanced.addresses", "Addresses"), Menu::FontRole::Subheading);
 	{
-		auto Renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
-		auto BSShaderAccumulator = *CS_ENGINE_READ(Accumulator, Other, globals::game::currentAccumulator).get();
-		auto RendererShadowState = CS_ENGINE_READ(ShadowState, Other, globals::game::shadowState);
+		auto Renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
+		auto BSShaderAccumulator = *CS_ENGINE_READ(Accumulator, globals::game::currentAccumulator).get();
+		auto RendererShadowState = CS_ENGINE_READ(ShadowState, globals::game::shadowState);
 		ADDRESS_NODE(Renderer);
 		ADDRESS_NODE(BSShaderAccumulator);
 		ADDRESS_NODE(RendererShadowState);
 	}
 
-	// Build statistics are niche, so they come last
-
-	if (ImGui::TreeNodeEx(T("menu.advanced.statistics", "Statistics"))) {
-		std::string shaderStatsString = shaderCache->GetShaderStatsString();
-		ImGui::Text("%s", std::vformat(T("menu.advanced.shader_compiler_stats", "Shader Compiler : {}"), std::make_format_args(shaderStatsString)).c_str());
-
-		// Derived parallelism metrics are computed lazily on demand and only shown
-		// once compilation has completed to avoid per-frame analysis while compiling.
-		if (!shaderCache->IsCompiling()) {
-			auto parallelism = shaderCache->GetParallelismStats();
-			if (parallelism.has_value()) {
-				const auto& p = parallelism.value();
-				ImGui::Spacing();
-				ImGui::TextDisabled(T("menu.advanced.parallelism_header", "Parallelism (derived from %zu compiled tasks)"), p.sampleCount);
-				Util::HoverTip(T("menu.advanced.parallelism_tooltip_1", "Computed lazily from the last completed build."));
-				ImGui::Text("%s", T("menu.advanced.parallelism_tooltip_2", "Only evaluated when this Statistics section is open."));
-				ImGui::Text(T("menu.advanced.work_metric", "Work (W, sum of task wall times): %s"), Util::FormatDuration(p.workMs).c_str());
-				Util::HoverTip(T("menu.advanced.work_tooltip_1", "Total compile work: sum of all per-shader wall-clock compile times."));
-				ImGui::Text("%s", T("menu.advanced.work_tooltip_2", "This is not CPU time; it is accumulated task elapsed time."));
-				ImGui::Text("%s", T("menu.advanced.work_tooltip_3", "Equivalent serial time on one worker if overhead stayed the same."));
-				ImGui::Text(T("menu.advanced.span_metric", "Span (S, longest): %s"), Util::FormatDuration(p.spanMs).c_str());
-				Util::HoverTip(T("menu.advanced.span_tooltip_1", "Critical-path lower bound, approximated by the single slowest shader."));
-				ImGui::Text("%s", T("menu.advanced.span_tooltip_2", "Even infinite cores cannot finish faster than this."));
-				ImGui::Text(T("menu.advanced.makespan_metric", "Makespan (T_p): %s"), Util::FormatDuration(p.makespanMs).c_str());
-				Util::HoverTip(T("menu.advanced.makespan_tooltip", "Observed wall-clock duration for the full shader build."));
-				ImGui::Text(T("menu.advanced.queue_wait_metric", "Queue wait (avg/max): %s / %s"),
-					Util::FormatDuration(p.avgQueueWaitMs).c_str(),
-					Util::FormatDuration(p.maxQueueWaitMs).c_str());
-				Util::HoverTip(T("menu.advanced.queue_wait_tooltip_1", "Time spent waiting in the ready queue before a worker started compilation."));
-				ImGui::Text("%s", T("menu.advanced.queue_wait_tooltip_2", "Useful for identifying scheduler-induced delay separate from compile cost."));
-				ImGui::Text(T("menu.advanced.avg_parallelism_metric", "Average parallelism (W/S): %.2fx"), p.avgParallelism);
-				Util::HoverTip(T("menu.advanced.avg_parallelism_tooltip_1", "Average useful concurrency in this workload."));
-				ImGui::Text("%s", T("menu.advanced.avg_parallelism_tooltip_2", "Roughly the worker count where adding more cores gives diminishing returns."));
-				ImGui::Text(T("menu.advanced.infinite_core_efficiency_metric", "Infinite-core efficiency (S/T_p): %.1f%%"), 100.0 * p.infiniteCoreEfficiency);
-				Util::HoverTip(T("menu.advanced.infinite_core_efficiency_tooltip_1", "How close runtime is to the infinite-core lower bound."));
-				// Passed as the format on purpose: the translated strings carry an escaped percent sign
-				ImGui::TextUnformatted(T("menu.advanced.infinite_core_efficiency_tooltip_2", "100% means T_p == S."));
-				ImGui::Text(T("menu.advanced.infinite_core_gap_metric", "Infinite-core gap: %.1f%%"), p.infiniteCoreGapPercent);
-				Util::HoverTip(T("menu.advanced.infinite_core_gap_tooltip_1", "Distance from ideal infinite-core time."));
-				ImGui::Text("%s", T("menu.advanced.infinite_core_gap_tooltip_2", "Defined as 100 * (1 - S / T_p). Lower is better."));
-
-				ImGui::Spacing();
-				ImGui::TextDisabled("%s", T("menu.advanced.infinite_core_efficiency", "Infinite-core efficiency"));
-				float efficiency = static_cast<float>(std::clamp(p.infiniteCoreEfficiency, 0.0, 1.0));
-				double efficiencyPercent = 100.0 * p.infiniteCoreEfficiency;
-				std::string efficiencyProgress = std::vformat(T("menu.advanced.efficiency_progress", "{:.1f}% efficient / {:.1f}% gap"), std::make_format_args(efficiencyPercent, p.infiniteCoreGapPercent));
-				ImGui::ProgressBar(efficiency, ImVec2(-1.0f, 0.0f), efficiencyProgress.c_str());
-
-				ImGui::Spacing();
-				ImGui::TextDisabled("%s", T("menu.advanced.relative_durations", "Relative durations (normalized)"));
-				double maxMs = std::max({ p.workMs, p.spanMs, p.makespanMs, 1.0 });
-				auto drawRelativeBar = [maxMs](const char* label, double value) {
-					float ratio = static_cast<float>(std::clamp(value / maxMs, 0.0, 1.0));
-					ImGui::TextUnformatted(label);
-					ImGui::SameLine();
-					std::string duration = Util::FormatDuration(value);
-					double percent = 100.0 * ratio;
-					std::string progressText = std::vformat(T("menu.advanced.relative_bar_format", "{} ({:.1f}%)"), std::make_format_args(duration, percent));
-					ImGui::ProgressBar(ratio, ImVec2(-1.0f, 0.0f), progressText.c_str());
-				};
-				drawRelativeBar(T("menu.advanced.span_label", "Span (S)"), p.spanMs);
-				drawRelativeBar(T("menu.advanced.makespan_label", "Makespan (T_p)"), p.makespanMs);
-				drawRelativeBar(T("menu.advanced.work_label", "Work (W)"), p.workMs);
-			}
-		}
-
-		// Top-3 slowest shaders from the last build
-		auto topSlow = shaderCache->GetTopSlowTasks(3);
-		if (!topSlow.empty()) {
-			ImGui::Spacing();
-			ImGui::TextDisabled(T("menu.advanced.top_slowest_shaders", "Top %zu Slowest Shaders (last build)"), topSlow.size());
-			for (size_t i = 0; i < topSlow.size(); ++i) {
-				const auto& rec = topSlow[i];
-				ImGui::Text(T("menu.advanced.shader_slow_entry", "#%zu  %s  (weight %d)"), i + 1,
-					Util::FormatDuration(rec.elapsedMs).c_str(), rec.priority);
-				ImGui::SameLine();
-				ImGui::TextDisabled("%s", rec.key.c_str());
-				if (ImGui::IsItemHovered()) {
-					Util::HoverTip(rec.key.c_str());
-				}
-				// Allow copying the full key with a right-click
-				if (ImGui::BeginPopupContextItem(std::format("##slowcopy{}", i).c_str())) {
-					if (ImGui::MenuItem(T("menu.advanced.copy_key", "Copy key"))) {
-						ImGui::SetClipboardText(rec.key.c_str());
-					}
-					ImGui::EndPopup();
-				}
-			}
-		}
-
-		ImGui::TreePop();
-	}
+	ImGui::Spacing();
+	ImGui::TextUnformatted(I18n::GetSingleton()->Format("menu.advanced.startup_shaders",
+												   { { "done", std::to_string(shaderCache->GetCompletedTasks()) }, { "total", std::to_string(shaderCache->GetTotalTasks()) },
+													   { "time", shaderCache->GetCompileTime() } },
+												   "Startup shader compiles: {done}/{total} in {time}")
+			.c_str());
 }
 
 /** @brief The console needs a loaded game with a menu open. This may run off the main thread, so it reads the menu event flags. */
 static bool CanRunConsoleCommands()
 {
-	auto ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
-	auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+	auto ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
+	auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	return ui && !ui->menuStack.empty() && !Util::MenuState::Open(Util::MenuState::Menu::Main) && player && player->GetParentCell();
 }
 
 void AdvancedSettingsRenderer::RunTestConditions()
 {
 	// Console commands and the engine state they read belong to the game thread.
-	GameThread::Write(GameWrite::kTestConditions, [] {
+	GameThread::Queue("Run test conditions", [] {
 		if (!CanRunConsoleCommands())
 			return;
 		RE::Console::ExecuteCommand("player.setav speedmult 1000");
@@ -473,8 +380,8 @@ void AdvancedSettingsRenderer::ResetDevelopmentConditionsState()
 void AdvancedSettingsRenderer::RunDevelopmentConditions()
 {
 	// On the game thread, which also owns freezeTogglesApplied.
-	GameThread::Write(GameWrite::kDevelopmentConditions, [] {
-		auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+	GameThread::Queue("Run development conditions", [] {
+		auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 		if (!player || !player->GetParentCell())
 			freezeTogglesApplied = false;
 		if (!CanRunConsoleCommands())
@@ -491,7 +398,7 @@ void AdvancedSettingsRenderer::RunDevelopmentConditions()
 		RE::Console::ExecuteCommand("set gamehour to 12");
 		RE::Console::ExecuteCommand("fw 81a");
 		// Stops the idle auto-vanity camera from orbiting the player
-		if (auto* vanityDelay = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("fAutoVanityModeDelay:Camera")))
+		if (auto* vanityDelay = CS_ENGINE_READ(Ini, RE::GetINISetting("fAutoVanityModeDelay:Camera")))
 			vanityDelay->data.f = 99999.0f;
 	});
 }
@@ -545,7 +452,7 @@ void AdvancedSettingsRenderer::RenderTestingSection()
 				[] { logger::info("[Memory] who holds the process's memory: {}", Diagnostics::Memory::WriteFiles()); });
 		Util::HoverTip(T("menu.advanced.memory_dump_tooltip",
 			"Writes who holds the game's system memory next to the Community Shaders log: allocators, modules, mapped files and video "
-			"memory. With the switch CS_MEMORY_PROFILE=1 also whose code allocated it."));
+			"memory."));
 
 		ImGui::Spacing();
 		if (Util::LabeledButton("##TestConditions", Icons::TI(MenuIcons::kTestScene), T("menu.advanced.test_conditions", "Test Conditions")))

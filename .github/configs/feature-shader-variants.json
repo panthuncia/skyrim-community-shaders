@@ -197,7 +197,7 @@
             { "defines": ["ORG_VIEWPORT_LATCH_WORD=8"] }
         ],
         "ExtendedMaterials/TerrainVTLodBake.ps.hlsl": [
-            { "entry": "FullscreenVS", "stage": "vs", "defines": [] },
+            { "entry": "TerrainVTLodBakeVS", "stage": "vs", "defines": [] },
             { "entry": "TerrainVTLodBakePS", "stage": "ps", "defines": [] }
         ],
         "Bink/BinkCopy.hlsl": [
@@ -211,11 +211,7 @@
         ],
         "DrawcallLimitFix/Features/Grass/GrassCullCS.hlsl": [
             { "defines": [] },
-            { "defines": ["GRASS_WIND", "GRASS_STATS"] }
-        ],
-        "DrawcallLimitFix/Features/Grass/GrassIndicesCS.hlsl": [
-            { "defines": [] },
-            { "defines": ["GRASS_STATS"] }
+            { "defines": ["GRASS_WIND"] }
         ],
         "InteriorSun/OpeningsOrg.hlsl": [
             { "entry": "ShellVS", "stage": "vs", "defines": ["OPENING_SHELL"] },

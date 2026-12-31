@@ -13,63 +13,13 @@
 
 namespace SceneRenderer::Draws
 {
-	/** @brief Emits the rows a table at a_contentEpoch lacks. Rows past a_capacity wait for the table to grow. Returns the rows sent. */
-	template <class Row, class Emit>
-	std::size_t EmitMainRows(const KeptView<Row>& a_rows, std::uint64_t a_contentEpoch, std::uint64_t a_capacity, Emit&& a_emit)
-	{
-		return a_rows.Emit(a_contentEpoch, a_emit, static_cast<std::size_t>(a_capacity)) / sizeof(Row);
-	}
 	/** @brief A material row is journalled in four parts, since engine controllers move an animated material every frame. */
 	inline constexpr std::size_t kMaterialRowParts = 4;
 	static_assert(kMaterialRowBytes % kMaterialRowParts == 0 && kMaterialRowVS % (kMaterialRowBytes / kMaterialRowParts) == 0 &&
 				  kMaterialRowPS % (kMaterialRowBytes / kMaterialRowParts) == 0 && kMaterialRowHeader % (kMaterialRowBytes / kMaterialRowParts) == 0);
 
-	/** @brief EmitMainRows for rows journalled by part. Returns the parts sent. */
-	template <class Row, class Emit>
-	std::size_t EmitMainRowParts(const KeptView<Row>& a_rows, std::size_t a_parts, std::uint64_t a_contentEpoch, std::uint64_t a_capacity, Emit&& a_emit)
-	{
-		if (!a_rows.elements)
-			return 0;
-		const auto& rows = *a_rows.elements;
-		const std::size_t partBytes = sizeof(Row) / a_parts;
-		const std::uint64_t capacity = a_capacity * a_parts;
-		const std::byte* pending = nullptr;
-		std::size_t pendingBytes = 0, pendingOffset = 0, sent = 0;
-		const auto flush = [&] {
-			if (pendingBytes)
-				a_emit(static_cast<const void*>(pending), pendingBytes, pendingOffset);
-			pendingBytes = 0;
-		};
-		a_rows.changes.ForEachRun(a_contentEpoch, rows.size() * a_parts, [&](std::uint64_t a_first, std::uint64_t a_count) {
-			if (a_first >= capacity)
-				return;
-			a_count = std::min(a_count, capacity - a_first);
-			for (std::uint64_t part = a_first; part < a_first + a_count;) {
-				const std::uint64_t r = part / a_parts;
-				const std::uint64_t partsEnd = std::min(a_first + a_count, (r + 1) * a_parts);
-				const std::byte* data = reinterpret_cast<const std::byte*>(&rows[static_cast<std::size_t>(r)]) + (part % a_parts) * partBytes;
-				const std::size_t bytes = static_cast<std::size_t>(partsEnd - part) * partBytes, offset = static_cast<std::size_t>(part * partBytes);
-				if (pendingBytes && pending + pendingBytes == data && pendingOffset + pendingBytes == offset) {
-					pendingBytes += bytes;
-				} else {
-					flush();
-					pending = data;
-					pendingBytes = bytes;
-					pendingOffset = offset;
-				}
-				sent += static_cast<std::size_t>(partsEnd - part);
-				part = partsEnd;
-			}
-		});
-		flush();
-		return sent;
-	}
 	struct MainInputs
 	{
-		std::uint32_t frameNumber = 0;
-		bool depthOnly = false;
-		std::uint32_t vsFrameMask = 0, psFrameMask = 0;  // supplied by the commit
-		std::array<std::uint32_t, kDecalGroups> decalCount{};
 		ResourceAddresses addresses{};
 		std::uint32_t tablesGeneration = 0;
 		// The oldest content epoch any backing holds, which the journals keep changes back to. ~0 means none.
@@ -77,83 +27,28 @@ namespace SceneRenderer::Draws
 		std::uint64_t materialRowsOldestContentEpoch = 0, pipelineRowsOldestContentEpoch = 0;
 	};
 
-	/** @brief What one main build makes for both segments. Immutable once Finish hands it over. The build cache reuses a body no payload holds. */
-	struct MainBody
+	/** @brief What one main build makes, for both segments. Immutable once the build hands it over. */
+	struct MainPayload
 	{
-		std::vector<std::shared_ptr<const void>> bindingOwners;  // of this payload, clean kept rows included
-		std::vector<DrawInput> inputList;
+		MainInputs inputs;
 		GeometryDrawsOut geometryDraws;
 		// Into the publication's tables, which the draws holding this payload keep alive.
 		std::span<const Api::VertexStreamRow> streamRows;
 		KeptView<MaterialRow> materialRows;
 		KeptView<PipelineRow> pipelineRows;
+		KeptView<DrawInput> resident;  // the resident region's inputs
 		Extensions::PayloadProducts products;
 		std::shared_ptr<const StreamViews> streams;
 		// What this build did with each object, for set parity.
 		std::vector<std::uint8_t> objectState;
 		std::array<std::uint32_t, kDecalGroups> decalCount{};
-		// Merged into IndirectDraws::Stats by the commit.
-		std::array<std::uint32_t, static_cast<std::size_t>(IndirectDraws::Skip::Count)> skipped{};
-		std::array<std::uint32_t, 4> missingTextures{};
-		std::uint32_t missingNext = 0;
-		std::uint32_t missingVertexConstants = 0, missingPixelConstants = 0;
-		std::uint32_t decalsDrawn = 0;
-		std::uint32_t residentDraws = 0, residentPairs = 0, residentUndrawable = 0;
-
-		void Reset()
-		{
-			residentDraws = residentPairs = residentUndrawable = 0;
-			bindingOwners.clear();
-			inputList.clear();
-			geometryDraws.Reset();
-			streams.reset();
-			streamRows = {};
-			objectState.clear();
-			materialRows.Reset();
-			pipelineRows.Reset();
-			for (auto& product : products)
-				product.reset();
-			decalCount = {};
-			skipped = {};
-			missingTextures = {};
-			missingNext = 0;
-			missingVertexConstants = missingPixelConstants = 0;
-			decalsDrawn = 0;
-		}
-	};
-	inline const std::shared_ptr<const MainBody>& EmptyMainBody()
-	{
-		static const std::shared_ptr<const MainBody> kEmpty = std::make_shared<MainBody>();
-		return kEmpty;
-	}
-
-	/** @brief One segment's payload. */
-	struct MainPayload
-	{
-		MainInputs inputs;
-		std::shared_ptr<const MainBody> body = EmptyMainBody();  // never null
-		// Frame textures from t16 up, which only the commit can resolve.
+		// The frame textures the frame's colour pipelines read, which only the commit can resolve.
 		std::array<std::uint64_t, 2> frameRegisters{};
-		// With the eye folded in, for set parity's live bounds test.
-		std::array<float, 16> cullViewProj{};
-		bool culled = false;
-		// Zero but in the primary segment.
-		std::uint64_t materialRowsWritten = 0, pipelineRowsWritten = 0;
-		std::uint32_t rowTableConflicts = 0;  // pairs whose pipeline cannot read their material row, packed with another's constant tables
-		// The resident region's inputs. The body's inputList follows them in the scene list.
-		KeptView<DrawInput> resident;
+		// Merged into IndirectDraws::Stats by the commit.
+		std::uint32_t decalsDrawn = 0;
+		std::uint32_t residentDraws = 0, residentUndrawable = 0;
 		std::uint32_t residentResyncs = 0;
 		std::uint32_t residentResyncReasons = 0;  // bit k: kResyncReasons' k
 		std::uint32_t residentDecalRetakes = 0;   // builds whose decal groups' counts moved
-
-		void Reset()
-		{
-			body = EmptyMainBody();
-			resident.Reset();
-			residentResyncs = residentResyncReasons = residentDecalRetakes = 0;
-			frameRegisters = {};
-			materialRowsWritten = pipelineRowsWritten = 0;
-			rowTableConflicts = 0;
-		}
 	};
 }

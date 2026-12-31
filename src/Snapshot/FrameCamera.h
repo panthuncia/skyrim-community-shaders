@@ -102,6 +102,9 @@ namespace Snapshot::FrameCamera
 	 */
 	bool WorldToScreen(const CameraView& a_view, const RE::NiPoint3& a_point, RE::NiPoint3& a_out, float a_epsilon);
 
+	/** @brief Sets a_view's matrices from its pose, frustum and port, as the capture reads them of a camera. Any thread. */
+	void Derive(CameraView& a_view);
+
 	/** @brief Sets worldToCam from the view's rotation, position and frustum, as NiCamera keeps it: rows for x, y, depth and w. Any thread. */
 	void UpdateWorldToCam(CameraView& a_view);
 

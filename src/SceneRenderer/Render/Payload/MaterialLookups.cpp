@@ -13,12 +13,6 @@ namespace SceneRenderer::Draws
 {
 	namespace
 	{
-		bool SameUsage(const Lookups::RegisterUsageBits& a_bits, const RegisterUsage& a_usage)
-		{
-			return a_bits.vertexConstants == a_usage.vertexConstants && a_bits.pixelConstants == a_usage.pixelConstants && a_bits.textures == a_usage.textures &&
-			       a_bits.samplers == a_usage.samplers;
-		}
-
 		void ResolvePipelineSlot(const SceneTables& a_tables, const PipelineCatalog* a_catalog, Lookups& a_lookups, std::size_t p)
 		{
 			// A write copies the entry's shared chunk, so unchanged entries must not be written.
@@ -28,66 +22,35 @@ namespace SceneRenderer::Draws
 					auto& entry = a_lookups.pipelines.Mutable(p);
 					entry.version = a_lookups.NextVersion();
 					entry.setIndex = Lookups::kNone;
+					entry.reflection.reset();
 				}
 				return;
 			}
 			const auto& key = a_tables.pipelines[p];
 			const auto* built = a_catalog ? a_catalog->Find(key) : nullptr;
 			const std::uint32_t resolved = built ? built->setIndex : Lookups::kNone;
-			bool same = current.key == key && current.requested && current.setIndex == resolved;
-			if (same && resolved != Lookups::kNone)
-				same = current.vsTable == built->tables->vs && current.psTable == built->tables->ps && SameUsage(current.usage[0], built->usage[0]) &&
-				       SameUsage(current.usage[1], built->usage[1]);
-			if (same)
+			const auto reflection = built ? built->reflection : nullptr;
+			if (current.key == key && current.setIndex == resolved && current.reflection == reflection)
 				return;
 			auto& entry = a_lookups.pipelines.Mutable(p);
-			// An entry's version moves only when it changed. A re-keyed entry keeps its technique mask, which belongs to the shared bindings.
-			bool changed = false;
-			if (!(entry.key == key)) {
-				entry.key = key;
-				entry.setIndex = Lookups::kNone;
-				entry.requested = false;
-				changed = true;
-			}
-			entry.requested = true;
-			if (entry.setIndex != Lookups::kNone && entry.setIndex != resolved)
+			if (entry.key == key && entry.setIndex != Lookups::kNone && entry.setIndex != resolved)
 				++a_lookups.generation;  // a build may hold the old index
-			changed |= entry.setIndex != resolved;
+			entry.key = key;
 			entry.setIndex = resolved;
-			if (resolved != Lookups::kNone) {
-				// Reflected from DCLF's own modules.
-				auto assign = [&](std::vector<std::uint8_t>& a_table, const std::vector<std::uint8_t>& a_source) {
-					if (a_table != a_source) {
-						a_table = a_source;
-						changed = true;
-					}
-				};
-				assign(entry.vsTable, built->tables->vs);
-				assign(entry.psTable, built->tables->ps);
-				for (std::uint32_t variant = 0; variant < 2; ++variant) {
-					const auto& usage = built->usage[variant];
-					auto& bits = entry.usage[variant];
-					changed |= !SameUsage(bits, usage);
-					bits.vertexConstants = usage.vertexConstants;
-					bits.pixelConstants = usage.pixelConstants;
-					bits.textures = usage.textures;
-					bits.samplers = usage.samplers;
-				}
-			}
-			if (changed)
-				entry.version = a_lookups.NextVersion();
+			entry.reflection = reflection;
+			entry.version = a_lookups.NextVersion();
 		}
 
 		/** @brief The lane holds exactly the keys posted last, so a key whose last slot left is released. */
 		void PostUsedKeys(const SceneTables& a_tables, LookupsResolveState& a_state)
 		{
-			auto used = std::make_unique<UsedPipelineKeys>();
+			std::vector<PipelineKey> used;
 			for (std::size_t p = 0; p < a_tables.pipelines.size(); ++p)
 				if (a_tables.PipelineUsed(p))
-					used->keys.emplace_back(a_tables.pipelines[p], static_cast<std::uint32_t>(p));
-			if (used->keys == a_state.postedUsedKeys)
+					used.push_back(a_tables.pipelines[p]);
+			if (used == a_state.postedUsedKeys)
 				return;
-			a_state.postedUsedKeys = used->keys;
+			a_state.postedUsedKeys = used;
 			DrawPipelines::Get().PostUsedKeys(std::move(used));
 		}
 
@@ -104,11 +67,9 @@ namespace SceneRenderer::Draws
 				a_state.pipelineCatalogRevision = revision;
 				a_state.pipelineInstance = a_lookups.instance;
 				a_state.pipelineWitness.assign(a_tables.pipelines.size(), ~0ull);
-				++a_state.pipelineSweeps;
 			}
 			a_state.pipelineWitness.resize(a_tables.pipelines.size(), ~0ull);
-			a_state.pipelinesChecked += a_tables.pipelines.size();
-			const std::uint64_t resolvedBefore = a_state.pipelinesResolved;
+			bool resolved = false;
 			for (std::size_t p = 0; p < a_tables.pipelines.size(); ++p) {
 				const std::uint32_t binding = p < a_tables.pipelineBindingVersion.size() ? a_tables.pipelineBindingVersion[p] : 0u;
 				const std::uint64_t witness = (std::uint64_t(binding) << 1) | (a_tables.PipelineUsed(p) ? 1u : 0u);
@@ -116,11 +77,33 @@ namespace SceneRenderer::Draws
 					continue;
 				ResolvePipelineSlot(a_tables, a_catalog, a_lookups, p);
 				a_state.pipelineWitness[p] = witness;
-				++a_state.pipelinesResolved;
+				resolved = true;
 			}
 			// A slot's key and used bit move only through a resolve.
-			if (a_state.pipelinesResolved != resolvedBefore)
+			if (resolved)
 				PostUsedKeys(a_tables, a_state);
+		}
+
+		/** @brief Unique across lookups instances, so a reset never repeats a value the commit last saw. */
+		void RetakeShadowMembers(Lookups& a_lookups)
+		{
+			static std::atomic<std::uint64_t> serials{ 0 };
+			a_lookups.shadowInputsSerial = serials.fetch_add(1, std::memory_order_relaxed) + 1;
+			++a_lookups.changes;
+		}
+
+		/** @brief The cells of casters and raster states a mode no longer draws. The lane may give their indices to other pipelines. */
+		void ClearUnusedShadowCells(Lookups& a_lookups, std::uint32_t a_mode, std::span<const std::uint32_t> a_states, std::span<const std::uint8_t> a_slots)
+		{
+			auto& rows = a_lookups.shadowMapRows[a_mode];
+			for (std::uint32_t state = 0; state < rows.size(); ++state) {
+				const bool drawn = std::ranges::contains(a_states, state);
+				for (std::size_t slot = 0; slot < rows[state].size(); ++slot)
+					if (rows[state][slot] != Lookups::kNone && !(drawn && a_slots[slot])) {
+						rows[state][slot] = Lookups::kNone;
+						++a_lookups.shadowGeneration;
+					}
+			}
 		}
 	}
 
@@ -131,14 +114,12 @@ namespace SceneRenderer::Draws
 		// From the catalog the lookups are published with, so the indices and the set agree.
 		if (!a_catalog)
 			return;
-		static_assert(std::tuple_size_v<decltype(a_state.shadowModeStates)> == kShadowModeCount);
-		auto& modeStates = a_state.shadowModeStates;
-		for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
-			modeStates[m] = a_inputs.rasterStates[m].All();
-		// The same inputs would find the same pipelines again. A found one stays in the set, but a failed one may be built in a later catalog.
+		const auto& modeStates = a_inputs.rasterStates;
+		// The same inputs would find the same pipelines again, until the lane releases some. A failed one may be built in a later catalog.
 		auto& resolvedFor = a_state.shadowResolvedScratch;
 		resolvedFor.clear();
 		resolvedFor.push_back(a_lookups.instance);
+		resolvedFor.push_back(a_catalog->shadowReleases);
 		resolvedFor.push_back((std::uint64_t(a_catalog->occlusionFormat) << 32) | a_catalog->shadowFormat);
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
 			if (!a_inputs.modes[m])
@@ -153,17 +134,18 @@ namespace SceneRenderer::Draws
 			for (const std::uint32_t state : modeStates[m])
 				resolvedFor.push_back(state);
 		}
-		if (resolvedFor == a_state.shadowPipelinesResolvedFor && (!a_state.shadowFailedAtRevision || a_state.shadowFailedAtRevision == a_catalog->revision)) {
-			++a_state.shadowSkipped;
+		if (resolvedFor == a_state.shadowPipelinesResolvedFor && (!a_state.shadowFailedAtRevision || a_state.shadowFailedAtRevision == a_catalog->revision))
 			return;
-		}
-		++a_state.shadowResolved;
-		bool resolved = true, failed = false;
-		auto& pipelines = DrawPipelines::Get();
+		bool resolved = true, failed = false, lost = false;
+		ankerl::unordered_dense::set<ShadowPipelineKey, ShadowPipelineKeyHash> used;
+		std::vector<std::uint8_t> slotUsed;
 		// The canonical depth-only technique and no layout, so slots of one output share a bucket.
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
-			if (!a_inputs.modes[m])
+			slotUsed.assign(a_lookups.shadowSlotKeys.size(), 0);
+			if (!a_inputs.modes[m]) {
+				ClearUnusedShadowCells(a_lookups, m, {}, slotUsed);
 				continue;
+			}
 			// The set's pipelines have the declared format of their mode's map.
 			const auto& keys = IsOcclusionMode(m) ? a_tables.occlusionKeysUsed[OcclusionOfMode(m)] : a_tables.shadowKeysUsed;
 			const DXGI_FORMAT format = IsOcclusionMode(m) ? a_inputs.occlusionFormats[OcclusionOfMode(m)] : a_inputs.dsvFormat;
@@ -178,25 +160,20 @@ namespace SceneRenderer::Draws
 					++a_lookups.shadowGeneration;
 				}
 				const std::uint32_t slot = slotIt->second;
-				const std::uint32_t occlusion = IsOcclusionMode(m) ? OcclusionOfMode(m) : ~0u;
+				if (slot >= slotUsed.size())
+					slotUsed.resize(std::size_t(slot) + 1, 0);
+				slotUsed[slot] = 1;
 				for (const std::uint32_t state : modeStates[m]) {
 					// An unculled state draws with its culled state's two-sided pipelines, unless the caster keeps its culling.
 					const std::uint32_t culled = a_inputs.CulledStateOf(state);
 					const bool unculled = culled && !(key.technique & kShadowKeepsCulling);
 					const ShadowPipelineKey viewKey{ technique, slotKey.rasterFlags | (unculled ? kRasterTwoSided : 0u), 0, culled ? culled : state };
-					// Once per key, since the lane keeps every key and rebuilds them all after a format change.
-					if (a_state.shadowRequested.insert(viewKey).second)
-						pipelines.RequestShadow(viewKey, key, occlusion);
+					used.insert(viewKey);
 					const auto* built = inSet ? a_catalog->FindShadow(viewKey) : nullptr;
 					const std::uint32_t index = built ? built->setIndex : Lookups::kNone;
 					// A failed key is final for its catalog.
 					resolved &= !inSet || (built && (built->setIndex != PipelineCatalog::kNone || built->failed));
 					failed |= built && built->failed;
-					auto [it, inserted] = a_lookups.shadowPipelines.try_emplace(viewKey, index);
-					if (inserted || it->second != index) {
-						++a_lookups.shadowGeneration;
-						it->second = index;
-					}
 					auto& rows = a_lookups.shadowMapRows[m];
 					if (rows.size() <= state) {
 						rows.resize(std::size_t(state) + 1);
@@ -209,11 +186,20 @@ namespace SceneRenderer::Draws
 					}
 					// Two modes with the same techniques share the pipeline but not the row.
 					if (row[slot] != index) {
+						lost |= index == Lookups::kNone;
 						row[slot] = index;
 						++a_lookups.shadowGeneration;
 					}
 				}
 			}
+			ClearUnusedShadowCells(a_lookups, m, modeStates[m], slotUsed);
+		}
+		// A member without its pipeline is not drawn, so it waits as a new caster would.
+		if (lost)
+			RetakeShadowMembers(a_lookups);
+		if (used != a_state.postedShadowKeys) {
+			DrawPipelines::Get().PostUsedShadowKeys(used.values());
+			a_state.postedShadowKeys = std::move(used);
 		}
 		// Swapped so the scratch keeps its buffer.
 		a_state.shadowFailedAtRevision = failed ? a_catalog->revision : 0;
@@ -230,7 +216,6 @@ namespace SceneRenderer
 	{
 		if (!impl)
 			return;
-		++a_state.calls;
 		if (EngineShaders::Lighting() && ShaderPrograms::Get().Enabled()) {
 			Draws::ResolveChangedPipelineLookups(a_tables, a_catalog, a_lookups, a_state);
 		}
@@ -240,12 +225,9 @@ namespace SceneRenderer
 		// Together with the resolution below, so readiness and pipelines agree. The held one stays alive, so the pointer compare is exact.
 		if (a_lookups.shadowInputs.get() != static_cast<const void*>(inputs.get())) {
 			a_lookups.shadowInputs = inputs;
-			// Unique across lookups instances, so a reset never repeats a value the commit last saw.
-			static std::atomic<std::uint64_t> shadowInputsSerials{ 0 };
-			a_lookups.shadowInputsSerial = shadowInputsSerials.fetch_add(1, std::memory_order_relaxed) + 1;
-			++a_lookups.changes;
+			Draws::RetakeShadowMembers(a_lookups);
 		}
-		if (!inputs || a_tables.objects.empty() || a_tables.shadowTechnique.size() != a_tables.objects.size())
+		if (!inputs || a_tables.shadowTechnique.size() != a_tables.objects.size())
 			return;
 		ResolveShadowLookups(a_tables, a_catalog, *inputs, a_state, a_lookups);
 	}

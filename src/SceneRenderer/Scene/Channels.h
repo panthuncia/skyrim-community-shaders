@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/Views.h"
@@ -22,6 +21,7 @@
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/GeometryPort.h"
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <ORGModuleServices/Async/PublicationLog.h>
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <ORGModuleServices/RetirementChain.h>
@@ -42,8 +42,6 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const FrameGlobals> globals;
 		std::uint32_t frame = 0;
 		std::uint32_t membershipWitness = 0;
-		ToggleSet toggles{};
-		std::uint32_t togglesGeneration = 0;
 		std::uint32_t verdictsGeneration = 0;
 	};
 
@@ -75,20 +73,12 @@ namespace SceneRenderer::Scene
 		mutable std::vector<RE::NiPointer<RE::NiRefObject>> pins;
 		// By view, a CategoryRoot view's root or null.
 		std::array<const RE::NiNode*, Extensions::kViewSets> viewRoots{};
-		// By object class, the category root its categoryRoot listed, or null.
-		std::array<const RE::NiNode*, static_cast<std::size_t>(Api::ObjectClass::Count)> classRoots{};
+		// By Api::CategoryRootId, what the registration's root answered. Null for one that gathers.
+		std::vector<const RE::NiNode*> listedRoots;
 		// Such as the particle manager's masters. Keys only.
 		ankerl::unordered_dense::set<const RE::NiAVObject*> unheld;
 		// Of the unheld, the nodes that geometries draw. The capture holds them, since their own events bring them to the mirror.
 		std::vector<RE::NiPointer<RE::NiNode>> geometryRoots;  // holder: DCLF.FrameView.CategoryCaptures
-	};
-
-	/** @brief Applied only while the slot still holds its key. */
-	struct PipelineConstantsPost
-	{
-		std::uint32_t slot = 0, binding = 0, generation = 0;
-		PipelineKey key{};
-		GeometryConstants constants{};
 	};
 
 	/** @brief Brought up to date where the selection is not current (Coordinator::ListSwitchCatchUps). */
@@ -101,14 +91,6 @@ namespace SceneRenderer::Scene
 		const void* missing = nullptr;
 	};
 
-	struct AccumulateInputCounters
-	{
-		std::atomic<std::uint64_t> ancestorMapsPosted{ 0 }, ancestorMapsTaken{ 0 };
-		std::atomic<std::uint64_t> ancestorValuesMoved{ 0 };  // by a taken map
-		std::atomic<std::uint64_t> ancestorFound{ 0 }, ancestorNoKey{ 0 }, ancestorNotMapped{ 0 };
-		std::atomic<std::uint64_t> pipelineBlocksMade{ 0 }, pipelineBlocksWaited{ 0 };
-	};
-
 	struct Channels
 	{
 		static Channels& Get()
@@ -118,14 +100,11 @@ namespace SceneRenderer::Scene
 		}
 
 		// Frame -> coordinator.
-		::RenderGraph::Frame::LatestSlot<FrameInputs, ::RenderGraph::Frame::WholeValue> frameInputs;
-		::RenderGraph::Frame::LatestSlot<std::shared_ptr<const CategoryCapture>, ::RenderGraph::Frame::WholeValue> categoryPosted;
-		::RenderGraph::Frame::LatestSlot<AncestorMapInput, ::RenderGraph::Frame::WholeValue> ancestorMapPosted;
+		org::async::LatestSlot<FrameInputs> frameInputs;
+		org::async::LatestSlot<std::shared_ptr<const CategoryCapture>> categoryPosted;
+		org::async::LatestSlot<AncestorMapInput> ancestorMapPosted;
 		// The game half's. The scene lane peeks at it and compares.
 		org::async::PublishedValue<const SharedBindings::ProjectedCapture> projectedPosted;
-		// Whole, latest wins.
-		::RenderGraph::Frame::LatestSlot<std::vector<const void*>, ::RenderGraph::Frame::WholeValue> ownedRootsPosted;
-		RenderGraph::Frame::EventQueue<std::unique_ptr<PipelineConstantsPost>, 256> pipelineConstantsPosted;
 		// The passes run no live check then.
 		std::atomic<bool> loadingSeen{ false };
 		Retired<ScenePublication> retiredPublications;
@@ -140,8 +119,5 @@ namespace SceneRenderer::Scene
 		// The newest capture whose pins the coordinator is done with.
 		std::atomic<std::uint64_t> categoryPinsReleased{ 0 };
 		std::atomic<bool> categoryDetachSeen{ false };  // the next frame start must capture the categories
-
-		AccumulateInputCounters accumulateInputs;
-		std::atomic<std::uint64_t> catchUps{ 0 }, catchUpNs{ 0 };
 	};
 }

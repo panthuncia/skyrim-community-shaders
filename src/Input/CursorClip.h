@@ -2,7 +2,7 @@
 
 #include <Windows.h>
 
-/** @brief When the input thread confines the cursor to the game's window. No Windows state is read or changed here. */
+/** @brief When the cursor gate confines the cursor to the game's window. No Windows state is read or changed here. */
 namespace Input::CursorClip
 {
 	enum class Action

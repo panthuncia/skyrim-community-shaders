@@ -46,7 +46,6 @@ namespace SceneRenderer::Extensions
 			entry.firstWord = words;
 			words += entry.witnessWords;
 			entry.classIndex = entry.materialClass.owns ? static_cast<std::uint8_t>(c + 1) : kNoMaterialClass;
-			table.signatureBits |= entry.signatureBits;
 			table.classes = table.classes || entry.classIndex != kNoMaterialClass;
 		}
 		table.count = count;
@@ -125,19 +124,6 @@ namespace SceneRenderer::Extensions
 		return Api::MaterialOutcome::HandBack;
 	}
 
-	bool MaterialRetryable(const MaterialContributorInputs& a_inputs)
-	{
-		const auto contributors = MaterialContributorList();
-		for (std::size_t c = 0; c < contributors.size(); ++c) {
-			const auto& entry = contributors[c];
-			if (entry.stage != Api::MaterialStage::After || !a_inputs.samples.contributors[c].active)
-				continue;
-			if (!entry.covers(Api::MaterialContributorEvaluation{ a_inputs, c, nullptr }))
-				return true;
-		}
-		return false;
-	}
-
 	void EvaluateAfter(const MaterialContributorInputs& a_inputs, MaterialRecord& a_out)
 	{
 		// An inactive one would only put nulls into entries the reset already cleared.
@@ -154,26 +140,51 @@ namespace SceneRenderer::Extensions
 
 namespace SceneRenderer::Api
 {
+	std::uint32_t MaterialRecordWriter::Size() const { return snapshot.size; }
+	ID3D11ShaderResourceView* MaterialRecordWriter::View(std::uint16_t a_offset) const { return snapshot.View(a_offset); }
+
+	void MaterialRecordWriter::Read(std::size_t a_offset, void* a_out, std::size_t a_bytes) const
+	{
+		if (a_offset + a_bytes <= snapshot.size)
+			std::memcpy(a_out, snapshot.bytes.data() + a_offset, a_bytes);
+	}
+
+	void MaterialRecordWriter::ResetRecord()
+	{
+		record->vs.Reset();
+		record->ps.Reset();
+		record->textures = {};
+		record->addressModes = {};
+		record->filterModes.fill(kUnwrittenFilterMode);
+		record->textureWritten = 0;
+		record->featureTextures = {};
+		record->featureFlags = 0;
+		record->heightSlot = record->heightChannel = 0;
+	}
+
+	float* MaterialRecordWriter::VSFloats() { return record->vs.floats.data(); }
+	float* MaterialRecordWriter::PSFloats() { return record->ps.floats.data(); }
+	void MaterialRecordWriter::SetFilterMode(std::uint32_t a_slot, std::uint32_t a_mode) { record->filterModes[a_slot] = a_mode; }
+
+	void MaterialRecordWriter::BindTexture(std::uint32_t a_slot, ID3D11ShaderResourceView* a_view, std::uint32_t a_addressMode)
+	{
+		record->textures[a_slot] = a_view;
+		record->addressModes[a_slot] = a_addressMode;
+		record->textureWritten |= 1u << a_slot;
+	}
+
 	MaterialContributorEvaluation::MaterialContributorEvaluation(const Extensions::MaterialContributorInputs& a_inputs, std::size_t a_contributor, MaterialRecord* a_out) :
-		snapshot(a_inputs.snapshot), vanilla(a_inputs.vanilla), inputs(a_inputs), contributor(a_contributor), out(a_out)
+		MaterialRecordWriter(a_inputs.snapshot, a_out), vanilla(a_inputs.vanilla), inputs(a_inputs), contributor(a_contributor)
 	{}
 
 	bool MaterialContributorEvaluation::Active() const { return inputs.samples.contributors[contributor].active; }
 	const void* MaterialContributorEvaluation::HeldPointer() const { return inputs.samples.contributors[contributor].held.get(); }
 	std::uint32_t MaterialContributorEvaluation::Feature() const { return snapshot.feature; }
-	std::uint32_t MaterialContributorEvaluation::Size() const { return snapshot.size; }
-	ID3D11ShaderResourceView* MaterialContributorEvaluation::View(std::uint16_t a_offset) const { return snapshot.View(a_offset); }
 
 	bool MaterialContributorEvaluation::OwnClass() const
 	{
 		const auto own = Extensions::MaterialContributors().entries[contributor].classIndex;
 		return own != Extensions::kNoMaterialClass && inputs.materialClass == own;
-	}
-
-	void MaterialContributorEvaluation::Read(std::size_t a_offset, void* a_out, std::size_t a_bytes) const
-	{
-		if (a_offset + a_bytes <= snapshot.size)
-			std::memcpy(a_out, snapshot.bytes.data() + a_offset, a_bytes);
 	}
 
 	std::uint16_t MaterialContributorEvaluation::OwnOffset(std::uint32_t a_local) const
@@ -195,50 +206,26 @@ namespace SceneRenderer::Api
 		return offset ? snapshot.View(offset) : nullptr;
 	}
 
-	void MaterialContributorEvaluation::ResetRecord()
-	{
-		out->vs.Reset();
-		out->ps.Reset();
-		out->textures = {};
-		out->addressModes = {};
-		out->filterModes.fill(kUnwrittenFilterMode);
-		out->textureWritten = 0;
-		out->featureTextures = {};
-		out->featureFlags = 0;
-		out->heightSlot = out->heightChannel = 0;
-	}
-
-	float* MaterialContributorEvaluation::VSFloats() { return out->vs.floats.data(); }
-	float* MaterialContributorEvaluation::PSFloats() { return out->ps.floats.data(); }
-	void MaterialContributorEvaluation::SetFilterMode(std::uint32_t a_slot, std::uint32_t a_mode) { out->filterModes[a_slot] = a_mode; }
-
-	void MaterialContributorEvaluation::BindTexture(std::uint32_t a_slot, ID3D11ShaderResourceView* a_view, std::uint32_t a_addressMode)
-	{
-		out->textures[a_slot] = a_view;
-		out->addressModes[a_slot] = a_addressMode;
-		out->textureWritten |= 1u << a_slot;
-	}
-
 	void MaterialContributorEvaluation::ClearTexture(std::uint32_t a_slot)
 	{
-		out->textures[a_slot] = nullptr;
-		out->addressModes[a_slot] = 0;
-		out->filterModes[a_slot] = kUnwrittenFilterMode;
-		out->textureWritten &= ~(1u << a_slot);
+		record->textures[a_slot] = nullptr;
+		record->addressModes[a_slot] = 0;
+		record->filterModes[a_slot] = kUnwrittenFilterMode;
+		record->textureWritten &= ~(1u << a_slot);
 	}
 
 	void MaterialContributorEvaluation::FeatureTexture(std::uint32_t a_local, ID3D11ShaderResourceView* a_view)
 	{
 		const auto& entry = Extensions::MaterialContributors().entries[contributor];
 		if (a_local < entry.textureRegisters.size())
-			out->featureTextures[entry.firstSlot + a_local] = a_view;
+			record->featureTextures[entry.firstSlot + a_local] = a_view;
 	}
 
-	void MaterialContributorEvaluation::SetFeatureFlags(std::uint32_t a_flags) { out->featureFlags |= a_flags; }
+	void MaterialContributorEvaluation::SetFeatureFlags(std::uint32_t a_flags) { record->featureFlags |= a_flags; }
 
 	void MaterialContributorEvaluation::SetHeightSource(std::uint32_t a_slot, std::uint32_t a_channel)
 	{
-		out->heightSlot = static_cast<std::uint8_t>(a_slot + 1);
-		out->heightChannel = static_cast<std::uint8_t>(a_channel);
+		record->heightSlot = static_cast<std::uint8_t>(a_slot + 1);
+		record->heightChannel = static_cast<std::uint8_t>(a_channel);
 	}
 }

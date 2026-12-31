@@ -14,8 +14,8 @@
 
 namespace Simulation::Lane::detail::Tail
 {
-	// Main-only passes write their own deltas into the globals while the tail runs. Each read in the tail's code becomes a jump to a cave that reads the
-	// copy on any thread but the main one while an overlapped step runs.
+	// Main-only passes write their own deltas into the globals while the tail runs. Each read in the tail's code becomes a
+	// jump to a cave that reads the copy on any thread but the main one while an overlapped step runs.
 	CaveState g_cave;
 	std::uint32_t g_cavesPatched = 0;
 
@@ -108,7 +108,7 @@ namespace Simulation::Lane::detail::Tail
 		std::uintptr_t ForeignPatch(std::uintptr_t a_start, std::uint32_t a_limit)
 		{
 			namespace Check = RenderGraph::Engine::CodeCheck;
-			if (Check::StartsWithHook(a_start) && !Check::InModule(Check::FollowJumps(a_start), Check::OwnModule()))
+			if (Check::StartsWithHook(a_start) && !Check::IsOwnCode(Check::FollowJumps(a_start)))
 				return a_start;
 			return Check::ForeignBranchIn(a_start, a_start + a_limit);
 		}

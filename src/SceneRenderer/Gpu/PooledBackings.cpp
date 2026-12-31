@@ -3,6 +3,7 @@
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Render/Resources/TableSizes.h"
+#include "Utils/Switches.h"
 #include "Vram/Target.h"
 
 #include <ORGModuleServices/BackingPool.h>
@@ -68,7 +69,7 @@ namespace SceneRenderer::PooledBackings
 
 	const org::services::ShrinkPolicy& Shrink()
 	{
-		static constexpr auto policy = org::services::BackingShrinkPolicy(org::services::BackingShrink::Settled);
+		static const org::services::ShrinkPolicy policy = Draws::TableSizes::ShrinkAt(Draws::TableSizes::kShrinkAtPercent);
 		return policy;
 	}
 

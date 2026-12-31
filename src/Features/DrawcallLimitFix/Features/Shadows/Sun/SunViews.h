@@ -1,74 +1,62 @@
 #pragma once
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RE/N/NiFrustum.h"
+#include "RE/N/NiMatrix3.h"
 #include "Snapshot/ShadowCameras.h"
 
 #include <array>
 #include <cstdint>
-#include <vector>
-
-namespace SceneRenderer::Api
-{
-	class ShadowSourceCamera;
-	class SunCascadeSink;
-	class SunEntryPlanesSink;
-}
 
 namespace DCLF::Features::Shadows::Sun
 {
-	/** @brief The sun's views from the cameras Native::UpdateSunCamera set up: each cascade's camera and the planes of each full-frustum process. */
+	/** @brief What a fit of the sun's cascades takes besides the camera. The game side reads them once an update (Native::UpdateSunCamera). */
+	struct SunInputs
+	{
+		static constexpr std::uint32_t kMaxCascades = 3;  // the light's split arrays hold 3
+
+		/** @brief An engine camera's limits on its near plane. */
+		struct NearLimits
+		{
+			float minNear = 0.0f;
+			float maxFarNearRatio = 0.0f;
+		};
+
+		std::uint32_t count = 0;                         // cascades
+		RE::NiMatrix3 basis{};                           // the shadow cameras' rotation: columns along the sun, up and right
+		float viewShadowDistance = 0.0f;                 // clamps the view's far distance
+		float overlap = 0.0f;                            // half the range in which two cascades blend
+		std::array<float, kMaxCascades> start{}, end{};  // the split distances
+		std::uint32_t resolution = 0;                    // the cascades' shadow map size
+		bool fullViewPort = false;                       // bDirShadowMapFullViewPort:Display
+		bool hold = false;                               // the cascades keep their extents
+		NearLimits fullNear;
+		std::array<NearLimits, kMaxCascades> cascadeNear{};
+	};
+
+	/** @brief The sun's views as one camera sees them (Native::FitSun): each cascade's camera and the planes of the full-frustum cull. */
 	struct SunFrame
 	{
-		static constexpr std::uint32_t kMaxCascades = 4;
+		static constexpr std::uint32_t kMaxCascades = SunInputs::kMaxCascades;
 
-		/** @brief The fit's inputs and results, with which the render side fits the cascades again to the camera it draws with (Native::RefitSun). */
-		struct Fit
+		/** @brief A cascade as the engine's descriptor and camera keep it. */
+		struct Box
 		{
-			struct Cascade
-			{
-				RE::NiTransform world;               // the cascade camera's
-				RE::NiFrustum frustum{};             // its final frustum, after SetViewFrustum's clamps
-				float minNear = 0.0f;                // NiCamera::minNearPlaneDist
-				float maxFarNearRatio = 0.0f;        // NiCamera::maxFarNearRatio
-				std::array<std::int32_t, 4> port{};  // the descriptor's: left, right, top, bottom
-				float unitsPerTexel = 0.0f;          // the descriptor's (+0xCC)
-			};
-
-			bool valid = false;
-			RE::NiPoint3 eye{};               // the view camera's world position
-			RE::NiMatrix3 rotation{};         // its world rotation: columns forward, up, right
-			RE::NiFrustum frustum{};          // its view frustum
-			float viewShadowDistance = 0.0f;  // the clamp of the view's far distance UpdateCamera read
-			float fullWorldToCam[4][4]{};     // the full-frustum camera's, placed at fullEye
-			RE::NiPoint3 fullEye{};
-			std::array<float, 3> start{}, end{};  // the split distances
-			std::uint32_t resolution = 0;         // the cascades' shadow map size
-			std::array<Cascade, kMaxCascades> cascades{};
+			RE::NiFrustum frustum{};
+			std::array<std::int32_t, 4> port{};  // left, right, top, bottom
+			float unitsPerTexel = 1.0f;
 		};
 
 		std::uint32_t sceneFrame = ~0u;
 		std::uint32_t count = 0;
 		std::array<ShadowCameras::Camera, kMaxCascades> cascades{};
-		std::vector<ShadowCameras::Planes> fullFrusta;  // what each process of the full-frustum cull tests (Process2), by process
-		Fit fit;
+		std::array<std::array<float, 16>, kMaxCascades> transforms{};  // the light transforms, row-major
+		ShadowCameras::Planes fullFrustum;                             // what the full-frustum cull tests (Process2)
+		std::array<Box, kMaxCascades> boxes{};
+		SunInputs inputs;
 		bool valid = false;
-
-		const ShadowCameras::Camera* CascadeOf(std::uint32_t a_descriptor, std::uint32_t a_sceneFrame) const
-		{
-			if (!valid || sceneFrame != a_sceneFrame || a_descriptor >= count || !cascades[a_descriptor].valid)
-				return nullptr;
-			return &cascades[a_descriptor];
-		}
 	};
 
-	/** @brief Game half. The render side reads its light set's copy. */
+	/** @brief The game side's last fit. The render side reads its light set's. */
 	SunFrame& SunBoard();
-
-	/** @brief Records the sun's views and the fit's values, after Native::UpdateSunCamera fitted them to a_view. Game half. */
-	void RecordViews(const void* a_light, const RE::NiCamera& a_view);
-
-	void SunCamera(Api::ShadowSourceCamera& a_camera);
-	void SampleSunCascades(Api::SunCascadeSink& a_sink);
-	/** @brief The full-frustum planes of a_frame or the one before. */
-	bool SampleSunEntryPlanes(Api::SunEntryPlanesSink& a_sink, std::uint32_t a_frame);
 }

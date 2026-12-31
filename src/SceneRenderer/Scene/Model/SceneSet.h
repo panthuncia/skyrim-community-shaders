@@ -20,12 +20,15 @@ namespace SceneRenderer
 	{
 		kSetMain = 1u << 0,    // the main camera's Z-prepass and colour pass
 		kSetCaster = 1u << 1,  // the plain and clamped shadow views (the sun's cascades, spot lights)
-		// Bits 2 and 3 belong to the occlusion maps, declared by features.
+		// The occlusion maps, a bit each in Api::OcclusionMap's order.
+		kSetOccluderSky = 1u << 2,
+		kSetOccluderPrecipitation = 1u << 3,
 		kSetCasterPoint = 1u << 4,  // the paraboloid shadow views (point lights)
 									// Bits 5 and 6 belong to features' views, such as the reflection and first person.
 	};
-	/** @brief A feature's view phase is never one of these. */
+	/** @brief A feature's view phase is never one of these, nor an occluder phase. */
 	inline constexpr std::uint8_t kCoreSetPhases = kSetMain | kSetCaster | kSetCasterPoint;
+	inline constexpr std::uint8_t kOccluderSetPhases = kSetOccluderSky | kSetOccluderPrecipitation;
 
 	/** @brief The phase a shadow build's caster mode draws: 0 plain, 1 clamped, 2 paraboloid. */
 	inline constexpr std::uint8_t SetPhaseOfMode(std::uint32_t a_mode)
@@ -38,6 +41,10 @@ namespace SceneRenderer
 	{
 		ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint8_t> phases;
 		ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint8_t> pending;
+		// What a component keeps out of the picture (Api::kVetoHold, kVetoObserve). It has no phases, and nobody else may draw it either.
+		ankerl::unordered_dense::set<const RE::BSGeometry*> vetoed;
+		// Roots whose kHidden bit is a component's own doing (MarkRoot). It does not hide them from the picture.
+		ankerl::unordered_dense::set<const void*> ownHidden;
 		std::uint32_t frame = 0;
 		std::uint8_t drawn = 0;  // the phases DCLF draws this frame (a member's phases are within them)
 

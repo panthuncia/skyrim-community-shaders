@@ -23,7 +23,7 @@ namespace Skin
 	}
 
 #if defined(PSHADER)
-#	if defined(DCLF_BINDLESS_DRAW)
+#	if defined(DCLF_BINDLESS)
 	// Drawcall Limit Fix: b7 is per draw, so the object's shading row names a row of a material table instead
 	// (Integrations/AdvancedSkin/SkinMaterials.cpp, MaterialRow). Row 0 is the disabled profile.
 	struct DCLFSkinMaterialRow
@@ -97,7 +97,7 @@ namespace Skin
 	}
 #endif
 #if defined(CS_SKIN_SHADING)
-#	if defined(PSHADER) && defined(DCLF_BINDLESS_DRAW)
+#	if defined(PSHADER) && defined(DCLF_BINDLESS)
 #		define TexSkinDetailNormal DCLFSkinTexture(2)
 #		define DetailSampler DCLFSkinDetailSampler()
 #	else

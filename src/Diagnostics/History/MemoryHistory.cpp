@@ -57,12 +57,19 @@ namespace Diagnostics::History::Memory
 			return { .at = a_at, .privateMB = mb(process.privateBytes), .peakMB = mb(process.peakPagefileUsage), .workingSetMB = mb(process.workingSet), .vramMB = mb(gpu.localUsage), .sharedGpuMB = mb(gpu.nonLocalUsage), .ramFreeMB = mb(system.ramAvailable), .commitFreeMB = mb(system.commitAvailable) };
 		}
 
+		std::string Describe(const Row& a_row, const std::string& a_change = {})
+		{
+			return fmt::format("the game holds {} MiB{}, at most {} so far, {} in RAM; video memory {} MiB and {} in system memory; free: {} MiB of RAM, {} with the page file",
+				a_row.privateMB, a_change, a_row.peakMB, a_row.workingSetMB, a_row.vramMB, a_row.sharedGpuMB, a_row.ramFreeMB, a_row.commitFreeMB);
+		}
+
 		/** @brief The rows' one writer: the watchdog's thread. */
 		class Keeper
 		{
 		public:
 			void Tick()
 			{
+				WarnWhenLow();
 				const auto now = Util::ClockNs();
 				Mark last;
 				std::uint64_t lost = 0;
@@ -87,11 +94,24 @@ namespace Diagnostics::History::Memory
 			}
 
 		private:
+			/** @brief Logs each time the memory Windows can still promise falls past a step. */
+			void WarnWhenLow()
+			{
+				constexpr std::array<std::uint64_t, 5> kSteps{ 8ull << 30, 4ull << 30, 2ull << 30, 1ull << 30, 512ull << 20 };
+				const auto system = basic_telemetry::process_memory::ReadSystem();
+				std::size_t passed = 0;
+				while (system.valid && passed < kSteps.size() && system.commitAvailable < kSteps[passed])
+					++passed;
+				if (passed > lowest) {
+					lowest = passed;
+					logger::warn("[Memory] Windows is running out: {}", Now());
+				}
+			}
+
 			void Log(const Row& a_row, const std::string& a_when)
 			{
 				const auto change = before.at ? fmt::format(" ({:+} since the last of these lines)", static_cast<std::int64_t>(a_row.privateMB) - before.privateMB) : std::string{};
-				logger::info("[Memory] {}: the game holds {} MiB{}, at most {} so far, {} in RAM; video memory {} MiB and {} in system memory; free: {} MiB of RAM, {} with the page file",
-					a_when, a_row.privateMB, change, a_row.peakMB, a_row.workingSetMB, a_row.vramMB, a_row.sharedGpuMB, a_row.ramFreeMB, a_row.commitFreeMB);
+				logger::info("[Memory] {}: {}", a_when, Describe(a_row, change));
 				before = a_row;
 				logged = a_row.at;
 			}
@@ -113,6 +133,7 @@ namespace Diagnostics::History::Memory
 			std::vector<Row> rows;
 			std::int64_t taken = 0, nextRow = 0, logged = Util::ClockNs(), step = kFirstStep;
 			std::uint32_t loads = 0;
+			std::size_t lowest = 0;  // WarnWhenLow's steps already logged
 			Row before;
 		};
 	}
@@ -122,7 +143,7 @@ namespace Diagnostics::History::Memory
 		Mark mark{ .at = Util::ClockNs(), .loaded = !a_opening && a_menu == RE::LoadingMenu::MENU_NAME };
 		std::string what = fmt::format("{} {}", a_menu, a_opening ? "opened" : "closed");
 		if (mark.loaded)
-			if (const auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+			if (const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 				if (const auto* cell = player->GetParentCell()) {
 					const char* name = cell->GetFormEditorID();
 					what = name && *name ? name : cell->IsExteriorCell() ? "exterior" :
@@ -137,6 +158,8 @@ namespace Diagnostics::History::Memory
 		static Keeper keeper;
 		keeper.Tick();
 	}
+
+	std::string Now() { return Describe(Read(Util::ClockNs())); }
 
 	std::string Csv(std::int64_t a_now)
 	{

@@ -11,7 +11,7 @@
 #include <winrt/base.h>
 
 #include "SceneRenderer/EngineAccess/Capture/PushStack.h"
-#include "SceneRenderer/Extensions/MaterialWrites.h"
+#include "SceneRenderer/Api/MaterialWrites.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/MaterialPortFrame.h"
@@ -54,7 +54,7 @@ namespace SceneRenderer
 			std::uint8_t port = 0;                                      // its material port's kind, 0 for Lighting
 			bool emptyOverlay = false;                                  // a Lighting material's SceneCapture::ShowsEmptyOverlay
 			std::uint32_t size = 0;                                     // bytes taken
-			std::array<std::byte, kMaxMaterialBytes> bytes{};
+			alignas(16) std::array<std::byte, kMaxMaterialBytes> bytes{};  // so a contributor can read them as its class
 			std::uint32_t textureCount = 0;
 			std::array<TextureField, kMaxTextureFields> textures{};
 			// By resolved contributor: where the pointers of its `textures` callback lie, after the material's own bytes. 0 without any.
@@ -151,15 +151,8 @@ namespace SceneRenderer
 		/** @brief TakeMaterial, then PushHeldCapture. Returns whether it pushed. */
 		bool PushCaptureOf(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_expected = nullptr);
 
-		enum class SnapshotChange : std::uint8_t
-		{
-			None,        // but for the reference count
-			Transforms,  // only the bytes a frame patch owns (Extensions::DifferInFrameSpans): the texture-transform buffers at
-			// +0xc..+0x2c and the port's declared frame variables' spans
-			Fields,  // anything else
-		};
-		/** @brief Pure. Ignores the reference count at +0x8, which every capture moves. */
-		SnapshotChange SnapshotChangeOf(const MaterialSnapshot& a_held, const MaterialSnapshot& a_new);
+		/** @brief Pure. Whether more moved than the reference count at +0x8 and the bytes a frame patch owns (Extensions::DifferOutsideFrameSpans). */
+		bool FieldsChanged(const MaterialSnapshot& a_held, const MaterialSnapshot& a_new);
 
 		/** @brief Game thread, in the game half. */
 		MaterialFrame SampleFrame();

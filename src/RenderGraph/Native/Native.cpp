@@ -1,12 +1,13 @@
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
 
-#include "DxvkLoader.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/RenderDoc.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "RenderGraph/Fatal.h"
+#include "Utils/CodeAddress.h"
+#include "Utils/Modules.h"
 #include "Utils/Switches.h"
 #include "Utils/WinApi.h"
 
@@ -40,7 +41,7 @@ namespace RenderGraph::Engine::Native
 
 		EngineFields ReadFields()
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, Other, RE::BSGraphics::Renderer::GetSingleton());
+			auto* renderer = CS_ENGINE_READ(Renderer, RE::BSGraphics::Renderer::GetSingleton());
 			if (!renderer)
 				Fail("the engine's renderer", "it does not exist at InitD3D");
 			auto& data = renderer->GetRuntimeData();
@@ -54,7 +55,7 @@ namespace RenderGraph::Engine::Native
 		std::string FieldProblems()
 		{
 			const auto fields = ReadFields();
-			const auto given = Given();
+			const auto given = Tripwire::EngineHandles();
 			std::string out;
 			const auto check = [&](const char* a_name, const void* a_held, const void* a_given, Tripwire::Kind a_kind) {
 				if (a_held == a_given && Tripwire::IsHandle(a_held))
@@ -84,9 +85,9 @@ namespace RenderGraph::Engine::Native
 			return std::ranges::contains(overlays, file) || (a_path.substr(0, a_path.size() - file.size()) == a_gameFolder && std::ranges::contains(graphics, file));
 		}
 
-		/** @brief Logs overlays, injectors and proxy DLLs, which no plugin list shows. Those that can wrap the presents come with version and
+		/** @brief Logs the SKSE plugins' files, then the overlays, injectors and proxy DLLs. Those that can wrap the presents come with version and
 		*  product. */
-		void LogOtherModules()
+		void LogModules()
 		{
 			const auto lower = [](std::wstring a_text) {
 				::CharLowerBuffW(a_text.data(), static_cast<DWORD>(a_text.size()));
@@ -100,16 +101,18 @@ namespace RenderGraph::Engine::Native
 			if (!::K32EnumProcessModules(::GetCurrentProcess(), modules.data(), static_cast<DWORD>(modules.size() * sizeof(HMODULE)), &bytes))
 				return;
 			modules.resize((std::min)(modules.size(), bytes / sizeof(HMODULE)));
-			wchar_t exe[1024]{};
-			std::wstring gameFolder = lower(std::wstring(exe, ::GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)))));
+			std::wstring gameFolder = lower(Util::ModulePath(::GetModuleHandleW(nullptr)));
 			gameFolder.resize(gameFolder.find_last_of(L'\\') + 1);
-			std::string out;
+			std::string plugins, out;
 			for (const auto module : modules) {
-				wchar_t buffer[1024]{};
-				const std::wstring path(buffer, ::GetModuleFileNameW(module, buffer, static_cast<DWORD>(std::size(buffer))));
+				const auto path = Util::ModulePath(module);
 				const auto key = lower(path);
-				if (path.empty() || key.starts_with(system) || key.contains(L"\\skse\\plugins\\"))
+				if (path.empty() || key.starts_with(system))
 					continue;
+				if (key.contains(L"\\skse\\plugins\\")) {
+					plugins += fmt::format("{}{}", plugins.empty() ? "" : ", ", Util::ModuleFileName(module));
+					continue;
+				}
 				out += fmt::format("{}{}", out.empty() ? "" : "; ", stl::utf16_to_utf8(path).value_or("?"));
 				if (WrapsPresents(key, gameFolder)) {
 					const auto version = Util::GetDllVersion(path);
@@ -117,6 +120,7 @@ namespace RenderGraph::Engine::Native
 					out += fmt::format(" ({}, {})", version ? version->string(".") : "no version", product.empty() ? "no product name" : product);
 				}
 			}
+			logger::info("[ORG native] loaded DLLs in SKSE's plugin folder: {}", plugins);
 			logger::info("[ORG native] loaded modules besides Windows' and SKSE plugins: {}", out);
 		}
 	}
@@ -166,13 +170,13 @@ namespace RenderGraph::Engine::Native
 
 	void NoteDeviceCreationCaller(const void* a_caller)
 	{
-		logger::info("[ORG native] device creation: CS's hook was called by {}", Tripwire::DescribeCode(a_caller));
+		logger::info("[ORG native] device creation: CS's hook was called by {}", Util::CodeAddress::DescribeTarget(a_caller));
 	}
 
 	void BeforeInitD3D(const void* a_caller, const void* a_target)
 	{
-		logger::info("[ORG native] InitD3D: CS's hook was called by {} and calls {}", Tripwire::DescribeCode(a_caller), Tripwire::DescribeCode(a_target));
-		LogOtherModules();
+		logger::info("[ORG native] InitD3D: CS's hook was called by {} and calls {}", Util::CodeAddress::DescribeTarget(a_caller), Util::CodeAddress::DescribeTarget(a_target));
+		LogModules();
 		const auto problems = FieldProblems();
 		g_replacedBefore = !problems.empty();
 		if (g_replacedBefore)

@@ -5,19 +5,15 @@
 #include "Compat/ReShade.h"
 #include "CrashDump.h"
 #include "Deferred.h"
-#include "Diagnostics/Memory/HeapProfile.h"
 #include "Diagnostics/Sections/IntelPanel.h"
 #include "Diagnostics/Sections/RadeonPanel.h"
 #include "Diagnostics/Sections/Recovery.h"
 #include "Diagnostics/Sections/Sections.h"
 #include "EngineFix.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/GraphicsAPI.h"
-#include "Features/RemoteControl/GpuCountersTrace.h"
 #include "Features/RenderDoc.h"
 #include "Features/Upscaling.h"
-#include "FrameAnnotations.h"
 #include "GameExit.h"
 #include "Globals.h"
 #include "HangWatchdog.h"
@@ -35,14 +31,12 @@
 #include "RenderGraph/Native/DeviceLoss.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
-#include "Scheduling/EngineJobs.h"
 #include "Scheduling/TaskFramework.h"
 #include "ShaderCache.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Publication.h"
 #include "Simulation/Step.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/EditorIDCache.h"
@@ -50,7 +44,6 @@
 #include "Utils/LogTee.h"
 #include "Utils/MenuState.h"
 #include "Utils/Runtime.h"
-#include "Utils/SwitchRegistry.h"
 #include "Utils/Switches.h"
 #include "Utils/UProfWindow.h"
 #include "Wind.h"
@@ -111,7 +104,6 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	InitializeLog();
 	// SKSE loads plugins on the game's main thread.
 	FrameAnchors::LatchMainThread();
-	Diagnostics::Memory::Profile::Install();
 	CrashDump::Start();
 	logger::info("Loaded {} {} (build {})", Plugin::NAME, Plugin::VERSION.string(), Plugin::BUILD_DESCRIBE);
 	UsePixelSizes();
@@ -131,17 +123,16 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 				  "This version of Community Shaders does not support Skyrim {game}. It supports Skyrim {supported}."),
 				.advice = T("ui.fatal.game_version_advice", "Change the game to one of these versions, or turn Community Shaders off in your mod manager.") });
 	}
-	// CommunityShaders.env, before anything reads a switch.
+	// Before anything reads a switch. The first to set one wins.
 	Switches::ApplyEnvironmentFile();
+	Switches::ApplyIniFile();
 #ifdef CS_RELEASE_PROFILE
 	// Release builds turn crash diagnostics on, so a lost device names the GPU work that was running. For CS alone: a DXVK that is the
 	// system's d3d11.dll (Proton) would read it from the environment, and its hang mode crashes on AMD cards when a plugin makes a device.
 	if (!Switches::IsSet("DXVK_DEBUG"))
 		Switches::SetForCS("DXVK_DEBUG", "hang");
 #endif
-	// The graphics API (Vulkan or DirectX 12): sets CS_ORG_NATIVE_BACKEND for it.
 	GraphicsAPI::ApplyAtBoot();
-	RenderGraph::Mode::Resolve();
 	// A switch that turns off what the renderer needs stops the game here.
 	RenderGraph::Engine::Native::ApplySwitches();
 	// The AMD GPU capture's tool listens before the device exists, and its profile mode sets the debug label switches.
@@ -208,29 +199,23 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 			Compat::LocalMapUpgrade::Listen();
 			Compat::LocalMapEnhanced::ReadSettings();
 			// SceneWriterFramework's copies elect the one that patches the engine's scene writers.
-			if (errors.empty() && globals::features::drawcallLimitFix.loaded)
+			if (errors.empty())
 				globals::features::drawcallLimitFix.PostLoad();
 			break;
 		}
 	case SKSE::MessagingInterface::kPostPostLoad:
 		{
-			Diagnostics::Memory::Profile::InstallGame();
 			if (errors.empty()) {
-				// The report only (CS_ORG_TRIPWIRE_LOG).
-				RenderGraph::Engine::Tripwire::Start();
 				// Nothing unless CS_UPROF_WINDOW names a zone.
 				UProfWindow::Install();
 				Deferred::Hooks::Install();
 				Hooks::Install();
 				Util::EditorIDCache::Install();
 				EngineFix::InstallOnPostPostLoadFixes();
-				FrameAnnotations::OnPostPostLoad();
 
 				globals::state->flatWorldMapLoaded = Compat::IsLoaded(Compat::Mod::FlatMapMarkers);
 				if (globals::state->flatWorldMapLoaded)
 					logger::info("FlatMapMarkersSSE detected, treating the world map as flat art");
-
-				auto shaderCache = globals::shaderCache;
 
 				// A service, not a feature: its capture runs whatever features are loaded.
 				Snapshot::RegisterCapture(&Wind::Capture);
@@ -246,17 +231,12 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				// DCLF draws the world, so a DCLF that did not load is a startup error.
 				if (!globals::features::drawcallLimitFix.loaded)
 					RenderGraph::Engine::Native::RequireDclf("its feature did not load (see its line above)");
-
-				if (shaderCache->UseFileWatcher())
-					shaderCache->StartFileWatcher();
 			}
 
 			break;
 		}
 	case SKSE::MessagingInterface::kDataLoaded:
 		{
-			// The scene renderer's features registered their switches at kPostPostLoad: the names read before that are checked now.
-			SwitchRegistry::CheckPendingReads();
 			CrashDump::KeepFilter();
 			for (auto it = errors.begin(); it != errors.end(); ++it) {
 				auto& errorMessage = *it;
@@ -269,13 +249,12 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				Util::MenuState::Watch();
 				globals::OnDataLoaded();
 				HangWatchdog::Start();
-				Scheduling::EngineJobs::OnDataLoaded(*Scheduling::TaskFramework::Get().engineJobs);
+				Scheduling::TaskFramework::Get().engineJobs->DataLoaded();
 				Simulation::OnDataLoaded();
 				Simulation::Lane::OnDataLoaded();
 				Simulation::Physics::OnDataLoaded();
 				UnifiedPresetCatalog::GetSingleton().ShowStartupConflicts();
 				EngineFix::InstallOnDataLoadedFixes();
-				FrameAnnotations::OnDataLoaded();
 
 				auto shaderCache = globals::shaderCache;
 				shaderCache->menuLoaded = true;
@@ -295,7 +274,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				}
 
 				Feature::ForEachLoadedFeature("DataLoaded", [](Feature* feature) { feature->DataLoaded(); });
-				Snapshot::EngineReads::InstallExitReport();
 				// Every hook is in by now. One that finds no room ends the game.
 				if (const auto left = SKSE::GetTrampoline().free_size(); left < 512)
 					logger::warn("[Hooks] only {} bytes are left in the trampoline: raise the size in AllocTrampoline", left);
@@ -312,7 +290,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 			AdvancedSettingsRenderer::ResetDevelopmentConditionsState();
 			if (errors.empty())
 				Feature::ForEachLoadedFeature("GameLoaded", [](Feature* feature) { feature->GameLoaded(); });
-			GpuCounters::Trace::OnGameLoaded();
 			break;
 		}
 	}

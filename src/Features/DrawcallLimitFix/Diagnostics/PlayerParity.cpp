@@ -12,8 +12,8 @@
 #	include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #	include "SceneRenderer/Observe/Hooks.h"
 #	include "SceneRenderer/Observe/MirrorEvents.h"
+#	include "SceneRenderer/Observe/Observation.h"
 #	include "SceneRenderer/Scene/Model/SceneMirror.h"
-#	include "SceneRenderer/Settings/Switches.h"
 #	include "Utils/FileSystem.h"
 #	include "Utils/Format.h"
 #	include "Utils/UI.h"
@@ -32,7 +32,7 @@ namespace DCLF::Diagnostics::PlayerParity
 	namespace
 	{
 		std::atomic<bool> requested{ false };  // the menu's
-		std::atomic<bool> active{ false };     // the game half's
+		Arm active;                            // set by the game half
 		std::atomic<bool> resetPending{ false };
 		std::atomic<bool> clearPending{ false };
 
@@ -72,7 +72,7 @@ namespace DCLF::Diagnostics::PlayerParity
 		/** @brief By the form ID's load order index, so it works for a reference that is no longer loaded. */
 		std::string PluginOfId(std::uint32_t a_form)
 		{
-			auto* handler = CS_ENGINE_READ(Data, RecordTime, RE::TESDataHandler::GetSingleton());
+			auto* handler = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 			if (!handler || !a_form)
 				return {};
 			const auto index = a_form >> 24;
@@ -100,34 +100,33 @@ namespace DCLF::Diagnostics::PlayerParity
 				name && *name ? " '" : "", name && *name ? name : "", name && *name ? "'" : "");
 			return named;
 		}
+	}
 
-		void OnFrameBegin(const FrameBegin&)
-		{
-			const bool want = requested.load(std::memory_order_relaxed);
-			if (want == active.load(std::memory_order_relaxed))
-				return;
-			active.store(want, std::memory_order_relaxed);
-			if (want)
-				resetPending.store(true, std::memory_order_release);
-			SetSwitchableArmed(want);
-			logger::info("[DCLF] compatibility monitor {}", want ? "on: watching for engine state other plugins change with no hook DCLF sees" : "off");
-		}
+	Arm& Monitor() { return active; }
+
+	void TakeRequest()
+	{
+		const bool want = requested.load(std::memory_order_relaxed) || Observe().parity;
+		if (want == active.On())
+			return;
+		if (want)
+			resetPending.store(true, std::memory_order_release);
+		active.Set(want);
+		logger::info("[DCLF] compatibility monitor {}", want ? "on: watching for engine state other plugins change with no hook DCLF sees" : "off");
 	}
 
 	void Install()
 	{
-		Subscribe<FrameBegin>(OnFrameBegin);
 		// One offender per class of the subtree's root: rtti is static data.
-		SubscribeSwitchable<MirrorEvicted>([](const MirrorEvicted& a_event) {
+		Subscribe<MirrorEvicted>([](const MirrorEvicted& a_event) {
 			NoteMissed(a_event.rtti, 0, kEvicted, 0, fmt::format("a {} with {} records under it, {}", a_event.rtti ? a_event.rtti : "?", a_event.records, a_event.what));
-		});
-		if (SwitchEnabled(Switch::PlayerParity))
-			requested.store(true, std::memory_order_relaxed);
+		},
+			&active);
 	}
 
 	void Request(bool a_on) { requested.store(a_on, std::memory_order_relaxed); }
 	bool Requested() { return requested.load(std::memory_order_relaxed); }
-	bool Active() { return active.load(std::memory_order_relaxed); }
+	bool Active() { return active.On(); }
 
 	bool TakeReset()
 	{
@@ -224,18 +223,6 @@ namespace DCLF::Diagnostics::PlayerParity
 				offender.references > 1 ? fmt::format(" and {} other references sharing it", offender.references - 1) : "", named.plugin,
 				named.lastPlugin.empty() ? "" : fmt::format(" (last edited by {})", named.lastPlugin), offender.count, offender.firstFrame, offender.lastFrame, offender.example);
 		}
-		if (auto* handler = CS_ENGINE_READ(Data, RecordTime, RE::TESDataHandler::GetSingleton())) {
-			out << "\nLoad order:\n";
-			for (const auto* file : handler->files)
-				if (file && file->compileIndex != 0xFF)
-					out << (file->compileIndex == 0xFE ? fmt::format("  FE:{:03X} {}\n", file->smallFileCompileIndex, file->GetFilename()) :
-														 fmt::format("  {:02X}     {}\n", file->compileIndex, file->GetFilename()));
-		}
-		out << "\nSKSE plugins:\n";
-		std::error_code ec;
-		for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::current_path(ec) / "Data" / "SKSE" / "Plugins", ec))
-			if (entry.path().extension() == ".dll")
-				out << "  " << Util::PathHelpers::ToUtf8(entry.path().filename()) << "\n";
 		logger::info("[DCLF] compatibility monitor: report written to {}", Util::PathHelpers::ToUtf8(a_path));
 		return Util::PathHelpers::ToUtf8(a_path);
 	}

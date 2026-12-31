@@ -1,7 +1,6 @@
 #include "RenderGraph/BuildManager.h"
 
 #include "Diagnostics/History/History.h"
-#include "Diagnostics/History/MenuTimes.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
@@ -44,8 +43,6 @@ namespace RenderGraph
 				switch (a_site) {
 				case org::services::BuildRefusalSite::Staging:
 					return "staging";
-				case org::services::BuildRefusalSite::Attach:
-					return "attach";
 				case org::services::BuildRefusalSite::StagedSet:
 					break;
 				}
@@ -72,7 +69,6 @@ namespace RenderGraph
 			if (!Frame::Recipes::Traced(a_epoch))
 				return;
 			if (auto trace = Frame::Recipes::TraceEpochGraph(a_graph, a_epoch)) {
-				Frame::Recipes::Accept(a_epoch, trace);
 				(void)org::services::DeferToAttach([host, a_epoch, trace = std::move(trace)]() mutable {
 					Frame::Recipes::NoteTrace(a_epoch, host->BuildGeneration(a_epoch), std::move(trace));
 				});
@@ -128,7 +124,6 @@ namespace RenderGraph
 					wanted += fmt::format(", epoch {}", epoch);
 			}
 			Diagnostics::History::Note(Diagnostics::History::Kind::Build, "asked", fmt::format("{}: {}", a_why, wanted));
-			Diagnostics::History::MenuTimes::NoteBuildAsked();
 			Requests().Ask(std::move(a_wanted), a_why, a_where);
 		}
 

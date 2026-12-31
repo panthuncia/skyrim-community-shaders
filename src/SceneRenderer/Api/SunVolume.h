@@ -1,23 +1,16 @@
 #pragma once
 
 #include <cstdint>
-#include <string_view>
 
 namespace SceneRenderer::Api
 {
 	class SunCascadeSink;
 	class SunEntryPlanesSink;
 
-	/**
-	 * @brief The sun's cull volumes as DCLF's own views have them this frame. One contribution only: without it the sun is unshadowed.
-	 *
-	 * - cascades: render thread, once per colour commit. Empty when the sun did not set up its views this frame.
-	 * - entryPlanes: puts the planes only if they belong to scene frame a_frame or the one before. Returns whether it put them.
-	 */
-	struct SunVolumeContribution
-	{
-		std::string_view name;
-		void (*cascades)(SunCascadeSink& a_sink) = nullptr;
-		bool (*entryPlanes)(SunEntryPlanesSink& a_sink, std::uint32_t a_frame) = nullptr;
-	};
+	// The sun's cull volumes as DCLF's own views have them this frame. Features/Shadows/Sun defines both.
+
+	/** @brief Render thread, once per colour commit. Puts nothing when the sun did not set up its views this frame. */
+	void SampleSunCascades(SunCascadeSink& a_sink);
+	/** @brief Render thread. The full-frustum cull's planes. Puts nothing without a sun. */
+	void SampleSunEntryPlanes(SunEntryPlanesSink& a_sink);
 }

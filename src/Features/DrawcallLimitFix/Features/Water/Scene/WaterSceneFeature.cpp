@@ -24,9 +24,9 @@ namespace DCLF::Features::Water::WaterScene
 		{
 			RE::NiNode* lod = nullptr;
 			RE::NiNode* system = nullptr;
-			if (const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton()))
+			if (const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton()))
 				lod = tes->objLODWaterRoot;
-			if (const auto* water = CS_ENGINE_READ(Water, CapturePoint, RE::TESWaterSystem::GetSingleton()))
+			if (const auto* water = CS_ENGINE_READ(Water, RE::TESWaterSystem::GetSingleton()))
 				system = water->waterRoot.get();
 			listedWaterLod.store(lod, std::memory_order_relaxed);
 			listedWaterSystem.store(system, std::memory_order_relaxed);
@@ -42,8 +42,7 @@ namespace DCLF::Features::Water::WaterScene
 
 	void Install(Api::InstallContext& a_context)
 	{
-		a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::Water, .categoryRoots = &GatherRoots });
-		// Must register after the object class.
+		a_context.RegisterCategoryRoots({ .gather = &GatherRoots });
 		RegisterPort(a_context);
 		RegisterCensus(a_context);
 		RegisterRows(a_context);

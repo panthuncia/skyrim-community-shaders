@@ -22,7 +22,7 @@
 namespace SceneRenderer
 {
 	struct BindlessPlacement;
-	struct EntrySpace;
+	struct EntryRoots;
 	struct SceneTables;
 }
 
@@ -40,7 +40,7 @@ namespace SceneRenderer::Direct
 	/** @brief The portal-strict point lights' gates on the CPU. hold keeps the gate words alive. */
 	struct StrictGates
 	{
-		std::span<const std::uint32_t> gates, atlas, objectGates;
+		std::span<const std::uint32_t> gates, objectGates;
 		bool (*rejects)(const StrictGates& a_gates, std::uint32_t a_context, std::uint32_t a_object, const float a_centre[3], float a_radius) = nullptr;
 		std::shared_ptr<const void> hold;
 	};
@@ -51,10 +51,10 @@ namespace SceneRenderer::Direct
 	/** @brief Render thread. The caller holds them for its culls. */
 	std::shared_ptr<const StrictGates> FrameStrictGates(const Draws::SceneBuffers& a_scene, std::uint32_t a_frame);
 
-	/** @brief PortalPrograms.hlsli's PortalTest on the CPU. Returns 1 in view, 0 culled, -1 no program. */
-	using PortalTestFn = int (*)(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float a_centre[3], float a_radius, std::uint32_t a_nodeFlags);
-
-	/** @brief PortalTestFn over many bounds of one program. a_rejected[a_lanes[k]] is set to 1 where the verdict is not 1, else 0. */
+	/**
+	 * @brief PortalPrograms.hlsli's PortalTest on the CPU, over many bounds of one program. a_rejected[a_lanes[k]] is set to 0 where the bound
+	 * is in view, else 1.
+	 */
 	using PortalTestBatchFn = void (*)(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float* a_x, const float* a_y, const float* a_z,
 		const float* a_r, const std::uint16_t* a_lanes, std::uint32_t a_count, std::uint8_t* a_rejected);
 
@@ -99,12 +99,9 @@ namespace SceneRenderer::Direct
 		std::span<const FadeNodeState> rootStates;
 		std::span<const std::uint32_t> rootGenerations;
 		std::span<const std::uint32_t> rootPrograms;
-		// By root slot, the bounds the fade stage tested (diagnostics).
-		std::span<const FadeRootBound> rootBounds;
 		// The main camera's portal programs. Empty leaves the frustum alone.
 		std::span<const std::uint32_t> programs;
-		PortalTestFn portalTest = nullptr;
-		PortalTestBatchFn portalTestBatch = nullptr;  // null means portalTest per lane
+		PortalTestBatchFn portalTestBatch = nullptr;  // null: no portal test
 		// The main camera's, whichever view culls.
 		std::array<float, 4> fadeEye{};
 		std::array<float, 2> treeHeight{};
@@ -112,14 +109,11 @@ namespace SceneRenderer::Direct
 		LodFadeFrame lodFade{};
 		DecalFadeFrame decalFade{};
 		// What the frame's visibility batch is judged against.
-		std::uint64_t publication = 0;
 		HeldRetirement<"CPU cull frame (retirement)"> retirement;
 		HeldTables<"CPU cull frame"> tables;
-		std::shared_ptr<const EntrySpace> candidates;
+		std::shared_ptr<const EntryRoots> entryRoots;
 		// False on an observer's frame, where the GPU's events report visibility.
 		bool reportsVisibility = true;
-		// The colour commit opens water sites when the set has water lanes. Not on an observer's frame.
-		bool waterSites = false;
 		std::shared_ptr<const void> storage;  // owns every span above
 		// Main camera batches still to cull, plus one for the publication. The last to finish diffs the verdicts.
 		mutable std::atomic<std::uint32_t> pendingStamps{ 0 };
@@ -183,13 +177,16 @@ namespace SceneRenderer::Direct
 	std::shared_ptr<const CullFrame> LatestCullFrame();
 
 	/** @brief Any pool thread. Culls a_batch into a_arena with the live spheres of a_parity. */
-	const CulledBatch& CullBatch(const ViewBatch& a_batch, std::uint32_t a_parity, const CullView& a_view, const CullFrame& a_frame, CullArena& a_arena);
+	CulledBatch& CullBatch(const ViewBatch& a_batch, std::uint32_t a_parity, const CullView& a_view, const CullFrame& a_frame, CullArena& a_arena);
 	/** @brief Any pool thread, once after each CullBatch. True for the frame's last batch to stamp, whose thread then calls DiffVisibility. */
 	bool LastStamps(const CullView& a_view, const CullFrame& a_frame);
+	/** @brief Any thread. The first diff of a_sceneFrame or a later one reports every verdict again. A frame may end without a diff. */
+	void RestartVisibilityReports(std::uint32_t a_sceneFrame);
 	/** @brief Posts what changed in the frame's verdicts (kAccumulated). Reads every object, so a cull job calls it after handing on its draws. */
 	void DiffVisibility(const CullFrame& a_frame);
 
-	const CulledBatch& ColourObjectWords(const CulledBatch& a_depth, const CullView& a_colour, const CullFrame& a_frame, CullArena& a_arena);
+	/** @brief A copy of a depth batch without its runs, with the object words of the colour view. */
+	CulledBatch& ColourObjectWords(const CulledBatch& a_depth, const CullView& a_colour, const CullFrame& a_frame, CullArena& a_arena);
 
 	// Views from the latches the GPU path writes at the same point.
 

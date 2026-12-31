@@ -77,14 +77,14 @@ namespace ActorShapes
 	std::string Text()
 	{
 		std::string text = "actor\t3D\tshape\tname\tparent\ttype\thidden by\tshader\tfeature\talpha\talpha flags/threshold\tdiffuse\tnormal\n";
-		if (auto* const player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
+		if (auto* const player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton())) {
 			auto* const third = player->Get3D(false);
 			auto* const first = player->Get3D(true);
 			AddActor(text, *player, third, "third person");
 			if (first != third)
 				AddActor(text, *player, first, "first person");
 		}
-		if (auto* const lists = CS_ENGINE_READ(Data, CapturePoint, RE::ProcessLists::GetSingleton()))
+		if (auto* const lists = CS_ENGINE_READ(Data, RE::ProcessLists::GetSingleton()))
 			for (auto& handle : lists->highActorHandles)
 				if (const auto actor = handle.get(); actor && !actor->IsPlayerRef())
 					AddActor(text, *actor, actor->Get3D(), "loaded");

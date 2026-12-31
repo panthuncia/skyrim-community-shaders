@@ -112,16 +112,6 @@ namespace SceneRenderer
 			return GrowCapacity(a_previous, a_draws, a_slotDraws);
 		}
 
-		/** @brief SIZE_MAX for none. */
-		std::size_t VariantOf(const org::async::RevisionFragment& a_shapes, const ShadowFrame& a_frame)
-		{
-			if (const auto variants = a_shapes.Value<ShadowVariants>())
-				for (std::size_t v = 0; v < variants->shapes.size(); ++v)
-					if (variants->shapes[v]->SameShape(a_frame))
-						return v;
-			return SIZE_MAX;
-		}
-
 		ShadowViewLayout LayoutOf(const PendingView& a_view, std::uint32_t a_slot, std::uint32_t a_mode, std::uint32_t a_target)
 		{
 			return { a_slot, a_mode, a_target, a_view.slice, a_view.x, a_view.y, a_view.width, a_view.height, a_view.rasterState };

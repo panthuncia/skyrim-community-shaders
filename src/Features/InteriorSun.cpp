@@ -6,7 +6,6 @@
 #include "Snapshot/Publication.h"
 #include "Util.h"
 #include "Utils/GameThread.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/Serialize.h"
 
 #define I18N_KEY_PREFIX "feature.interior_sun."
@@ -42,17 +41,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 InteriorSun::InteriorSun()
 {
-	const auto bind = [](auto& a_setting, std::string_view a_name) { a_setting.Bind(CS::SettingRegistry::Declare(fmt::format("InteriorSun.{}", a_name))); };
-	bind(settings.ForceDoubleSidedRendering, "ForceDoubleSidedRendering");
-	bind(settings.InteriorShadowDistance, "InteriorShadowDistance");
-	bind(settings.WindowShadows, "WindowShadows");
-	bind(settings.DetectOpenings, "DetectOpenings");
-	bind(settings.TraceOpeningRims, "TraceOpeningRims");
-	bind(settings.StabilizeShadows, "StabilizeShadows");
-	bind(settings.MinimumOpeningWidth, "MinimumOpeningWidth");
-	bind(settings.MaximumOpeningWidth, "MaximumOpeningWidth");
-	bind(settings.MinimumDepthDrop, "MinimumDepthDrop");
-	bind(settings.MinimumRimCoverage, "MinimumRimCoverage");
+	CS_BIND_SETTINGS("InteriorSun", settings, ForceDoubleSidedRendering, InteriorShadowDistance, WindowShadows, DetectOpenings, TraceOpeningRims,
+		StabilizeShadows, MinimumOpeningWidth, MaximumOpeningWidth, MinimumDepthDrop, MinimumRimCoverage);
 }
 
 void InteriorSun::DrawSettings()
@@ -156,7 +146,6 @@ void InteriorSun::PostPostLoad()
 	// Hooks and patches in AIProcess::CalculateLightValue to force interior cells with directional lights to perform raycast checks
 	REL::safe_fill(REL::RelocationID(38900, 39946).address() + REL::Relocate(0x1E7, 0x1F1), REL::NOP, REL::Module::IsAE() ? 2 : 6);
 	stl::write_thunk_call<GetWorldSpace>(REL::RelocationID(38900, 39946).address() + REL::Relocate(0x1ED, 0x1F3));
-	NativeHooks::Reached<GetWorldSpace>("an interior cell");
 	REL::safe_fill(REL::RelocationID(38900, 39946).address() + REL::Relocate(0x2CA, 0x22B), REL::NOP, REL::Module::IsAE() ? 6 : 2);
 
 	gShadowDistance = reinterpret_cast<float*>(REL::RelocationID(528314, 415263).address());
@@ -171,7 +160,7 @@ void InteriorSun::Capture(Snapshot::Builder& a_builder)
 	if (!globals::features::interiorSun.loaded)
 		return;
 	Block block{};
-	if (const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton()); tes && tes->interiorCell) {
+	if (const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton()); tes && tes->interiorCell) {
 		block.cellHasSun = CellHasSun(tes->interiorCell);
 		block.cell = tes->interiorCell->GetFormID();
 	}
@@ -186,7 +175,7 @@ void InteriorSun::Capture(Snapshot::Builder& a_builder)
 	block.minimumRimCoverage = static_cast<std::uint32_t>(std::clamp(settings.MinimumRimCoverage.Adopted(), 1, 100));
 	a_builder.Set(block);
 	// Under the world map the engine uses the exterior's distance, though the cell stays loaded.
-	globals::features::interiorSun.UpdateInteriorShadowDistance(block.cellHasSun && Util::IsInterior());
+	globals::features::interiorSun.UpdateInteriorShadowDistance(block.cellHasSun && Util::IsGameInterior());
 }
 
 void InteriorSun::BeginRender()
@@ -204,7 +193,6 @@ bool InteriorSun::CellHasSun(const RE::TESObjectCELL* cell)
 
 RE::TESWorldSpace* InteriorSun::GetWorldSpace::thunk(RE::TES* tes)
 {
-	NativeHooks::Fired<GetWorldSpace>();
 	if (const auto cell = tes->interiorCell)
 		return CellHasSun(cell) ? enableInteriorSun : disableInteriorSun;
 	return func(tes);
@@ -227,10 +215,10 @@ void InteriorSun::UpdateInteriorShadowDistance(bool a_sunlitInterior)
 	const float distance = settings.InteriorShadowDistance.Adopted();
 	if (*gInteriorShadowDistance == distance && (!a_sunlitInterior || *gShadowDistance == distance))
 		return;
-	GameThread::Write(GameWrite::kInteriorShadowDistance, [this, distance] {
+	GameThread::Queue("Interior Sun's shadow distance", [this, distance] {
 		*gInteriorShadowDistance = distance;
 		// What the update that the write lands in shows, whose shadows the distance is for.
-		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, Other, globals::game::smState);
+		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 		RE::BSShaderManager::UpdateShadowDistanceAndInteriorFlag(shaderState && shaderState->interior);
 	});
 }

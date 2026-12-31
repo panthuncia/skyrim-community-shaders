@@ -24,12 +24,6 @@ public:
 	/** @brief After ViewAtmospherePasses'. Does nothing without Physical Sky. */
 	void Setup();
 
-	/** @brief After the ReflectionsPrepass anchor ran. A change registers the client again when the next revision starts. */
-	void Observe();
-
-	/** @brief Whether kSkySHId is published. Stable after Setup. */
-	bool TransportPublished() const;
-
 	~ViewAtmosphereReflection();
 
 private:

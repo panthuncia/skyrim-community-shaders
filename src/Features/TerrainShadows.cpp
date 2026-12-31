@@ -1,4 +1,5 @@
 #include "TerrainShadows.h"
+#include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 
@@ -117,7 +118,7 @@ namespace
 	{
 		static void thunk(RE::BSScript::IVirtualMachine* a_vm, RE::VMStackID a_stackID, RE::TESGlobal* a_global, float a_value)
 		{
-			const auto calendar = CS_ENGINE_READ(Calendar, CapturePoint, globals::game::calendar);
+			const auto calendar = CS_ENGINE_READ(Calendar, globals::game::calendar);
 			const bool changesGameHour = calendar && a_global == calendar->gameHour;
 			const float previousValue = changesGameHour ? a_global->value : 0.0f;
 
@@ -142,7 +143,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 TerrainShadows::TerrainShadows()
 {
-	settings.EnableTerrainShadow.Bind(CS::SettingRegistry::Declare("TerrainShadows.EnableTerrainShadow"));
+	CS_BIND_SETTINGS("TerrainShadows", settings, EnableTerrainShadow);
 }
 
 void TerrainShadows::Capture(Snapshot::Builder& a_builder)
@@ -151,17 +152,10 @@ void TerrainShadows::Capture(Snapshot::Builder& a_builder)
 		return;
 	Block block{};
 	block.timeJumps = Util::GetCompletedCelestialTransitionGeneration();
-	const auto* tes = CS_ENGINE_READ(TES, CapturePoint, globals::game::tes);
+	const auto* tes = CS_ENGINE_READ(TES, globals::game::tes);
 	// Heightmaps are keyed by the worldspace that provides the land data.
 	if (const auto* worldspace = Util::GetLandDataWorldspace(tes ? tes->GetRuntimeData2().worldSpace : nullptr))
 		block.landWorldspace = worldspace->GetFormEditorID();
-	if (const auto* shaderManager = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState))
-		if (auto* shadowSceneNode = shaderManager->shadowSceneNode[0])
-			if (const auto& sunLight = shadowSceneNode->GetRuntimeData().sunLight; sunLight && sunLight->light)
-				if (auto* dirLight = skyrim_cast<RE::NiDirectionalLight*>(sunLight->light.get())) {
-					block.sunLight = true;
-					block.sunLightDirection = dirLight->GetWorldDirection();
-				}
 	a_builder.Set(std::move(block));
 }
 
@@ -182,16 +176,16 @@ std::string TerrainShadows::DescribeState() const
 	json j;
 	j["enabled"] = settings.EnableTerrainShadow.Get();
 	j["worldspace"] = frame ? frame->landWorldspace : "";
-	j["sunLight"] = frame && frame->sunLight;
-	if (frame)
-		j["sunLightDirection"] = { frame->sunLightDirection.x, frame->sunLightDirection.y, frame->sunLightDirection.z };
+	const auto& sunLight = Snapshot::Core().dirLightDirection;
+	j["sunLight"] = sunLight.SqrLength() != 0.0f;
+	j["sunLightDirection"] = { sunLight.x, sunLight.y, sunLight.z };
 	j["heightmap"] = { { "anyFound", !heightMap.Empty() }, { "foundForWorldspace", frame && heightMap.Contains(frame->landWorldspace) }, { "ready", heightMap.IsReady() },
-		{ "cachedFor", cached ? cached->worldspace : "" }, { "loadFailed", cached && cached->loadFailed }, { "size", { heightMap.GetWidth(), heightMap.GetHeight() } },
-		{ "loads", heightMap.GetLoadGeneration() } };
-	j["needsPrecompute"] = needRefresh;
-	j["needsFullRefresh"] = TerrainShadowsPasses::Get().NeedsRefresh();
+		{ "cachedFor", cached ? cached->worldspace : "" }, { "loadFailed", cached && cached->loadFailed }, { "size", { heightMap.GetWidth(), heightMap.GetHeight() } } };
+	const auto& passes = TerrainShadowsPasses::Get();
+	j["holdsShadows"] = passes.HoldsShadows();
+	j["refreshDue"] = passes.IsActive() && passes.RefreshDue();
 	j["nextStripe"] = shadowUpdateIdx;
-	j["timeJump"] = { { "handled", handledTimeJumpRefreshGeneration }, { "asked", Util::GetCompletedCelestialTransitionGeneration() } };
+	j["timeJump"] = { { "seen", timeJumpsSeen }, { "asked", Util::GetCompletedCelestialTransitionGeneration() } };
 	return Diagnostics::Capture::JsonText(j);
 }
 
@@ -211,7 +205,7 @@ void TerrainShadows::DataLoaded()
 	if (const auto fastTravelEvents = eventSourceHolder->GetEventSource<RE::TESFastTravelEndEvent>())
 		fastTravelEvents->AddEventSink(&eventHandler);
 
-	if (const auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+	if (const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 		player->AsBGSActorCellEventSource()->AddEventSink(&eventHandler);
 	else
 		logger::warn("[Terrain Shadows] Player singleton not found");
@@ -278,8 +272,7 @@ bool TerrainShadows::IsHeightMapReady()
 
 bool TerrainShadows::IsShadowMapReady()
 {
-	// The shadow height map is not the heightmap's until its first refresh ran.
-	return loaded && settings.EnableTerrainShadow && IsHeightMapReady() && !needRefresh && !TerrainShadowsPasses::Get().NeedsRefresh();
+	return loaded && settings.EnableTerrainShadow && IsHeightMapReady() && TerrainShadowsPasses::Get().HoldsShadows();
 }
 
 TerrainShadows::PerFrame TerrainShadows::GetCommonBufferData()
@@ -306,21 +299,20 @@ TerrainShadows::PerFrame TerrainShadows::GetCommonBufferData()
 
 #undef I18N_KEY_PREFIX
 
-bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
+void TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 {
 	ZoneScoped;
 
 	if (!IsHeightMapReady())
-		return false;
+		return;
 
 	// don't forget to change NTHREADS in shader!
 	constexpr uint updateLength = 128u;
 	constexpr uint logUpdateLength = std::bit_width(128u) - 1;  // integer log2, https://stackoverflow.com/questions/994593/how-to-do-an-integer-log2-in-c
 
-	// The sun light as the capture found it.
-	const auto* frame = Snapshot::CurrentBlock<Block>();
-	if (!frame || !frame->sunLight)
-		return false;
+	const auto& worldDirection = Snapshot::Core().dirLightDirection;
+	if (worldDirection.SqrLength() == 0.0f)  // no sun light
+		return;
 
 	const auto& heightMap = *globals::terrainHeightMap;
 	const auto* cachedHeightmap = heightMap.GetCached();
@@ -334,7 +326,6 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 	if (a_refreshImmediately)
 		shadowUpdateIdx = 0;
 	if (shadowUpdateIdx == 0) {
-		const auto& worldDirection = frame->sunLightDirection;
 		float3 dirLightDir = { worldDirection.x, worldDirection.y, worldDirection.z };
 		if (dirLightDir.z > 0)
 			dirLightDir = -dirLightDir;
@@ -391,29 +382,16 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 		shadowUpdateIdx = (shadowUpdateIdx + 1) % maxUpdates;
 	}
 	TerrainShadowsPasses::Get().Submit(dispatches, groupCount, a_refreshImmediately);
-	return true;
 }
 
 void TerrainShadows::EarlyPrepass()
 {
-	auto heightMap = globals::terrainHeightMap;
-	heightMap->LoadForCurrentWorldspace();
-	if (heightMap->GetLoadGeneration() != handledHeightMapGeneration) {
-		handledHeightMapGeneration = heightMap->GetLoadGeneration();
-		shadowUpdateIdx = 0;
-		needRefresh = true;
+	globals::terrainHeightMap->LoadForCurrentWorldspace();
+	auto& passes = TerrainShadowsPasses::Get();
+	if (const auto* frame = Snapshot::CurrentBlock<Block>(); frame && frame->timeJumps != timeJumpsSeen) {
+		timeJumpsSeen = frame->timeJumps;
+		passes.RequestRefresh();
 	}
-
-	const auto* frame = Snapshot::CurrentBlock<Block>();
-	const auto requestedRefreshGeneration = frame ? frame->timeJumps : handledTimeJumpRefreshGeneration;
-	const bool timeJumpRefresh = requestedRefreshGeneration != handledTimeJumpRefreshGeneration;
-	if (!settings.EnableTerrainShadow)
-		return;
-
-	// The render graph asks for refreshes until one ran with the new heightmap's client (its revision is adopted a few frames later).
-	const bool refreshImmediately = needRefresh || timeJumpRefresh || TerrainShadowsPasses::Get().RefreshDue();
-	needRefresh = false;
-
-	if (UpdateShadow(refreshImmediately) && timeJumpRefresh)
-		handledTimeJumpRefreshGeneration = requestedRefreshGeneration;
+	if (settings.EnableTerrainShadow)
+		UpdateShadow(passes.RefreshDue());
 }

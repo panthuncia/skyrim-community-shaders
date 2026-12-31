@@ -3,12 +3,10 @@
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Port.h"
 
-#include <array>
 #include <cstdint>
-#include <d3d11.h>
 #include <functional>
 #include <memory>
-#include <optional>
+#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,32 +15,13 @@
 * @brief Upscaling's own passes on the render graph. Render thread throughout.
 *
 * At the Upscale anchor: the masks the upscalers take, Streamline's evaluate, which writes the display pair's colour, and the display
-* client, which fills what the evaluate did not write. At the UI stage's FrameGeneration step: the hudless copy, then frame generation's
-* inputs. The hudless colour has one texture per format: the one in use is at the display size, the others are one texel.
+* client, which fills what the evaluate did not write. At the UI stage's FrameGeneration step: the finished frame without the interface, then
+* frame generation's inputs.
 */
 class UpscalingPasses : public RenderGraph::Port<UpscalingPasses>
 {
 public:
 	static constexpr std::string_view kName = "Upscaling";
-
-	/** @brief The hudless colour's formats, each with its own texture. */
-	static constexpr std::array<DXGI_FORMAT, 3> kHudlessFormats{ DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R10G10B10A2_UNORM };
-
-	/**
-	* @brief Which of kHudlessFormats the hudless colour takes. HDR always lands in 10 bits, the HDR10 back buffer FFX subtracts it
-	* from. SDR takes the presenter's format. None while the presenter is in the other encoding, or has no format FFX can use.
-	*/
-	static std::optional<std::uint32_t> HudlessFormatIndex(bool a_hdr, DXGI_FORMAT a_presenterFormat, bool a_presenterHdr10)
-	{
-		if (a_hdr)
-			return 2u;
-		if (a_presenterHdr10)
-			return std::nullopt;
-		for (std::uint32_t i = 0; i < kHudlessFormats.size(); ++i)
-			if (kHudlessFormats[i] == a_presenterFormat)
-				return i;
-		return std::nullopt;
-	}
 
 	/** @brief SetupResources. Declares the textures and clients: the first frame revision registers them. A failure is fatal. */
 	void Setup();
@@ -62,55 +41,42 @@ public:
 	using EvaluateRecord = std::function<bool(void* a_nativeList, std::span<const RenderGraph::Engine::Native::ExternalImageInfo> a_images)>;
 
 	/**
-	* @brief a_record runs once, in the evaluate pass's Record, on whichever thread records it.
-	* False when the port is not set up or the inputs cannot be imported.
+	* @brief Held around an SDK call recorded into a pass's list. Two frames' late recordings may run on two workers at once, and the
+	* SDKs' evaluate and tag calls for one context are made one at a time.
 	*/
-	bool QueueEvaluate(std::string a_label, EvaluateRecord a_record);
+	static std::mutex& SdkRecordMutex();
+
+	/** @brief For the next Run. a_record runs once, in the evaluate pass's Record, on whichever thread records it. */
+	void QueueEvaluate(std::string a_label, EvaluateRecord a_record);
 
 	/**
-	* @brief Runs frame generation's inputs pass now, after the hudless copy. a_record runs once, in the pass's Record, on whichever
-	* thread records the UI stage. Images in order: kMAIN's depth, motion vectors, hudless.
-	* False when the pass cannot run this frame: no graph hudless, an engine target missing, or its build not switched in yet.
+	* @brief Runs frame generation's passes now: the hudless colour, which is the finished frame without the interface (the back buffer, or
+	* with HDR output on HDR Display's composite of the scene alone, in the presented 10-bit format; FFX subtracts one from the other), then
+	* the inputs pass. a_record runs once, in that pass's Record, on whichever thread records the UI stage. Images in order: kMAIN's depth,
+	* motion vectors, hudless. False when the passes cannot run this frame: their build has not switched in yet.
 	*/
 	bool QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record);
 
-	/** @brief The display client fills the display depth from kMAIN's at the next run. */
-	void QueueDisplayDepth();
-
-	/** @brief In PerformUpscaling. Runs the anchor when something was queued. */
-	void RunUpscale();
-
-	/**
-	* @brief Render thread, in a world frame after the upscale's place. With the world smaller than the display or an SDK
-	* upscaler: runs the Upscale anchor if RunUpscale did not this frame, so the display pair is filled from kMAIN and depth where
-	* nothing upscaled. True when it ran. Otherwise the world has the display's size, and the anchor runs for the copies
-	* (Targets::DisplayFill), without Upscaling too.
-	*/
-	bool RunDisplay();
-
-	/** @brief The steps of one render frame's upscale, kept for the last 256 render frames. DescribeFrame names them in this order. */
-	enum TraceBit : std::uint32_t
+	/** @brief What became of a frame's upscale. */
+	enum class Outcome : std::uint8_t
 	{
-		kTracePostHook = 1u << 0,  // Upscaling::AroundEndOfFrame ran
-		kTraceSdkMethod = 1u << 1,
-		kTraceSuspended = 1u << 2,
-		kTraceEvaluateScheduled = 1u << 3,
-		kTracePerformed = 1u << 4,          // PerformUpscaling ran
-		kTraceEvaluateReady = 1u << 5,      // the evaluate was queued (EvaluationResult::kReady)
-		kTraceRunUpscale = 1u << 6,         // RunUpscale found work queued
+		Upscaled,
+		NoSdk,         // no SDK upscaler is the method
+		Suspended,     // Upscaling::IsUpscalerSuspended
+		NotScheduled,  // EvaluateScheduled was false
+		Skipped,       // the evaluate was not queued
+		NotRun,        // it was queued, and the anchor did not run
 	};
 
-	static void Trace(std::uint32_t a_bits);
-
-	/** @brief One line describing a render frame's trace, for the flicker watch's events. "not traced" when the ring holds another frame. */
-	static std::string DescribeFrame(std::uint64_t a_frame);
-
 	/**
-	* @brief Copies the finished frame without the interface for frame generation: the back buffer, or with HDR output on HDR Display's
-	* composite of the scene alone, in the presented 10-bit format. FFX subtracts one from the other. Render thread.
-	* @return False when nothing was drawn.
+	* @brief Render thread, once in a world frame: runs the Upscale anchor, with the evaluate if one is queued. The display pair is filled
+	* from kMAIN and depth where nothing upscaled. Notes a_outcome for DescribeFrame. False when the world has the display's size and
+	* nothing upscales it, so what draws next needs no other size.
 	*/
-	bool CopyHudless();
+	bool Run(Outcome a_outcome);
+
+	/** @brief One line on a render frame's outcome, for captures and the flicker watch. Kept for the last 256 render frames. */
+	static std::string DescribeFrame(std::uint64_t a_frame);
 	~UpscalingPasses();
 
 	struct Impl;
@@ -119,5 +85,5 @@ private:
 	friend class RenderGraph::Port<UpscalingPasses>;
 	UpscalingPasses();
 
-	std::shared_ptr<Impl> impl;
+	std::unique_ptr<Impl> impl;
 };

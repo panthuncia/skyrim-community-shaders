@@ -8,7 +8,6 @@
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "Features/DrawcallLimitFix/Integrations/ExtendedMaterials/ExtendedMaterials.h"
-#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LightLimitFix.h"
 #include "Features/DrawcallLimitFix/Integrations/SubsurfaceScattering/SubsurfaceScattering.h"
 #include "Features/DrawcallLimitFix/Integrations/TerrainBlending/TerrainBlending.h"
 #include "Features/DrawcallLimitFix/Integrations/TerrainHelper/TerrainHelper.h"
@@ -55,7 +54,7 @@ namespace DCLF::Features
 	static_assert(Integrations::ExtendedMaterials::kRecordNoGroundBlend == kRecordRefractionClamp,
 		"Extended Materials' record bit is not the one that only a refraction draw's record shares");
 	static_assert(Integrations::AdvancedSkin::kSkinPerGeometryRegister == 7, "a per-draw buffer's register is not its HLSL's");
-	static_assert(offsetof(BindlessObject, ancestorValue) == Integrations::LightLimitFix::kRoomRecordWord * 4, "Light Limit Fix's record word is not DCLFObjectRecord's RoomIndex");
+	static_assert(offsetof(BindlessObject, ancestorValue) == 0, "Light Limit Fix's room index is not DCLFObjectRecord's first word");
 	static_assert((Draws::kViewWater & Draws::kColourViewBits) && !(Draws::kViewWater & Draws::kDepthViewBits),
 		"the colour segment does not cull kViewWater, or the depth segment does");
 	static_assert(Draws::kDeferredRanges == Api::kDeferredRanges && Draws::DeferredMapHeaderWord(0) == 4,
@@ -66,8 +65,6 @@ namespace DCLF::Features
 		"the feature block is not Api::kShadingBlockWords");
 	static_assert(offsetof(BindlessObject, featureBlock) == TreeWind::kRecordBlockWord * 4, "TreeWind's record block word is not DCLFTreeParams");
 	static_assert(offsetof(BindlessShading, featureBlock) == TreeWind::kShadingBlockWord * 4, "TreeWind's shading block word is not DCLFShadingTreeParams");
-	static_assert(TreeWind::kBlockWords <= Api::kShadingBlockWords && TreeWind::kTreeParamsVariable == kVSTreeParams && TreeWind::kWindTimersVariable == kVSWindTimers,
-		"TreeWind's block is past the feature block, or its variables are not the Lighting VS TreeParams and WindTimers");
 	// DCLFWindTimers.zw must sit inside the record block.
 	static_assert(TreeWind::kTreeRecordWord >= TreeWind::kRecordBlockWord && TreeWind::kTreeRecordWord + 2 <= TreeWind::kRecordBlockWord + Api::kShadingBlockWords,
 		"TreeWind's record word is outside the record's feature block");

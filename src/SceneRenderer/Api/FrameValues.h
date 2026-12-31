@@ -27,19 +27,26 @@ namespace SceneRenderer::Api
 		std::shared_ptr<const void> input;
 	};
 
+	/** @brief The bytes a copy of the frame values' scatter writes at once (FrameValuesScatterCS.hlsl). */
+	inline constexpr std::uint32_t kFrameRowAlignment = 16;
+
 	/**
 	 * @brief A frame row set. The feature journals its rows, and each frame only the missing runs are sent, into one buffer that the frame
 	 * values' scatter writes in place.
 	 *
+	 * - stride: a multiple of kFrameRowAlignment. The scatter copies whole blocks of that size, so a shorter row's copy would write over
+	 *   the start of the next row.
 	 * - require: snapshot builder, per revision. The rows the buffer must hold for the revision's tables. It may read only the tables and
 	 *   the posted rows, because a revision whose inputs did not change is kept without calling it.
 	 * - postRows: render thread, each frame. A row count that the tables do not hold. A change makes a new revision.
+	 *   It never falls for a row set whose rows a shading field names (NamedRows).
 	 * - frameStart: the game half, once per ticket. Reads frame-start engine state and drains the frame's requests. For a perRender row set
 	 *   the ticket's sampling job may already run beside it.
 	 * - kick: the game half with the ticket's sampling job, or for perRender the render thread with each upload job.
-	 * - sample: in that job, on DCLF's pool. Jobs run one at a time in kick order, so state only they touch needs no lock. The game-side job
-	 *   is a copy group member (Snapshot/CopyGroup.h) and may read the engine. The perRender one never may.
+	 * - sample: in that job, on DCLF's pool. Jobs run one at a time in kick order, so state only they touch needs no lock. It runs beside
+	 *   the game's jobs and reads no engine memory: kick hands it copies.
 	 * - send: in each render's upload job. Hands the rows to FrameRowSetProducer::Send.
+	 * - textureRegister: every DCLF draw reads the rows there, as a frame binding does. ~0u is none.
 	 * A throw from sample or send fails the frame's values, and the frame draws what its versions already held.
 	 */
 	struct FrameRowSet
@@ -58,6 +65,7 @@ namespace SceneRenderer::Api
 		void (*send)(FrameRowSetProducer& a_producer) = nullptr;
 		std::uint64_t (*require)(const FrameRowSetRequirements& a_requirements) = nullptr;
 		std::uint32_t (*postRows)() = nullptr;
+		std::uint32_t textureRegister = ~0u;
 	};
 
 	struct PaletteGeometrySource;

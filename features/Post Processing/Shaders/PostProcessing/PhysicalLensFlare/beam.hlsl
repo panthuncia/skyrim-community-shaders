@@ -1,5 +1,4 @@
-// The draw is not indexed: the vertex stage reads its index from BeamIndices by SV_VertexID. The band and area layer are
-// push constants.
+// The draw is not indexed: the vertex stage makes its index from SV_VertexID. The band and area layer are push constants.
 #include "PostProcessing/PhysicalLensFlare/resources.hlsli"
 #define PHYSICAL_LENS_BEAM_RESOURCES(X)          \
 	X(SRV, StructuredBuffer<float4>, Rays, 0)    \
@@ -13,8 +12,7 @@ struct GhostChannelConstants
 	uint RenderChannel, CoarsePass;
 	float2 ChannelPadding;
 };
-#define PHYSICAL_LENS_BEAM_ORG_RESOURCES(X)        \
-	X(SRV, StructuredBuffer<uint>, BeamIndices, 7) \
+#define PHYSICAL_LENS_BEAM_ORG_RESOURCES(X) \
 	X(PUSH, GhostChannelConstants, GhostChannel, 5)
 ORG_PUSH_BLOCK(PHYSICAL_LENS_OPTICS_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_BEAM_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_BEAM_ORG_RESOURCES(ORG_HANDLE))
 #include "PostProcessing/PhysicalLensFlare/optics.hlsli"
@@ -55,7 +53,9 @@ float Cross(float2 a, float2 b) { return a.x * b.y - a.y * b.x; }
 #endif
 Vertex VSMain(uint vertexId : SV_VertexID, uint instance : SV_InstanceID)
 {
-	uint vertex = BeamIndices[vertexId];
+	// Two triangles per quad of four vertices.
+	static const uint quadCorner[6] = { 0, 1, 2, 2, 1, 3 };
+	uint vertex = vertexId / 6 * 4 + quadCorner[vertexId % 6];
 	uint band = RenderChannel;
 	Vertex output;
 	output = (Vertex)0;

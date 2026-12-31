@@ -1,16 +1,16 @@
-// Making the native device, its queues and its first swap chain, and handing the engine its handles.
+// Making the native device and its queues, and handing the engine its handles.
 
 #include "EnginePorts/Tripwire/ForeignDraws/DxvkInterop.h"
 #include "Features/RemoteControl/GpuCounters.h"
 #include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/GraphSwitches.h"
+#include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "RenderGraph/Native/PluginPresents.h"
+#include "RenderGraph/Native/Presentation.h"
 #include "RenderGraph/Validation/Memcheck.h"
-#include "Utils/SystemInfo.h"
 #include "Utils/VulkanLayers.h"
 
-#include <dxgi1_4.h>
 // Not rhi_interop_dx12.h: its DirectX-Headers clash with this unit's Windows SDK headers.
 #include <rhi_interop.h>
 
@@ -25,6 +25,20 @@ namespace RenderGraph::Engine::Native
 		bool OnD3D12()
 		{
 			return ::RenderGraph::Backend::IsD3D12();
+		}
+
+		/** @brief Crash markers name the work by it. */
+		void BeginLabel(rhi::CommandList& a_list, const std::string& a_label)
+		{
+			static constexpr float kColor[4] = { 0.4f, 0.7f, 1.0f, 1.0f };
+			if (a_list.SupportsDebugLabels())
+				a_list.vt->beginDebugLabel(&a_list, kColor, a_label.c_str());
+		}
+
+		void EndLabel(rhi::CommandList& a_list)
+		{
+			if (a_list.SupportsDebugLabels())
+				a_list.vt->endDebugLabel(&a_list);
 		}
 	}
 
@@ -279,11 +293,11 @@ namespace RenderGraph::Engine::Native
 			const bool described = a_adapter && SUCCEEDED(a_adapter->GetDesc(&adapter));
 			if (described)
 				g_adapterLuid = (static_cast<uint64_t>(static_cast<uint32_t>(adapter.AdapterLuid.HighPart)) << 32) | adapter.AdapterLuid.LowPart;
-			// D3D12 too: Streamline's hardware check makes a Vulkan instance.
+			// D3D12 too: Streamline's plugins and the libraries they load can make a Vulkan instance of their own.
 			Util::VulkanLayers::SkipBlockedRtssLayer();
-			// After the adapter's LUID: DLSS-G loads only when this adapter has the hardware.
+			// After the adapter's LUID: its vendor decides what Streamline loads.
 			const bool streamline = NativeStreamline(streamlineHost, g_adapterLuid);
-			if (::RenderGraph::Backend::Requested() == rhi::Backend::D3D12) {
+			if (::RenderGraph::Mode::NativeD3D12()) {
 				D3D12DeviceOptions options{};
 				// SARP_D3D12_GPU_VALIDATION=1 adds GPU-based validation.
 				options.debug = Switches::On("CS_ORG_NATIVE_VALIDATION");
@@ -373,34 +387,6 @@ namespace RenderGraph::Engine::Native
 				g_queueLock.unlock();
 		}
 
-		/** @brief The back buffer format with a_format's bits. DXGI_FORMAT_UNKNOWN for formats no swap chain takes. */
-		DXGI_FORMAT BackBufferFormatOf(rhi::Format a_format)
-		{
-			switch (a_format) {
-			case rhi::Format::R10G10B10A2_UNorm:
-				return DXGI_FORMAT_R10G10B10A2_UNORM;
-			case rhi::Format::B8G8R8A8_UNorm:
-				return DXGI_FORMAT_B8G8R8A8_UNORM;
-			case rhi::Format::R8G8B8A8_UNorm:
-				return DXGI_FORMAT_R8G8B8A8_UNORM;
-			default:
-				return DXGI_FORMAT_UNKNOWN;
-			}
-		}
-
-		rhi::Format SwapchainFormat(DXGI_FORMAT a_format)
-		{
-			switch (a_format) {
-			case DXGI_FORMAT_R10G10B10A2_UNORM:
-				return rhi::Format::R10G10B10A2_UNorm;
-			case DXGI_FORMAT_B8G8R8A8_UNORM:
-			case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
-				return rhi::Format::B8G8R8A8_UNorm;
-			default:
-				return rhi::Format::R8G8B8A8_UNorm;
-			}
-		}
-
 		/** @brief The engine sets frame latency through it, and CreateSwapChain finds its factory by GetAdapter. Methods the engine does not
 		*  use fail. */
 		class DxgiDevice final : public IDXGIDevice1
@@ -415,8 +401,8 @@ namespace RenderGraph::Engine::Native
 					*a_out = static_cast<IDXGIDevice1*>(this);
 					return S_OK;
 				}
-				if (a_riid == __uuidof(ID3D11Device) && g_device && g_device->deviceHandle)
-					return g_device->deviceHandle->QueryInterface(a_riid, a_out);
+				if (auto* const device = Tripwire::EngineDevice(); device && a_riid == __uuidof(ID3D11Device))
+					return device->QueryInterface(a_riid, a_out);
 				*a_out = nullptr;
 				return E_NOINTERFACE;
 			}
@@ -460,20 +446,14 @@ namespace RenderGraph::Engine::Native
 			}
 			HRESULT STDMETHODCALLTYPE SetMaximumFrameLatency(UINT a_frames) override
 			{
-				if (!g_device)
-					return E_FAIL;
-				// The submission thread replaces the swap chain under presentLock.
-				std::lock_guard guard(g_device->presentLock);
-				g_device->frameLatency = a_frames ? a_frames : 3;
-				(void)g_device->SetSwapchainLatency();
-				logger::info("[ORG native] the engine set the frame latency to {}", g_device->frameLatency.load());
+				Presentation::Get().SetFrameLatency(a_frames);
 				return S_OK;
 			}
 			HRESULT STDMETHODCALLTYPE GetMaximumFrameLatency(UINT* a_frames) override
 			{
 				if (!a_frames)
 					return E_POINTER;
-				*a_frames = g_device ? g_device->frameLatency.load() : 3;
+				*a_frames = Presentation::Get().FrameLatency();
 				return S_OK;
 			}
 
@@ -491,8 +471,6 @@ namespace RenderGraph::Engine::Native
 			std::atomic<ULONG> refs{ 1 };
 		};
 
-		GivenHandles g_given;
-
 		HRESULT QueryDxgiDevice(REFIID a_riid, void** a_out)
 		{
 			return g_device->dxgiDevice->QueryInterface(a_riid, a_out);
@@ -502,11 +480,6 @@ namespace RenderGraph::Engine::Native
 	bool Active()
 	{
 		return g_device != nullptr;
-	}
-
-	GivenHandles Given()
-	{
-		return g_given;
 	}
 
 	std::shared_ptr<rhi::DevicePtr> Device()
@@ -561,67 +534,8 @@ namespace RenderGraph::Engine::Native
 		if (!state->creations.Init(state->Rhi(), state->graphics))
 			Fail("the native device", "the timeline of new resources' contents could not be made");
 
-		// Native never takes exclusive fullscreen.
-		state->window = a_desc->OutputWindow;
-		logger::info("[Display] {}", Util::SystemInfo::WindowOutputOf(state->window, g_adapterLuid).Describe());
-		state->format = BackBufferFormat(a_desc->BufferDesc.Format);
-		state->swapchainFormat = SwapchainFormat(a_desc->BufferDesc.Format);
-		state->bufferCount = (std::max)(a_desc->BufferCount, 2u);
-		state->width = a_desc->BufferDesc.Width;
-		state->height = a_desc->BufferDesc.Height;
-		if (!state->width || !state->height) {
-			RECT client{};
-			::GetClientRect(state->window, &client);
-			state->width = (std::max)(static_cast<uint32_t>(client.right - client.left), 1u);
-			state->height = (std::max)(static_cast<uint32_t>(client.bottom - client.top), 1u);
-		}
-		rhi::SwapchainDesc swapchainDesc{};
-		swapchainDesc.hwnd = state->window;
-		swapchainDesc.width = state->width;
-		swapchainDesc.height = state->height;
-		swapchainDesc.format = state->swapchainFormat;
-		swapchainDesc.bufferCount = state->bufferCount;
-		swapchainDesc.allowTearing = true;
-		// DLSS-G attaches to every swap chain made while it is loaded, and this one has no presentation layer.
-		Streamline::GetSingleton()->UnloadDLSSGBeforeFirstSwapchain();
-		rhi::SwapchainPtr swapchain;
-		rhi::Result created = state->Rhi().CreateSwapchain(swapchainDesc, swapchain);
-		if (created == rhi::Result::PresentOccluded) {
-			// A minimized Vulkan window can have no swap chain, and the engine needs one now. This is the window's own thread, so it has its size
-			// back when the call returns.
-			logger::info("[ORG native] the game's window is minimized: restoring it for the first swap chain");
-			::ShowWindow(state->window, SW_SHOWNOACTIVATE);
-			created = state->Rhi().CreateSwapchain(swapchainDesc, swapchain);
-		}
-		if (created != rhi::Result::Ok || !swapchain)
-			Fail("the native swap chain", "BasicRHI could not create a swap chain on the game's window");
-		// A surface without the format gets another (NVIDIA's X11 has no 10-bit format at 24-bit depth). kFRAMEBUFFER follows it: the present copies
-		// bit for bit, and a 10-bit frame in 8-bit images shows as noise.
-		if (const rhi::Format images = swapchain->ImageFormat(); images != rhi::Format::Unknown && images != state->swapchainFormat) {
-			const DXGI_FORMAT substitute = BackBufferFormatOf(images);
-			if (substitute == DXGI_FORMAT_UNKNOWN)
-				Fail("the native swap chain", fmt::format("its images have BasicRHI format {}, which no back buffer format matches", static_cast<int>(images)));
-			logger::warn("[ORG native] the surface has no DXGI format {} entry; the swap chain and kFRAMEBUFFER take DXGI format {}",
-				static_cast<int>(state->format), static_cast<int>(substitute));
-			state->substitutedFormat = state->format;
-			state->format = substitute;
-			state->swapchainFormat = images;
-		}
-		if (!state->MakePresenter(std::move(swapchain), state->width, state->height, state->bufferCount))
-			Fail("the native swap chain", "the present's timeline could not be made");
-		if (!state->SetSwapchainLatency())
-			logger::error("[ORG native] the swap chain refused its frame latency");
-		state->PublishPresentation(0, false);
-		state->framePresentation = state->adoptedPresentation;
 		g_device = state;
-		if (!state->MakeBackBuffer())
-			Fail("the native back buffer", "BasicRHI could not make it (see the [ORG native] line above)");
-		auto& presentSwapchain = state->presenter->Swapchain();
-		const auto caps = presentSwapchain->Caps();
-		Stage("swap chain", fmt::format("{} {}x{} DXGI format {}, {} images, tearing {}, HDR10 {}; the game asked for {} ({})", ::RenderGraph::Backend::Name(::RenderGraph::Backend::Active()), state->width, state->height,
-								static_cast<int>(state->format), presentSwapchain->ImageCount(), caps.tearing,
-								presentSwapchain->IsColorSpaceSupported(rhi::SwapchainColorSpace::Hdr10St2084), a_desc->Windowed ? "windowed" : "fullscreen",
-								static_cast<int>(a_desc->BufferDesc.Format)));
+		Presentation::Get().Create(*a_desc);
 
 		Tripwire::NativeServices services{};
 		services.createTexture1D = &CreateTexture1D;
@@ -630,24 +544,27 @@ namespace RenderGraph::Engine::Native
 		services.createBuffer = &CreateBuffer;
 		services.nameResource = &NameResource;
 		services.queryDxgiDevice = &QueryDxgiDevice;
-		services.present = &SwapChainPresent;
-		services.getBuffer = &SwapChainGetBuffer;
-		services.resizeBuffers = &SwapChainResizeBuffers;
-		services.getDesc = &SwapChainGetDesc;
+		services.present = [](UINT a_syncInterval, UINT a_flags) { return Presentation::Get().Present(a_syncInterval, a_flags); };
+		services.getBuffer = [](UINT a_buffer, REFIID a_riid, void** a_out) { return Presentation::Get().GetBuffer(a_buffer, a_riid, a_out); };
+		services.resizeBuffers = [](UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT) -> HRESULT {
+			Presentation::Get().ResizeBuffers(a_count, a_width, a_height, a_format);
+			return S_OK;
+		};
+		services.getDesc = [](DXGI_SWAP_CHAIN_DESC* a_out) -> HRESULT {
+			Presentation::Get().FillDesc(*a_out);
+			return S_OK;
+		};
 		services.getContainingOutput = &SwapChainGetContainingOutput;
 		services.getFactory = &SwapChainGetFactory;
-		services.lastPresentCount = &SwapChainLastPresentCount;
+		// Wraps as DXGI's does.
+		services.lastPresentCount = [] { return static_cast<UINT>(Presentation::Get().Presents()); };
 		services.checkFeatureSupport = &CheckFeatureSupport;
 		services.checkFormatSupport = &CheckFormatSupport;
 		services.map = &ContextMap;
 		services.unmap = &ContextUnmap;
 		services.updateSubresource = &ContextUpdateSubresource;
 		services.copyResource = &ContextCopyResource;
-		services.copySubresourceRegion = &ContextCopySubresourceRegion;
-		services.generateMips = &ContextGenerateMips;
 		services.clearRenderTargetView = &ContextClearRenderTargetView;
-		services.clearUnorderedAccessViewUint = &ContextClearUnorderedAccessViewUint;
-		services.clearUnorderedAccessViewFloat = &ContextClearUnorderedAccessViewFloat;
 		services.clearDepthStencilView = &ContextClearDepthStencilView;
 		services.queryContext = &ContextQueryInterface;
 		services.end = &ContextEnd;
@@ -657,67 +574,18 @@ namespace RenderGraph::Engine::Native
 
 		auto device = Tripwire::CreateDevice({ .name = "Engine::Device (native)" });
 		auto context = Tripwire::CreateDeviceContext({ .name = "Engine::ImmediateContext (native)" });
-		Tripwire::PairDeviceAndContext(device.get(), context.get());
-		DXGI_SWAP_CHAIN_DESC handleDesc{};
-		state->FillDesc(handleDesc);
-		auto swapChain = Tripwire::CreateSwapChain(handleDesc, { .name = "Engine::SwapChain (native)" });
-		state->deviceHandle = device.get();
-		Tripwire::InstallNativeDevice(device.get(), context.get());
-		Tripwire::KeepEngineObject(swapChain.get());
+		auto swapChain = Tripwire::CreateSwapChain({ .name = "Engine::SwapChain (native)" });
+		Tripwire::InstallEngineObjects({ device.get(), context.get(), swapChain.get() });
 		PluginPresents::NoteMade(swapChain.get());
 
-		g_given = { device.get(), context.get(), swapChain.get() };
+		Stage("handles", fmt::format("the engine gets native handles: device {}, context {}, swap chain {}", fmt::ptr(device.get()), fmt::ptr(context.get()),
+							 fmt::ptr(swapChain.get())));
 		*a_device = device.detach();
 		*a_context = context.detach();
 		*a_swapChain = swapChain.detach();
 		if (a_featureLevel)
 			*a_featureLevel = D3D_FEATURE_LEVEL_11_1;
-		Stage("handles", fmt::format("the engine gets native handles: device {}, context {}, swap chain {}", fmt::ptr(g_given.device), fmt::ptr(g_given.context),
-							 fmt::ptr(g_given.swapChain)));
 		return S_OK;
-	}
-
-	rhi::QueueProgress GraphicsProgress()
-	{
-		return g_device && g_device->graphics ? g_device->graphics.Progress() : rhi::QueueProgress{};
-	}
-
-	std::string DescribePresentation()
-	{
-		auto* device = g_device;
-		if (!device || !device->presenter || !OnD3D12())
-			return {};
-		std::string text = fmt::format("presents {} queued, {} done", device->queuedPresents.load(std::memory_order_relaxed),
-			device->donePresents.load(std::memory_order_relaxed));
-		// Not waited for: a hanging present keeps the lock, and the watchdog has a report to write.
-		const std::unique_lock guard(device->presentLock, std::try_to_lock);
-		if (!guard)
-			return text + ", a present or a swap chain change is running";
-		if (!device->presenter->Swapchain())
-			return text;
-		rhi::D3D12SwapchainInfo info{};
-		if (!rhi::QueryNativeSwapchain(device->presenter->Swapchain().Get(), rhi::RHI_IID_D3D12_SWAPCHAIN, &info, sizeof(info)))
-			return text;
-		auto* chain = static_cast<IDXGISwapChain3*>(info.swapchain);
-		if (!chain)
-			return text;
-		UINT last = 0;
-		if (SUCCEEDED(chain->GetLastPresentCount(&last)))
-			text += fmt::format("; DXGI last present count {}", last);
-		// Frozen counts with presents queued mean the flip queue holds the frames.
-		DXGI_FRAME_STATISTICS stats{};
-		if (const HRESULT hr = chain->GetFrameStatistics(&stats); SUCCEEDED(hr))
-			text += fmt::format(", frame statistics: present {} refresh {} sync refresh {}", stats.PresentCount, stats.PresentRefreshCount,
-				stats.SyncRefreshCount);
-		else
-			text += fmt::format(", frame statistics unavailable (0x{:08X})", static_cast<std::uint32_t>(hr));
-		// Shows nothing. DXGI_STATUS_OCCLUDED when the window cannot be seen.
-		const HRESULT test = chain->Present(0, DXGI_PRESENT_TEST);
-		text += fmt::format(", test present 0x{:08X}", static_cast<std::uint32_t>(test));
-		if (device->window)
-			text += fmt::format(", window {}{}", IsIconic(device->window) ? "minimized" : "shown",
-				GetForegroundWindow() == device->window ? " in the foreground" : " in the background");
-		return text;
 	}
 
 	uint64_t AdapterLuid()
@@ -725,18 +593,14 @@ namespace RenderGraph::Engine::Native
 		return g_adapterLuid;
 	}
 
-	uint64_t AdapterDriverVersion()
+	bool StreamlineLacksQueues(uint32_t a_feature)
 	{
-		LARGE_INTEGER version{};
-		// The one interface DXGI gives the driver's version for.
-		if (!g_device || !g_device->adapter || FAILED(g_device->adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version)))
-			return 0;
-		return static_cast<uint64_t>(version.QuadPart);
+		return g_device && rhi::vulkan::StreamlineLacksQueues(g_device->Rhi(), a_feature);
 	}
 
 	HWND Window()
 	{
-		return g_device ? g_device->window : nullptr;
+		return Presentation::Get().Window();
 	}
 
 	bool DescribeVulkanDevice(NativeVulkanDeviceInfo& a_info)
@@ -752,6 +616,7 @@ namespace RenderGraph::Engine::Native
 		a_info.device = rhi::vulkan::get_device(device);
 		a_info.graphicsQueue = rhi::vulkan::get_queue(g_device->graphics);
 		a_info.graphicsQueueFamily = rhi::vulkan::get_queue_family_index(g_device->graphics);
+		a_info.mutableDescriptors = rhi::vulkan::SupportsMutableDescriptors(device);
 		return a_info.getInstanceProcAddr && a_info.instance && a_info.physicalDevice && a_info.device && a_info.graphicsQueue;
 	}
 
@@ -817,13 +682,6 @@ namespace RenderGraph::Engine::Native
 
 	void Shutdown()
 	{
-		if (!g_device)
-			return;
-		RenderGraphRuntime::Get().DrainSubmissions("the window closing", true);
-		std::lock_guard guard(g_device->presentLock);
-		(void)g_device->presenter->WaitPresents();
-		g_device->windowCloses.store(true, std::memory_order_release);
-		g_device->presenter->MarkLost();
-		logger::info("[ORG native] the window closes: presents stopped after {} frames", g_device->presenter->Presents());
+		Presentation::Get().Shutdown();
 	}
 }

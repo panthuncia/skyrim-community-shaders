@@ -2,7 +2,6 @@
 
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
@@ -16,7 +15,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/Native.h"
-#include "Utils/NativeHooks.h"
+#include "Utils/CodeAddress.h"
 #include "Utils/Switches.h"
 
 #include <intrin.h>
@@ -38,12 +37,11 @@ namespace DCLF::Features::MenuViews
 		 */
 		const void* PluginBehindEngineCall()
 		{
-			namespace Tripwire = RenderGraph::Engine::Tripwire;
 			std::array<void*, 32> frames{};
 			const std::span stack(frames.data(), ::RtlCaptureStackBackTrace(0, static_cast<DWORD>(frames.size()), frames.data(), nullptr));
-			const auto engine = std::ranges::find_if_not(stack, &Tripwire::IsOwnCode);
-			const auto caller = std::find_if_not(engine, stack.end(), &Tripwire::IsGameCode);
-			return caller == stack.end() || Tripwire::IsOwnCode(*caller) ? nullptr : *caller;
+			const auto engine = std::ranges::find_if_not(stack, [](const void* a_frame) { return Util::CodeAddress::IsOwnCode(a_frame); });
+			const auto caller = std::find_if_not(engine, stack.end(), [](const void* a_frame) { return Util::CodeAddress::IsGameCode(a_frame); });
+			return caller == stack.end() || Util::CodeAddress::IsOwnCode(*caller) ? nullptr : *caller;
 		}
 
 		/**
@@ -55,7 +53,6 @@ namespace DCLF::Features::MenuViews
 		{
 			static DWORD thunk(RE::UI3DSceneManager* a_manager, int a_scheme, RE::NiCamera* a_camera, bool a_arg4)
 			{
-				NativeHooks::Fired<Menu3DRender>();
 				if (!RenderGraph::Engine::Scaleform::BeginMenuScene())
 					return 0;
 				if (!::FrameAnchors::IsRenderOwner()) {
@@ -82,7 +79,6 @@ namespace DCLF::Features::MenuViews
 			static void thunk(void* a_renderer)
 			{
 				const void* const caller = _ReturnAddress();
-				NativeHooks::Fired<LocalMapRender>();
 				// The render owner's call in DrawInterface runs while the game thread waits, so it may read the scene too.
 				const bool owner = ::FrameAnchors::IsRenderOwner();
 				if ((owner || ::FrameAnchors::IsMainThread()) && !(owner && RenderGraph::Engine::Scaleform::InMapPreDisplay())) {
@@ -94,9 +90,9 @@ namespace DCLF::Features::MenuViews
 						"on a thread that may not read the scene, so no map is drawn");
 					// A plugin may also reach it through an engine function, and then the caller is the game's code.
 					static std::atomic_flag s_logged;
-					if (RenderGraph::Engine::Tripwire::IsGameCode(caller) && !s_logged.test_and_set())
+					if (Util::CodeAddress::IsGameCode(caller) && !s_logged.test_and_set())
 						logger::warn("[DCLF] local map: the game's own code asked for it on a thread that cannot draw it ({}); nothing is drawn",
-							RenderGraph::Engine::Tripwire::DescribeCaller(caller));
+							Util::CodeAddress::Describe(caller));
 					return;
 				}
 				RenderGraph::Engine::Scaleform::NoteOtherUiWork("the local map's render");
@@ -110,8 +106,6 @@ namespace DCLF::Features::MenuViews
 			PluginMapScenes::Install();
 			stl::detour_thunk<Menu3DRender>(REL::RelocationID(51855, 52727));
 			stl::detour_thunk<LocalMapRender>(REL::RelocationID(16094, 16335));
-			NativeHooks::Reached<Menu3DRender>("a menu that shows a 3D object");
-			NativeHooks::Reached<LocalMapRender>("the local map");
 			if (!Menu3DRender::func.address() || !LocalMapRender::func.address())
 				::RenderGraph::Fatal("menu views", fmt::format("a menu scene detour did not attach (menu 3D {}, local map {}), and nothing else draws that scene",
 													   Menu3DRender::func.address() != 0, LocalMapRender::func.address() != 0));
@@ -134,26 +128,8 @@ namespace DCLF::Features::MenuViews
 		}
 	}
 
-	namespace
-	{
-		std::string Status()
-		{
-			return fmt::format("menu scenes: {}", Scenes::SceneDraws::Status());
-		}
-	}
-
-	void DrawWorldMembranes()
-	{
-		Scenes::Native::RenderWorldMembranes();
-	}
-
-	void DrawWorldBlockOut()
-	{
-		Scenes::Native::RenderWorldBlockOut();
-	}
-
 	Api::Feature Feature()
 	{
-		return { .name = "menu views", .install = &Install, .status = &Status };
+		return { .name = "menu views", .install = &Install };
 	}
 }

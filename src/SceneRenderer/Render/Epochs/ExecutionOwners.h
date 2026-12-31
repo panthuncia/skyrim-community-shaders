@@ -8,7 +8,6 @@
 
 namespace SceneRenderer::Draws
 {
-	struct MainPayload;
 	struct SceneBuffers;
 
 	class ExecutionOwners
@@ -23,7 +22,6 @@ namespace SceneRenderer::Draws
 			if (a_owner)
 				list->push_back(std::move(a_owner));
 		}
-		void AddPayload(const MainPayload& a_payload);
 		/** @brief For a commit that adds what only this execution reads. */
 		std::vector<std::shared_ptr<const void>>& List() { return *list; }
 		/** @brief At the end of the record step: a_scene's content owners as they now stand. */

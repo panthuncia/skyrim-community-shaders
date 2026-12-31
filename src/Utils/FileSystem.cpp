@@ -112,6 +112,12 @@ namespace Util
 			return GetDataPath() / "SKSE" / "Plugins" / "CommunityShaders";
 		}
 
+		std::filesystem::path GetRuntimeDir()
+		{
+			const std::filesystem::path plugin = ModulePath(ModuleAt(reinterpret_cast<const void*>(&GetRuntimeDir)));
+			return plugin.empty() ? plugin : plugin.parent_path() / "CommunityShaders" / "bin";
+		}
+
 		std::filesystem::path GetImGuiIniPath()
 		{
 			return GetDataPath() / "SKSE" / "Plugins" / "CommunityShaders_ImGui.ini";

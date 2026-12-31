@@ -10,8 +10,8 @@
 #define EM_LOD_TERRAIN_PALETTE_TEXELS 256.0
 #define EM_VT_BAKE_TILE 144.0
 
-// The pass (C++: TerrainVTPasses) draws every page of a frame into one row of tiles: each page's draw reads its tile's world
-// rectangle and its pixel origin in the row from its own latch region.
+// The pass (C++: TerrainVTPasses) draws every page of a frame into one row of tiles, a quad per page. The latch holds a LodBakePage
+// for each instance.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"
@@ -19,14 +19,14 @@
 struct LodBakePage
 {
 	float4 Rect;    // xy: world minimum of the tile (border included), zw: its world size
-	float4 Origin;  // xy: the tile's first pixel in the row
+	float4 Origin;  // xy: the tile's first pixel in the row, zw: the row's size in pixels
 };
 
 #define LOD_BAKE_RESOURCES(X)                             \
 	X(SHARED, ConstantBuffer, Shared, 0)                  \
 	X(SRV, Texture2DArray<float4>, LodTerrainPalette, 28) \
 	X(SAMPLER, SamplerState, BakeSampler, 0)              \
-	X(LATCH, LodBakePage, Page, 1)                        \
+	X(LATCH, LodBakePage, FirstPage, 1)                   \
 	X(EXTERN, Texture2D<uint4>, LodTerrainData, 27)       \
 	X(EXTERN, StructuredBuffer<float4>, LodTerrainConstants, 33)
 // Header resources this shader never reads.
@@ -39,8 +39,6 @@ struct LodBakePage
 	X(UNREAD, Texture2D<float4>, DepthTexture, 17)
 ORG_PUSH_BLOCK(LOD_BAKE_RESOURCES(ORG_HANDLE))
 LOD_BAKE_UNREAD(ORG_RESOURCE)
-
-#define LodBakeRect Page.Rect
 
 #include "Common/ColorManagement.hlsli"
 #include "Common/Random.hlsli"
@@ -57,13 +55,20 @@ LOD_BAKE_RESOURCES(ORG_RESOURCE)
 struct VSOut
 {
 	float4 position: SV_Position;
+	nointerpolation float4 rect: RECT;      // LodBakePage's
+	nointerpolation float2 origin: ORIGIN;  // LodBakePage's xy
 };
 
-VSOut FullscreenVS(uint id : SV_VertexID)
+VSOut TerrainVTLodBakeVS(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 {
+	const LodBakePage page = OrgLatch_FirstPage.Load<LodBakePage>(OrgOffset_FirstPage + instance * 32);
+	// Two triangles: (0,0) (1,0) (0,1), then (0,1) (1,0) (1,1).
+	const uint corner = vertex < 3 ? vertex : vertex - 2;
+	const float2 at = (page.Origin.xy + float2(corner & 1, corner >> 1) * EM_VT_BAKE_TILE) / page.Origin.zw;
 	VSOut o;
-	const float2 uv = float2((id << 1) & 2, id & 2);
-	o.position = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+	o.position = float4(at * float2(2, -2) + float2(-1, 1), 0, 1);
+	o.rect = page.Rect;
+	o.origin = page.Origin.xy;
 	return o;
 }
 
@@ -139,8 +144,8 @@ PSOut TerrainVTLodBakePS(VSOut input)
 	o.rmaos = float4(1, 0, 1, 0.04);
 	o.height = TerrainVT::EncodeHeight(0.0);
 
-	const float2 tilePixel = input.position.xy - Page.Origin.xy;
-	const float2 worldXY = LodBakeRect.xy + tilePixel / EM_VT_BAKE_TILE * LodBakeRect.zw;
+	const float2 tilePixel = input.position.xy - input.origin;
+	const float2 worldXY = input.rect.xy + tilePixel / EM_VT_BAKE_TILE * input.rect.zw;
 	const float2 local = worldXY - LodTerrainWindow.xy;
 	// Absolute: the window corner is a whole number of UV tiles, so the wrap is the same.
 	const float2 uv = worldXY / EM_LOD_TERRAIN_TILE_UNITS;
@@ -149,7 +154,7 @@ PSOut TerrainVTLodBakePS(VSOut input)
 	const StochasticOffsets variation = ComputeStochasticOffsets(worldXY, input.position.xy);
 #endif
 	// Bake texel against the palette texel (units per palette texel = tile units / palette texels).
-	const float lod = log2(max(LodBakeRect.z / EM_VT_BAKE_TILE / (EM_LOD_TERRAIN_TILE_UNITS / EM_LOD_TERRAIN_PALETTE_TEXELS), 1.0));
+	const float lod = log2(max(input.rect.z / EM_VT_BAKE_TILE / (EM_LOD_TERRAIN_TILE_UNITS / EM_LOD_TERRAIN_PALETTE_TEXELS), 1.0));
 
 	const float2 quadF = local / EM_LOD_TERRAIN_QUAD_UNITS;
 	const int2 quad = LodTerrainCell.xy * 2 + (int2)floor(quadF);

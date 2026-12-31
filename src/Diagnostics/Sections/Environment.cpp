@@ -19,7 +19,7 @@ namespace Diagnostics::Sections
 	namespace
 	{
 		using Fill = std::function<void(json&)>;
-		std::vector<Fill> environmentParts, featureParts;
+		std::vector<Fill> environmentParts;
 
 		std::string Environment()
 		{
@@ -58,8 +58,6 @@ namespace Diagnostics::Sections
 			}
 			json j;
 			j["features"] = std::move(list);
-			for (const auto& fill : featureParts)
-				fill(j);
 			return Capture::JsonText(j);
 		}
 
@@ -102,7 +100,7 @@ namespace Diagnostics::Sections
 		std::string LoadOrder()
 		{
 			std::string out;
-			auto* data = CS_ENGINE_READ(Data, CapturePoint, RE::TESDataHandler::GetSingleton());
+			auto* data = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 			if (!data)
 				return out;
 			const auto list = [&](RE::TESFile** a_files, std::uint32_t a_count, std::string_view a_kind) {
@@ -118,7 +116,7 @@ namespace Diagnostics::Sections
 		std::string Location()
 		{
 			json j = json::object();
-			if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
+			if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton())) {
 				const auto& position = player->GetPosition();
 				j["position"] = { position.x, position.y, position.z };
 				if (auto* cell = player->GetParentCell())
@@ -129,7 +127,7 @@ namespace Diagnostics::Sections
 						{ "flags", fmt::format("{:02X}", world->flags.underlying()) } };
 			}
 			// CS takes interior cells and worldspaces flagged 0x20 or 0x40 as having no sky (Util::IsInterior).
-			if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky))
+			if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky))
 				j["sky"] = { { "mode", sky->mode.underlying() }, { "hideSky", sky->flags.any(RE::Sky::Flags::kHideSky) },
 					{ "rootCulled", sky->root && sky->root->GetAppCulled() } };
 			return Capture::JsonText(j);
@@ -137,7 +135,6 @@ namespace Diagnostics::Sections
 	}
 
 	void AddToEnvironment(Fill a_fill) { environmentParts.push_back(std::move(a_fill)); }
-	void AddToFeatures(Fill a_fill) { featureParts.push_back(std::move(a_fill)); }
 
 	void RegisterEnvironment()
 	{

@@ -1,5 +1,6 @@
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/CloudMaps.h"
+#include "Snapshot/CoreFrame.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
@@ -229,13 +230,9 @@ namespace
 		return std::isfinite(value) ? std::clamp(value, 0.f, 1.f) : 0.f;
 	}
 
-	bool IsVolumeTexture(ID3D11ShaderResourceView* srv)
+	bool IsVolumeTexture(const CloudFile& file)
 	{
-		if (!srv)
-			return false;
-		D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
-		srv->GetDesc(&desc);
-		return desc.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE3D && NdfManager::IsLinearFormat(desc.Format, 4);
+		return file && file->dimension == D3D11_SRV_DIMENSION_TEXTURE3D && NdfManager::IsLinearFormat(file->format, 4);
 	}
 
 	constexpr DXGI_FORMAT kHistoryRadianceFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -322,33 +319,30 @@ void PhysicalSky::AdoptCloudTextures()
 {
 	if (std::exchange(adoptedCloudRevision, ndfTexManager.revision) == ndfTexManager.revision)
 		return;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> loaded;
-	loaded[0].copy_from(ndfTexManager.Query(kShapeNoisePath));
-	loaded[1].copy_from(ndfTexManager.Query(kProfileLutPath));
-	loaded[2].copy_from(ndfTexManager.Query(kAdjustmentLutPath));
+	const std::array loaded{ ndfTexManager.Query(kShapeNoisePath), ndfTexManager.Query(kProfileLutPath), ndfTexManager.Query(kAdjustmentLutPath) };
 	if (loaded == adoptedCloudTextures)
 		return;
 	adoptedCloudTextures = loaded;
 	volMainHistoryValid = false;
 	cloudAmbientValid = false;
 
-	importedShapeNoiseSrv = loaded[0];
-	cloudProfileLutSrv = loaded[1];
-	importedAdjustmentLutSrv = loaded[2];
-	if (importedShapeNoiseSrv && !IsVolumeTexture(importedShapeNoiseSrv.get())) {
+	importedShapeNoise = loaded[0];
+	cloudProfileLut = loaded[1];
+	importedAdjustmentLut = loaded[2];
+	if (importedShapeNoise && !IsVolumeTexture(importedShapeNoise)) {
 		logger::warn("Ignoring Nubis noise composite because it is not a linear RGBA 3D texture.");
-		importedShapeNoiseSrv = nullptr;
+		importedShapeNoise = nullptr;
 	}
-	if (cloudProfileLutSrv && !NdfManager::IsTextureNdf(cloudProfileLutSrv.get(), 2)) {
+	if (cloudProfileLut && !NdfManager::IsTextureNdf(cloudProfileLut, 2)) {
 		logger::warn("Cloud profile DDS must be a linear 2D texture with at least RG channels.");
-		cloudProfileLutSrv = nullptr;
+		cloudProfileLut = nullptr;
 	}
-	if (importedAdjustmentLutSrv && !NdfManager::IsTextureNdf(importedAdjustmentLutSrv.get(), 3)) {
+	if (importedAdjustmentLut && !NdfManager::IsTextureNdf(importedAdjustmentLut, 3)) {
 		logger::warn("Cloud adjustment DDS must be a linear 2D texture with at least RGB channels.");
-		importedAdjustmentLutSrv = nullptr;
+		importedAdjustmentLut = nullptr;
 	}
-	baseShapeNoise = importedShapeNoiseSrv.get();
-	cloudAdjustmentLut = importedAdjustmentLutSrv.get();
+	baseShapeNoise = importedShapeNoise;
+	cloudAdjustmentLut = importedAdjustmentLut;
 	cloudCrossSectionDirty = true;
 }
 
@@ -423,7 +417,7 @@ void PhysicalSky::SetupVolumetricResources()
 		desc.SampleDesc.Count = 1;
 		desc.Usage = D3D11_USAGE_DEFAULT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		texCloudCrossSection = CloudMaps::MakeTexture2D(desc, "PhysicalSky::CloudCrossSection");
+		texCloudCrossSection = CloudMaps::MakeTexture2D(desc, "PhysicalSky::CloudCrossSection", false, GraphResources::Export::SRV);
 		cloudCrossSectionReady = false;
 		cloudCrossSectionDirty = true;
 	}
@@ -432,7 +426,7 @@ void PhysicalSky::SetupVolumetricResources()
 	texCloudAmbientPartial = CreateCloudTexture(8, 8, DXGI_FORMAT_R32G32B32A32_FLOAT, "PhysicalSky::CloudAmbientPartial");
 
 	// One texel per a_tile x a_tile tile of a trace target.
-	const auto createTrace = [&](DXGI_FORMAT a_format, const char* a_name, uint32_t a_tile = 1, const float (&a_neutral)[4] = kClearLuminance,
+	const auto createTrace = [&](DXGI_FORMAT a_format, const char* a_name, uint32_t a_tile = 1, const std::array<float, 4>& a_neutral = kClearLuminance,
 								 UINT a_output = D3D11_BIND_UNORDERED_ACCESS) {
 		const D3D11_TEXTURE2D_DESC desc{ .MipLevels = 1,
 			.ArraySize = 1,
@@ -440,7 +434,7 @@ void PhysicalSky::SetupVolumetricResources()
 			.SampleDesc = { .Count = 1, .Quality = 0 },
 			.Usage = D3D11_USAGE_DEFAULT,
 			.BindFlags = D3D11_BIND_SHADER_RESOURCE | a_output };
-		return VolumetricCloudsPasses::MakeTraceTarget(desc, a_name, a_tile, { a_neutral[0], a_neutral[1], a_neutral[2], a_neutral[3] });
+		return VolumetricCloudsPasses::MakeTraceTarget(desc, a_name, a_tile, a_neutral);
 	};
 	texVolLowTr = createTrace(DXGI_FORMAT_R16_FLOAT, "PhysicalSky::CloudTraceTr", 1, kClearTransmittance);
 	texVolLowLum = createTrace(kHistoryRadianceFormat, "PhysicalSky::CloudTraceLum");
@@ -465,10 +459,9 @@ void PhysicalSky::SetupVolumetricResources()
 		desc.Format = DXGI_FORMAT_R32G32_FLOAT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 		texMiddleBounds = VolumetricCloudsPasses::MakeTexture2D(desc, "PhysicalSky::MiddleCloudBounds");
-		middleBoundsDirty = true;
 	}
 
-	const auto createCube = [](uint32_t size, DXGI_FORMAT format, const char* name, std::string_view id = {}) {
+	const auto createCube = [](uint32_t size, DXGI_FORMAT format, const char* name, std::string_view id = {}, const std::array<float, 4>& neutral = kClearLuminance) {
 		const D3D11_TEXTURE2D_DESC desc = {
 			.Width = size,
 			.Height = size,
@@ -481,9 +474,9 @@ void PhysicalSky::SetupVolumetricResources()
 			.CPUAccessFlags = 0,
 			.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE
 		};
-		return VolumetricCloudsPasses::MakeTexture2D(desc, name, id);
+		return VolumetricCloudsPasses::MakeTexture2D(desc, name, id, neutral);
 	};
-	texVolCubeTr = createCube(kVolCubeSize, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::VolCubeTr", VolumetricCloudsPasses::kVolCubeTrId);
+	texVolCubeTr = createCube(kVolCubeSize, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::VolCubeTr", VolumetricCloudsPasses::kVolCubeTrId, kClearTransmittance);
 	texVolCubeLum = createCube(kVolCubeSize, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeLum", VolumetricCloudsPasses::kVolCubeLumId);
 	texVolCubeAux = createCube(kVolCubeSize, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeAux", VolumetricCloudsPasses::kVolCubeDepthId);
 	texVolCubeHistoryTr = createCube(kVolCubeSize, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::VolCubeHistoryTr");
@@ -499,7 +492,7 @@ void PhysicalSky::SetupVolumetricResources()
 	texVolCubeStormMotion = createCube(kVolCubeSize / 4u, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeStormMotion");
 	lightning.Restart();
 
-	const auto createVolume = [](uint32_t width, uint32_t height, uint32_t depth, DXGI_FORMAT format, const std::string& name, std::string_view id = {}) {
+	const auto createVolume = [](uint32_t width, uint32_t height, uint32_t depth, DXGI_FORMAT format, const std::string& name, std::string_view id = {}, const std::array<float, 4>& neutral = kClearLuminance) {
 		const D3D11_TEXTURE3D_DESC desc = {
 			.Width = width,
 			.Height = height,
@@ -509,10 +502,10 @@ void PhysicalSky::SetupVolumetricResources()
 			.Usage = D3D11_USAGE_DEFAULT,
 			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS
 		};
-		return VolumetricCloudsPasses::MakeTexture3D(desc, name.c_str(), id);
+		return VolumetricCloudsPasses::MakeTexture3D(desc, name.c_str(), id, neutral);
 	};
 	const auto createShadowVolume = [&](const char* name, std::string_view id = {}) {
-		return createVolume(kShadowVolW, kShadowVolH, kShadowVolD, DXGI_FORMAT_R16_FLOAT, name, id);
+		return createVolume(kShadowVolW, kShadowVolH, kShadowVolD, DXGI_FORMAT_R16_FLOAT, name, id, kClearShadowVolume);
 	};
 	texShadowVolume = createShadowVolume("PhysicalSky::VolumetricCloudShadowVolume", VolumetricCloudsPasses::kShadowVolumeId);
 	texShadowVolumeHistory = createShadowVolume("PhysicalSky::VolumetricCloudShadowVolumeHistory");
@@ -537,8 +530,7 @@ void PhysicalSky::SetupVolumetricResources()
 			.SampleDesc = { .Count = 1, .Quality = 0 },
 			.Usage = D3D11_USAGE_DEFAULT,
 			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
-		const auto& neutral = target.transmittance ? kClearTransmittance : kClearLuminance;
-		this->*target.texture = VolumetricCloudsPasses::MakeScreenTarget(desc, target.name, target.id, { neutral[0], neutral[1], neutral[2], neutral[3] }, target.lightning);
+		this->*target.texture = VolumetricCloudsPasses::MakeScreenTarget(desc, target.name, target.id, target.transmittance ? kClearTransmittance : kClearLuminance, target.lightning);
 	}
 
 	texCloudAmbientLighting = CreateCloudTexture(512, 7, DXGI_FORMAT_R32G32B32A32_FLOAT, "PhysicalSky::CloudAmbientLighting");
@@ -561,7 +553,7 @@ void PhysicalSky::SetupVolumetricResources()
 
 void PhysicalSky::RenderCloudCrossSection()
 {
-	if (!texCloudCrossSection || !ndfManager.texHeight || !ndfManager.texModeling || !cloudProfileLutSrv || !cloudAdjustmentLut)
+	if (!texCloudCrossSection || !ndfManager.GetNdf() || !cloudProfileLut || !cloudAdjustmentLut)
 		return;
 
 	const auto& low = settings.cloudLayer.low;
@@ -577,18 +569,14 @@ void PhysicalSky::RenderCloudCrossSection()
 	data.shape = float4(low.bottomSpreadScale, low.bottomSpreadHeight, low.bottomSoftness, low.bottomSoftnessHeight);
 	data.shape2 = float4(low.topExpansionScale, low.densityScale, 0.f, 0.f);
 	using Input = CloudMaps::Input;
-	CloudMaps::Dispatch step{ .step = "cross-section",
-		.order = CloudMaps::kCrossSectionOrder,
+	CloudMaps::Step step{ .name = "cross-section",
 		.program = CloudMaps::Program::CrossSection,
-		.inputs = { Input::Srv(ndfManager.texHeight), Input::Srv(ndfManager.texModeling), Input::Srv(cloudProfileLutSrv.get()),
+		.inputs = { Input::Srv(ndfManager.texHeight), Input::Srv(ndfManager.texModeling), Input::Srv(cloudProfileLut),
 			Input::Srv(cloudAdjustmentLut), Input::Uav(texCloudCrossSection, 0), Input::SamplerOf(CloudMaps::Sampler::WrapLinear),
 			Input::SamplerOf(CloudMaps::Sampler::ClampLinear), Input::Latch() },
 		.groups = { (kCloudCrossSectionW + 7u) >> 3, (kCloudCrossSectionH + 7u) >> 3, 1 } };
 	step.Constants(data);
-	CloudMaps::Work work;
-	work.dispatches.push_back(std::move(step));
-	work.owner = "cross-section";
-	CloudMaps::Get().Submit(std::move(work));
+	CloudMaps::Get().Submit(CloudMaps::Owner::CrossSection, { step });
 	cloudCrossSectionCamera = cameraMeters;
 	cloudCrossSectionDirty = false;
 	cloudCrossSectionReady = true;
@@ -654,10 +642,7 @@ namespace
 		// while elevated clouds are still sunlit. Trace their actual solar column.
 		if (a_useSun)
 			return a_sunDir;
-		const auto* block = Snapshot::CurrentBlock<PhysicalSky::Block>();
-		if (!block || !block->sunLight)
-			return a_sunDir;
-		const auto& direction = block->sunLightDirection;
+		const auto& direction = Snapshot::Core().dirLightDirection;  // zero for no light
 		const float3 light{ -direction.x, -direction.y, -direction.z };
 		const float lengthSq = light.x * light.x + light.y * light.y + light.z * light.z;
 		if (!(lengthSq > 1e-6f))
@@ -713,7 +698,6 @@ void PhysicalSky::RenderVolumetricClouds()
 		volMainHistoryValid = false;
 		volHistoryUnifiedMedium = unified;
 	}
-	volumetricNeutralCleared = false;
 
 	const float3 cloudLightDir = CloudLightDirection(cbData.sunDir, cbData.volCloudUseSun != 0);
 	// The world's targets are the render size, so textureDim and frameDim are the same.
@@ -777,7 +761,7 @@ void PhysicalSky::RenderVolumetricClouds()
 	const auto cirrusTextures = cirrusMapManager.GetTextures();
 	const bool renderCirrus = cirrus.enabled && bool(cirrusTextures);
 	const CloudMiePhase lowCloudPhase(lighting.dropletDiameter);
-	auto* ndfVoxelNoise = settings.cloudNoise.useVoxelNoise ? voxelCloudManager.Noise() : nullptr;
+	const bool ndfVoxelNoise = settings.cloudNoise.useVoxelNoise && voxelCloudManager.Noise();
 
 	VolumetricCloudCB cloudData = {
 		.rayMarchRange = KilometersToGameUnits(std::clamp(settings.rayMarchRange, 1.f, 64.f)),

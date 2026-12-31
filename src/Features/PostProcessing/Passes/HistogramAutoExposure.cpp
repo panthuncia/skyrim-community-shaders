@@ -2,14 +2,11 @@
 #include "Features/PostProcessing/PostEffect.h"
 
 #include "Features/DrawcallLimitFix.h"
-#include "Features/LinearLighting.h"
 #include "Features/PostProcessing/HistogramAutoExposure.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/GraphResources.h"
-#include "RenderGraph/ShaderBindings.h"
-#include "RenderGraph/SharedConstants.h"
 #include "State.h"
 
 #include <algorithm>
@@ -22,14 +19,6 @@ namespace PostChain
 	{
 		constexpr const char* kShader = "PostProcessing/HistogramAutoExposure/histogram.cs.hlsl";
 		constexpr std::uint32_t kBins = 256;
-
-		// HISTOGRAM_RESOURCES order, every entry.
-		struct HistogramBlock
-		{
-			SharedConstants::Handles shared;
-			ShaderBindings::Handle texColor, rwHistogram, rwAdaptation;
-			ShaderBindings::Latch autoExposure;
-		};
 
 		enum Part : std::uint32_t
 		{
@@ -56,59 +45,49 @@ namespace PostChain
 				fill.Request();
 			}
 
-			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>&) override
+			void Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>&) override
 			{
 				if (std::exchange(static_cast<HistogramAutoExposure&>(a_feature).restartRequested, false))
 					restart.Request();
-				return nullptr;
-			}
-
-			void Programs(ProgramSource& a_programs, const EffectInputs&) override
-			{
-				LoadPrograms(a_programs);
-				a_programs.Publishes(Published::kAdaptation);
-				a_programs.Publishes(Published::kAutoExposureConstants);
 			}
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
 				if (!readback)
-					readback = RunReadback::Create("PostProcessing::HistogramAutoExposure::Readback",
+					readback = MakeReadback("PostProcessing::HistogramAutoExposure::Readback",
 						{ kBins * static_cast<std::uint32_t>(sizeof(std::uint32_t)), static_cast<std::uint32_t>(sizeof(float)) });
-				const auto stamp = readback->BuildStamp(a_builder);
 				a_builder.Register(*histogram);
 				a_builder.Register(*adaptation);
 
-				auto programs = LoadPrograms(a_builder);
 				const auto constants = a_builder.ConstantLatch<HistogramAutoExposure::AutoExposureCB>();
 				const auto input = a_builder.Current();
 				const auto shape = a_builder.GetShape();
 				const auto groups = HistogramAutoExposure::HistogramGroups(shape.width, shape.height);
 
 				// Open on the buffers' first frame only.
-				const auto resetGate = a_builder.Gate();
+				const auto resets = a_builder.When();
 				a_builder.Dispatch({ .name = "reset",
-					.program = std::move(programs.reset),
+					.shader = { kShader, L"CS_Reset" },
 					.bindings = { Bind::Shared(), Bind::Unused(), Bind::Uav(histogram->Graph()), Bind::Uav(adaptation->Graph()), Bind::Latch(constants) },
-					.gate = resetGate });
+					.when = resets });
 				a_builder.Dispatch({ .name = "histogram",
-					.program = std::move(programs.histogram),
+					.shader = { kShader, L"CS_Histogram" },
 					.bindings = { Bind::Shared(), Bind::Srv(input), Bind::Uav(histogram->Graph()), Bind::Uav(adaptation->Graph()), Bind::Latch(constants) },
 					.groups = { groups[0], groups[1], 1 } });
 				// Before CS_Average clears the histogram.
-				readback->AddBuffer(a_builder, "histogram-readback", kHistogramPart, histogram->Graph());
+				a_builder.AddReadback("histogram-readback", *readback, kHistogramPart, histogram->Graph());
 				a_builder.Dispatch({ .name = "average",
-					.program = std::move(programs.average),
+					.shader = { kShader, L"CS_Average" },
 					.bindings = { Bind::Shared(), Bind::Unused(), Bind::Uav(histogram->Graph()), Bind::Uav(adaptation->Graph()), Bind::Latch(constants) } });
-				readback->AddBuffer(a_builder, "adaptation-readback", kAdaptationPart, adaptation->Graph());
+				a_builder.AddReadback("adaptation-readback", *readback, kAdaptationPart, adaptation->Graph());
 				a_builder.Publish(Published::kAdaptation, Image{ adaptation->Graph(), DXGI_FORMAT_UNKNOWN });
 				a_builder.PublishLatch(Published::kAutoExposureConstants, constants);
 				return MakeRun(
-					[this, constants, stamp, resetGate](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					[this, constants, resets](const CommitContext& a_commit, PostProcessFeature& a_feature) {
 						auto& exposure = static_cast<HistogramAutoExposure&>(a_feature);
 						const bool filling = fill.Due(), restarting = restart.Due();
 						if (filling) {
-							a_commit.Open(resetGate, 1);
+							a_commit.Open(resets);
 							fill.Take();
 						}
 						if (restarting)
@@ -117,49 +96,30 @@ namespace PostChain
 						// it cannot adapt later: the map opened in a dark room would stay overexposed.
 						const bool stillPicture = RenderGraph::Frame::Driver::Current().kind == RenderGraph::Frame::Kind::FrozenWorld && DrawcallLimitFix::PresentsHeld();
 						a_commit.Write(constants, exposure.Constants(filling || restarting || stillPicture));
-						readback->Commit(a_commit, stamp);
+						readback->Commit(a_commit.Run());
 						TakeReadbacks(exposure);
 					},
 					[this] { readback->Executed(); });
 			}
 
 		private:
-			struct ExposurePrograms
-			{
-				std::shared_ptr<const ComputeProgram> reset, histogram, average;
-			};
-
-			static ExposurePrograms LoadPrograms(ProgramSource& a_programs)
-			{
-				const auto words = ShaderBindings::Words<HistogramBlock>();
-				return { .reset = a_programs.Compute(kShader, words, {}, L"CS_Reset"),
-					.histogram = a_programs.Compute(kShader, words, {}, L"CS_Histogram"),
-					.average = a_programs.Compute(kShader, words, {}, L"CS_Average") };
-			}
-
-			/** @brief Moves arrived readbacks into the menu's values and the pre-exposure metering, whichever wants them. */
+			/** @brief The arrived readbacks, for the menu and the pre-exposure (State::UpdateSharedData). */
 			void TakeReadbacks(HistogramAutoExposure& a_exposure)
 			{
-				const auto wanted = a_exposure.WantedReadbacks();
-				const bool metering = globals::features::linearLighting.IsLinearLightingActive();
-				const auto bins = readback->Take(kHistogramPart);
-				if (wanted.histogram && bins.size() >= sizeof(std::uint32_t) * kBins)
+				if (const auto bins = readback->Take(kHistogramPart); bins.size() >= sizeof(std::uint32_t) * kBins)
 					std::memcpy(a_exposure.histogramData.data(), bins.data(), sizeof(std::uint32_t) * kBins);
-				const auto adapted = readback->Take(kAdaptationPart);
-				if ((wanted.adaptation || metering) && adapted.size() >= sizeof(float)) {
+				if (const auto adapted = readback->Take(kAdaptationPart); adapted.size() >= sizeof(float)) {
 					float value = 0.0f;
 					std::memcpy(&value, adapted.data(), sizeof(value));
-					// Meters the next frames' pre-exposure, through State::UpdateSharedData.
 					if (std::isfinite(value) && value > 0.0f)
-						a_exposure.preExposureLuminance = value;
-					a_exposure.adaptationValue = value;
+						a_exposure.meteredLuminance = value;
 					a_exposure.adaptationReadbackFrame = static_cast<int64_t>(globals::state->frameCount);
 				}
 			}
 
 			RenderGraph::Frame::DeclaredBuffer histogram;
 			RenderGraph::Frame::DeclaredBuffer adaptation;
-			std::shared_ptr<RunReadback> readback;
+			std::shared_ptr<org::RunReadback> readback;
 			RenderGraph::Frame::OneShot fill{ "the auto exposure buffers' first fill" };
 			RenderGraph::Frame::OneShot restart{ "the auto exposure's restart" };  // the adaptation starts over, as after a shader recompile
 		};

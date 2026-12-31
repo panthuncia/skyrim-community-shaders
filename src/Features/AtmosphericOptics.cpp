@@ -266,14 +266,14 @@ void AtmosphericOptics::Capture(Snapshot::Builder& a_builder)
 	if (!optics.loaded)
 		return;
 	Block block{};
-	const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+	const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	const auto worldspace = player ? player->GetWorldspace() : nullptr;
 	if (worldspace != optics.realmWorldspace) {
 		optics.realmWorldspace = worldspace;
 		optics.inOtherRealm = Util::IsWorldspaceListed(Util::kOtherRealms, worldspace);
 	}
 	block.inOtherRealm = optics.inOtherRealm;
-	if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky)) {
+	if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 		block.sky = true;
 		block.night = IsNight(*sky);
 		block.front = IsFront(*sky);

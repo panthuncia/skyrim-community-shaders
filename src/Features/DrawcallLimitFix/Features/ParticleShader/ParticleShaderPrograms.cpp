@@ -19,7 +19,7 @@ namespace DCLF::Features::ParticleShader
 
 	void RegisterPrograms(Api::InstallContext& a_context)
 	{
-		// After the port. The stages read everything per frame from the palette block's header, so the family packs no technique or PerGeometry rows.
+		// After the port. The stages read everything per frame from the palette block's header.
 		a_context.RegisterProgramFamily({
 			.family = Api::ProgramFamily::ParticleShader,
 			.shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Particle),
@@ -27,7 +27,6 @@ namespace DCLF::Features::ParticleShader
 			.keyName = "particle-shader",
 			.sourcePath = "Data/Shaders/Particle.hlsl",
 			.build = Api::ProgramBuild::ForwardOrDecal,
-			.rowBlocks = false,
 			.rootViewsForwardOnly = true,
 			.programSource = &ParticleShader,
 		});

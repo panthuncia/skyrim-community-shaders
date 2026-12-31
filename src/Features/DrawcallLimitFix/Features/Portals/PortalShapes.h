@@ -41,7 +41,6 @@ namespace DCLF::PortalShapes
 	constexpr std::size_t kNiLightFlags = 0xF4, kNiLightRadius = 0x128, kNiLightFade = 0x134;
 	// A culling process: its camera, and the second accumulator a two-sided paraboloid fills.
 	constexpr std::size_t kProcessCamera = 0x18, kProcessBackAccumulator = 0x30200;
-	constexpr std::size_t kFrustumNear = 0x10;   // NiFrustum::fNear
 	constexpr float kLightWalkMinFade = 0.05f;   // a dimmer light walks no rooms
 	constexpr std::uint32_t kMaxParentOps = 25;  // a child room starts without its parent's program when that holds more
 

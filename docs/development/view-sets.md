@@ -26,11 +26,10 @@ At install, a feature calls `InstallContext::RegisterView(Api::ViewContribution)
 | `shape.faces`                                                    | How many cameras, up to `Api::kMaxViewFaces`                                          |
 | `shape.width`, `shape.height`                                    | A face's size, when the set has a target of its own                                   |
 | `shape.trees`                                                    | Whether the faces draw tree LOD                                                       |
-| `shape.pipeline`                                                 | How the faces cull and draw ([below](#the-pipeline))                                  |
-| `targetImport`                                                   | Where they draw ([below](#targets))                                                   |
+| `shape.targets`                                                  | Where they draw, and so how they cull ([below](#targets))                             |
 | `pipelines`                                                      | Which materials they draw ([below](#the-pipeline-rule)). Null: all, each as it is     |
 | `keys`                                                           | What the set's Lighting programs differ in: key flags, culling, a pixel shader define |
-| `phase`, `membership`, `covered`, `captureRoot`, `forwardDecals` | Only for a set that takes work from the engine                                        |
+| `phase`, `membership`, `covered`, `captureRoot`                  | Only for a set that takes work from the engine                                        |
 | `cpuPipeline`                                                    | Whether the set is also drawn in CPU frames ([below](#cpu-frames))                    |
 
 ### Ownership or query
@@ -44,9 +43,9 @@ whether DCLF draws them. Phases are bits of one byte, so take one only for that.
 ### The pipeline rule
 
 ```cpp
-bool LodPipelines(const Api::ViewSetSlot& a_slot, Api::ViewSetPipeline&)
+bool LodPipelines(const Api::ProgramKey& a_key, Api::ViewSetPipeline&)
 {
-	return SceneRenderer::LodLightingTechnique(a_slot.passDescriptor);  // the reflection draws LOD techniques only
+	return SceneRenderer::LodLightingTechnique(a_key.passDescriptor);  // the reflection draws LOD techniques only
 }
 ```
 
@@ -58,31 +57,30 @@ A rule can only choose among Lighting's permutations.
 
 ### Targets
 
-| `targetImport`       | The faces draw into                                                                                                                                         |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ColourWithOwnDepth` | An engine colour texture given to `ImportViewTarget`, with a depth DCLF makes. The colour is loaded, not cleared, because the engine's sky is already in it |
-| `DepthTarget`        | The main depth and colour targets                                                                                                                           |
-| `Owned`              | A colour array with a layer per face and a depth, each cleared by its face. DCLF makes the array, or the feature does and gives it to `SetViewOwnedTarget`  |
+`shape.targets` (`Api::ViewTargets`) says what the faces draw into, and that decides how they cull and draw:
+
+| `targets`      | The faces draw into                                                                                                                                         |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EngineColour` | An engine colour texture given to `ImportViewTarget`, with a depth DCLF makes. The colour is loaded, not cleared, because the engine's sky is already in it |
+| `Owned`        | A colour array with a layer per face and a depth, each cleared by its face. DCLF makes the array, or the feature does and gives it to `SetViewOwnedTarget`  |
+| `MainView`     | The main depth and then the main colour targets, in the main viewport                                                                                       |
 
 Later passes read an array DCLF made as the graph resource `"<prefix>.<target>"`, with `shape.target` as the last part.
 
-### The pipeline
+- **`EngineColour` and `Owned`** test each face's frustum and cull shape, and the colour pass writes depth. The set's last shape stays while there is no
+  new one.
+- **`MainView`** is for a view like first person. It draws every member, because the bounds of a skinned weapon are not exact, and at some angles a
+  frustum test drops it. A depth stage comes before the colour. Its decals and blended draws are drawn after the buckets, not by the engine. Without
+  members it has no shape.
 
-`shape.pipeline` (`Api::ViewPipeline`) gives the stages:
-
-| Field   | Values                                                                                             |
-| ------- | -------------------------------------------------------------------------------------------------- |
-| `cull`  | `None`: every member is drawn. `Frustum`: each face's frustum and cull shape                       |
-| `depth` | `None`: the colour pass writes depth. `Main`: a depth stage into the main depth, before the colour |
-
-First person's `cull` is `None`: the bounds of a skinned weapon are not exact, and at some angles a frustum test drops it. No set tests occlusion.
+No set tests occlusion.
 
 ## Scheduling
 
 A set's epochs are rows of shape `View` in `src/Features/DrawcallLimitFix/Schedule/Frame.cpp` that give the set's name as `.viewSet`:
 
 ```cpp
-{ .id = "reflection", .label = "reflection", .trigger = "depth.committed", .segment = SegmentOf(Segment::ZPrepass),
+{ .id = "reflection", .label = "reflection", .segment = SegmentOf(Segment::ZPrepass),
   .shape = Api::EpochShape::View, .viewSet = "reflection", .hostedBy = "main.depth" },
 ```
 
@@ -90,12 +88,12 @@ A set's epochs are rows of shape `View` in `src/Features/DrawcallLimitFix/Schedu
   names the stages, as `"reflection/view.build-draws"`.
 - **An epoch of its own**: better for a set that is idle in most frames, such as the terrain's. Its pass list starts with `view.latched-copies`.
 
-The pass lists must name each stage of the set once, in this order (`Api::ViewPipelineStages`), or the install fails:
+The pass lists must name each stage of the set once, in this order (`Api::ViewStages`), or the install fails:
 
-| Pipeline           | Stages                                          |
-| ------------------ | ----------------------------------------------- |
-| Colour only        | `view.build-draws`, `view.faces`                |
-| Depth, then colour | `view.build-draws`, `view.depth`, `view.colour` |
+| Targets                 | Stages                                          |
+| ----------------------- | ----------------------------------------------- |
+| `EngineColour`, `Owned` | `view.build-draws`, `view.faces`                |
+| `MainView`              | `view.build-draws`, `view.depth`, `view.colour` |
 
 Extra names do no harm. A set may split its stages over two epochs, as first person does with `.sharesWith`.
 
@@ -109,14 +107,7 @@ Register the work with `RegisterViewWork` at two points of the frame (`Api::View
 2. **Execute**, inside the host's commit (`DepthCommitted`), or at `DepthSubmitted` for an epoch of its own: ask `ViewCovered`, fill the faces, call
    `TakeViewInputs` and then `SubmitViewEpoch`. Its result says why nothing was drawn; count the reasons in the feature's report.
 
-A `Draws::ViewFace` holds the camera's `viewProj` relative to its `eye`, a per-frame constant block, `drawn`, and a cull shape (`org::cpu::CullShape`)
-that can drop more than the frustum does:
-
-```cpp
-face.cull = org::cpu::CullShape{}
-	.WithSphere(probe.x, probe.y, probe.z, probe.radius)  // drops what is out of reach
-	.MinProjected(2.0f, pixelsPerUnitAtUnitDistance);     // drops what is under 2 pixels in radius
-```
+A `Draws::ViewFace` holds the camera's `viewProj` relative to its `eye`, a per-frame constant block, and `drawn`.
 
 Give the set a fixed number of faces and set `drawn` on the ones in use. A face that is not drawn costs no culling and no draws, and the recordings
 stay valid.
@@ -125,7 +116,7 @@ stay valid.
 
 DCLF culls on the GPU or on the CPU (`CS_DCLF_PIPELINE`; by default the CPU in interiors). A CPU frame records none of the view epochs' passes, so a
 set without `cpuPipeline` draws nothing in one. With `cpuPipeline`, the CPU culls the set too. It then draws the faces with the main depth pass, into
-the engine texture of a `ColourWithOwnDepth` set, or draws the one set that has depth `Main` at the first-person pass. No other target can have it,
+the engine texture of an `EngineColour` set, or draws the one `MainView` set at the first-person pass. No other target can have it,
 because the graph makes those.
 
 ## Cost

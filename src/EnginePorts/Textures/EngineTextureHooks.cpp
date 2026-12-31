@@ -1,9 +1,12 @@
 #include "EnginePorts/Textures/EngineTextures.h"
+#include "EnginePorts/Textures/ReadableFormat.h"
 
 #include "TextureStreaming/Streamer.h"
 
 #include <DirectXTex.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <format>
 #include <string>
@@ -52,7 +55,7 @@ namespace RenderGraph::Engine::Textures
 				std::uint32_t a_arg6)
 			{
 				const std::string name = StreamName(a_stream);
-				if (auto* shell = a_out ? TextureStreaming::LoadShell(a_device, a_stream, a_header, name, a_device && a_arg5 == 0 && a_arg6 == 0) : nullptr) {
+				if (auto* shell = a_out ? TextureStreaming::LoadShell(a_stream, a_header, name, a_device && a_arg5 == 0 && a_arg6 == 0) : nullptr) {
 					*a_out = shell;
 					return S_OK;
 				}
@@ -65,17 +68,23 @@ namespace RenderGraph::Engine::Textures
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief SE 75724, AE 77538. Loader threads, no lock. 1D textures stay the engine's. */
+		/**
+		 * @brief SE 75724, AE 77538. Loader threads, no lock. 1D textures stay the engine's. No game shader reads a file as an array, so of an
+		 * array file only the first slice is made, and of a cube array the first cube, which is what D3D11 reads for a 2D or cube slot.
+		 */
 		struct CreateD3DResources
 		{
 			static HRESULT thunk(ID3D11Device* a_device, std::uint32_t a_dimension, std::uint32_t a_width, std::uint32_t a_height, std::uint32_t a_depth,
 				std::uint32_t a_mips, std::uint64_t a_arraySize, DXGI_FORMAT a_format, bool a_cube, const D3D11_SUBRESOURCE_DATA* a_data,
 				RE::BSGraphics::Texture** a_out)
 			{
+				if (a_dimension == D3D11_RESOURCE_DIMENSION_TEXTURE2D)
+					a_arraySize = (std::min)(a_arraySize, a_cube ? std::uint64_t{ 6 } : std::uint64_t{ 1 });
 				if (a_device && a_data && a_out &&
 					(a_dimension == D3D11_RESOURCE_DIMENSION_TEXTURE2D || a_dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D)) {
 					CreateInfo info;
 					info.writtenOnce = true;
+					info.convert = IsPackedFormat(a_format);  // the engine's own path takes the others
 					info.dimension = static_cast<D3D11_RESOURCE_DIMENSION>(a_dimension);
 					info.width = a_width;
 					info.height = a_height;
@@ -88,24 +97,15 @@ namespace RenderGraph::Engine::Textures
 						info.srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE3D;
 						info.srv.Texture3D = { 0, a_mips };
 					} else {
-						// The engine's views: a cube below 7 slices and a cube array above, a 2D texture below 2 and an array above.
-						const auto slices = static_cast<UINT>(a_arraySize);
-						info.depthOrArraySize = slices;
+						// a_data has the first slice's mips first.
+						info.depthOrArraySize = static_cast<UINT>(a_arraySize);
 						if (a_cube) {
 							info.miscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE;
-							if (slices < 7) {
-								info.srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBE;
-								info.srv.TextureCube = { 0, a_mips };
-							} else {
-								info.srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBEARRAY;
-								info.srv.TextureCubeArray = { 0, a_mips, 0, slices / 6 };
-							}
-						} else if (slices < 2) {
+							info.srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBE;
+							info.srv.TextureCube = { 0, a_mips };
+						} else {
 							info.srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
 							info.srv.Texture2D = { 0, a_mips };
-						} else {
-							info.srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-							info.srv.Texture2DArray = { 0, a_mips, 0, slices };
 						}
 					}
 					info.name = t_loading && !t_loading->empty() ? "Engine::" + *t_loading : std::format("Engine::Texture {}x{}", a_width, a_height);

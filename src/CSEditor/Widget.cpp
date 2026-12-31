@@ -60,7 +60,7 @@ void Widget::Save()
 			logger::error("{}: Failed to write settings file: {}", GetEditorID(), file);
 			return;
 		}
-		FormEditSources::NoteUserFile(GetFormKey(), true);
+		FormEditSources::NoteSaved(GetFormKey(), js);
 		EditorWindow::GetSingleton()->OnWidgetJsonAttachmentChanged(this);
 	} catch (const std::exception& e) {
 		logger::error("{}: Unexpected error saving settings file: {}", GetEditorID(), e.what());
@@ -122,7 +122,7 @@ void Widget::Delete()
 
 	try {
 		std::filesystem::remove(filePath);
-		FormEditSources::NoteUserFile(GetFormKey(), false);
+		FormEditSources::NoteDeleted(GetFormKey());
 
 		// The active preset's file, when it has one, takes over from the deleted user file.
 		Load(false);
@@ -329,8 +329,8 @@ bool Widget::BeginWidgetWindow(bool showApply, bool showSaveLoadRevert, bool sho
 
 void Widget::ForceWeatherReinit(RE::TESWeather* weather)
 {
-	GameThread::Write(GameWrite::kEditorReinitWeather, [weather] {
-		auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
+	GameThread::Write("CS Editor: reinitialise a weather", [weather] {
+		auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 		if (weather && sky && sky->currentWeather == weather) {
 			Util::ForceWeather(sky, weather, true);
 			// An engaged lock owns the override slot; releasing it flickers the sky until the lock reasserts.
@@ -344,8 +344,8 @@ void Widget::ForceWeatherReinit(RE::TESWeather* weather)
 
 void Widget::ForceCurrentWeatherReinit()
 {
-	GameThread::Write(GameWrite::kEditorReinitCurrentWeather, [] {
-		if (auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky))
+	GameThread::Write("CS Editor: reinitialise the current weather", [] {
+		if (auto* sky = CS_ENGINE_READ(Sky, globals::game::sky))
 			ForceWeatherReinit(sky->currentWeather);
 	});
 }

@@ -10,10 +10,10 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
+#include "SceneRenderer/Extensions/HeldEntries.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
+#include "SceneRenderer/Gpu/SceneTable.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "Simulation/Publication.h"
@@ -126,18 +126,16 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 		{
 			Sprite sprite;
 			bool cull = false;  // its config hides the sprite itself
-			bool held = false;  // it is held out of the drawn set
 		};
 
 		struct SpriteState
 		{
 			ankerl::unordered_dense::map<std::uint32_t, Listed> bySlot;
-			std::uint32_t held = 0;
+			Extensions::HeldEntries held;
 			bool hides = false;  // culled sprites are held out, as of the last pass
 			bool dirty = false;  // the list changed since it was last published
 		};
 
-		Api::ClassifyInputId hidesInput;  // install
 		org::async::PublishedValue<const std::vector<Sprite>> published;
 		org::async::PublishedValue<const Block> newest;
 		// For the report line.
@@ -152,31 +150,13 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 
 		std::shared_ptr<void> MakeSpriteState() { return std::make_shared<SpriteState>(); }
 
-		/** @brief Holds a_listed out of the drawn set. An entry that an LOD gate vetoes is the gate's until it lets go (Settle). */
-		void Hold(const Api::CoordinatorComponentContext& a_context, SpriteState& a_state, Listed& a_listed)
+		/** @brief Holds a culled sprite out of the drawn set while the setting hides them. */
+		void HoldOrRelease(const Api::CoordinatorComponentContext& a_context, SpriteState& a_state, std::uint32_t a_slot, const Listed& a_listed)
 		{
-			if (!a_listed.held) {
-				a_listed.held = true;
-				++a_state.held;
-				a_context.SetCommitLive(true);
-			}
-			if (a_context.TrackedStateOf(a_listed.sprite.geometry).veto)
-				return;
-			a_context.SetEntryVeto(a_listed.sprite.geometry, Api::kVetoHold);
-			a_context.Requeue(a_listed.sprite.geometry, Api::kRequeueSlots);
-		}
-
-		void Release(const Api::CoordinatorComponentContext& a_context, SpriteState& a_state, Listed& a_listed)
-		{
-			if (!a_listed.held)
-				return;
-			a_listed.held = false;
-			--a_state.held;
-			a_context.SetCommitLive(a_state.held != 0);
-			if (a_context.TrackedStateOf(a_listed.sprite.geometry).veto != Api::kVetoHold)
-				return;
-			a_context.SetEntryVeto(a_listed.sprite.geometry, 0);
-			a_context.Requeue(a_listed.sprite.geometry, Api::kRequeueSlots);
+			if (a_listed.cull && a_state.hides)
+				a_state.held.Hold(a_context, a_slot, a_listed.sprite.geometry);
+			else
+				a_state.held.Release(a_context, a_slot);
 		}
 
 		void PublishSprites(SpriteState& a_state)
@@ -188,19 +168,17 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 			for (const auto& [slot, listed] : a_state.bySlot)
 				sprites->push_back(listed.sprite);
 			if (listedCount.exchange(static_cast<std::uint32_t>(sprites->size()), std::memory_order_relaxed) == 0 && !sprites->empty())
-				logger::info("[DCLF] particle lights: {} sprites give a light, {} of them not drawn", sprites->size(), a_state.held);
-			heldCount.store(a_state.held, std::memory_order_relaxed);
+				logger::info("[DCLF] particle lights: {} sprites give a light, {} of them not drawn", sprites->size(), a_state.held.Count());
+			heldCount.store(static_cast<std::uint32_t>(a_state.held.Count()), std::memory_order_relaxed);
 			published.Publish(std::move(sprites));
 		}
 
 		void SpriteLeft(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot)
 		{
 			auto& state = a_context.State<SpriteState>();
-			const auto it = state.bySlot.find(a_slot);
-			if (it == state.bySlot.end())
+			if (!state.bySlot.erase(a_slot))
 				return;
-			Release(a_context, state, it->second);
-			state.bySlot.erase(it);
+			state.held.Release(a_context, a_slot);
 			state.dirty = true;
 		}
 
@@ -233,32 +211,23 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 				SpriteLeft(a_context, a_slot);
 				return;
 			}
-			if (const auto it = state.bySlot.find(a_slot); it != state.bySlot.end() && it->second.sprite.geometry != now.sprite.geometry)
-				SpriteLeft(a_context, a_slot);
 			auto& listed = state.bySlot[a_slot];
 			if (!(listed.sprite == now.sprite)) {
 				listed.sprite = now.sprite;
 				state.dirty = true;
 			}
 			listed.cull = now.cull;
-			if (listed.cull && state.hides)
-				Hold(a_context, state, listed);
-			else
-				Release(a_context, state, listed);
+			HoldOrRelease(a_context, state, a_slot, listed);
 		}
 
 		void SpriteJoinsDone(const Api::CoordinatorComponentContext& a_context)
 		{
 			auto& state = a_context.State<SpriteState>();
-			if (const bool hides = Extensions::ClassifyInputOn(hidesInput); hides != state.hides) {
+			if (const bool hides = Extensions::ClassifyInputOn(Api::ClassifyInput::ParticleSpritesHidden); hides != state.hides) {
 				state.hides = hides;
-				for (auto& [slot, listed] : state.bySlot) {
-					if (listed.cull && hides)
-						Hold(a_context, state, listed);
-					else
-						Release(a_context, state, listed);
-				}
-				heldCount.store(state.held, std::memory_order_relaxed);
+				for (const auto& [slot, listed] : state.bySlot)
+					HoldOrRelease(a_context, state, slot, listed);
+				heldCount.store(static_cast<std::uint32_t>(state.held.Count()), std::memory_order_relaxed);
 			}
 			PublishSprites(state);
 		}
@@ -266,12 +235,7 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 		/** @brief An LOD gate that flipped or closed dropped its veto of a sprite under it: the hold goes back. */
 		void SpriteSettle(const Api::CoordinatorComponentContext& a_context, bool)
 		{
-			auto& state = a_context.State<SpriteState>();
-			if (!state.held)
-				return;
-			for (const auto& [slot, listed] : state.bySlot)
-				if (listed.held && !a_context.TrackedStateOf(listed.sprite.geometry).veto)
-					a_context.SetEntryVeto(listed.sprite.geometry, Api::kVetoHold);
+			a_context.State<SpriteState>().held.Settle(a_context);
 		}
 
 		// Residents can leave in a pass with no joins.
@@ -280,8 +244,7 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 		void SpritesReset(const Api::CoordinatorComponentContext& a_context)
 		{
 			auto& state = a_context.State<SpriteState>();
-			for (auto& [slot, listed] : state.bySlot)
-				Release(a_context, state, listed);
+			state.held.Clear(a_context);
 			state.bySlot.clear();
 			state.dirty = true;
 		}
@@ -314,19 +277,19 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 		}
 
 		/** @brief The main thread, at each sampling job's cut. The block is made where the job's table is. */
-		void FollowCut(const ScenePublish::Promised<ScenePublish::SceneTable>& a_table)
+		ScenePublish::TableReader FollowCut()
 		{
 			const auto& building = ::Snapshot::Building();
 			if (!building)
-				return;
+				return {};
 			using Clock = Simulation::Publication::Clock;
 			std::array<double, 2> times{};
 			times[static_cast<std::size_t>(Clock::Main)] = ::Snapshot::PresentationClock::MainTime(*building);
 			if (building->sim)
 				times[static_cast<std::size_t>(Clock::Lane)] = ::Snapshot::PresentationClock::LaneTime(*building->sim);
-			a_table.WhenMade([id = building->id, times](const std::shared_ptr<const ScenePublish::SceneTable>& a_made) {
+			return [id = building->id, times](const std::shared_ptr<const ScenePublish::SceneTable>& a_made) {
 				const auto sprites = published.Load();
-				const bool any = a_made && sprites && !sprites->empty();
+				const bool any = sprites && !sprites->empty();
 				if (!any)
 					if (const auto last = newest.Read(); !last || last->lights.empty())
 						return;
@@ -340,33 +303,16 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 							block->lights.push_back(std::move(light));
 				}
 				newest.Publish(std::move(block));
-			});
+			};
 		}
 
-		std::shared_ptr<const Block> Newest() { return newest.Load(); }
-
-		/** @brief Render thread. The place and radius a_turn gives a sprite for a camera, its outermost billboard at a_place. */
-		std::array<float, 4> Turned(const LLFSprites::Turn& a_turn, const std::array<float, 3>& a_place, const RE::NiMatrix3& a_rotation, const RE::NiPoint3& a_eye)
-		{
-			namespace Rows = SceneRenderer::PlacementRows;
-			static std::vector<std::array<float, 4>> turnRows;
-			static std::vector<float> palette;
-			turnRows.assign(a_turn->begin(), a_turn->begin() + Rows::TurnBlendedRows(*a_turn));
-			for (std::size_t c = 0; c < 3; ++c)
-				turnRows[c][3] = a_place[c];
-			palette.resize(std::size_t(Rows::TurnPaletteRows(*a_turn)) * 4);
-			float world[12], bound[4];
-			Rows::TurnTo(*a_turn, turnRows.front().data(), Rows::Viewer::Of(a_rotation, a_eye), world, bound, palette.data());
-			return { world[3], world[7], world[11], bound[3] };
-		}
-
-		void Lines(std::uint32_t a_frame)
+		void Lines(std::string& a_text)
 		{
 			const auto listed = listedCount.load(std::memory_order_relaxed);
-			if (!listed || !Reports::Due(a_frame))
+			if (!listed)
 				return;
 			const auto block = newest.Load();
-			logger::info("[DCLF] particle lights: {} sprites listed, {} not drawn, {} lights in the newest block", listed, heldCount.load(std::memory_order_relaxed),
+			a_text += fmt::format("[DCLF] particle lights: {} sprites listed, {} not drawn, {} lights in the newest block\n", listed, heldCount.load(std::memory_order_relaxed),
 				block ? block->lights.size() : 0u);
 		}
 	}
@@ -374,16 +320,34 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 	void Install(Api::InstallContext& a_context)
 	{
 		// A change drops the classification caches, so a pass runs and SpriteJoinsDone sees it.
-		hidesInput = a_context.RegisterClassifyInput({ .name = "particle light sprites hidden", .sample = &HidesSprites });
-		a_context.RegisterGeometryType({ .geometryType = kTriShapeType, .ported = true, .copy = &CopyTint });
+		a_context.RegisterClassifyInput({ .input = Api::ClassifyInput::ParticleSpritesHidden, .sample = &HidesSprites });
+		a_context.RegisterGeometryType({ .geometryType = kTriShapeType, .copy = &CopyTint });
 		a_context.RegisterCoordinatorComponent({ .name = "particle light sprites",
 			.make = &MakeSpriteState,
 			.residency = { .resident = &SpriteResident, .left = &SpriteLeft },
 			.accumulate = { .joinsDone = &SpriteJoinsDone },
 			.retirement = { .reset = &SpritesReset },
 			.commit = { .settle = &SpriteSettle, .published = &SpritesPublished } });
-		a_context.RegisterReportLines({ .name = "particle lights", .point = Api::ReportPoint::RenderThread, .lines = &Lines });
+		a_context.RegisterReportLines({ .name = "particle lights", .always = true, .text = &Lines });
 		ScenePublish::FollowCuts(&FollowCut);
-		LLFSprites::SetSource({ .newest = &Newest, .turned = &Turned });
 	}
+}
+
+std::shared_ptr<const LLFSprites::Block> LLFSprites::Newest()
+{
+	return DCLF::Integrations::LightLimitFix::ParticleSprites::newest.Load();
+}
+
+std::array<float, 4> LLFSprites::Turned(const Turn& a_turn, const std::array<float, 3>& a_place, const RE::NiMatrix3& a_rotation, const RE::NiPoint3& a_eye)
+{
+	namespace Rows = SceneRenderer::PlacementRows;
+	static std::vector<std::array<float, 4>> turnRows;
+	static std::vector<float> palette;
+	turnRows.assign(a_turn->begin(), a_turn->begin() + Rows::TurnBlendedRows(*a_turn));
+	for (std::size_t c = 0; c < 3; ++c)
+		turnRows[c][3] = a_place[c];
+	palette.resize(std::size_t(Rows::TurnPaletteRows(*a_turn)) * 4);
+	float world[12], bound[4];
+	Rows::TurnTo(*a_turn, turnRows.front().data(), Rows::Viewer::Of(a_rotation, a_eye), world, bound, palette.data());
+	return { world[3], world[7], world[11], bound[3] };
 }

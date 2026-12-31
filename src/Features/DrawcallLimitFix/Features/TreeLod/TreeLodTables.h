@@ -9,14 +9,12 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/ComputeProgram.h"
 #include <ORGModuleServices/GrowableBufferTypes.h>
-#include <Render/RunReadback.h>
 #include <Resources/Buffers/Buffer.h>
 
 #include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <vector>
 
 namespace SceneRenderer::Draws
 {
@@ -37,14 +35,6 @@ namespace DCLF::Features::TreeLod
 	};
 	inline constexpr std::uint32_t kTreeLodCullConstantWords = sizeof(TreeLodCullConstants) / 4;
 
-	/** @brief Tree LOD cull counts, read back per run region on the graph host's thread. */
-	struct TreeLodCounts
-	{
-		std::shared_ptr<org::RunReadback> readback;  // the visible header, per stable run
-		std::vector<std::uint8_t> filled;            // by region: its copy holds a frame's counts
-		std::atomic<std::uint64_t> frames{ 0 }, phaseOne{ 0 }, retests{ 0 }, phaseTwo{ 0 };
-	};
-
 	/**
 	 * @brief Tree LOD's tables, read by buffer view ref in the vertex stage. Made once at setup.
 	 * Null without the cull program or the buffer view refs, and nobody draws tree LOD then.
@@ -56,10 +46,9 @@ namespace DCLF::Features::TreeLod
 		std::shared_ptr<org::Buffer> draw;
 		RenderGraph::BufferRef drawRef;
 		std::shared_ptr<const ComputeProgram> cull;
-		std::atomic<bool> ready{ false };
 		std::atomic<bool> growing{ false };        // the last commit's content did not fit, and the capacity asked for has not come yet
 		std::uint64_t uploads = 0, slotsSent = 0;  // since the last report
-		std::shared_ptr<TreeLodCounts> counts;     // under CS_DCLF_STATS only
+		std::uint32_t missedCommits = 0;           // depth commits that left a hole, each a warning up to a limit
 		// The last depth commit's draw row. A trees view's faces reuse the tables with their own lists.
 		TreeInstances::DrawRow row{};
 	};

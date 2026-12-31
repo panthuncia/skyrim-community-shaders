@@ -15,19 +15,6 @@ namespace SceneRenderer::Engine::LiveReads
 		constexpr std::array<const char*, kMissSites> kMissNames{ "chain facts", "on chain", "placement", "other half", "palette", "shading", "bound", "unmirrored", "unpinned", "fade node", "material", "portal chain" };
 		std::array<std::atomic<std::uint64_t>, kMissSites> g_misses{};
 
-		thread_local std::uint32_t t_liveReadHookDepth = 0;
-	}
-
-	HookScope::HookScope() noexcept { ++t_liveReadHookDepth; }
-	HookScope::~HookScope() { --t_liveReadHookDepth; }
-
-	bool InHook() noexcept
-	{
-		return t_liveReadHookDepth != 0;
-	}
-
-	namespace
-	{
 		constexpr std::uint64_t kMissExamples = 8;
 
 		bool Strict()
@@ -35,24 +22,6 @@ namespace SceneRenderer::Engine::LiveReads
 			static const bool strict = Switches::On("CS_DCLF_MIRROR_STRICT");
 			return strict;
 		}
-
-		void RefuseInHook()
-		{
-			if (InHook() && Strict())
-				RenderGraph::Fatal("scene mirror", "a write hook takes a lock of the scene index (CS_DCLF_MIRROR_STRICT=1)");
-		}
-	}
-
-	void OutsideHooks::lock()
-	{
-		RefuseInHook();
-		mutex.lock();
-	}
-
-	bool OutsideHooks::try_lock()
-	{
-		RefuseInHook();
-		return mutex.try_lock();
 	}
 
 	bool DescribesMiss(Miss a_site) noexcept

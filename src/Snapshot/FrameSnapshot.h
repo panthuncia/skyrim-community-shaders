@@ -59,12 +59,8 @@ namespace Snapshot
 		bool loading = false;
 		bool map = false;
 		bool stats = false;
-		bool console = false;
 		bool freezesBackground = false;  // MenuManager's test, as Main::DrawFrame asks it
 		bool paused = false;
-		std::uint32_t open = 0;  // menus on the stack
-
-		bool operator==(const MenuStates&) const = default;
 	};
 
 	struct CameraView
@@ -95,12 +91,18 @@ namespace Snapshot
 		CameraView view{};
 		CameraMode mode = CameraMode::Locked;
 		std::uint32_t shot = 0;  // the killcam's camera shot (a form id), or 0. A new shot is a cut, however near it stands
-		bool hasPivot = false;   // third person (GameCameraAccess::OrbitPivot)
+		bool hasPivot = false;   // third person: the eye turns around the pivot (GameCameraAccess::OrbitPivot)
 		RE::NiPoint3 pivot{};
 		// FirstPersonState::firstPersonCameraObj's world position, where the first-person view is drawn from. While running it trails the world camera by
 		// about one update's step.
 		bool hasFirstPersonEye = false;
 		RE::NiPoint3 firstPersonEye{};
+		// Set by Camera Latency Fix while the camera follows look input. gameTurn is the look's heading and elevation (radians) less every turn CS made by
+		// look input. What changes in it from sample to sample is the game's own turning: a scripted angle, a mod turning the character, a camera shake.
+		bool followsLook = false;
+		bool freeRotation = false;  // third person: look input turns the camera, not its target
+		bool mounted = false;       // look input turns the player's mount
+		std::array<double, 2> gameTurn{};
 	};
 
 	/**
@@ -126,14 +128,11 @@ namespace Snapshot
 		WetnessEffects,          // Features/WetnessEffects.h, WetnessEffects::Block
 		PrecipitationOcclusion,  // Snapshot/PrecipitationOcclusion.h, Snapshot::PrecipitationOcclusion::Block
 		// Post-processing, upscaling and the other non-DCLF features.
-		GrassCollision,  // Features/GrassCollision.h, GrassCollision::Block
-		UnifiedWater,    // Features/UnifiedWater.h, UnifiedWater::Block
 		PostProcessing,  // Features/PostProcessing.h, PostProcessing::Block
 		Effects11,       // Features/Effects11.h, Effects11::Block
 		ImageSpace,      // EnginePorts/ImageSpace/ImageSpaceBlock.h, RenderGraph::Engine::ImageSpace::Block
 		// The scene.
 		ScreenBlood,  // Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatter.h, DCLF::Features::BloodSplatter::Block
-		SunQuery,     // Features/DrawcallLimitFix/Features/Sky/Sky.h, DCLF::Features::Sky::SunQueryBlock
 		RenderWorld,  // RenderGraph/Native/WorldPass.h, RenderGraph::Engine::Native::WorldPass::Block
 		FaceTint,     // Snapshot/FaceTint.h, Snapshot::FaceTint::Block
 		WaterPort,    // Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h, DCLF::Features::Water::Port::GameBlock
@@ -197,7 +196,6 @@ namespace Snapshot
 		std::array<std::shared_ptr<const void>, kBlocks> blocks{};
 		// Private so that render-side code cannot place things by the wrong eye: a render frame draws from FrameCamera::View(). Snapshot/GameCamera.h reads
 		// it.
-		CameraView mainCamera{};
 		CameraSample camera{};
 		CameraSample previousCamera{};  // of the previous game update, invalid if the game did not run in it
 	};
@@ -219,7 +217,10 @@ namespace Snapshot
 		 * @brief For captures that cull, select or sample around the player. Render frames draw from a different eye, so a capture's output must stay
 		 * absolute; the render side makes it relative to FrameCamera::DrawnEye().
 		 */
-		const CameraView& GameCamera() const { return snapshot.mainCamera; }
+		const CameraView& GameCamera() const { return snapshot.camera.view; }
+
+		/** @brief For Camera Latency Fix's capture, which adds its part. */
+		CameraSample& GameSample() { return snapshot.camera; }
 
 		/** @brief Shares the previous snapshot's block when equal. */
 		template <class T>
@@ -231,15 +232,10 @@ namespace Snapshot
 			if (previous)
 				if (const auto* before = previous->Block<Block>(); before && *before == a_block) {
 					snapshot.blocks[index] = previous->blocks[index];
-					++shared;
 					return;
 				}
 			snapshot.blocks[index] = std::make_shared<const Block>(std::forward<T>(a_block));
-			++made;
 		}
-
-		std::uint32_t shared = 0;
-		std::uint32_t made = 0;
 
 	private:
 		FrameSnapshot& snapshot;

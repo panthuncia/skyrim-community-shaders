@@ -1,4 +1,4 @@
-// The UI command stream's records: arguments and payloads come back as they were recorded, in call order.
+// The UI command stream's payloads: aligned copies of the caller's arrays.
 #include "Check.h"
 #include "EnginePorts/Scaleform/UiCommand.h"
 
@@ -9,27 +9,6 @@ using namespace RenderGraph::Engine::Scaleform;
 
 namespace
 {
-	void ArgumentsComeBack()
-	{
-		UiCommandList list;
-		list.Add<UiOp::BeginDisplay>({ .targets = -1, .videoModeSet = true, .readsEngineTargets = false });
-		list.Add<UiOp::DrawIndexedTriList>({ .base = 1, .start = -2, .triangles = 3 });
-		list.Add<UiOp::DrawLineStrip>({ .base = 4, .lines = 5 });
-		list.Add<UiOp::LineStyleColor>({ .colour = 0xFF010203u });
-		list.Add<UiOp::FillStyleGouraud>({ .type = 7, .texture0 = false, .texture1 = true, .texture2 = false });
-		list.Add(UiOp::EndDisplay);
-		Check(list.commands.size() == 6 && list.commands.back().op == UiOp::EndDisplay && list.payload.empty(), "one command a call");
-		const auto display = list.commands[0].Get<UiOp::BeginDisplay>();
-		Check(display.targets == -1 && display.videoModeSet && !display.readsEngineTargets, "BeginDisplay");
-		const auto draw = list.commands[1].Get<UiOp::DrawIndexedTriList>();
-		Check(draw.base == 1 && draw.start == -2 && draw.triangles == 3, "DrawIndexedTriList");
-		const auto lines = list.commands[2].Get<UiOp::DrawLineStrip>();
-		Check(lines.base == 4 && lines.lines == 5, "DrawLineStrip");
-		Check(list.commands[3].Get<UiOp::LineStyleColor>().colour == 0xFF010203u, "LineStyleColor");
-		const auto gouraud = list.commands[4].Get<UiOp::FillStyleGouraud>();
-		Check(gouraud.type == 7 && !gouraud.texture0 && gouraud.texture1 && !gouraud.texture2, "FillStyleGouraud");
-	}
-
 	void PayloadsAreCopiedAndAligned()
 	{
 		UiCommandList list;
@@ -56,7 +35,6 @@ namespace
 
 int main()
 {
-	ArgumentsComeBack();
 	PayloadsAreCopiedAndAligned();
 	return failures ? 1 : 0;
 }

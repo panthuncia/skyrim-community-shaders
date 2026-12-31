@@ -1,11 +1,10 @@
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 
 #include "EnginePorts/Targets/EngineTargets.h"
-#include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"
-#include "EnginePorts/Tripwire/ForeignDraws/Readbacks.h"
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
 #include "EnginePorts/Tripwire/ForeignDraws/SideObjects.h"
+#include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "Globals.h"
 #include "RenderGraph/Async/Lanes.h"
@@ -16,6 +15,7 @@
 #include "State.h"
 
 #include "Snapshot/Publication.h"
+#include "Utils/CodeAddress.h"
 #include "Utils/D3D.h"
 #include "Utils/Switches.h"
 #include <imgui.h>
@@ -23,12 +23,10 @@
 
 #include <DirectXTex.h>
 #include <d3d11_4.h>
-#include <d3dcompiler.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <iterator>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -40,119 +38,238 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	{
 		using Clock = std::chrono::steady_clock;
 
-		/** @brief A thread that reached no boundary for this long stopped drawing, so its last picture goes. */
-		constexpr auto kStaleList = std::chrono::seconds(1);
+		/** @brief A picture that wasn't drawn again for this long goes, and its textures with it: its thread or its menu stopped drawing. */
+		constexpr auto kStalePicture = std::chrono::seconds(1);
 
-		/** @brief The most work one thread may have waiting for a present. Only a game that updates without rendering for a long time gets there. */
-		constexpr std::size_t kMaxWaitingBytes = 256u << 20;
-		/** @brief The most work one open list may hold on a thread that has no frame boundary (EndOpenList). */
+		/** @brief The most work one thread's queue may hold. Only a game that updates without rendering for a long time gets there. */
+		constexpr std::size_t kMaxQueuedBytes = 256u << 20;
+		/** @brief An open list that holds more than this runs at the next call, not only when the frame ends. */
 		constexpr std::size_t kMaxOpenBytes = 32u << 20;
-		constexpr std::size_t kListBytes = 64u << 10;  // what a finished list itself is counted as
-		constexpr std::size_t kCallBytes = 256;        // and a call recorded in one
+		constexpr std::size_t kCallBytes = 256;  // what a recorded call is counted as
 
-		/** @brief A part of a thread's frame. Frames are cut where their draws change between the overlay and the plugin's own resources. */
-		struct Piece
+		/** @brief What a thread's draws on the engine's targets go to. A resize makes a new one. */
+		struct Overlay
 		{
-			winrt::com_ptr<ID3D11CommandList> list;  // null once it ran and may not run again
-			std::vector<EngineMirrors::MirrorPtr> mirrors;
-			std::vector<ID3D11Resource*> writes;
-			std::uint64_t order = 0;  // its place among all lists cut, on any thread
-			bool once = false;        // draws, copies or computes into the plugin's own resources, so it runs exactly once
-			bool overlay = false;     // draws on the overlay, which runs again whenever the overlay is made anew
-			bool keep = false;        // writes data its plugin may not write again (maps, depth clears), so it runs even when replaced
-			bool ran = false;
-			std::size_t bytes = 0;                                       // towards kMaxWaitingBytes
-			std::vector<Readbacks::Write> readbacks;                     // staging resources it copies into
-			std::shared_ptr<const std::vector<ID3D11Resource*>> mapped;  // what its maps write, held until it ran or is dropped
-			std::shared_ptr<void> waiting;                               // counts it in its thread's onceWaiting until it ran or is dropped
+			winrt::com_ptr<ID3D11Texture2D> texture;
+			winrt::com_ptr<ID3D11RenderTargetView> rtv;
+			UINT width = 0, height = 0;
 		};
 
-		std::uint64_t NextOrder()
+		/** @brief Slot::written of a texture whose copy is being recorded. */
+		constexpr std::uint64_t kWriting = ~0ull;
+
+		/** @brief A copy of an overlay. The side device writes it, CS's ImGui pass or a menu's display reads it. */
+		struct Slot
 		{
-			static std::atomic<std::uint64_t> s_order{ 0 };
-			return s_order.fetch_add(1, std::memory_order_relaxed) + 1;
-		}
+			std::shared_ptr<SideDevice::RingTexture> backing;  // the descriptor keeps it alive until the GPU is done with it
+			winrt::com_ptr<ID3D11ShaderResourceView> view;     // names it to CS's UI (ResolvePicture)
+			org::OwnedDescriptorBinding binding;               // made by the frame that reads it first
+			std::uint64_t written = 0;                         // Backend::Finished reaches this once the copy is done
+			std::uint64_t readFrame = 0;                       // the last frame that reads it
+			bool shown = false;
+			UINT width = 0, height = 0;
+		};
 
 		/**
-		 * @brief One recording thread's deferred context and its latest finished lists.
+		 * @brief The pictures of one stream of draws. The newest finished one is shown until a newer one is, or until the plugin stops drawing.
+		 * There are as many textures as frames read or write at once, usually three.
+		 */
+		struct Ring
+		{
+			Ring(const char* a_name = "UiLayer") :
+				name(a_name) {}
+
+			const char* const name;
+			std::mutex lock;
+			std::vector<Slot> slots;
+			std::uint64_t newest = 0;  // Slot::written of the last picture
+			bool ended = false;        // the plugin's last frame drew nothing. The last picture is still shown once
+			Clock::time_point drawn{};
+		};
+
+		/** @brief Under the ring's lock: the picture to show, or null. */
+		Slot* ShownSlot(Ring& a_ring, std::uint64_t a_finished)
+		{
+			Slot* shown = nullptr;
+			for (auto& slot : a_ring.slots)
+				if (slot.view && slot.written && slot.written <= a_finished && (!shown || slot.written > shown->written))
+					shown = &slot;
+			return shown && a_ring.ended && shown->shown && shown->written == a_ring.newest ? nullptr : shown;
+		}
+
+		/** @brief Under the ring's lock: the slot for a new picture. No frame reads it. */
+		std::size_t FreeSlot(Ring& a_ring, std::uint64_t a_finished)
+		{
+			const auto completed = ::RenderGraph::FrameClock::GpuCompleted();
+			const auto* const shown = ShownSlot(a_ring, a_finished);
+			std::size_t last = 0, writing = 0;
+			for (std::size_t i = 0; i < a_ring.slots.size(); ++i) {
+				const auto& slot = a_ring.slots[i];
+				if (slot.written > a_finished) {
+					if (!writing++ || slot.written > a_ring.slots[last].written)
+						last = i;
+				} else if (&slot != shown && completed >= slot.readFrame)
+					return i;
+			}
+			// The new picture replaces one nobody saw yet. The one before that stays, or none would finish while new ones keep coming.
+			if (writing > 1)
+				return last;
+			a_ring.slots.emplace_back();
+			return a_ring.slots.size() - 1;
+		}
+
+		/** @brief A texture both devices use. Its view is null when it can't be made. */
+		Slot MakeSlot(SideDevice::Backend& a_side, const std::string& a_name, UINT a_width, UINT a_height)
+		{
+			Slot slot;
+			slot.backing = a_side.MakeRingTexture(a_name.c_str(), a_width, a_height);
+			if (!slot.backing || FAILED(a_side.device->CreateShaderResourceView(slot.backing->texture.get(), nullptr, slot.view.put()))) {
+				static std::once_flag s_logged;
+				std::call_once(s_logged, [&] {
+					logger::warn("[ORG] foreign draws: native texture {} ({}x{}) could not be made, so a plugin's draws are missing until one can", a_name, a_width, a_height);
+				});
+				return {};
+			}
+			Util::SetResourceName(slot.view.get(), (a_name + " SRV").c_str());
+			slot.width = a_width;
+			slot.height = a_height;
+			return slot;
+		}
+
+		/** @brief Under a ContextLock: copies a_overlay into a_ring, which shows it once the GPU has made it. */
+		void Publish(SideDevice::Backend& a_side, Ring& a_ring, const Overlay& a_overlay)
+		{
+			Slot slot, old;  // old's texture goes after the lock
+			std::size_t index = 0;
+			{
+				std::scoped_lock lock(a_ring.lock);
+				index = FreeSlot(a_ring, a_side.Finished());
+				slot = a_ring.slots[index];
+				a_ring.slots[index].written = kWriting;
+				a_ring.drawn = Clock::now();
+			}
+			if (!slot.view || slot.width != a_overlay.width || slot.height != a_overlay.height)
+				slot = MakeSlot(a_side, fmt::format("ForeignDraws::{}{}", a_ring.name, index), a_overlay.width, a_overlay.height);
+			slot.written = 0;
+			slot.shown = false;
+			if (slot.view) {
+				a_side.BeginUse(*slot.backing);
+				a_side.immediate->CopyResource(slot.backing->texture.get(), a_overlay.texture.get());
+				a_side.EndUse(*slot.backing);
+				slot.written = a_side.Signal();
+			}
+			std::scoped_lock lock(a_ring.lock);
+			if (slot.written) {
+				a_ring.newest = slot.written;
+				a_ring.ended = false;
+			}
+			old = std::exchange(a_ring.slots[index], std::move(slot));
+		}
+
+		void EndPictures(Ring& a_ring)
+		{
+			std::scoped_lock lock(a_ring.lock);
+			a_ring.ended = true;
+		}
+
+		/** @brief At the present: a ring that wasn't drawn into for kStalePicture gives its textures back. True when it has none. */
+		bool DropStale(Ring& a_ring, std::uint64_t a_finished)
+		{
+			std::vector<Slot> old;  // released after the lock
+			std::scoped_lock lock(a_ring.lock);
+			if (a_ring.slots.empty() || Clock::now() - a_ring.drawn <= kStalePicture)
+				return a_ring.slots.empty();
+			const auto completed = ::RenderGraph::FrameClock::GpuCompleted();
+			bool used = false;
+			for (auto& slot : a_ring.slots) {
+				if (slot.written > a_finished)
+					used = true;
+				else {
+					slot.written = 0;  // not shown any more
+					used |= completed < slot.readFrame;
+				}
+			}
+			if (!used)
+				old.swap(a_ring.slots);
+			return !used;
+		}
+
+		/** @brief Under the ring's lock, render owner: the frame being recorded reads a_slot, or at the present the next one's ImGui pass. */
+		void ReadSlot(Slot& a_slot)
+		{
+			a_slot.shown = true;
+			a_slot.readFrame = (std::max)(a_slot.readFrame, ::RenderGraph::FrameClock::BeginFrame() + 1);
+			if (a_slot.binding)
+				return;
+			rhi::SrvDesc srv{};
+			srv.dimension = rhi::SrvDim::Texture2D;
+			srv.formatOverride = rhi::helpers::ToRHI(DXGI_FORMAT_R8G8B8A8_UNORM);
+			srv.tex2D.mostDetailedMip = 0;
+			srv.tex2D.mipLevels = 1;
+			a_slot.binding = ShaderBindings::CreateShaderResourceView(a_slot.backing->image.Get(), a_slot.backing, srv);
+		}
+
+		/** @brief A finished list and what comes with it. It runs exactly once. */
+		struct Piece
+		{
+			winrt::com_ptr<ID3D11CommandList> list;  // null when only the picture is left to show
+			std::vector<EngineMirrors::MirrorPtr> mirrors;
+			std::vector<ID3D11Resource*> writes;
+			std::shared_ptr<const Overlay> overlay;  // when clears or shows is set
+			bool clears = false;                     // its draws on the overlay are the picture's first
+			Ring* shows = nullptr;                   // the overlay holds a whole picture after it, which goes there
+			std::size_t bytes = 0;
+			std::uint64_t order = 0;  // its place in all queues
+		};
+
+		/**
+		 * @brief One recording thread: its deferred context, overlay and pictures.
 		 *
-		 * Calls go into one open list. A cut turns it into a Piece (TakeOpen). A cut inside a frame keeps the binds (carried), and the boundary
-		 * clears them. A list with a map open can't be cut, so its Piece may be both once and overlay. onOverlay to streamOutput describe the binds,
-		 * and only ResetBlend sets them back.
+		 * Calls go into one open list. RunList ends it and starts the next with its binds. The thread's boundary clears them.
 		 */
 		struct ThreadRecord
 		{
 			// The owning thread only.
 			winrt::com_ptr<ID3D11DeviceContext> context;
-			bool touched = false;                                // a call went into the open list
-			bool drew = false;                                   // a draw went into the open list
-			bool dispatched = false;                             // a dispatch went into the open list (RunCompute)
-			bool carried = false;                                // the open list started with the binds of the one cut before it
+			bool touched = false;                                // the context may not have the state a frame starts with
+			bool work = false;                                   // the open list holds more than binds
 			bool framed = false;                                 // the thread reaches frame boundaries (EndThreadFrame)
-			bool ranCompute = false;                             // RunCompute ran a list since the thread's last boundary
-			bool poisoned = false;                               // PoisonList: it isn't cut inside a frame, and its end drops it with its binds
+			bool ran = false;                                    // lists ran since the last Flush
+			bool poisoned = false;                               // PoisonList: the list doesn't run, and the boundary drops it
 			std::vector<std::pair<ID3D11Resource*, UINT>> maps;  // open on the deferred context
 			std::string firstCaller;
 			winrt::com_ptr<ID3D11BlendState> blend;  // as the plugin bound it (ApplyBlend)
 			std::array<float, 4> blendFactor{ 1.0f, 1.0f, 1.0f, 1.0f };
 			UINT sampleMask = 0xffffffffu;
-			bool onOverlay = true;  // render target 0 is the overlay
-			// What draws write with the targets bound now, then what the open list holds, as Piece names it.
-			bool overlayTarget = true;
-			bool ownTarget = false;
-			bool ownViews = false;  // unordered access views bound with the targets
-			bool streamOutput = false;
-			bool once = false;
-			bool overlay = false;
-			bool keep = false;
+			bool onOverlay = true;       // render target 0 is the overlay
+			bool overlayTarget = true;   // one of the targets is the overlay
+			bool overlayUnbound = true;  // the overlay is the target, but isn't made and bound before something needs it (BindOverlay)
+			std::shared_ptr<const Overlay> overlay;
+			bool drawn = false;     // the overlay holds draws that no ring has, run or not
+			bool clears = false;    // the first of them is in the open list
+			bool setAside = false;  // before has a picture of this frame
 			std::size_t bytes = 0;
-			std::vector<Readbacks::Write> readbacks;
-			std::shared_ptr<std::atomic<std::uint32_t>> onceWaiting = std::make_shared<std::atomic<std::uint32_t>>(0);  // once pieces that did not run yet
-			std::vector<ID3D11Resource*> mapped;                                                                        // what maps closed in the open list write
-			std::vector<std::weak_ptr<const std::vector<ID3D11Resource*>>> waitingMaps;                                 // Piece::mapped of the lists cut
-			std::vector<EngineMirrors::MirrorPtr> mirrors;                                                              // engine textures the open list reads through their mirrors
-			std::vector<ID3D11Resource*> writes;                                                                        // what the open list and those cut since the boundary write (WatchSideTexture)
-			std::vector<Piece> pieces;                                                                                  // the top overlay's pieces cut since the last boundary
+			std::vector<EngineMirrors::MirrorPtr> mirrors;  // engine textures read since the boundary
+			std::vector<ID3D11Resource*> writes;            // what was written since the boundary (WatchSideTexture)
 
-			// Under lock: the owner sets them at its boundary, the presenting thread reads them.
-			std::mutex lock;
-			std::vector<Piece> latest;  // the thread's last frame, run in order into the top overlay
-			// Runs once at the next present, before latest: replaced pieces that must still run, and lists that ended without a draw, such as a video
-			// frame mapped for the next frame's draws.
-			std::vector<Piece> owed;
-			std::size_t dropped = 0;  // pieces dropped since the last present (kMaxWaitingBytes)
-			Clock::time_point boundary{};
+			// Any thread.
+			Ring before{ "OverlayBefore" };  // what the thread drew before a UI scope, drawn under top
+			Ring top{ "Overlay" };
+			std::atomic<std::uint32_t> queued{ 0 };  // queue's size
+			std::atomic<bool> ended{ false };        // its thread exited
 
-			std::atomic<bool> ended{ false };  // its thread exited and adds no more lists
-		};
-
-		/** @brief The overlay target every list draws on. */
-		struct Overlay
-		{
-			std::mutex lock;
-			winrt::com_ptr<ID3D11Texture2D> texture;
-			winrt::com_ptr<ID3D11RenderTargetView> rtv;
-			winrt::com_ptr<ID3D11ShaderResourceView> srv;
-			UINT width = 0, height = 0;
-		};
-
-		struct Composer
-		{
-			bool tried = false;
-			winrt::com_ptr<ID3D11VertexShader> vs;
-			winrt::com_ptr<ID3D11PixelShader> ps;
-			winrt::com_ptr<ID3D11DepthStencilState> depth;
-			winrt::com_ptr<ID3D11RasterizerState> raster;
-			winrt::com_ptr<ID3D11Buffer> constants;
-			winrt::com_ptr<ID3D11DeviceContext> context;  // the presenting thread's, for the copy's own list
+			// Under a ContextLock.
+			std::vector<Piece> queue;  // for the next present: a list that reads an engine texture, and those after it
 		};
 
 		struct State
 		{
 			std::mutex lock;
 			std::vector<std::shared_ptr<ThreadRecord>> threads;
-			Overlay overlay;
-			Composer composer;
+
+			// Under a ContextLock.
+			std::uint64_t order = 0;              // the last queued piece's
+			std::vector<ID3D11Resource*> mapped;  // open maps on the side immediate context, one entry each, only compared
 		};
 
 		State& GetState()
@@ -161,119 +278,18 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return state;
 		}
 
-		bool Waiting(const std::vector<Piece>& a_pieces)
+		std::array<Ring, kMaxUiLayers>& LayerRings()
 		{
-			return std::ranges::any_of(a_pieces, [](const Piece& a_piece) { return !a_piece.ran; });
+			static std::array<Ring, kMaxUiLayers> s_rings;
+			return s_rings;
 		}
 
-		bool DrawsOverlay(const std::vector<Piece>& a_pieces)
-		{
-			return std::ranges::any_of(a_pieces, [](const Piece& a_piece) { return a_piece.overlay; });
-		}
-
-		/** @brief Of the replaced a_pieces, those that still have to run go to a_owed. */
-		void Owe(std::vector<Piece>&& a_pieces, std::vector<Piece>& a_owed)
-		{
-			for (auto& piece : a_pieces)
-				if (!piece.ran && (piece.once || piece.keep))
-					a_owed.push_back(std::move(piece));
-			a_pieces.clear();
-		}
-
-		/**
-		 * @brief The present is about to run a_pieces up to a_order. A piece that runs once gives up its list, and only the overlay's pieces stay.
-		 * False when the thread replaced the frame meanwhile.
-		 */
-		bool Claim(std::vector<Piece>& a_pieces, std::uint64_t a_order)
-		{
-			if (std::ranges::find(a_pieces, a_order, &Piece::order) == a_pieces.end())
-				return false;
-			for (auto& piece : a_pieces) {
-				if (piece.order > a_order)
-					continue;
-				piece.ran = true;
-				piece.mapped.reset();
-				if (piece.once) {
-					piece.list = nullptr;
-					piece.mirrors.clear();
-					piece.readbacks.clear();
-					piece.waiting.reset();
-				}
-			}
-			std::erase_if(a_pieces, [](const Piece& a_piece) { return a_piece.ran && !a_piece.overlay; });
-			return true;
-		}
-
-		/** @brief Drops the oldest of a_owed, then of a_latest, until what waits fits kMaxWaitingBytes. */
-		void LimitWaiting(std::vector<Piece>& a_owed, std::vector<Piece>* a_latest, std::size_t& a_dropped, const std::string& a_plugin)
-		{
-			std::size_t bytes = 0;
-			const auto count = [&](const std::vector<Piece>& a_pieces) {
-				for (const auto& piece : a_pieces)
-					if (!piece.ran)
-						bytes += piece.bytes;
-			};
-			count(a_owed);
-			if (a_latest)
-				count(*a_latest);
-			if (bytes <= kMaxWaitingBytes)
-				return;
-			if (a_dropped == 0)
-				logger::warn("[ORG] foreign draws: no frame was rendered for so long that {}'s waiting D3D11 work is over {} MB; its oldest is dropped, so textures it drew may stay empty",
-					a_plugin, kMaxWaitingBytes >> 20);
-			const auto drop = [&](std::vector<Piece>& a_pieces) {
-				std::erase_if(a_pieces, [&](const Piece& a_piece) {
-					if (a_piece.ran || bytes <= kMaxWaitingBytes)
-						return false;
-					bytes -= a_piece.bytes;
-					Readbacks::Done(a_piece.readbacks);
-					++a_dropped;
-					return true;
-				});
-			};
-			drop(a_owed);
-			if (a_latest)
-				drop(*a_latest);
-		}
-
-		void ReportDropped(std::size_t& a_dropped, const std::string& a_plugin)
-		{
-			if (const auto dropped = std::exchange(a_dropped, 0))
-				logger::warn("[ORG] foreign draws: frames are rendered again; {} pieces of {}'s D3D11 work were dropped meanwhile", dropped, a_plugin);
-		}
-
-		/** @brief The UI layers the last UI scope cut, run until a scope replaces them or a second passes without one. */
-		struct UiLayers
-		{
-			std::mutex lock;
-			std::array<std::vector<Piece>, kMaxUiLayers> layers;
-			std::vector<Piece> owed;
-			std::size_t dropped = 0;
-			std::string plugin;  // whose draws they are, for the log
-			Clock::time_point published{};
-			DWORD thread = 0;  // whose scope published them
-
-			/** @brief Under lock. */
-			void Replace(int a_index, std::vector<Piece>&& a_pieces)
-			{
-				Owe(std::move(layers[a_index]), owed);
-				layers[a_index] = std::move(a_pieces);
-			}
-		};
-
-		UiLayers& PublishedUiLayers()
-		{
-			static UiLayers s_layers;
-			return s_layers;
-		}
-
-		/** @brief The calling thread's UI scope: its depth, the layers cut so far and the next layer's pieces. */
+		/** @brief The calling thread's UI scope. */
 		struct UiScope
 		{
 			int depth = 0;
-			int cut = 0;
-			std::array<std::vector<Piece>, kMaxUiLayers> layers;
-			std::vector<Piece> open;
+			int cut = 0;        // layers cut so far
+			bool drew = false;  // draws on the overlay since the scope's start or the last cut
 		};
 
 		thread_local std::shared_ptr<ThreadRecord> t_record;
@@ -285,6 +301,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		{
 			static const std::unique_ptr<SideDevice::Backend> s_side = [] {
 				auto side = ::RenderGraph::Backend::IsD3D12() ? SideDevice::MakeD3D12() : SideDevice::MakeVulkan();
+				if (side && !side->MakeFence()) {
+					logger::warn("[ORG] foreign draws: the side device has no fence to tell when a picture is done; other plugins' overlays are not shown");
+					side = nullptr;
+				}
 				// Plugins' copies and updates reach the immediate context from their own threads, and the present uses it too.
 				if (winrt::com_ptr<ID3D10Multithread> multithread; side && SUCCEEDED(side->immediate->QueryInterface(IID_PPV_ARGS(multithread.put()))))
 					multithread->SetMultithreadProtected(TRUE);
@@ -316,12 +336,13 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				return false;
 			const bool on = !Switches::Off("CS_FOREIGN_DRAWS") && Side();
 			s_enabled.store(on ? 1 : 0, std::memory_order_release);
-			logger::info("[ORG] foreign draws: {}", on ? "other plugins' draws on the engine's context go to deferred contexts and are composited at the present" :
+			logger::info("[ORG] foreign draws: {}", on ? "other plugins' draws on the engine's context go to a D3D11 device of their own and are drawn over the frame" :
 														 "off; other plugins' draws on the engine's context are dropped");
 			return on;
 		}
 
-		winrt::com_ptr<ID3D11Texture2D> MakeStaging(SideDevice::Backend& a_side, const D3D11_TEXTURE2D_DESC& a_desc)
+		/** @brief Null when it fails. a_mayPass then tells whether a later try may work. */
+		winrt::com_ptr<ID3D11Texture2D> MakeStaging(SideDevice::Backend& a_side, const D3D11_TEXTURE2D_DESC& a_desc, bool& a_mayPass)
 		{
 			D3D11_TEXTURE2D_DESC desc = a_desc;
 			desc.Usage = D3D11_USAGE_STAGING;
@@ -330,8 +351,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			desc.MiscFlags = 0;
 			winrt::com_ptr<ID3D11Texture2D> staging;
 			if (FAILED(a_side.device->CreateTexture2D(&desc, nullptr, staging.put()))) {
-				logger::warn("[ORG] foreign draws: a side texture ({}x{}, format {}) could not be read: no staging texture", a_desc.Width, a_desc.Height,
-					static_cast<int>(a_desc.Format));
+				// DXVK gives a lack of memory the error of a bad description. Without an output D3D11 only checks the description.
+				a_mayPass = a_side.device->CreateTexture2D(&desc, nullptr, nullptr) == S_FALSE && SUCCEEDED(a_side.device->GetDeviceRemovedReason());
 				return nullptr;
 			}
 			Util::SetResourceName(staging.get(), "ForeignDraws::SideTextureReadback");
@@ -349,8 +370,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			bool reading = false;                         // the copy into staging isn't mapped yet
 			std::shared_ptr<SideTextureMapping> mapping;  // staging is mapped until its reader is done
 			bool fresh = false;                           // its first contents wait for the lists recorded before the watch
-			bool making = false, unmade = false;          // staging is being made on a worker, or could not be made
-			bool loggedBusy = false;
+			bool making = false, unmade = false;          // staging is being made on a worker, or can never be made
+			bool loggedBusy = false, loggedUnmade = false;
 			std::chrono::steady_clock::time_point mapped;
 			float submitMs = 0, mapMs = 0;  // for the log
 			bool submitted = false;
@@ -401,14 +422,18 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		{
 			(void)::RenderGraph::Frame::Detach(::RenderGraph::Frame::Executor::Preparation, "side texture staging", [a_token, a_desc] {
 				auto* side = Side();
-				auto staging = side ? MakeStaging(*side, a_desc) : nullptr;
+				bool mayPass = false;
+				auto staging = side ? MakeStaging(*side, a_desc, mayPass) : nullptr;
 				auto& watches = Watches();
 				std::scoped_lock lock(watches.lock);
 				const auto watch = std::ranges::find(watches.watches, a_token, &SideWatch::token);
 				if (watch == watches.watches.end())
 					return;
 				watch->making = false;
-				watch->unmade = !staging;
+				watch->unmade = !staging && !mayPass;
+				if (!staging && !std::exchange(watch->loggedUnmade, true))
+					logger::warn("[ORG] foreign draws: a side texture ({}x{}, format {}) could not be read: no staging texture; {}", a_desc.Width, a_desc.Height,
+						static_cast<int>(a_desc.Format), mayPass ? "it is tried again at each present until there is memory" : "it is given up");
 				watch->staging = std::move(staging);
 			});
 		}
@@ -419,19 +444,19 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				a_immediate->Unmap(a_staging, static_cast<UINT>(level));
 		}
 
-		/** @brief Maps every level without waiting. Null when that fails, or while the GPU has not finished the copy (a_stillDrawing). */
-		std::shared_ptr<SideTextureMapping> MapStaging(ID3D11DeviceContext* a_immediate, ID3D11Texture2D* a_staging, const D3D11_TEXTURE2D_DESC& a_desc, bool& a_stillDrawing)
+		/** @brief Maps every level of every slice without waiting. Null when that fails, or while the GPU has not finished the copy or there is no memory (a_later). */
+		std::shared_ptr<SideTextureMapping> MapStaging(ID3D11DeviceContext* a_immediate, ID3D11Texture2D* a_staging, const D3D11_TEXTURE2D_DESC& a_desc, bool& a_later)
 		{
-			a_stillDrawing = false;
+			a_later = false;
 			auto mapping = std::make_shared<SideTextureMapping>();
 			mapping->desc = a_desc;
-			for (UINT level = 0; level < a_desc.MipLevels; ++level) {
+			for (UINT level = 0; level < a_desc.MipLevels * a_desc.ArraySize; ++level) {
 				D3D11_MAPPED_SUBRESOURCE mapped{};
 				const HRESULT hr = a_immediate->Map(a_staging, level, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
 				if (FAILED(hr) || !mapped.pData) {
-					a_stillDrawing = hr == DXGI_ERROR_WAS_STILL_DRAWING;
+					a_later = hr == DXGI_ERROR_WAS_STILL_DRAWING || hr == E_OUTOFMEMORY;
 					Unmap(a_immediate, a_staging, SUCCEEDED(hr) ? level + 1 : level);
-					if (!a_stillDrawing)
+					if (!a_later)
 						logger::warn("[ORG] foreign draws: a side texture ({}x{}, format {}) could not be read: map failed", a_desc.Width, a_desc.Height,
 							static_cast<int>(a_desc.Format));
 					return nullptr;
@@ -453,6 +478,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 						a_watch.desc.Width, a_watch.desc.Height, a_watch.mapping->Bytes() / (1024.0 * 1024.0));
 				if (!a_watch.mapping->read.load(std::memory_order_acquire))
 					return false;
+				// Newer contents are copied instead.
+				if (std::exchange(a_watch.mapping->again, false) && !a_watch.dirty) {
+					a_watch.mapping->read.store(false, std::memory_order_relaxed);
+					a_watch.onMapped(a_watch.mapping);
+					return false;
+				}
 				const float readMs = std::chrono::duration<float, std::milli>(start - a_watch.mapped).count();
 				Unmap(a_immediate, a_watch.staging.get(), a_watch.mapping->levels.size());
 				a_watch.mapping = nullptr;
@@ -465,9 +496,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 					(void)::RenderGraph::Frame::Detach(::RenderGraph::Frame::Executor::Preparation, "side texture staging", [staging = std::move(a_watch.staging)] {});
 			}
 			if (a_watch.reading) {
-				bool stillDrawing = false;
-				auto mapping = MapStaging(a_immediate, a_watch.staging.get(), a_watch.desc, stillDrawing);
-				if (stillDrawing)
+				bool later = false;
+				auto mapping = MapStaging(a_immediate, a_watch.staging.get(), a_watch.desc, later);
+				if (later)
 					return false;
 				a_watch.reading = false;
 				a_watch.mapMs = Milliseconds(start);
@@ -507,6 +538,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			auto* side = Side();
 			if (!side)
 				return;
+			// A plugin's thread may be using the context, so its lock is taken only for something to do.
+			if (std::scoped_lock lock(watches.lock); watches.ended.empty() &&
+													 std::ranges::none_of(watches.watches, [](const SideWatch& a_watch) { return a_watch.dirty || a_watch.reading || (a_watch.mapping && a_watch.mapping->read.load(std::memory_order_acquire)); }))
+				return;
 			auto* immediate = side->immediate.get();
 			const SideDevice::ContextLock context(*side);
 			std::scoped_lock lock(watches.lock);
@@ -545,61 +580,51 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		// Tags every overlay texture. A plugin may keep its own view of one that a resize replaced (IsOverlay).
 		constexpr GUID kOverlayTag{ 0x6d0c6f1b, 0x3a55, 0x4d0e, { 0x9b, 0x1e, 0x52, 0x7a, 0x0f, 0x8c, 0x41, 0xd3 } };
 
-		/** @brief Under the overlay lock. */
-		bool EnsureOverlay(Overlay& a_overlay, UINT a_width, UINT a_height)
+		D3D11_VIEWPORT SwapChainViewport()
 		{
-			if (a_overlay.rtv && a_overlay.width == a_width && a_overlay.height == a_height)
-				return true;
-			if (!a_width || !a_height)
-				return false;
-			const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, a_width, a_height, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
-			winrt::com_ptr<ID3D11Texture2D> texture;
-			winrt::com_ptr<ID3D11RenderTargetView> rtv;
-			winrt::com_ptr<ID3D11ShaderResourceView> srv;
-			if (FAILED(SideDeviceOrNull()->CreateTexture2D(&desc, nullptr, texture.put())) || FAILED(SideDeviceOrNull()->CreateRenderTargetView(texture.get(), nullptr, rtv.put())) ||
-				FAILED(SideDeviceOrNull()->CreateShaderResourceView(texture.get(), nullptr, srv.put()))) {
-				logger::warn("[ORG] foreign draws: the {}x{} overlay target could not be made", a_width, a_height);
-				return false;
-			}
+			DXGI_SWAP_CHAIN_DESC desc{};
+			if (globals::d3d::swapChain)
+				(void)globals::d3d::swapChain->GetDesc(&desc);
+			return { 0.0f, 0.0f, static_cast<float>(desc.BufferDesc.Width), static_cast<float>(desc.BufferDesc.Height), 0.0f, 1.0f };
+		}
+
+		/** @brief The thread's overlay at the swap chain's size, or null. After a resize, what the frame drew before is not shown. */
+		ID3D11RenderTargetView* OverlayTarget(ThreadRecord& a_record)
+		{
+			const auto viewport = SwapChainViewport();
+			const UINT width = static_cast<UINT>(viewport.Width), height = static_cast<UINT>(viewport.Height);
+			const auto current = [&] { return a_record.overlay ? a_record.overlay->rtv.get() : nullptr; };
+			if (!width || !height || (a_record.overlay && a_record.overlay->width == width && a_record.overlay->height == height))
+				return current();
+			const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
+			auto made = std::make_shared<Overlay>();
 			const std::uint32_t tag = 1;
-			if (FAILED(texture->SetPrivateData(kOverlayTag, sizeof(tag), &tag)))
-				return false;
-			Util::SetResourceName(texture.get(), "ForeignDraws::Overlay");
-			Util::SetResourceName(rtv.get(), "ForeignDraws::Overlay RTV");
-			Util::SetResourceName(srv.get(), "ForeignDraws::Overlay SRV");
-			// Plugins get the texture as the back buffer and the view as the bound target.
-			AdoptSideObject(texture.get());
-			AdoptSideObject(rtv.get());
-			a_overlay.texture = std::move(texture);
-			a_overlay.rtv = std::move(rtv);
-			a_overlay.srv = std::move(srv);
-			a_overlay.width = a_width;
-			a_overlay.height = a_height;
-			logger::info("[ORG] foreign draws: overlay target {}x{}", a_width, a_height);
-			return true;
-		}
-
-		/** @brief The overlay at the swap chain's size, or null. After a resize, what lists recorded before draw is not shown. */
-		winrt::com_ptr<ID3D11RenderTargetView> OverlayTarget(D3D11_VIEWPORT& a_viewport)
-		{
-			auto& overlay = GetState().overlay;
-			std::lock_guard guard(overlay.lock);
-			if (globals::d3d::swapChain) {
-				DXGI_SWAP_CHAIN_DESC desc{};
-				if (SUCCEEDED(globals::d3d::swapChain->GetDesc(&desc)))
-					EnsureOverlay(overlay, desc.BufferDesc.Width, desc.BufferDesc.Height);
+			if (FAILED(SideDeviceOrNull()->CreateTexture2D(&desc, nullptr, made->texture.put())) ||
+				FAILED(SideDeviceOrNull()->CreateRenderTargetView(made->texture.get(), nullptr, made->rtv.put())) ||
+				FAILED(made->texture->SetPrivateData(kOverlayTag, sizeof(tag), &tag))) {
+				logger::warn("[ORG] foreign draws: the {}x{} overlay target could not be made", width, height);
+				return current();
 			}
-			a_viewport = { 0.0f, 0.0f, static_cast<float>(overlay.width), static_cast<float>(overlay.height), 0.0f, 1.0f };
-			return overlay.rtv;
+			Util::SetResourceName(made->texture.get(), "ForeignDraws::OverlayTarget");
+			Util::SetResourceName(made->rtv.get(), "ForeignDraws::OverlayTarget RTV");
+			// Plugins get the texture as the back buffer and the view as the bound target.
+			AdoptSideObject(made->texture.get());
+			AdoptSideObject(made->rtv.get());
+			made->width = width;
+			made->height = height;
+			a_record.overlay = std::move(made);
+			a_record.clears = a_record.drawn;
+			logger::info("[ORG] foreign draws: overlay target {}x{} for thread {}", width, height, ::GetCurrentThreadId());
+			return current();
 		}
 
-		void BindOverlay(ID3D11DeviceContext* a_context)
+		/** @brief Binds the overlay if it is the target and isn't bound yet. A thread that only touches the context never makes one. */
+		void BindOverlay(ThreadRecord& a_record)
 		{
-			D3D11_VIEWPORT viewport{};
-			const auto rtv = OverlayTarget(viewport);
-			ID3D11RenderTargetView* views[] = { rtv.get() };
-			a_context->OMSetRenderTargets(1, views, nullptr);
-			a_context->RSSetViewports(1, &viewport);
+			if (!std::exchange(a_record.overlayUnbound, false))
+				return;
+			ID3D11RenderTargetView* const view = OverlayTarget(a_record);
+			a_record.context->OMSetRenderTargets(1, &view, nullptr);
 		}
 
 		/**
@@ -642,162 +667,174 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			a_context->OMSetBlendState((a_record.onOverlay ? WithCoverage(a_record.blend) : a_record.blend).get(), a_record.blendFactor.data(), a_record.sampleMask);
 		}
 
-		/** @brief The state a list starts with, after FinishCommandList or ClearState. */
-		void ResetBlend(ThreadRecord& a_record)
+		/** @brief The context has D3D11's default state now. a_overlay: draws go to the overlay until the plugin binds a target. */
+		void ResetState(ThreadRecord& a_record, bool a_overlay)
 		{
 			a_record.blend = nullptr;
 			a_record.blendFactor.fill(1.0f);
 			a_record.sampleMask = 0xffffffffu;
-			a_record.onOverlay = true;
-			a_record.overlayTarget = true;
-			a_record.ownTarget = a_record.ownViews = a_record.streamOutput = false;
+			a_record.onOverlay = a_record.overlayTarget = a_record.overlayUnbound = a_overlay;
 		}
 
-		/** @brief Moves what the open list holds into a_out, and starts the next one's. */
-		void TakeOpen(ThreadRecord& a_record, Piece& a_out)
+		/** @brief After ClearState: the state a frame starts with. */
+		void StartState(ThreadRecord& a_record)
 		{
-			// A target or view bound before the cut is still written by the draws after it, so the open list keeps the names.
-			a_out.writes = a_record.writes;
-			a_out.readbacks = std::exchange(a_record.readbacks, {});
-			std::erase_if(a_record.waitingMaps, [](const auto& a_maps) { return a_maps.expired(); });
-			if (!a_record.mapped.empty()) {
-				a_out.mapped = std::make_shared<const std::vector<ID3D11Resource*>>(std::exchange(a_record.mapped, {}));
-				a_record.waitingMaps.push_back(a_out.mapped);
-			}
-			a_out.order = NextOrder();
-			a_out.bytes = kListBytes + std::exchange(a_record.bytes, 0);
-			a_out.once = std::exchange(a_record.once, false);
-			a_out.overlay = std::exchange(a_record.overlay, false);
-			a_out.keep = std::exchange(a_record.keep, false);
-			if (a_out.once) {
-				a_record.onceWaiting->fetch_add(1, std::memory_order_acq_rel);
-				a_out.waiting = std::shared_ptr<void>(static_cast<void*>(nullptr), [count = a_record.onceWaiting](void*) { count->fetch_sub(1, std::memory_order_acq_rel); });
-			}
-			a_record.touched = false;
-			a_record.drew = false;
-			a_record.dispatched = false;
+			const auto viewport = SwapChainViewport();
+			a_record.context->RSSetViewports(1, &viewport);
+			ResetState(a_record, true);
 		}
 
-		/** @brief Whether a map wrote a_resource in a list that did not run yet. */
-		bool MapWaits(const ThreadRecord& a_record, const ID3D11Resource* a_resource)
+		/** @brief Runs a_piece on the side immediate context, with its mirrors as they are. */
+		void RunPiece(SideDevice::Backend& a_side, const Piece& a_piece)
 		{
-			const auto holds = [&](const std::vector<ID3D11Resource*>& a_mapped) { return std::ranges::find(a_mapped, a_resource) != a_mapped.end(); };
-			return a_resource && (holds(a_record.mapped) || std::ranges::any_of(a_record.waitingMaps, [&](const auto& a_maps) {
-				const auto mapped = a_maps.lock();
-				return mapped && holds(*mapped);
-			}));
+			const SideDevice::ContextLock context(a_side);
+			if (a_piece.clears) {
+				static constexpr FLOAT kClear[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+				a_side.immediate->ClearRenderTargetView(a_piece.overlay->rtv.get(), kClear);
+			}
+			if (a_piece.list) {
+				EngineMirrors::BeginUse(a_side, a_piece.mirrors);
+				a_side.immediate->ExecuteCommandList(a_piece.list.get(), FALSE);
+				EngineMirrors::EndUse(a_side, a_piece.mirrors);
+			}
+			for (auto* written : a_piece.writes)
+				NoteSideWrite(written);
+			if (a_piece.shows)
+				Publish(a_side, *a_piece.shows, *a_piece.overlay);
+		}
+
+		/** @brief Runs a_piece now, or at the next present if it reads an engine texture or follows a piece that does. */
+		void RunInOrder(ThreadRecord& a_record, Piece&& a_piece)
+		{
+			auto& side = *Side();
+			const SideDevice::ContextLock context(side);
+			auto& queue = a_record.queue;
+			if (a_piece.mirrors.empty() && queue.empty()) {
+				RunPiece(side, a_piece);
+				a_record.ran = true;
+				return;
+			}
+			a_piece.order = ++GetState().order;
+			queue.push_back(std::move(a_piece));
+			std::size_t bytes = 0;
+			for (const auto& piece : queue)
+				bytes += piece.bytes;
+			if (bytes > kMaxQueuedBytes) {
+				static std::once_flag s_logged;
+				std::call_once(s_logged, [&] {
+					logger::warn("[ORG] foreign draws: no frame was rendered for so long that {}'s waiting D3D11 work is over {} MB; it runs with older contents of the engine's textures",
+						a_record.firstCaller, kMaxQueuedBytes >> 20);
+				});
+				for (const auto& piece : queue)
+					RunPiece(side, piece);
+				queue.clear();
+				a_record.ran = true;
+			}
+			a_record.queued.store(static_cast<std::uint32_t>(queue.size()), std::memory_order_release);
 		}
 
 		/**
-		 * @brief Ends the open list when it drew or dispatched, and keeps its binds and mirrors for the plugin's next draws. False when there is
-		 * nothing to cut, a map is open or it is poisoned; the list then stays open.
+		 * @brief Ends the open list and runs it (RunInOrder). The next one starts with its binds. a_shows: the overlay then holds a whole picture,
+		 * which goes there. False when the list has to stay open: a map is open, or it is poisoned. The owning thread, or any once that exited.
 		 */
-		bool CutDrawnList(ThreadRecord& a_record, Piece& a_out)
+		bool RunList(ThreadRecord& a_record, Ring* a_shows = nullptr)
 		{
-			if (!a_record.context || !(a_record.drew || a_record.dispatched) || a_record.poisoned || !a_record.maps.empty())
+			if (!a_record.maps.empty() || a_record.poisoned)
 				return false;
-			winrt::com_ptr<ID3D11CommandList> list;
-			if (FAILED(a_record.context->FinishCommandList(TRUE, list.put())))
-				return false;
-			a_record.carried = true;
-			a_out.list = std::move(list);
-			a_out.mirrors = a_record.mirrors;
-			TakeOpen(a_record, a_out);
+			Piece piece;
+			if (std::exchange(a_record.work, false) && FAILED(a_record.context->FinishCommandList(TRUE, piece.list.put())))
+				piece.list = nullptr;
+			piece.bytes = std::exchange(a_record.bytes, 0);
+			piece.clears = std::exchange(a_record.clears, false);
+			piece.shows = a_shows;
+			if (a_shows)
+				a_record.drawn = false;
+			if (piece.clears || piece.shows)
+				piece.overlay = a_record.overlay;
+			if (!piece.list && !piece.shows && !piece.clears)
+				return true;
+			// The next list keeps the binds, so it may read and write these too.
+			piece.mirrors = a_record.mirrors;
+			piece.writes = a_record.writes;
+			RunInOrder(a_record, std::move(piece));
 			return true;
 		}
 
-		/** @brief Cuts the open list, if it can be, into the pieces of its frame or of the UI layer being recorded. */
-		void CutPiece(ThreadRecord& a_record)
+		/** @brief Gives the GPU what the thread's lists did, as the game's present would. */
+		void SubmitRan(ThreadRecord& a_record)
 		{
-			if (Piece piece; CutDrawnList(a_record, piece))
-				(t_uiScope.depth > 0 ? t_uiScope.open : a_record.pieces).push_back(std::move(piece));
+			if (std::exchange(a_record.ran, false))
+				Side()->Submit();
 		}
 
-		/**
-		 * @brief Ends the open list of a thread without frame boundaries (a worker that decodes a video), or of one that exited. The next present runs
-		 * it once. The owning thread, or the presenting thread once the owner exited.
-		 */
-		void EndOpenList(ThreadRecord& a_record)
+		/** @brief The thread's binds go, and with them a list that is poisoned. */
+		void ResetContext(ThreadRecord& a_record)
 		{
-			if (!a_record.context || !a_record.maps.empty())
-				return;
-			auto pieces = std::exchange(a_record.pieces, {});
-			if (a_record.touched) {
-				// A null object it bound must not reach the next list.
-				const bool dropped = std::exchange(a_record.poisoned, false);
-				Piece piece;
-				if (FAILED(a_record.context->FinishCommandList(dropped ? FALSE : TRUE, piece.list.put())))
-					piece.list = nullptr;
-				a_record.carried = !dropped;
-				piece.mirrors = a_record.mirrors;
-				TakeOpen(a_record, piece);
-				if (dropped) {
-					a_record.mirrors.clear();
-					a_record.writes.clear();
-					BindOverlay(a_record.context.get());
-					ResetBlend(a_record);
+			if (std::exchange(a_record.poisoned, false)) {
+				winrt::com_ptr<ID3D11CommandList> dropped;
+				(void)a_record.context->FinishCommandList(FALSE, dropped.put());
+				if (a_record.work) {
+					static std::once_flag s_logged;
+					std::call_once(s_logged, [&] {
+						logger::warn("[ORG] foreign draws: {} draws with objects it made on the engine's device before the side device existed; its lists are dropped",
+							a_record.firstCaller);
+					});
 				}
-				if (piece.list && !dropped)
-					pieces.push_back(std::move(piece));
-				else
-					Readbacks::Done(piece.readbacks);
-			}
-			if (pieces.empty())
-				return;
-			static std::once_flag s_logged;
-			std::call_once(s_logged, [&] {
-				logger::info("[ORG] foreign draws: {} works on a thread that ends no frame; its D3D11 work runs at the present after a Flush, {} MB or the thread's end",
-					a_record.firstCaller, kMaxOpenBytes >> 20);
-			});
-			std::lock_guard guard(a_record.lock);
-			for (auto& piece : pieces) {
-				piece.keep = true;
-				a_record.owed.push_back(std::move(piece));
-			}
-			LimitWaiting(a_record.owed, nullptr, a_record.dropped, a_record.firstCaller);
+				// Without the list that clears the overlay, it still holds an older picture.
+				if (std::exchange(a_record.clears, false))
+					a_record.drawn = false;
+				a_record.work = false;
+				a_record.bytes = 0;
+			} else
+				a_record.context->ClearState();
+			StartState(a_record);
+			a_record.mirrors.clear();
+			a_record.writes.clear();
+			a_record.touched = false;
 		}
 
 		void LimitOpen(ThreadRecord& a_record)
 		{
-			if (!a_record.framed && a_record.bytes > kMaxOpenBytes)
-				EndOpenList(a_record);
+			if (a_record.bytes > kMaxOpenBytes && RunList(a_record))
+				SubmitRan(a_record);
 		}
 
-		/** @brief Before a call that writes the plugin's own resources (a_once) or the overlay: a list that holds the other kind ends first. */
-		void NoteWork(ThreadRecord& a_record, bool a_once, bool a_overlay)
+		/** @brief Before a draw on the overlay is recorded. */
+		void NoteOverlayDraw(ThreadRecord& a_record)
 		{
-			if ((a_record.once || a_record.overlay) && (a_record.once != a_once || a_record.overlay != a_overlay))
-				CutPiece(a_record);
-			a_record.touched = true;
-			a_record.once |= a_once;
-			a_record.overlay |= a_overlay;
+			// The thread's draws before the scope are not under the movies, so they become a picture of their own.
+			if (auto& scope = t_uiScope; scope.depth > 0 && !std::exchange(scope.drew, true) && a_record.drawn && !a_record.setAside)
+				a_record.setAside = RunList(a_record, &a_record.before);
+			BindOverlay(a_record);
+			if (a_record.overlay && !std::exchange(a_record.drawn, true))
+				a_record.clears = true;
 		}
 
-		/** @brief A clear or copy into the plugin's own resources makes the list worth running as a draw does. */
-		void NoteOwnWrite(ThreadRecord& a_record)
+		void UseMirror(ThreadRecord& a_record, const EngineMirrors::MirrorPtr& a_mirror)
 		{
-			NoteWork(a_record, true, false);
-			a_record.drew = true;
-		}
-
-		void UseMirror(ThreadRecord* a_record, const EngineMirrors::MirrorPtr& a_mirror)
-		{
-			if (!a_mirror || !a_record)
+			if (!a_mirror)
 				return;
-			EngineMirrors::AddUnique(a_record->mirrors, a_mirror);
+			// What came before it doesn't have to wait for a present.
+			if (a_record.mirrors.empty() && a_record.work)
+				RunList(a_record);
+			EngineMirrors::AddUnique(a_record.mirrors, a_mirror);
 			EngineMirrors::Want(a_mirror);
 		}
 
-		/** @brief Whether a_view is on the overlay, or on one a resize replaced. */
-		bool IsOverlay(ID3D11RenderTargetView* a_view)
+		bool IsOverlay(ID3D11Resource* a_resource)
 		{
-			if (!a_view)
-				return false;
-			winrt::com_ptr<ID3D11Resource> resource;
-			a_view->GetResource(resource.put());
 			std::uint32_t tag = 0;
 			UINT size = sizeof(tag);
-			return resource && SUCCEEDED(resource->GetPrivateData(kOverlayTag, &size, &tag)) && size == sizeof(tag);
+			return a_resource && SUCCEEDED(a_resource->GetPrivateData(kOverlayTag, &size, &tag)) && size == sizeof(tag);
+		}
+
+		/** @brief Whether a_view is on an overlay: this thread's, another's or one a resize replaced. */
+		bool IsOverlay(ID3D11RenderTargetView* a_view)
+		{
+			winrt::com_ptr<ID3D11Resource> resource;
+			if (a_view)
+				a_view->GetResource(resource.put());
+			return IsOverlay(resource.get());
 		}
 
 		ThreadRecord* Record()
@@ -809,12 +846,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				logger::warn("[ORG] foreign draws: thread {} has no deferred context; its draws are dropped", ::GetCurrentThreadId());
 				record->context = nullptr;
 			} else {
-				BindOverlay(record->context.get());
+				StartState(*record);
 				{
 					std::lock_guard guard(GetState().lock);
 					GetState().threads.push_back(record);
 				}
-				// TakeLists drops the record of a thread that exited once its lists ran.
+				// AtPresent drops the record of a thread that exited once its lists ran and its pictures went.
 				struct AtExit
 				{
 					std::shared_ptr<ThreadRecord> record;
@@ -829,16 +866,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			}
 			t_record = record;
 			return record->context ? record.get() : nullptr;
-		}
-
-		// Tags a buffer that a thread's draws read with the thread's record, which is only compared.
-		constexpr GUID kDrawBufferTag{ 0x2f4d9a83, 0x71c6, 0x4be2, { 0xa5, 0x0d, 0x93, 0x1f, 0x68, 0xe7, 0x2c, 0x4a } };
-
-		bool DrawsRead(const ThreadRecord& a_record, ID3D11Resource* a_resource)
-		{
-			const ThreadRecord* tag = nullptr;
-			UINT size = sizeof(tag);
-			return a_resource && SUCCEEDED(a_resource->GetPrivateData(kDrawBufferTag, &size, &tag)) && size == sizeof(tag) && tag == &a_record;
 		}
 
 		bool OwnDynamic(ID3D11Resource* a_resource)
@@ -862,73 +889,24 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return bytes;
 		}
 
-		bool EnsureComposer(Composer& a_composer)
-		{
-			if (a_composer.tried)
-				return a_composer.ps != nullptr;
-			a_composer.tried = true;
-			// The overlay is premultiplied. A UI layer takes it as it is, but CS's ImGui pass blends with SRC_ALPHA / INV_SRC_ALPHA.
-			static constexpr std::string_view kSource = R"(
-Texture2D<float4> Overlay : register(t0);
-cbuffer Constants : register(b0) { uint StraightAlpha; };
-float4 VSMain(uint id : SV_VertexID) : SV_Position
-{
-	float2 uv = float2((id << 1) & 2, id & 2);
-	return float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-}
-float4 PSMain(float4 pos : SV_Position) : SV_Target
-{
-	float4 c = Overlay.Load(int3(pos.xy, 0));
-	if (StraightAlpha == 0)
-		return c;
-	return float4(c.a > 0.0 ? saturate(c.rgb / c.a) : 0.0, c.a);
-}
-)";
-			winrt::com_ptr<ID3DBlob> vsBlob, psBlob, errors;
-			if (FAILED(D3DCompile(kSource.data(), kSource.size(), "ForeignDrawsComposite.hlsl", nullptr, nullptr, "VSMain", "vs_5_0", 0, 0, vsBlob.put(), errors.put())) ||
-				FAILED(D3DCompile(kSource.data(), kSource.size(), "ForeignDrawsComposite.hlsl", nullptr, nullptr, "PSMain", "ps_5_0", 0, 0, psBlob.put(), errors.put()))) {
-				logger::warn("[ORG] foreign draws: the composite shader did not compile ({}); other plugins' overlays are not shown",
-					errors ? std::string_view(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize()) : std::string_view("no message"));
-				return false;
-			}
-			auto* device = SideDeviceOrNull();
-			const D3D11_DEPTH_STENCIL_DESC depth{ .DepthEnable = FALSE, .DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO, .DepthFunc = D3D11_COMPARISON_ALWAYS };
-			const D3D11_RASTERIZER_DESC raster{ .FillMode = D3D11_FILL_SOLID, .CullMode = D3D11_CULL_NONE, .DepthClipEnable = TRUE };
-			const CD3D11_BUFFER_DESC constants(16, D3D11_BIND_CONSTANT_BUFFER);
-			if (FAILED(device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, a_composer.vs.put())) ||
-				FAILED(device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, a_composer.ps.put())) ||
-				FAILED(device->CreateDepthStencilState(&depth, a_composer.depth.put())) ||
-				FAILED(device->CreateRasterizerState(&raster, a_composer.raster.put())) || FAILED(device->CreateBuffer(&constants, nullptr, a_composer.constants.put())) ||
-				FAILED(device->CreateDeferredContext(0, a_composer.context.put()))) {
-				logger::warn("[ORG] foreign draws: the composite's objects could not be made; other plugins' overlays are not shown");
-				a_composer.ps = nullptr;
-				return false;
-			}
-			Util::SetResourceName(a_composer.vs.get(), "ForeignDraws::Composite VS");
-			Util::SetResourceName(a_composer.ps.get(), "ForeignDraws::Composite PS");
-			Util::SetResourceName(a_composer.depth.get(), "ForeignDraws::Composite Depth");
-			Util::SetResourceName(a_composer.raster.get(), "ForeignDraws::Composite Raster");
-			Util::SetResourceName(a_composer.constants.get(), "ForeignDraws::Composite Constants");
-			return true;
-		}
 	}
 
 	OuterCaller::OuterCaller(const void* a_caller) noexcept :
 		previous(t_outerCaller)
 	{
 		// A caller inside another plugin's patch of a handle slot is judged by the patch's caller.
-		if (!previous || !IsOwnCode(a_caller))
+		if (!previous || !Util::CodeAddress::IsOwnCode(a_caller))
 			t_outerCaller = Detail::ThroughPatches(a_caller);
 	}
 
 	OuterCaller::~OuterCaller() { t_outerCaller = previous; }
 
-	const void* JudgedCaller(const void* a_caller) { return t_outerCaller && IsOwnCode(a_caller) ? t_outerCaller : a_caller; }
+	const void* JudgedCaller(const void* a_caller) { return t_outerCaller && Util::CodeAddress::IsOwnCode(a_caller) ? t_outerCaller : a_caller; }
 
 	bool IsForeign(const void* a_caller)
 	{
 		a_caller = JudgedCaller(a_caller);
-		return !IsGameCode(a_caller) && !IsOwnCode(a_caller) && Enabled();
+		return !Util::CodeAddress::IsGameCode(a_caller) && !Util::CodeAddress::IsOwnCode(a_caller) && Enabled();
 	}
 
 	namespace
@@ -940,70 +918,52 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 				return nullptr;
 			auto* record = Record();
 			if (record && record->firstCaller.empty()) {
-				record->firstCaller = DescribeCaller(JudgedCaller(a_caller));
+				record->firstCaller = Util::CodeAddress::Describe(JudgedCaller(a_caller));
 				logger::info("[ORG] foreign draws: thread {} records {} on the engine's context into a deferred context", ::GetCurrentThreadId(), record->firstCaller);
 			}
 			return record;
 		}
 	}
 
-	ID3D11DeviceContext* Reader(const void* a_caller)
+	ID3D11DeviceContext* Reader(const void* a_caller, bool a_targets)
 	{
 		auto* const record = RecordFor(a_caller);
-		return record ? record->context.get() : nullptr;
+		if (!record)
+			return nullptr;
+		if (a_targets) {
+			record->touched = true;
+			BindOverlay(*record);
+		}
+		return record->context.get();
 	}
 
-	ID3D11DeviceContext* For(const void* a_caller, bool a_draws, bool a_dispatches)
+	ID3D11DeviceContext* For(const void* a_caller, Call a_call)
 	{
 		auto* const record = RecordFor(a_caller);
 		if (!record)
 			return nullptr;
 		LimitOpen(*record);
+		// The plugin's own list may draw on the back buffer it got.
+		if ((a_call == Call::Draw && record->overlayTarget) || a_call == Call::List)
+			NoteOverlayDraw(*record);
 		record->touched = true;
-		if (a_draws) {
-			const bool own = record->ownTarget || record->ownViews || record->streamOutput;
-			NoteWork(*record, own, record->overlayTarget || !own);
-			record->drew = true;
-		} else if (a_dispatches) {
-			NoteWork(*record, true, false);
-			record->dispatched = true;
-		}
+		record->work |= a_call != Call::State;
 		record->bytes += kCallBytes;
 		return record->context.get();
 	}
 
-	void RunCompute()
+	void RunOpenList()
 	{
-		auto* record = t_record.get();
-		if (!record || !record->dispatched || !record->context)
-			return;
-		// A list can't end with a map open, nor run while it reads mirrors, which only the present refreshes.
-		if (record->drew || !record->maps.empty() || !record->mirrors.empty() || record->onceWaiting->load(std::memory_order_acquire) != 0)
-			return;
-		// TRUE keeps the binds, so the next calls record with the state the plugin set.
-		winrt::com_ptr<ID3D11CommandList> list;
-		if (FAILED(record->context->FinishCommandList(TRUE, list.put())))
-			return;
-		const bool poisoned = std::exchange(record->poisoned, false);
-		record->touched = false;
-		record->carried = true;
-		record->dispatched = false;
-		record->once = record->keep = false;
-		record->mapped.clear();
-		record->bytes = 0;
-		if (poisoned)
-			return;
-		Side()->immediate->ExecuteCommandList(list.get(), TRUE);
-		for (auto* written : record->writes)
-			NoteSideWrite(written);
-		record->ranCompute = true;
+		if (auto* const record = t_record.get(); record && record->context)
+			RunList(*record);
 	}
+
+	bool WaitsForPresent() { return t_record && t_record->queued.load(std::memory_order_acquire) != 0; }
 
 	void EndWorkerList()
 	{
-		RunCompute();
-		if (auto* const record = t_record.get(); record && !record->framed)
-			EndOpenList(*record);
+		if (auto* const record = t_record.get(); record && record->context && record->maps.empty() && !RunList(*record) && !record->framed)
+			ResetContext(*record);
 	}
 
 	OrderedWork::OrderedWork(const void* a_caller, ID3D11Resource* a_destination, ID3D11Resource* a_source) :
@@ -1011,7 +971,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	{
 		auto* const side = Side();
 		// A mirror stands for its engine texture, which plugins can read and not write.
-		if (a_destination && (IsHandle(a_destination) || EngineMirrors::OfTexture(a_destination)))
+		if (a_destination && (IsHandle(a_destination) || EngineMirrors::Of(a_destination)))
 			return;
 		EngineMirrors::MirrorPtr mirror;
 		if (a_source && IsHandle(a_source)) {
@@ -1019,40 +979,20 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			if (!source)
 				return;
 		} else
-			mirror = EngineMirrors::OfTexture(a_source);
-		RunCompute();
-		auto* record = t_record.get();
-		// An overlay writes one constant buffer before each of its draws, and each draw must keep its values when the list runs again.
-		if (!a_source && record && !record->poisoned && DrawsRead(*record, a_destination) && RecordFor(a_caller)) {
-			LimitOpen(*record);
-			// Kept with its draws: a piece that runs once would leave the last values to an overlay piece that runs again.
-			if (record->once && !record->overlay && record->overlayTarget)
-				CutPiece(*record);
-			record->touched = true;
-			record->keep = true;
-			record->bytes += kCallBytes;
-			if (std::ranges::find(record->mapped, a_destination) == record->mapped.end())
-				record->mapped.push_back(a_destination);
-			NoteListWriteOf(a_destination);
-			context = record->context.get();
-			recorded = true;
-			return;
-		}
+			mirror = EngineMirrors::Of(a_source);
 		// A poisoned list is dropped, so this work doesn't go into it.
-		const bool waits = record && !record->poisoned && (record->once || record->onceWaiting->load(std::memory_order_acquire) != 0 || MapWaits(*record, a_source));
-		if (!mirror && !waits) {
+		if (const auto* const record = t_record.get();
+			!mirror && !(record && !record->poisoned && (record->work || record->queued.load(std::memory_order_acquire)))) {
 			context = side->immediate.get();
 			return;
 		}
-		record = RecordFor(a_caller);
+		auto* const record = RecordFor(a_caller);
 		if (!record)
 			return;
 		LimitOpen(*record);
-		NoteOwnWrite(*record);
-		UseMirror(record, mirror);
+		UseMirror(*record, mirror);
+		record->touched = record->work = true;
 		record->bytes += kCallBytes;
-		if (auto write = Readbacks::Recorded(*side, a_destination); write.readback)
-			record->readbacks.push_back(std::move(write));
 		NoteListWriteOf(a_destination);
 		context = record->context.get();
 		recorded = true;
@@ -1060,10 +1000,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	OrderedWork::~OrderedWork()
 	{
-		if (!context || recorded)
-			return;
-		NoteSideWrite(destination);
-		Readbacks::WrittenAtOnce(destination);
+		if (context && !recorded)
+			NoteSideWrite(destination);
 	}
 
 	void OrderedWork::Update(UINT a_subresource, const D3D11_BOX* a_box, const void* a_data, UINT a_rowPitch, UINT a_depthPitch) const
@@ -1110,75 +1048,68 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			std::array<ID3D11RenderTargetView*, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> views{};
 			UINT count = 0;
 			ID3D11DepthStencilView* depth = nullptr;
-			winrt::com_ptr<ID3D11RenderTargetView> overlay;  // held until the bind holds it
-			bool own = false;                                // one of the plugin's own views is among them
+			ID3D11RenderTargetView* overlay = nullptr;
 		};
 
-		void ResolveTargets(ListTargets& a_out, UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth)
+		void ResolveTargets(ThreadRecord& a_record, ListTargets& a_out, UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth)
 		{
 			a_out.count = (std::min)(a_count, static_cast<UINT>(a_out.views.size()));
-			D3D11_VIEWPORT viewport{};
 			for (UINT i = 0; i < a_out.count && a_views; ++i) {
-				// A handle stands for an engine target. A plugin's own view of the back buffer may be of an overlay a resize replaced.
+				// A handle stands for an engine target. A plugin's own view of the back buffer may be of another thread's overlay, or of one a resize
+				// replaced.
 				if (a_views[i] && (IsHandle(a_views[i]) || IsOverlay(a_views[i]))) {
 					if (!a_out.overlay)
-						a_out.overlay = OverlayTarget(viewport);
-					a_out.views[i] = a_out.overlay.get();
+						a_out.overlay = OverlayTarget(a_record);
+					a_out.views[i] = a_out.overlay;
 				} else {
 					a_out.views[i] = a_views[i];
-					a_out.own |= a_views[i] != nullptr;
 					NoteListWrite(a_views[i]);
 				}
 			}
 			ID3D11DepthStencilView* depth = a_depth;
 			if (a_depth) {
-				EngineMirrors::MirrorPtr used = IsHandle(a_depth) ? nullptr : EngineMirrors::UsedBy(a_depth);
+				EngineMirrors::MirrorPtr used = IsHandle(a_depth) ? nullptr : EngineMirrors::Of(a_depth);
 				if (IsHandle(a_depth))
 					depth = EngineMirrors::DepthStencil(*Side(), a_depth, used);
-				UseMirror(t_record.get(), used);
+				UseMirror(a_record, used);
 			}
 			a_out.depth = depth;
-			if (!a_out.own && !a_out.overlay)
-				a_out.own = depth != nullptr;
 		}
 
-		void TargetsBound(ID3D11DeviceContext* a_context, const ListTargets& a_targets)
+		void TargetsBound(ThreadRecord& a_record, const ListTargets& a_targets)
 		{
-			auto* const record = t_record.get();
-			if (!record)
-				return;
-			record->overlayTarget = a_targets.overlay != nullptr;
-			record->ownTarget = a_targets.own;
-			if (const bool onOverlay = IsOverlay(a_targets.views[0]); std::exchange(record->onOverlay, onOverlay) != onOverlay && record->blend)
-				ApplyBlend(a_context, *record);
+			a_record.overlayTarget = a_targets.overlay != nullptr;
+			a_record.overlayUnbound = false;
+			if (const bool onOverlay = IsOverlay(a_targets.views[0]); std::exchange(a_record.onOverlay, onOverlay) != onOverlay && a_record.blend)
+				ApplyBlend(a_record.context.get(), a_record);
 		}
 	}
 
 	void SetRenderTargets(ID3D11DeviceContext* a_context, UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth)
 	{
+		auto& record = *t_record;
 		ListTargets targets;
-		ResolveTargets(targets, a_count, a_views, a_depth);
+		ResolveTargets(record, targets, a_count, a_views, a_depth);
 		a_context->OMSetRenderTargets(targets.count, a_views ? targets.views.data() : nullptr, targets.depth);
-		TargetsBound(a_context, targets);
-		if (t_record)
-			t_record->ownViews = false;
+		TargetsBound(record, targets);
 	}
 
 	void SetRenderTargetsAndViews(ID3D11DeviceContext* a_context, UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth,
 		UINT a_uavStart, UINT a_uavCount, ID3D11UnorderedAccessView* const* a_uavs, const UINT* a_initialCounts)
 	{
+		auto& record = *t_record;
 		if (a_uavs && a_uavCount != D3D11_KEEP_UNORDERED_ACCESS_VIEWS)
 			for (UINT i = 0; i < a_uavCount && i < D3D11_1_UAV_SLOT_COUNT; ++i)
 				NoteListWrite(a_uavs[i]);
-		if (t_record && a_uavCount != D3D11_KEEP_UNORDERED_ACCESS_VIEWS)
-			t_record->ownViews = a_uavs && std::any_of(a_uavs, a_uavs + (std::min)(a_uavCount, static_cast<UINT>(D3D11_1_UAV_SLOT_COUNT)), [](const auto* a_view) { return a_view != nullptr; });
-		if (a_count == D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL)
+		if (a_count == D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) {
+			BindOverlay(record);
 			return a_context->OMSetRenderTargetsAndUnorderedAccessViews(a_count, nullptr, nullptr, a_uavStart, a_uavCount, a_uavs, a_initialCounts);
+		}
 		ListTargets targets;
-		ResolveTargets(targets, a_count, a_views, a_depth);
+		ResolveTargets(record, targets, a_count, a_views, a_depth);
 		a_context->OMSetRenderTargetsAndUnorderedAccessViews(targets.count, a_views ? targets.views.data() : nullptr, targets.depth, a_uavStart, a_uavCount, a_uavs,
 			a_initialCounts);
-		TargetsBound(a_context, targets);
+		TargetsBound(record, targets);
 	}
 
 	void SetBlendState(ID3D11DeviceContext* a_context, ID3D11BlendState* a_state, const FLOAT a_factor[4], UINT a_sampleMask)
@@ -1210,146 +1141,154 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			*a_sampleMask = record ? record->sampleMask : 0xffffffffu;
 	}
 
-	void NoteDrawBuffer(ID3D11Buffer* a_buffer)
-	{
-		const auto* const record = t_record.get();
-		if (!record || !a_buffer || IsHandle(a_buffer))
-			return;
-		// Updates only write buffers of default usage.
-		D3D11_BUFFER_DESC desc{};
-		a_buffer->GetDesc(&desc);
-		if (desc.Usage == D3D11_USAGE_DEFAULT && !DrawsRead(*record, a_buffer))
-			(void)a_buffer->SetPrivateData(kDrawBufferTag, sizeof(record), &record);
-	}
-
 	void NoteStateReset()
 	{
-		if (auto* const record = t_record.get()) {
-			ResetBlend(*record);
-			record->onOverlay = false;
-			record->overlayTarget = false;
-		}
+		if (auto* const record = t_record.get())
+			ResetState(*record, false);
 	}
 
-	void NoteClear(ID3D11RenderTargetView* a_view)
+	ID3D11RenderTargetView* ClearTarget(ID3D11RenderTargetView* a_view)
 	{
 		auto* const record = t_record.get();
 		if (!record)
-			return;
-		if (!IsOverlay(a_view))
-			NoteOwnWrite(*record);
-		else if (record->once && !record->overlay) {
-			// The clear alone shows nothing, so it doesn't make the next list one that draws on the overlay.
-			CutPiece(*record);
-			record->touched = true;
+			return a_view;
+		if (IsOverlay(a_view)) {
+			// The overlay starts each frame empty, so a clear counts only after a draw.
+			record->work |= record->drawn;
+			return OverlayTarget(*record);
 		}
-	}
-
-	void NoteClear(ID3D11UnorderedAccessView*)
-	{
-		if (auto* const record = t_record.get())
-			NoteOwnWrite(*record);
-	}
-
-	void NoteKept()
-	{
-		if (auto* const record = t_record.get())
-			record->keep = true;
-	}
-
-	void NoteStreamOutput(bool a_bound)
-	{
-		if (auto* const record = t_record.get())
-			record->streamOutput = a_bound;
+		record->work = true;
+		return a_view;
 	}
 
 	void ClearState(ID3D11DeviceContext* a_context)
 	{
 		a_context->ClearState();
-		BindOverlay(a_context);
 		if (auto* const record = t_record.get())
-			ResetBlend(*record);
+			StartState(*record);
 	}
 
-	bool Map(const void* a_caller, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out,
-		HRESULT& a_result)
+	namespace
 	{
-		if (!IsForeign(a_caller))
-			return false;
-		if (a_type == D3D11_MAP_READ)
-			return !IsHandle(a_resource) && Readbacks::Map(*Side(), JudgedCaller(a_caller), a_resource, a_subresource, a_type, a_flags, a_out, a_result);
-		if ((a_type != D3D11_MAP_WRITE_DISCARD && a_type != D3D11_MAP_WRITE_NO_OVERWRITE) || !OwnDynamic(a_resource))
-			return false;
-		auto* record = Record();
-		if (!record)
-			return false;
-		a_result = record->context->Map(a_resource, a_subresource, a_type, a_flags, a_out);
-		// A deferred context takes a no-overwrite map only after a discard in the same list, which may have been cut since. The draws read only
-		// what the plugin appended, so new memory serves.
-		if (FAILED(a_result) && a_type == D3D11_MAP_WRITE_NO_OVERWRITE)
-			a_result = record->context->Map(a_resource, a_subresource, a_type = D3D11_MAP_WRITE_DISCARD, a_flags, a_out);
-		if (SUCCEEDED(a_result)) {
-			record->touched = true;
-			record->keep = true;
-			if (a_type == D3D11_MAP_WRITE_DISCARD)
-				record->bytes += MappedBytes(a_resource, a_out);
-			record->maps.emplace_back(a_resource, a_subresource);
+		/** @brief Under a ContextLock: whether a list that waits for the next present writes a_resource. */
+		bool QueuedWrite(ID3D11Resource* a_resource)
+		{
+			auto& state = GetState();
+			std::scoped_lock lock(state.lock);
+			return std::ranges::any_of(state.threads, [&](const auto& a_thread) {
+				return std::ranges::any_of(a_thread->queue, [&](const Piece& a_piece) { return std::ranges::find(a_piece.writes, a_resource) != a_piece.writes.end(); });
+			});
 		}
-		return true;
+
+		/** @brief A discard or no-overwrite map of a dynamic resource, whose write the deferred context keeps in order. */
+		HRESULT MapInList(ThreadRecord& a_record, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out)
+		{
+			HRESULT result = a_record.context->Map(a_resource, a_subresource, a_type, a_flags, a_out);
+			// A deferred context takes a no-overwrite map only after a discard in the same list, which may have been cut since. The draws read only
+			// what the plugin appended, so new memory serves.
+			if (FAILED(result) && a_type == D3D11_MAP_WRITE_NO_OVERWRITE)
+				result = a_record.context->Map(a_resource, a_subresource, a_type = D3D11_MAP_WRITE_DISCARD, a_flags, a_out);
+			if (SUCCEEDED(result)) {
+				a_record.touched = a_record.work = true;
+				if (a_type == D3D11_MAP_WRITE_DISCARD)
+					a_record.bytes += MappedBytes(a_resource, a_out);
+				a_record.maps.emplace_back(a_resource, a_subresource);
+			}
+			return result;
+		}
 	}
 
-	bool Unmap(ID3D11Resource* a_resource, UINT a_subresource)
+	HRESULT Map(const void* a_caller, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out)
 	{
-		if (a_resource && !IsHandle(a_resource) && Enabled() && Readbacks::Unmap(*Side(), a_resource, a_subresource))
-			return true;
-		auto* record = t_record.get();
-		if (!record || record->maps.empty())
-			return false;
-		const auto open = std::ranges::find(record->maps, std::pair{ a_resource, a_subresource });
-		if (open == record->maps.end())
-			return false;
-		record->maps.erase(open);
-		record->context->Unmap(a_resource, a_subresource);
-		NoteListWriteOf(a_resource);
-		if (std::ranges::find(record->mapped, a_resource) == record->mapped.end())
-			record->mapped.push_back(a_resource);
-		LimitOpen(*record);
-		return true;
+		const bool appends = a_type == D3D11_MAP_WRITE_DISCARD || a_type == D3D11_MAP_WRITE_NO_OVERWRITE;
+		if (appends && OwnDynamic(a_resource))
+			if (auto* const record = Record())
+				return MapInList(*record, a_resource, a_subresource, a_type, a_flags, a_out);
+
+		RunOpenList();
+		auto& side = *Side();
+		const auto map = [&](UINT a_with) {
+			const HRESULT result = side.immediate->Map(a_resource, a_subresource, a_type, a_with, a_out);
+			if (SUCCEEDED(result))
+				GetState().mapped.push_back(a_resource);
+			return result;
+		};
+		const bool mayWait = !appends && !(a_flags & D3D11_MAP_FLAG_DO_NOT_WAIT);
+		HRESULT result = S_OK;
+		bool early = false;
+		std::uint64_t written = 0;
+		{
+			const SideDevice::ContextLock context(side);
+			early = !appends && QueuedWrite(a_resource);
+			if (early && !mayWait) {
+				if (a_out)
+					*a_out = {};
+				return DXGI_ERROR_WAS_STILL_DRAWING;
+			}
+			result = map(mayWait ? a_flags | D3D11_MAP_FLAG_DO_NOT_WAIT : a_flags);
+			if (mayWait && result == DXGI_ERROR_WAS_STILL_DRAWING)
+				written = side.Signal();
+		}
+		// The present that runs the copy may itself wait for this thread, so the map can't wait for it.
+		if (early)
+			PluginGaps::Note(JudgedCaller(a_caller), "ID3D11DeviceContext", "Map",
+				"of a copy that runs at the next present, so it gets what the resource held before: zeros the first time, which makes a picture taken this way black. Mapping it a few frames later works, and DO_NOT_WAIT tells when");
+		if (result != DXGI_ERROR_WAS_STILL_DRAWING)
+			return result;
+		if (!mayWait) {
+			// A plugin that asks again and again needs the GPU to have the copy.
+			if (t_record)
+				SubmitRan(*t_record);
+			return result;
+		}
+		// Not under the context's lock, which the present takes.
+		side.Submit();
+		side.Wait(written);
+		const SideDevice::ContextLock context(side);
+		return map(a_flags);
+	}
+
+	void Unmap(ID3D11Resource* a_resource, UINT a_subresource)
+	{
+		if (auto* const record = t_record.get()) {
+			if (const auto open = std::ranges::find(record->maps, std::pair{ a_resource, a_subresource }); open != record->maps.end()) {
+				record->maps.erase(open);
+				record->context->Unmap(a_resource, a_subresource);
+				NoteListWriteOf(a_resource);
+				LimitOpen(*record);
+				return;
+			}
+		}
+		auto& side = *Side();
+		{
+			const SideDevice::ContextLock context(side);
+			side.immediate->Unmap(a_resource, a_subresource);
+			auto& mapped = GetState().mapped;
+			if (const auto open = std::ranges::find(mapped, a_resource); open != mapped.end())
+				mapped.erase(open);
+		}
+		NoteSideWrite(a_resource);
 	}
 
 	void BeginUiLayers()
 	{
-		auto& scope = t_uiScope;
-		if (scope.depth++ > 0)
-			return;
-		scope.cut = 0;
-		// The thread's draws before the scope are not under the movies.
-		auto* record = t_record.get();
-		if (Piece piece; record && record->drew && CutDrawnList(*record, piece))
-			record->pieces.push_back(std::move(piece));
+		if (auto& scope = t_uiScope; scope.depth++ == 0)
+			scope = { .depth = 1 };
 	}
 
 	int CutUiLayer()
 	{
 		auto& scope = t_uiScope;
-		auto* record = t_record.get();
-		if (scope.depth == 0 || !record || scope.cut >= kMaxUiLayers)
+		auto* const record = t_record.get();
+		if (scope.depth == 0 || !record || !record->drawn || !scope.drew || scope.cut >= kMaxUiLayers || !RunList(*record, &LayerRings()[scope.cut]))
 			return -1;
-		if (Piece piece; record->drew && CutDrawnList(*record, piece))
-			scope.open.push_back(std::move(piece));
-		else if (record->drew)
-			return -1;
-		// Pieces that only write the plugin's own resources go with the draws after them.
-		if (!DrawsOverlay(scope.open))
-			return -1;
-		const int index = scope.cut++;
-		scope.layers[index] = std::exchange(scope.open, {});
+		scope.drew = false;
 		static std::once_flag s_logged;
 		std::call_once(s_logged, [&] {
 			logger::info("[ORG] foreign draws: {} draws inside a menu's display on thread {}; its draws go under the movies displayed after them", record->firstCaller,
 				::GetCurrentThreadId());
 		});
-		return index;
+		return scope.cut++;
 	}
 
 	void EndUiLayers()
@@ -1357,259 +1296,36 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		auto& scope = t_uiScope;
 		if (scope.depth == 0 || --scope.depth > 0)
 			return;
-		auto* const record = t_record.get();
-		if (record)
-			std::ranges::move(scope.open, std::back_inserter(record->pieces));
-		scope.open.clear();
-		auto& published = PublishedUiLayers();
-		const auto thread = ::GetCurrentThreadId();
-		std::lock_guard guard(published.lock);
 		// A scope on another thread that cut nothing leaves the layers alone.
-		if (scope.cut == 0 && published.thread != thread)
+		static std::atomic<DWORD> s_drawing{ 0 };
+		const auto thread = ::GetCurrentThreadId();
+		if (scope.cut == 0 && s_drawing.load(std::memory_order_relaxed) != thread)
 			return;
-		for (int i = 0; i < kMaxUiLayers; ++i)
-			published.Replace(i, i < scope.cut ? std::exchange(scope.layers[i], {}) : std::vector<Piece>{});
-		published.published = Clock::now();
-		published.thread = thread;
-		scope.cut = 0;
-		if (record)
-			published.plugin = record->firstCaller;
-		LimitWaiting(published.owed, nullptr, published.dropped, published.plugin);
+		s_drawing.store(thread, std::memory_order_relaxed);
+		for (int i = scope.cut; i < kMaxUiLayers; ++i)
+			EndPictures(LayerRings()[i]);
 	}
 
 	void EndThreadFrame()
 	{
-		auto* record = t_record.get();
+		auto* const record = t_record.get();
 		if (!record || !record->context)
 			return;
 		record->framed = true;
-		// As the game's present would, so the plugin's next readback finds the compute done.
-		RunCompute();
-		if (std::exchange(record->ranCompute, false))
-			Side()->immediate->Flush();
+		// A list can't end with a map open.
 		if (!record->maps.empty())
 			return;
-		winrt::com_ptr<ID3D11CommandList> list;
-		if (record->touched) {
-			if (FAILED(record->context->FinishCommandList(FALSE, list.put())))
-				list = nullptr;
-		} else if (record->carried)
-			record->context->ClearState();
-		if (record->touched || record->carried) {
-			BindOverlay(record->context.get());
-			ResetBlend(*record);
-		}
-		record->carried = false;
-		bool drew = (record->drew || record->dispatched) && list;
-		const bool update = list && !drew && !record->poisoned;
-		if (record->poisoned && drew) {
-			static std::once_flag s_logged;
-			std::call_once(s_logged, [&] {
-				logger::warn("[ORG] foreign draws: {} draws with objects it made on the engine's device before the side device existed; its lists are dropped",
-					record->firstCaller);
-			});
-			drew = false;
-		}
-		record->poisoned = false;
-		// Kept for a list without a draw too: it may copy from one.
-		Piece last;
-		last.list = std::move(list);
-		last.mirrors = std::exchange(record->mirrors, {});
-		TakeOpen(*record, last);
-		record->writes.clear();
-		auto pieces = std::exchange(record->pieces, {});
-		if (drew)
-			pieces.push_back(std::move(last));
-		else if (!update)
-			Readbacks::Done(last.readbacks);  // the list is dropped
-		std::lock_guard guard(record->lock);
-		record->boundary = Clock::now();
-		const bool waiting = Waiting(record->latest);
-		if (update) {
-			// Its maps follow the draws before it.
-			last.keep = true;
-			auto& to = !pieces.empty() ? pieces : waiting ? record->latest :
-			                                                record->owed;
-			to.push_back(std::move(last));
-		}
-		const bool unshown = std::ranges::any_of(record->latest, [](const Piece& a_piece) { return a_piece.overlay && !a_piece.ran; });
-		if (unshown && !pieces.empty() && !DrawsOverlay(pieces))
-			// Work without a draw on the overlay doesn't replace an overlay that was never shown.
-			std::ranges::move(pieces, std::back_inserter(record->latest));
-		else if (!pieces.empty()) {
-			Owe(std::move(record->latest), record->owed);
-			record->latest = std::move(pieces);
-		} else if (!waiting)
-			record->latest.clear();
-		LimitWaiting(record->owed, &record->latest, record->dropped, record->firstCaller);
-	}
-
-	namespace
-	{
-		struct ThreadFrame
-		{
-			std::shared_ptr<ThreadRecord> thread;
-			std::vector<Piece> pieces;
-			std::uint64_t order = 0;  // the last piece's
-		};
-
-		struct PresentLists
-		{
-			std::vector<Piece> owed;          // once, first, in the order they were cut
-			std::vector<ThreadFrame> frames;  // the top overlay's
-			std::array<std::vector<Piece>, kMaxUiLayers> layers;
-		};
-
-		/** @brief The presenting thread takes every thread's lists and the UI layers. */
-		PresentLists TakeLists()
-		{
-			PresentLists out;
-			const auto take = [&](std::vector<Piece>& a_from) {
-				std::ranges::move(a_from, std::back_inserter(out.owed));
-				a_from.clear();
-			};
-			const auto now = Clock::now();
-			std::vector<std::shared_ptr<ThreadRecord>> ended;  // released after the lock
-			auto& state = GetState();
-			{
-				std::lock_guard guard(state.lock);
-				std::ranges::copy_if(state.threads, std::back_inserter(ended), [](const auto& a_thread) { return a_thread->ended.load(std::memory_order_acquire); });
-			}
-			// Nobody else records into their open lists now.
-			for (const auto& thread : ended)
-				EndOpenList(*thread);
-			{
-				std::lock_guard guard(state.lock);
-				std::erase_if(state.threads, [&](const std::shared_ptr<ThreadRecord>& a_thread) {
-					// One that exited since then goes at the next present.
-					if (std::ranges::find(ended, a_thread) == ended.end())
-						return false;
-					std::lock_guard threadGuard(a_thread->lock);
-					return a_thread->owed.empty() && a_thread->latest.empty();
-				});
-				for (auto& thread : state.threads) {
-					std::lock_guard threadGuard(thread->lock);
-					if (!thread->latest.empty() && now - thread->boundary > kStaleList)
-						Owe(std::move(thread->latest), thread->owed);
-					take(thread->owed);
-					ReportDropped(thread->dropped, thread->firstCaller);
-					if (!thread->latest.empty())
-						out.frames.push_back({ thread, thread->latest, thread->latest.back().order });
-				}
-			}
-			{
-				auto& published = PublishedUiLayers();
-				std::lock_guard guard(published.lock);
-				if (now - published.published > kStaleList)
-					for (int i = 0; i < kMaxUiLayers; ++i)
-						published.Replace(i, {});
-				take(published.owed);
-				ReportDropped(published.dropped, published.plugin);
-				out.layers = published.layers;
-			}
-			std::ranges::sort(out.owed, {}, &Piece::order);
-			return out;
-		}
-
-		bool ClaimFrame(const ThreadFrame& a_frame)
-		{
-			std::lock_guard guard(a_frame.thread->lock);
-			return Claim(a_frame.thread->latest, a_frame.order);
-		}
-
-		bool ClaimLayer(int a_index, const std::vector<Piece>& a_pieces)
-		{
-			auto& published = PublishedUiLayers();
-			std::lock_guard guard(published.lock);
-			return !a_pieces.empty() && Claim(published.layers[a_index], a_pieces.back().order);
-		}
-
-		/** @brief The side device writes it, CS's ImGui pass or a display reads it. */
-		struct NativeSlot
-		{
-			std::shared_ptr<SideDevice::RingTexture> backing;  // its descriptor keeps it alive until the GPU is done with it
-			winrt::com_ptr<ID3D11RenderTargetView> rtv;
-			org::OwnedDescriptorBinding binding;
-			winrt::com_ptr<ID3D11ShaderResourceView> srv;  // a UI layer's (UiLayerView)
-			std::uint64_t shownFrame = 0;                  // the last frame that reads it
-			UINT width = 0, height = 0;
-		};
-
-		/** @brief The textures the top overlay or one UI layer is shown through. Render thread, under lock (Resolve may run elsewhere). */
-		struct NativeRing
-		{
-			std::mutex lock;
-			std::array<NativeSlot, 3> slots;
-			int newest = -1;   // the texture shown, or none
-			int pending = -1;  // the texture the side device is writing
-			// Signalled after the work on the pending texture. An event query never reads done on D3D11On12 while lists keep running.
-			winrt::com_ptr<ID3D11Fence> fence;
-			std::uint64_t fenceValue = 0;
-			std::uint64_t pendingSince = 0;  // the frame
-			bool warnedStuck = false;
-			std::vector<std::uint64_t> composed;  // Piece::order of what newest or pending shows
-			bool failed = false;                  // nothing is shown from then on
-			int layer = -1;                       // the UI layer it shows, or -1 for the top overlay
-		};
-
-		/** @brief How long a texture may be pending before the log warns. */
-		constexpr std::uint64_t kStuckFrames = 300;
-
-		NativeRing& Ring()
-		{
-			static NativeRing s_ring;
-			return s_ring;
-		}
-
-		std::array<NativeRing, kMaxUiLayers>& LayerRings()
-		{
-			static std::array<NativeRing, kMaxUiLayers> s_rings;
-			static const bool s_numbered = [] {
-				for (int i = 0; i < kMaxUiLayers; ++i)
-					s_rings[i].layer = i;
-				return true;
-			}();
-			(void)s_numbered;
-			return s_rings;
-		}
-
-		/** @brief The ImTextureID of a ring texture. ResolveNativeOverlay turns it back into the descriptor. */
-		std::uint64_t SlotId(const NativeSlot& a_slot)
-		{
-			return reinterpret_cast<std::uintptr_t>(a_slot.backing ? a_slot.backing->texture.get() : nullptr);
-		}
-
-		/** @brief Makes a ring texture, imported into native with a bindless view. */
-		bool EnsureSlot(const NativeRing& a_ring, NativeSlot& a_slot, int a_index, UINT a_width, UINT a_height)
-		{
-			if (a_slot.backing && a_slot.width == a_width && a_slot.height == a_height)
-				return true;
-			// The old texture's descriptor keeps it alive until the frames that read it retire.
-			a_slot = {};
-			auto* side = Side();
-			const auto name = a_ring.layer < 0 ? fmt::format("ForeignDraws::NativeOverlay{}", a_index) : fmt::format("ForeignDraws::UiLayer{}.{}", a_ring.layer, a_index);
-			auto backing = side->MakeRingTexture(name.c_str(), a_width, a_height);
-			if (!backing || FAILED(side->device->CreateRenderTargetView(backing->texture.get(), nullptr, a_slot.rtv.put())) ||
-				(a_ring.layer >= 0 && FAILED(side->device->CreateShaderResourceView(backing->texture.get(), nullptr, a_slot.srv.put())))) {
-				logger::warn("[ORG] foreign draws: native texture {} ({}x{}) could not be made", name, a_width, a_height);
-				a_slot = {};
-				return false;
-			}
-			Util::SetResourceName(a_slot.rtv.get(), (name + " RTV").c_str());
-			if (a_slot.srv)
-				Util::SetResourceName(a_slot.srv.get(), (name + " SRV").c_str());
-			rhi::SrvDesc srv{};
-			srv.dimension = rhi::SrvDim::Texture2D;
-			srv.formatOverride = rhi::helpers::ToRHI(DXGI_FORMAT_R8G8B8A8_UNORM);
-			srv.tex2D.mostDetailedMip = 0;
-			srv.tex2D.mipLevels = 1;
-			const rhi::Resource image = backing->image.Get();
-			a_slot.binding = ShaderBindings::CreateShaderResourceView(image, backing, srv);
-			a_slot.backing = std::move(backing);
-			a_slot.width = a_width;
-			a_slot.height = a_height;
-			return true;
-		}
+		if (record->poisoned)
+			ResetContext(*record);
+		const bool shows = record->drawn;
+		RunList(*record, shows ? &record->top : nullptr);
+		if (!shows)
+			EndPictures(record->top);
+		if (!std::exchange(record->setAside, false))
+			EndPictures(record->before);
+		if (record->touched)
+			ResetContext(*record);
+		SubmitRan(*record);
 	}
 
 	ID3D11Device* NativeDevice(const void* a_caller) { return IsForeign(a_caller) ? SideDeviceOrNull() : nullptr; }
@@ -1620,20 +1336,15 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	{
 		if (!NativeDevice(a_caller))
 			return E_NOINTERFACE;
-		D3D11_VIEWPORT viewport{};
-		if (!OverlayTarget(viewport))
+		// Whichever thread binds a view of it draws on that thread's own overlay.
+		auto* const record = Record();
+		if (!record || !OverlayTarget(*record))
 			return E_FAIL;
-		winrt::com_ptr<ID3D11Texture2D> texture;
-		{
-			auto& overlay = GetState().overlay;
-			std::lock_guard guard(overlay.lock);
-			texture = overlay.texture;
-		}
 		static std::once_flag s_logged;
 		std::call_once(s_logged, [&] {
-			logger::info("[ORG] foreign draws: {} asked for the back buffer and gets the overlay target", DescribeCaller(a_caller));
+			logger::info("[ORG] foreign draws: {} asked for the back buffer and gets the overlay target", Util::CodeAddress::Describe(a_caller));
 		});
-		return texture ? texture->QueryInterface(a_riid, a_out) : E_FAIL;
+		return record->overlay->texture->QueryInterface(a_riid, a_out);
 	}
 
 	void AdoptSideObject(ID3D11DeviceChild* a_object) { SideObjects::Adopt(SideDeviceOrNull(), a_object); }
@@ -1708,7 +1419,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		static std::once_flag s_logged;
 		std::call_once(s_logged, [&] {
 			logger::info("[ORG] foreign draws: {} hooks menus' PostDisplay or Present, which native can run on two threads; its calls take turns",
-				DescribeCaller(a_target));
+				Util::CodeAddress::Describe(a_target));
 		});
 		return std::unique_lock(s_lock);
 	}
@@ -1733,8 +1444,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		if (IsHandle(a_view))
 			view = EngineMirrors::ShaderResource(*Side(), a_view, used);
 		else
-			used = EngineMirrors::UsedBy(a_view);
-		UseMirror(t_record.get(), used);
+			used = EngineMirrors::Of(a_view);
+		if (t_record)
+			UseMirror(*t_record, used);
 		return view;
 	}
 
@@ -1761,7 +1473,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			return false;
 		a_texture->GetDesc(&a_desc);
 		// Read level by level.
-		return a_desc.ArraySize == 1 && a_desc.SampleDesc.Count == 1 && a_desc.MipLevels != 0;
+		return a_desc.SampleDesc.Count == 1 && a_desc.MipLevels != 0;
 	}
 
 	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped)
@@ -1824,301 +1536,101 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	namespace
 	{
-		/** @brief One present's runs on the side device's immediate context. */
-		class PieceRunner
+		/** @brief Copies the engine textures that the queues read, then runs them. True when anything ran. */
+		bool RunQueues(SideDevice::Backend& a_side, std::span<const std::shared_ptr<ThreadRecord>> a_threads)
 		{
-		public:
-			explicit PieceRunner(SideDevice::Backend& a_side) :
-				side(a_side) {}
-
-			/** @brief In order. A piece without a list ran already. */
-			void operator()(std::span<const Piece> a_pieces)
-			{
-				std::vector<EngineMirrors::MirrorPtr> mirrors, stale;
-				for (const auto& piece : a_pieces) {
-					if (!piece.list)
-						continue;
-					ran = true;
-					for (const auto& mirror : piece.mirrors) {
-						EngineMirrors::AddUnique(mirrors, mirror);
-						if (std::ranges::find(refreshed, mirror) == refreshed.end())
-							EngineMirrors::AddUnique(stale, mirror);
-					}
-				}
-				if (!stale.empty()) {
-					EngineMirrors::Refresh(stale);
-					std::ranges::move(stale, std::back_inserter(refreshed));
-				}
-				EngineMirrors::BeginUse(side, mirrors);
-				for (const auto& piece : a_pieces)
-					if (piece.list)
-						side.immediate->ExecuteCommandList(piece.list.get(), FALSE);
-				EngineMirrors::EndUse(side, mirrors);
-				for (const auto& piece : a_pieces) {
-					if (!piece.list)
-						continue;
-					// The next present copies what the lists wrote into watched textures.
-					for (auto* written : piece.writes)
-						NoteSideWrite(written);
-					Readbacks::Done(piece.readbacks);
-				}
-			}
-
-			void Finish()
-			{
-				BeginFreshWatches();
-				ran |= Readbacks::Collect(side);
-				EngineMirrors::DropUnheldViews();
-				if (ran) {
-					side.EnsureWork();
-					side.immediate->Flush();
-				}
-			}
-
-		private:
-			SideDevice::Backend& side;
-			std::vector<EngineMirrors::MirrorPtr> refreshed;
-			bool ran = false;
-		};
-
-		/** @brief a_pieces without those that ran, and, unclaimed, without those that are owed now. */
-		std::vector<Piece> Unrun(std::vector<Piece> a_pieces, bool a_claimed)
-		{
-			std::erase_if(a_pieces, [&](const Piece& a_piece) { return a_piece.ran || (!a_claimed && (a_piece.once || a_piece.keep)); });
-			return a_pieces;
-		}
-
-		/** @brief The start of a present: the owed pieces, then the frames that draw nothing new on the overlay. */
-		PresentLists RunUnshown(PieceRunner& a_run)
-		{
-			EndThreadFrame();
-			RefreshSideWatches();
-			auto taken = TakeLists();
-			a_run(taken.owed);
-			for (auto& frame : taken.frames) {
-				if (!Waiting(frame.pieces) || std::ranges::any_of(frame.pieces, [](const Piece& a_piece) { return a_piece.overlay && !a_piece.ran; }))
-					continue;
-				a_run(Unrun(frame.pieces, ClaimFrame(frame)));
-				std::erase_if(frame.pieces, [](const Piece& a_piece) { return !a_piece.overlay; });
-			}
-			return taken;
-		}
-
-		/**
-		 * @brief Under a_ring's lock: shows a finished texture. Returns the slot to compose a_pieces into, or -1 when they are shown already, there are
-		 * none, a texture is still being written or every other slot is still read.
-		 */
-		int PrepareRing(NativeRing& a_ring, const std::vector<std::uint64_t>& a_pieces)
-		{
-			if (a_ring.failed)
-				return -1;
-			if (a_ring.pending >= 0) {
-				// A texture the side device never finishes freezes what the ring shows.
-				if (const std::uint64_t frame = ::RenderGraph::FrameClock::BeginFrame(); !a_ring.warnedStuck && frame > a_ring.pendingSince + kStuckFrames) {
-					a_ring.warnedStuck = true;
-					logger::warn("[ORG] foreign draws: the side device has not finished {} after {} frames; other plugins' draws shown there stop changing",
-						a_ring.layer < 0 ? std::string("the overlay texture") : fmt::format("UI layer {}'s texture", a_ring.layer), kStuckFrames);
-				}
-				if (a_ring.fence->GetCompletedValue() >= a_ring.fenceValue) {
-					const int finished = std::exchange(a_ring.pending, -1);
-					// Empty: the pieces went away while it was written.
-					if (!a_ring.composed.empty())
-						a_ring.newest = finished;
-				}
-			}
-			const std::uint64_t completed = ::RenderGraph::FrameClock::GpuCompleted();
-			if (a_pieces.empty()) {
-				// A texture still being written is dropped when it finishes. A UI layer's ring gives its textures back once nothing reads them.
-				a_ring.newest = -1;
-				a_ring.composed.clear();
-				if (a_ring.layer >= 0 && a_ring.pending < 0)
-					for (auto& slot : a_ring.slots)
-						if (slot.backing && completed >= slot.shownFrame)
-							slot = {};
-				return -1;
-			}
-			if (a_pieces == a_ring.composed || a_ring.pending >= 0)
-				return -1;
-			for (int i = 0; i < static_cast<int>(a_ring.slots.size()); ++i)
-				if (i != a_ring.newest && completed >= a_ring.slots[i].shownFrame)
-					return i;
-			return -1;
-		}
-
-		/** @brief Under a_ring's lock: runs a_pieces into the cleared overlay and copies it into slot a_target. False when the ring failed; nothing ran. */
-		bool ComposeRing(NativeRing& a_ring, int a_target, PieceRunner& a_run, std::span<const Piece> a_pieces, std::vector<std::uint64_t>&& a_shown,
-			ID3D11RenderTargetView* a_overlayRtv, ID3D11ShaderResourceView* a_overlaySrv, UINT a_width, UINT a_height)
-		{
-			auto* side = Side();
-			auto* immediate = side->immediate.get();
-			auto& composer = GetState().composer;
-			winrt::com_ptr<ID3D11DeviceContext4> signaller;
-			if (!a_ring.fence) {
-				winrt::com_ptr<ID3D11Device5> device;
-				if (FAILED(side->device->QueryInterface(IID_PPV_ARGS(device.put()))) ||
-					FAILED(device->CreateFence(0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(a_ring.fence.put())))) {
-					a_ring.fence = nullptr;
-					logger::warn("[ORG] foreign draws: the side device cannot make a fence to tell when a native texture is written");
-				}
-			}
-			if (!a_ring.fence || FAILED(immediate->QueryInterface(IID_PPV_ARGS(signaller.put()))) ||
-				!EnsureSlot(a_ring, a_ring.slots[a_target], a_target, a_width, a_height)) {
-				a_ring.failed = true;
-				if (a_ring.layer < 0)
-					logger::warn("[ORG] foreign draws: other plugins' overlays are not shown from now on");
-				else
-					logger::warn("[ORG] foreign draws: UI layer {} is not shown from now on", a_ring.layer);
+			if (std::ranges::none_of(a_threads, [](const auto& a_thread) { return a_thread->queued.load(std::memory_order_acquire) != 0; }))
 				return false;
-			}
-			auto& slot = a_ring.slots[a_target];
-
-			static constexpr FLOAT kClear[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-			immediate->ClearRenderTargetView(a_overlayRtv, kClear);
-			a_run(a_pieces);
-
-			const struct
+			std::vector<EngineMirrors::MirrorPtr> mirrors;
+			std::uint64_t last = 0;
 			{
-				std::uint32_t straightAlpha;
-				std::uint32_t padding[3];
-			} constants{ a_ring.layer < 0 ? 1u : 0u, {} };
-			auto* context = composer.context.get();
-			context->UpdateSubresource(composer.constants.get(), 0, nullptr, &constants, 0, 0);
-			side->BeginUse(*slot.backing);
-			ID3D11RenderTargetView* targets[] = { slot.rtv.get() };
-			context->OMSetRenderTargets(1, targets, nullptr);
-			const D3D11_VIEWPORT slotViewport{ 0.0f, 0.0f, static_cast<float>(a_width), static_cast<float>(a_height), 0.0f, 1.0f };
-			context->RSSetViewports(1, &slotViewport);
-			context->RSSetState(composer.raster.get());
-			context->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
-			context->OMSetDepthStencilState(composer.depth.get(), 0);
-			context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-			context->VSSetShader(composer.vs.get(), nullptr, 0);
-			context->PSSetShader(composer.ps.get(), nullptr, 0);
-			ID3D11ShaderResourceView* views[] = { a_overlaySrv };
-			context->PSSetShaderResources(0, 1, views);
-			ID3D11Buffer* buffers[] = { composer.constants.get() };
-			context->PSSetConstantBuffers(0, 1, buffers);
-			context->Draw(3, 0);
-			winrt::com_ptr<ID3D11CommandList> copy;
-			if (SUCCEEDED(context->FinishCommandList(FALSE, copy.put())))
-				immediate->ExecuteCommandList(copy.get(), FALSE);
-			side->EndUse(*slot.backing);
-			signaller->Signal(a_ring.fence.get(), ++a_ring.fenceValue);
-			a_ring.pending = a_target;
-			a_ring.pendingSince = ::RenderGraph::FrameClock::BeginFrame();
-			a_ring.composed = std::move(a_shown);
-			if (a_ring.layer < 0) {
-				static std::once_flag s_firstCompose;
-				std::call_once(s_firstCompose,
-					[&] { logger::info("[ORG] foreign draws: the first native overlay texture ({}x{}), drawn by CS's ImGui frame", a_width, a_height); });
-			} else {
-				static std::once_flag s_firstLayer;
-				std::call_once(s_firstLayer, [&] {
-					logger::info("[ORG] foreign draws: the first native UI layer texture ({}x{}), drawn under the movies displayed after its draws", a_width, a_height);
+				const SideDevice::ContextLock context(a_side);
+				last = GetState().order;
+				for (const auto& thread : a_threads)
+					for (const auto& piece : thread->queue)
+						for (const auto& mirror : piece.mirrors)
+							EngineMirrors::AddUnique(mirrors, mirror);
+			}
+			EngineMirrors::Refresh(mirrors);
+			const SideDevice::ContextLock context(a_side);
+			for (const auto& thread : a_threads) {
+				// A piece queued meanwhile may read a mirror that has no copy yet. One that writes what a plugin has mapped waits for the unmap.
+				auto& queue = thread->queue;
+				const auto end = std::ranges::find_if(queue, [&](const Piece& a_piece) {
+					return a_piece.order > last || std::ranges::find_first_of(a_piece.writes, GetState().mapped) != a_piece.writes.end();
 				});
+				std::for_each(queue.begin(), end, [&](const Piece& a_piece) { RunPiece(a_side, a_piece); });
+				queue.erase(queue.begin(), end);
+				thread->queued.store(static_cast<std::uint32_t>(queue.size()), std::memory_order_release);
 			}
 			return true;
 		}
-	}
 
-	void RunHeldPresent()
-	{
-		auto* const side = Enabled() ? Side() : nullptr;
-		if (!side)
-			return;
-		PieceRunner run(*side);
-		RunUnshown(run);
-		run.Finish();
-	}
-
-	void ComposeNative()
-	{
-		auto* const side = Enabled() ? Side() : nullptr;
-		if (!side)
-			return;
-		auto& state = GetState();
-		PieceRunner run(*side);
-		const auto taken = RunUnshown(run);
-
-		// All rings stay locked for the whole compose, so no reader sees a texture half made. No plugin's code runs under the locks, and what takes
-		// one elsewhere holds no lock of the side device.
-		struct Job
+		/** @brief a_visit(ring, Backend::Finished()) for each thread's rings in the order they are drawn, then with a_layers for the UI layers'. */
+		template <class Visit>
+		void ForRings(bool a_layers, const Visit& a_visit)
 		{
-			NativeRing* ring;
-			int target;
-			std::vector<std::uint64_t> shown;
-		};
-		std::vector<Job> jobs;
-		std::vector<std::unique_lock<std::mutex>> locks;
-		// What a ring's texture is made from. Claimed only once it is sure to run.
-		const auto pieces = [&](int a_layer, bool a_unrunOnly) {
-			std::vector<Piece> out;
-			const auto add = [&](const std::vector<Piece>& a_from, bool a_claimed) {
-				for (const auto& piece : a_from)
-					if (piece.list && (a_unrunOnly ? !piece.ran && (a_claimed || (!piece.once && !piece.keep)) : a_claimed || !piece.once))
-						out.push_back(piece);
-			};
-			if (a_layer >= 0)
-				add(taken.layers[a_layer], ClaimLayer(a_layer, taken.layers[a_layer]));
-			else
-				for (const auto& frame : taken.frames)
-					add(frame.pieces, ClaimFrame(frame));
-			return out;
-		};
-		const auto prepare = [&](NativeRing& a_ring) {
-			locks.emplace_back(a_ring.lock);
-			// A ring that shows nothing any more still owes the plugins their work.
-			if (a_ring.failed) {
-				run(pieces(a_ring.layer, true));
+			auto& state = GetState();
+			std::scoped_lock lock(state.lock);
+			if (state.threads.empty())
 				return;
-			}
-			std::vector<std::uint64_t> shown;
-			const auto show = [&](const std::vector<Piece>& a_pieces) {
-				for (const auto& piece : a_pieces)
-					if (piece.overlay)
-						shown.push_back(piece.order);
+			const auto finished = Side()->Finished();
+			const auto visit = [&](Ring& a_ring) {
+				std::scoped_lock ringLock(a_ring.lock);
+				a_visit(a_ring, finished);
 			};
-			if (a_ring.layer >= 0)
-				show(taken.layers[a_ring.layer]);
-			else
-				for (const auto& frame : taken.frames)
-					show(frame.pieces);
-			if (const int target = PrepareRing(a_ring, shown); target >= 0)
-				jobs.push_back({ &a_ring, target, std::move(shown) });
-		};
-		prepare(Ring());
-		for (auto& ring : LayerRings())
-			prepare(ring);
-
-		if (!jobs.empty()) {
-			D3D11_VIEWPORT viewport{};
-			const auto overlayRtv = OverlayTarget(viewport);
-			winrt::com_ptr<ID3D11ShaderResourceView> overlaySrv;
-			{
-				std::lock_guard overlayGuard(state.overlay.lock);
-				overlaySrv = state.overlay.srv;
+			for (const auto& thread : state.threads) {
+				visit(thread->before);
+				visit(thread->top);
 			}
-			const UINT width = static_cast<UINT>(viewport.Width), height = static_cast<UINT>(viewport.Height);
-			const bool shows = overlayRtv && overlaySrv && EnsureComposer(state.composer);
-			ScopedPerfEvent event("CS foreign draws");
-			for (auto& job : jobs) {
-				if (!shows) {
-					run(pieces(job.ring->layer, true));
-					continue;
-				}
-				const auto input = pieces(job.ring->layer, false);
-				if (!ComposeRing(*job.ring, job.target, run, input, std::move(job.shown), overlayRtv.get(), overlaySrv.get(), width, height))
-					run(input);
-			}
+			if (a_layers)
+				for (auto& ring : LayerRings())
+					visit(ring);
 		}
-		run.Finish();
+	}
+
+	void AtPresent()
+	{
+		auto* const side = Enabled() ? Side() : nullptr;
+		if (!side)
+			return;
+		EndThreadFrame();
+		RefreshSideWatches();
+		auto& state = GetState();
+		std::vector<std::shared_ptr<ThreadRecord>> threads;
+		{
+			std::scoped_lock lock(state.lock);
+			threads = state.threads;
+		}
+		// Nobody else records into the open list of a thread that exited.
+		const auto ended = [](const ThreadRecord& a_thread) { return a_thread.ended.load(std::memory_order_acquire); };
+		for (const auto& thread : threads)
+			if (ended(*thread)) {
+				RunList(*thread);
+				SubmitRan(*thread);
+			}
+		const bool ran = RunQueues(*side, threads);
+		BeginFreshWatches();
+		if (ran)
+			side->Submit();
+
+		const auto finished = side->Finished();
+		for (auto& ring : LayerRings())
+			DropStale(ring, finished);
+		for (const auto& thread : threads) {
+			const bool before = DropStale(thread->before, finished), top = DropStale(thread->top, finished);
+			if (!before || !top || !ended(*thread) || thread->queued.load(std::memory_order_acquire))
+				continue;
+			std::scoped_lock lock(state.lock);
+			std::erase(state.threads, thread);
+		}
 	}
 
 	void DescribeForPlugin(const void* a_caller, const ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc)
 	{
 		// CS's own calls get the real size, also inside a plugin's call, so an OuterCaller doesn't count here.
 		a_caller = Detail::ThroughPatches(a_caller);
-		if (IsOwnCode(a_caller) || IsGameCode(a_caller) || !Enabled())
+		if (Util::CodeAddress::IsOwnCode(a_caller) || Util::CodeAddress::IsGameCode(a_caller) || !Enabled())
 			return;
 		if (const auto demand = Targets::DemandTargetOf(a_texture))
 			a_desc = demand->desc;
@@ -2126,44 +1638,21 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	bool HasNativeOverlay()
 	{
-		auto& ring = Ring();
-		std::lock_guard guard(ring.lock);
-		return ring.newest >= 0;
+		bool any = false;
+		ForRings(false, [&](Ring& a_ring, std::uint64_t a_finished) { any |= ShownSlot(a_ring, a_finished) != nullptr; });
+		return any;
 	}
 
 	void DrawNativeOverlay()
 	{
-		auto& ring = Ring();
-		std::lock_guard guard(ring.lock);
-		if (ring.newest < 0)
-			return;
-		auto& slot = ring.slots[ring.newest];
-		// It is drawn at the present, so the next frame's ImGui pass reads it at the latest.
-		slot.shownFrame = ::RenderGraph::FrameClock::BeginFrame() + 1;
-		ImGui::GetBackgroundDrawList()->AddImage(ImTextureRef(static_cast<ImTextureID>(SlotId(slot))), ImVec2(0.0f, 0.0f),
-			ImVec2(static_cast<float>(slot.width), static_cast<float>(slot.height)));
-	}
-
-	namespace
-	{
-		/** @brief The descriptor of the ring's slot a_matches picks, and what keeps it. */
-		template <class Matches>
-		bool ResolveSlot(NativeRing& a_ring, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner, const Matches& a_matches)
-		{
-			std::lock_guard guard(a_ring.lock);
-			for (const auto& slot : a_ring.slots)
-				if (slot.binding && a_matches(slot)) {
-					a_index = slot.binding.Index();
-					a_owner = slot.binding.Owner();
-					return true;
-				}
-			return false;
-		}
-	}
-
-	bool ResolveNativeOverlay(std::uint64_t a_texture, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner)
-	{
-		return a_texture && ResolveSlot(Ring(), a_index, a_owner, [&](const NativeSlot& a_slot) { return SlotId(a_slot) == a_texture; });
+		ForRings(false, [](Ring& a_ring, std::uint64_t a_finished) {
+			auto* const slot = ShownSlot(a_ring, a_finished);
+			if (!slot)
+				return;
+			ReadSlot(*slot);
+			ImGui::GetBackgroundDrawList()->AddImage(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(slot->view.get()))), ImVec2(0.0f, 0.0f),
+				ImVec2(static_cast<float>(slot->width), static_cast<float>(slot->height)));
+		});
 	}
 
 	winrt::com_ptr<ID3D11ShaderResourceView> UiLayerView(int a_index)
@@ -2171,22 +1660,26 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		if (a_index < 0 || a_index >= kMaxUiLayers || !Enabled())
 			return nullptr;
 		auto& ring = LayerRings()[a_index];
-		std::lock_guard guard(ring.lock);
-		if (ring.newest < 0)
+		std::scoped_lock lock(ring.lock);
+		auto* const slot = ShownSlot(ring, Side()->Finished());
+		if (!slot)
 			return nullptr;
-		auto& slot = ring.slots[ring.newest];
-		if (!slot.srv || !slot.binding)
-			return nullptr;
-		// As DrawNativeOverlay.
-		slot.shownFrame = (std::max)(slot.shownFrame, ::RenderGraph::FrameClock::BeginFrame() + 1);
-		return slot.srv;
+		ReadSlot(*slot);
+		return slot->view;
 	}
 
-	bool ResolveNativeUiLayer(const ID3D11ShaderResourceView* a_view, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner)
+	bool ResolvePicture(const ID3D11ShaderResourceView* a_view, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner)
 	{
-		return a_view && std::ranges::any_of(LayerRings(), [&](NativeRing& a_ring) {
-			return ResolveSlot(a_ring, a_index, a_owner, [&](const NativeSlot& a_slot) { return a_slot.srv.get() == a_view; });
+		bool found = false;
+		ForRings(true, [&](Ring& a_ring, std::uint64_t) {
+			for (const auto& slot : a_ring.slots)
+				if (slot.binding && slot.view.get() == a_view) {
+					a_index = slot.binding.Index();
+					a_owner = slot.binding.Owner();
+					found = true;
+				}
 		});
+		return found;
 	}
 
 	void Install()

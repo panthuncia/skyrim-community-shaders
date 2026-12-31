@@ -7,7 +7,7 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/TapErrors.h"
 #include "SceneRenderer/Render/Payload/KeptStores.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
@@ -53,27 +53,19 @@ namespace DCLF::Diagnostics
 				row.indexCount, row.firstIndex, vertices.ref.viewSlot, vertices.ref.byteOffset, vertices.address, vertices.size, indices.ref.viewSlot,
 				indices.ref.byteOffset, indices.address, indices.size));
 		};
-		auto& counts = DrawsState::Get().leases;
-		std::uint64_t rows = 0;
 		if (cursor.Continues(tables.geometryLog, streams.generation) && ++posts % 60) {
-			for (const std::uint32_t slot : cursor.Unread(tables.geometryLog)) {
+			for (const std::uint32_t slot : cursor.Unread(tables.geometryLog))
 				check(slot);
-				++rows;
-			}
 		} else {
-			rows = tables.geometries.size();
 			for (std::size_t slot = 0; slot < tables.geometries.size(); ++slot)
 				check(slot);
 		}
 		cursor.Restart(streams.generation);
 		cursor.Advance(tables.geometryLog);
-		counts.posts.fetch_add(1, std::memory_order_relaxed);
-		counts.geometryRows.fetch_add(rows, std::memory_order_relaxed);
 	}
 
 	void CheckMeshLease(const MeshRowSent& a_sent)
 	{
-		DrawsState::Get().leases.meshRows.fetch_add(1, std::memory_order_relaxed);
 		if (a_sent.outside)
 			Report(fmt::format("{} mesh {}: {} lies outside its lease", a_sent.table, a_sent.slot, a_sent.outside));
 	}

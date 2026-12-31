@@ -52,10 +52,11 @@ plan, its textures and its programs in together. A value moved in the menu does 
 technique on or off does.
 
 **The passes.** The plan is one client, `cs.effects11`. Each frame its commit copies the variables' values into a latch, so the recorded passes stay
-valid.
+valid. The commit also writes what follows the display's size, so a resize keeps the plan.
 
 **Textures.** Those a preset may read before anything wrote them, or from the last frame, are kept and start black. The rest share memory with other
-passes. A slot that names the pass's own target reads black, as on D3D11.
+passes. A texture exists only while the plan uses it, so one that comes back starts black again, except the single-texel ones, which keep their
+value. A slot that names the pass's own target reads black, as on D3D11.
 
 **A frame without a plan** draws the game's own tonemap: before the first plan is ready, or in a menu's scene. The log gives each reason once,
 `[ORG] Effects11 draws no chain this frame`.
@@ -78,4 +79,4 @@ stops the game with its name.
 
 Set **Post Processing Mode** to Effects11 with a preset installed. The log has `[ORG] Effects11: <effect> parsed and lowered` for each file and
 `[ORG] Effects11: FX chain built for the next revision` for each plan. Change settings, resize the
-window and clear the shader cache during play. Also try a preset with array textures.
+window and reload the shaders during play. Also try a preset with array textures.

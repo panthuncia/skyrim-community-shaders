@@ -102,13 +102,13 @@ namespace RenderGraph::Engine::Native::RenderThread
 	void NotePresented();
 
 	/**
-	* @brief Game thread, in place of the engine's own resize. Writes the client size where game code reads it and into the next snapshot
-	* (Events::windowSize). A minimized window keeps its size.
+	* @brief Game thread, in place of the engine's own resize. Writes the client size where game code reads it, and
+	* ApplyWindowResize takes it. A minimized window keeps its size.
 	*/
 	void NoteWindowResize(RE::BSGraphics::Renderer* a_renderer);
 
-	/** @brief Render owner, at the frame start that adopts the resize event: resizes the engine target set and the swap chain. */
-	void ApplyWindowResize(std::uint32_t a_width, std::uint32_t a_height);
+	/** @brief Render owner, at a frame's start: resizes the engine target set and the swap chain to the newest client size noted since the last call. */
+	void ApplyWindowResize();
 
 	/** @brief In Renderer::Begin's detour, right after the adoption: a routed render names its payload's DCLF ticket. */
 	void OnAdopted();

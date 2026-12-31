@@ -1,6 +1,5 @@
 #pragma once
 
-#include "SceneRenderer/Gpu/MovedBuffers.h"
 #include "SceneRenderer/Scene/Coordinator/State/BufferSlots.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
@@ -43,16 +42,13 @@ namespace SceneRenderer::Scene
 
 	struct CoordinatorSlots
 	{
-		SceneTables tables;
-		// Moving it invalidates every entry's object index.
-		std::uint32_t objectStamp = 1;
+		LiveTables tables;
 		ankerl::unordered_dense::map<GeometryKey, std::uint32_t, GeometryKeyHash> geometryIndex;
 		ankerl::unordered_dense::map<PipelineKey, std::uint32_t, PipelineKeyHash> pipelineIndex;
 		ankerl::unordered_dense::map<std::pair<const RE::BSShaderMaterial*, std::uint32_t>, std::uint32_t> materialIndex;
 		ankerl::unordered_dense::map<const RE::BSShaderMaterial*, std::vector<std::uint32_t>> materialDependents;
 		std::uint32_t tablesGeneration = 0;
 		std::uint32_t materialVersions = 0;
-		std::array<std::uint64_t, kChangeCauseCount> reportedChangeCounts{};
 		std::vector<std::uint32_t> refreshedGeometry;  // re-resolved in place this walk
 		// Counted from the logs. Objects that draw a stale geometry slot are rewritten.
 		struct SlotReferences
@@ -66,16 +62,15 @@ namespace SceneRenderer::Scene
 			std::vector<SlotReference> link;
 		} slotReferences;
 		std::vector<std::uint32_t> freedGeometry;
-		std::vector<std::uint32_t> staleGeometrySlots;
-		BufferSlots bufferSlots;             // of the live slots
-		MovedBuffers::Cursor movedGeometry;  // GpuResources::Scene()'s moves
-		std::vector<ID3D11Buffer*> movedBuffers;
+		BufferSlots bufferSlots;          // of the live slots
+		std::uint64_t movedGeometry = 0;  // GpuResources::MovedSince's cursor
+		std::vector<std::uint64_t> movedBuffers;
 		std::vector<std::uint32_t> movedSlots;
 		/** @brief Keys only, checked again at the scan: an entry may be stale but none is missing. Range links lead back to a head. */
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> headObjects;
 		std::vector<std::uint32_t> objectHead, objectHeadAt;  // per object: its head, or kNoNextRange, and its index under it
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> linkedFrom;
-		// CheckObjectSlots runs only then: only a freed slot can leave a bound object pointing at a dead one.
+		// CheckObjectSlots runs then: only a freed slot can leave a bound object pointing at a dead one.
 		bool slotsFreedThisFrame = true;
 		struct GeometrySource
 		{

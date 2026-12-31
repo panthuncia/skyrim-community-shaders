@@ -1,6 +1,6 @@
 #pragma once
 
-#include <OpenRenderGraph/ExternalClient.h>
+#include <ORGModuleServices/Host/ExternalWork.h>
 #include <rhi.h>
 
 #include <cstdint>
@@ -16,7 +16,7 @@
  */
 namespace RenderGraph::ExternalWork
 {
-	using Access = org::ExternalClient::Access;
+	using Access = org::services::host::ExternalWork::Access;
 
 	/** @brief Makes the client, once, with the device. A failure is fatal. */
 	void Start(std::shared_ptr<org::Runtime> a_runtime, rhi::Device a_device);

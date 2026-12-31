@@ -74,13 +74,12 @@ float MediumVisibility(float3 position, out float atmosphereVisibility, out floa
 		}
 	}
 #ifdef TERRAIN_SHADOWS
-	if (VIEW_ATMOSPHERE_PARAMETERS.flags.z & 256u)
-		visibility *= TerrainShadows::GetTerrainShadow(position + FrameBuffer::CameraPosAdjust.xyz, LinearSampler);
+	visibility *= TerrainShadows::GetTerrainShadow(position + FrameBuffer::CameraPosAdjust.xyz, LinearSampler);
 #endif
 	atmosphereVisibility = visibility;
 	float layerShadow = 1.0;
 #ifdef CLOUD_SHADOWS
-	if ((VIEW_ATMOSPHERE_PARAMETERS.flags.z & 512u) && CloudShadows::IntersectCloudDist(position, SharedData::DirLightDirection.xyz) >= 0.0)
+	if (CloudShadows::IntersectCloudDist(position, SharedData::DirLightDirection.xyz) >= 0.0)
 		layerShadow = CloudShadows::GetCloudShadowMult(position, LinearSampler);
 #endif
 	const float volumeShadow = PhysSky::SampleCloudTransmittance(position + FrameBuffer::CameraPosAdjust.xyz, LinearSampler, true).x;
@@ -112,12 +111,7 @@ LightLimitFix::LocalShadowData EngineLocalShadowAt(uint a_index)
 #	endif
 #	define VolumetricFogGridSize VIEW_ATMOSPHERE_PARAMETERS.grids[MediumLevel].size.xyz
 #	define VolumetricFogInvGridSize (1.0 / VolumetricFogGridSize)
-#	define VolumetricFogHasDirectionalShadowMap ((VIEW_ATMOSPHERE_PARAMETERS.flags.z & 1u) != 0u)
-#	define VolumetricFogHasIBL ((VIEW_ATMOSPHERE_PARAMETERS.flags.z & 4u) != 0u)
-#	define VolumetricFogHasSkylighting ((VIEW_ATMOSPHERE_PARAMETERS.flags.z & 8u) != 0u)
-#	define VolumetricFogHasLocalLights ((VIEW_ATMOSPHERE_PARAMETERS.flags.z & 32u) != 0u)
-#	define VolumetricFogHasLocalShadowCache ((VIEW_ATMOSPHERE_PARAMETERS.flags.z & 64u) != 0u)
-#	define VolumetricFogHasEngineLocalShadows ((VIEW_ATMOSPHERE_PARAMETERS.flags.z & 128u) != 0u)
+#	define VOLUMETRIC_FOG_FLAGS VIEW_ATMOSPHERE_PARAMETERS.flags.z
 #	define VolumetricFogStateFrameIndexMod8 (SharedData::FrameCount & 7u)
 namespace ExponentialHeightFog
 {

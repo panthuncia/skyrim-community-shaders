@@ -2,11 +2,11 @@
 
 // Render thread. Features include this header directly, so it must stay self-contained.
 
+#include "SceneRenderer/Api/SceneResources.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
-#include "SceneRenderer/Render/Payload/ContentOwners.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Readback/Readbacks.h"
 #include "SceneRenderer/Render/Resources/DrawIds.h"
@@ -14,6 +14,7 @@
 #include "SceneRenderer/Scene/Model/Tables.h"
 
 #include "RenderGraph/ComputeProgram.h"
+#include <ORGModuleServices/ContentOwners.h>
 #include <ORGModuleServices/GrowableBufferTypes.h>
 #include <Resources/Buffers/Buffer.h>
 
@@ -39,7 +40,7 @@ namespace SceneRenderer::Draws
 		::RenderGraph::Frame::DeclaredTexture2D drawIds;
 		std::shared_ptr<const FoliageBuffers> foliage;
 		// In registration order, held as long as these tables.
-		std::vector<std::shared_ptr<void>> sceneResources;
+		std::vector<Api::SceneResourcesState> sceneResources;
 		// In registration order. Null when a pass has no setup or is not added.
 		std::vector<std::shared_ptr<const void>> passStates;
 		// Every version is zero-filled, so the decoder restarts with the first batch of a version it has not followed.
@@ -50,16 +51,18 @@ namespace SceneRenderer::Draws
 		// Read on the graph host's thread.
 		std::array<org::async::PublishedValue<const FamilyPipelines>, Extensions::kDrawFamilies> familyPipelines;
 		// Owners of the descriptors these tables' rows name. Executions hold them.
-		ContentOwners content;
+		org::services::ContentOwners content;
 		// The frame values' built-in row sets (FrameValueBuffer order), scattered into each frame.
 		std::array<Versioned, 5> frameValues;
 		std::vector<Versioned> framePools;
+		// What the uploads to them are staged in (FrameValueStaging).
+		Versioned frameStaging;
 	};
 
 	/** @brief The root states' family, or null. Its objectRow gives each object's root slot. */
 	inline const Extensions::TableFamilyColumns* RootFamilyOf(const SceneTables& a_tables)
 	{
-		return a_tables.families.Find(Extensions::RootStatesFamily());
+		return a_tables.families.Find(Api::RootStatesFamily());
 	}
 
 	/** @brief 0 when unbound. */

@@ -26,7 +26,7 @@ namespace SceneRenderer::Extensions
 		auto& table = Table();
 		for (std::size_t i = 0; i < count; ++i) {
 			const auto& range = *ordered[i];
-			table.drawn.push_back({ static_cast<std::uint32_t>(range.slot), "cs.dclf.colour." + std::string(range.name), range.depthPrepass, range.objectClass });
+			table.drawn.push_back({ static_cast<std::uint32_t>(range.slot), "cs.dclf.colour." + std::string(range.name), range.depthPrepass });
 			table.anyDepthPrepass = table.anyDepthPrepass || range.depthPrepass;
 		}
 	}

@@ -43,6 +43,8 @@ namespace RenderGraph::Engine::Textures
 		/** @brief A 3D texture keeps its depth in ArraySize. */
 		D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
 		D3D11_TEXTURE2D_DESC desc{};
+		/** @brief The view it was made with. */
+		D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
 		/** @brief The swizzle the D3D11 view applies, for views made beside them. */
 		std::int32_t components[4]{};
 		/** @brief Every mip and slice in its format, 0 when DirectXTex cannot size the format. */
@@ -61,6 +63,8 @@ namespace RenderGraph::Engine::Textures
 		std::string name;
 		/** @brief A file's texture: the engine only reads it after this. ORG may then move it, so whoever keeps its image or index follows. */
 		bool writtenOnce = false;
+		/** @brief Contents in a format that can't be read as it is are converted (ReadableFormatOf) on the calling thread, a worker's or a loader's. */
+		bool convert = false;
 	};
 
 	/** @brief Each field carries one reference for the engine. */
@@ -68,6 +72,8 @@ namespace RenderGraph::Engine::Textures
 	{
 		winrt::com_ptr<ID3D11Resource> texture;
 		winrt::com_ptr<ID3D11ShaderResourceView> view;
+		/** @brief Create failed for lack of memory, so the same call may work later. */
+		bool noMemory = false;
 	};
 
 	/** @brief Any thread, never waits. False (logged once per reason) when it cannot; the caller then makes the texture as the engine would. */
@@ -75,6 +81,9 @@ namespace RenderGraph::Engine::Textures
 
 	/** @brief Also finds views made later on the texture. Any thread; a_view must be alive. */
 	std::shared_ptr<const Texture> Find(const ID3D11ShaderResourceView* a_view);
+
+	/** @brief By the texture. Any thread. */
+	std::shared_ptr<const Texture> Find(const ID3D11Resource& a_texture);
 
 	struct Stats
 	{

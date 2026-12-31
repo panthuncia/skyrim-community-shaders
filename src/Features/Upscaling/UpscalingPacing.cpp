@@ -16,7 +16,7 @@ bool Upscaling::GetEffectiveReflex() const
 	// DLSS-G needs it: sl.dlss_g reports eFailReflexNotDetectedAtRuntime and generates nothing without it.
 	// FSR-FG runs without it: FidelityFX's replacement swapchain owns the present, so low-latency mode does not
 	// improve this path's pacing. The frame limit still holds (GetRenderedFrameRateLimit).
-	return IsFrameGenerationActive() ? GetFrameGenMethod() == FrameGenMethod::kDLSSG : settings.reflexEnabled;
+	return IsFrameGenerationActive() ? FrameGenerationMethod() == FrameGen::Method::kDLSSG : settings.reflexLowLatencyMode;
 }
 
 int Upscaling::GetMonitorRefreshRate() const
@@ -45,7 +45,7 @@ void Upscaling::PublishPacing()
 			});
 	}
 
-	const bool dlssg = IsFrameGenerationActive() && GetFrameGenMethod() == FrameGenMethod::kDLSSG;
+	const bool dlssg = FrameGenerationMethod() == FrameGen::Method::kDLSSG;
 	pollPacing.store({ .renderedLimit = static_cast<float>(GetRenderedFrameRateLimit()),
 						 .externalLimitFactor = static_cast<std::uint16_t>(dlssg ? GetFrameGenerationFactor() : 1u),
 						 .reflex = GetEffectiveReflex() },
@@ -77,7 +77,8 @@ double Upscaling::GetTargetFrameRate() const
 	if (!loaded)
 		return 0.0;
 	const bool capped = settings.reflexUseFPSLimit && Streamline::GetSingleton()->IsReflexSupported();
-	return ExternalLimits::Tighter(GetFrameRateSettingLimit(), capped ? static_cast<double>(settings.reflexFPSLimit) : 0.0);
+	const double below = settings.limitBelowRefresh ? BelowRefresh(GetMonitorRefreshRate()) : 0.0;
+	return ExternalLimits::Tighter(ExternalLimits::Tighter(GetFrameRateSettingLimit(), below), capped ? static_cast<double>(settings.reflexFPSLimit) : 0.0);
 }
 
 bool Upscaling::IsVsyncForcedOff(bool a_dlssg)
@@ -87,7 +88,7 @@ bool Upscaling::IsVsyncForcedOff(bool a_dlssg)
 
 bool Upscaling::IsVsyncForcedOff() const
 {
-	return IsVsyncForcedOff(IsFrameGenerationActive() && GetFrameGenMethod() == FrameGenMethod::kDLSSG);
+	return IsVsyncForcedOff(FrameGenerationMethod() == FrameGen::Method::kDLSSG);
 }
 
 double Upscaling::GetFrameRateSettingLimit() const
@@ -99,7 +100,10 @@ double Upscaling::GetFrameRateSettingLimit() const
 	// instead of blocking on vblank, so without this cap nothing throttles the render thread and it
 	// renders frames that are never shown.
 	//
-	// Without it, unlocked means unlocked, for every frame-generation method. A DLSS-G cap lands on the
+	// Without frame generation the display does hold the rate, but by blocking: finished frames then wait in line for it, a refresh of
+	// input delay each. A limit at the refresh rate keeps the line empty.
+	//
+	// Without vertical sync, unlocked means unlocked, for every frame-generation method. A DLSS-G cap lands on the
 	// presented cadence (GetRenderedFrameRateLimit), so capping at the refresh rate would halve
 	// the rendered rate with 2x generation, and raise input latency.
 	const int refresh = GetMonitorRefreshRate();
@@ -122,7 +126,7 @@ double Upscaling::GetFrameRateSettingLimit() const
 
 uint32_t Upscaling::GetFixedDLSSGMultiplier() const
 {
-	uint32_t multiplier = std::clamp(settings.frameGenMultiplier.Get(), 2u, 6u);
+	uint32_t multiplier = std::clamp(settings.frameGenMultiplier, 2u, 6u);
 	const uint32_t maxFrames = Streamline::GetSingleton()->GetDLSSGMaxFramesToGenerate();
 	if (maxFrames > 0u)
 		multiplier = std::min(multiplier, maxFrames + 1u);
@@ -131,9 +135,10 @@ uint32_t Upscaling::GetFixedDLSSGMultiplier() const
 
 uint32_t Upscaling::GetFrameGenerationFactor() const
 {
-	if (!IsFrameGenerationActive() || !presentHasInputs.load(std::memory_order_acquire))
+	const auto method = FrameGenerationMethod();
+	if (method == FrameGen::Method::kNone || !presentHasInputs.load(std::memory_order_acquire))
 		return 1;
-	if (GetFrameGenMethod() != FrameGenMethod::kDLSSG)
+	if (method == FrameGen::Method::kFSR)
 		return 2;
 	// Only DLSS-G knows the count it picks in its dynamic mode. That count is of the frames since the last query, so it is not used for
 	// a fixed multiplier: it can change from query to query, and the limit would jump with it.
@@ -145,24 +150,16 @@ double Upscaling::GetRenderedFrameRateLimit() const
 	const double targetFps = GetTargetFrameRate();
 	// sl.dlss_g emits its generated frame from inside the present that Reflex's frame limit
 	// throttles, so the limit lands on the presented cadence and takes the target undivided.
-	if (targetFps <= 0 || !IsFrameGenerationActive() || GetFrameGenMethod() != FrameGenMethod::kFSR)
+	if (targetFps <= 0 || FrameGenerationMethod() != FrameGen::Method::kFSR)
 		return targetFps;
 	// FFX's replacement swapchain owns the present loop, so the limiter sees rendered frames only.
 	return targetFps / GetFrameGenerationFactor();
 }
 
-HRESULT Upscaling::PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
-	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present)
+void Upscaling::NotePresentInputs()
 {
-	if (IsFrameGenerationActive()) {
-		// DLSS-G needs a valid or passthrough tag for every present once it owns them. Between selecting it and its plugin's load the tag
-		// call does nothing, which is not a fault. FFX passes the real frame through where the render pass prepared none (the main menu,
-		// load screens).
-		auto* streamline = Streamline::GetSingleton();
-		const bool dlssg = GetFrameGenMethod() == FrameGenMethod::kDLSSG;
-		presentHasInputs.store(dlssg ? streamline->EnsureDLSSGPresentTag() : streamline->EnsureFSRFGPresentState(), std::memory_order_release);
-	}
-	return a_present(a_swapChain, a_syncInterval, a_flags);
+	if (IsFrameGenerationActive())
+		presentHasInputs.store(Streamline::GetSingleton()->CheckFrameGenInputs(), std::memory_order_release);
 }
 
 /*

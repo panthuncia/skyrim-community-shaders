@@ -89,7 +89,7 @@ Paths are under `src/`.
 | Rows sampled per ticket and blended per render                                                    | `SceneRenderer/Gpu/FrameValues.{h,cpp}`                                   |
 | The hold after a load, until the scene is ready                                                   | `SceneRenderer/Render/LoadHold.{h,cpp}`                                   |
 | Tasks for the game thread, writes to engine state                                                 | `Utils/GameThread.{h,cpp}`                                                |
-| Checks of which thread touches what                                                               | `Utils/ThreadSide.{h,cpp}`, `Utils/ThreadOwned.h`                         |
+| Checks of which thread touches what                                                               | `Utils/ThreadSide.{h,cpp}`                                                |
 | The simulation lane and what it publishes                                                         | `Simulation/Lane/Lane.h`, `Simulation/Publication.h`                      |
 
 Three names that don't explain themselves:
@@ -107,14 +107,14 @@ Three names that don't explain themselves:
 3. **Route.** An unrouted update parks the render thread and takes the path in the table above.
 4. **Game half** (`RenderThread::GameFrame`). DCLF makes the ticket, shadow casters are selected, lights are captured, and the interface is recorded.
 5. **Seal.** The stage events that let the engine's later jobs start.
-6. **Other plugins' hooks on `Renderer::End`** run, once per update, as plugins expect.
-7. **Publish.** A snapshot that nobody took is superseded: its events and its ticket's parts are merged into the next.
-8. **Other plugins' hooks on the swap chain's Present** run, once per update. One that waits delays only the next update.
+6. **Publish.** A snapshot that nobody took is superseded: its events and its ticket's parts are merged into the next.
+7. **Other plugins' hooks on `Renderer::End`** run, once per update, as plugins expect. One that waits delays only the next update.
+8. **Other plugins' hooks on the swap chain's Present** run after them, also once per update.
 9. **Pace.** Wait for the next slot of the "Update Rate Cap".
 
 **Render thread** (`RenderThread::RenderHalf`), in a loop:
 
-1. **Pace the present**: wait until the GPU has finished an earlier frame, then the Reflex sleep.
+1. **Pace the present**: wait until the GPU has finished an earlier frame, and the last one that used this frame's slot (`WaitFrameSlot`), then the Reflex sleep.
 2. **Adopt** the newest snapshot or keep the current one, take the newest settings and graphs, and run the frame clock.
 3. **Make the render's state**: the camera, then each feature's `BeginRender`. The first shared constants of the render come after it. Later points of
    the render write only the fields that change within it (`State::UpdateSharedData`).
@@ -141,7 +141,7 @@ whole engine. These are the ones about the two threads.
 | 10  | A render draws its own ticket's rows, never a later ticket's.                                                                                                                                              | Later rows can be numbered differently. A mismatch reads past the rows and loses the device. |
 | 11  | What a repeat reads and the game half can change is copied per render or per ticket.                                                                                                                       | The newest list can name rows this render never wrote.                                       |
 | 12  | Events of skipped snapshots are merged into the next. A camera cut resets histories even if its snapshot was never drawn.                                                                                  | See `HistoryBreak()` and `Events::MergeOlder`.                                               |
-| 13  | A ticket that is not drawn gives its scene fragment back (`ReturnPostedFragment`), and its parts fold into the next.                                                                                       | A lost fragment stops every later scene revision.                                            |
+| 13  | A ticket that is not drawn gives its scene fragment back (`ScenePost::Return`), and its parts fold into the next.                                                                                          | A lost fragment stops every later scene revision.                                            |
 | 14  | Engine objects are held through `Snapshot::EngineRef` and released on the game thread ([lifetimes.md](./lifetimes.md)).                                                                                    | The last release runs the engine's destructor.                                               |
 | 15  | A resource that a snapshot can read is replaced, never changed in place.                                                                                                                                   | A cache keyed by a pointer reads a released image.                                           |
 | 16  | Code in a frame reads settings with `.Adopted()`. Writes to engine state go through `GameThread::Write`.                                                                                                   | The menu runs on the render thread.                                                          |
@@ -157,11 +157,9 @@ For every value a feature reads, ask what happens when this render repeats, and 
 - **Force repeats and skips** with the "Update Rate Cap" at 30 or 240. Lockstep hides cross-thread races.
 - **Look at the first frames after a load**, and at the menus, which render on another thread.
 
-| Check                             | How to turn it on        | What it says                                                                                                                      |
-| --------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Engine reads by thread and site   | `CS_SNAPSHOT_DETECT=1`   | `[Snapshot]` tables at loads and at exit. The render half's reads of game state must stay near zero                               |
-| Misplaced engine read             | on in development builds | `[Snapshot] misplaced engine read:`, once per site. Only marked reads are seen. `tools/check-engine-reads.py` counts the raw ones |
-| `Current()` off the render thread | always                   | names the call site                                                                                                               |
-| `ThreadSide`                      | always                   | one line per site that touches state from the wrong thread                                                                        |
-| A revision that is never adopted  | always                   | what it waits for                                                                                                                 |
-| Render thread statistics          | always                   | `[ORG native] routed updates:` lines: updates, renders, repeats and the longest wait by kind                                      |
+| Check                            | How to turn it on        | What it says                                                                                                                       |
+| -------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Misplaced engine read            | on in development builds | `[Snapshot] misplaced engine read:`, once per site. Only marked reads are seen. `tools/check-engine-access.py` counts the raw ones |
+| `ThreadSide`                     | always                   | one line per site that touches state from the wrong thread                                                                         |
+| A revision that is never adopted | always                   | what it waits for                                                                                                                  |
+| Render thread statistics         | always                   | `[ORG native] routed updates:` lines: updates, renders, repeats and the longest wait by kind                                       |

@@ -13,7 +13,7 @@
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 #include "Utils/D3D.h"
 #include "Vram/Attribution.h"
 
@@ -85,23 +85,20 @@ namespace TextureStreaming::GraphWindows
 
 		struct Staged
 		{
-			std::function<bool(const std::shared_ptr<Window>&, bool)> install;
+			std::function<void(const std::shared_ptr<Window>&)> install;
 			std::shared_ptr<Completion> completion;
 			std::shared_ptr<Window> window;
-			bool first = false;  // the lane may install it
 		};
 
 		struct State
 		{
 			std::mutex mutex;
 			std::vector<std::shared_ptr<Staged>> staged;  // the workers'
-			std::atomic<std::uint32_t> firstStaged{ 0 };  // those of them with first set; written under the lock
+			std::atomic<std::size_t> stagedCount{ 0 };    // their number, written under the lock
 			std::vector<Retired> retired;                 // any thread's
 			std::vector<std::weak_ptr<Window>> live;      // every window made; expired ones pruned when it doubles
 			std::size_t livePruneAt = 1024;
-			std::atomic<bool> ready{ false };
 			std::atomic<std::uint64_t> serial{ 0 };
-			std::atomic<std::uint64_t> frameTicks{ 0 };
 		};
 
 		// Never destroyed, since a window let go during process exit still finds it.
@@ -234,7 +231,7 @@ namespace TextureStreaming::GraphWindows
 			window->image = std::move(a_image);
 			// A wrap without data would zero the image, and the copy fills it instead.
 			const auto flags = !a_mips ? RenderGraph::Engine::Native::WrapFlags::DeferInitialize : RenderGraph::Engine::Native::WrapFlags::ReadyLater;
-			window->d3d11 = runtime.WrapTexture(window->image->Resource(), wrap, info, a_path.c_str(), a_mips ? a_mips->data() : nullptr, flags);
+			window->d3d11 = RenderGraph::Engine::Native::WrapTexture(window->image->Resource(), wrap, info, a_path.c_str(), a_mips ? a_mips->data() : nullptr, flags);
 			if (!window->d3d11)
 				return nullptr;
 			if (FAILED(globals::d3d::device->CreateShaderResourceView(window->d3d11.get(), nullptr, window->view.put())))
@@ -281,45 +278,30 @@ namespace TextureStreaming::GraphWindows
 		}
 
 		/** @brief Takes the staged windows whose mips are in: a window is read by its index on any queue. */
-		std::vector<std::shared_ptr<Staged>> TakeReady(bool a_firstOnly)
+		std::vector<std::shared_ptr<Staged>> TakeReady()
 		{
 			auto& state = S();
 			std::scoped_lock lock(state.mutex);
-			const auto ready = std::ranges::stable_partition(state.staged, [&](const auto& a_item) {
-				return (a_firstOnly && !a_item->first) || !RenderGraph::Engine::Native::ContentsReady(a_item->window->d3d11.get());
-			});
+			const auto ready = std::ranges::stable_partition(state.staged, [](const auto& a_item) { return !RenderGraph::Engine::Native::ContentsReady(a_item->window->d3d11.get()); });
 			std::vector<std::shared_ptr<Staged>> taken(std::make_move_iterator(ready.begin()), std::make_move_iterator(ready.end()));
 			state.staged.erase(ready.begin(), ready.end());
-			state.firstStaged.fetch_sub(static_cast<std::uint32_t>(std::ranges::count_if(taken, [](const auto& a_item) { return a_item->first; })), std::memory_order_relaxed);
+			state.stagedCount.store(state.staged.size(), std::memory_order_relaxed);
 			return taken;
 		}
 
-		void Shown(const Staged& a_item)
-		{
-			a_item.window->Seal();
-			a_item.completion->Finish();
-		}
-
-		/** @brief The lane's pass: nothing draws a texture before its first window, so that one needs no Present to be shown at. */
-		void InstallFirst()
-		{
-			auto& state = S();
-			for (auto& item : TakeReady(true)) {
-				if (item->install(item->window, true)) {
-					Shown(*item);
-					continue;
-				}
-				item->first = false;
-				std::scoped_lock lock(state.mutex);
-				state.staged.push_back(std::move(item));
-			}
-		}
-
-		org::async::SerializedTaskPump& FirstLane()
+		/** @brief Any thread. Has the lane install the windows whose mips are in. */
+		void WakeInstalls()
 		{
 			// Not Preparation, whose queue is longer than a frame while a cell loads.
-			static auto& lane = RenderGraph::Frame::MakeLane({ "DCLF first windows", RenderGraph::Frame::Executor::Coordinator, org::async::TaskDispatch::Cpu }, InstallFirst);
-			return lane;
+			static auto& lane = RenderGraph::Frame::MakeLane({ "texture window installs", RenderGraph::Frame::Executor::Coordinator, org::async::TaskDispatch::Cpu }, [] {
+				for (const auto& item : TakeReady()) {
+					item->install(item->window);
+					item->window->Seal();
+					item->completion->Finish();
+				}
+			});
+			if (S().stagedCount.load(std::memory_order_relaxed))
+				(void)lane.Notify();
 		}
 
 		void ServiceRetired()
@@ -346,8 +328,6 @@ namespace TextureStreaming::GraphWindows
 			a_why = a_reason;
 			return nullptr;
 		};
-		if (!Available())
-			return ignore(IgnoreReason::Unsupported);
 		// Only a window a shell shows can be shown again elsewhere. One the streamer replaced waits for its imports to let it go.
 		if (!shell.shows(*this))
 			return ignore(IgnoreReason::Stale);
@@ -388,39 +368,14 @@ namespace TextureStreaming::GraphWindows
 	void FrameTick()
 	{
 		// Off the render thread, made windows wait for the main thread's next frame. The loading loop runs this too.
-		if (!FrameAnchors::IsRenderOwner())
+		if (!TextureStreaming::Enabled() || !FrameAnchors::IsRenderOwner())
 			return;
-		auto& state = S();
-		state.frameTicks.fetch_add(1, std::memory_order_relaxed);
 		ServiceRetired();
-		auto& runtime = RenderGraphRuntime::Get();
-		const bool up = TextureStreaming::Enabled() && runtime.IsActive();
-		if (up != state.ready.load(std::memory_order_acquire)) {
-			// An upload runs on the graph's queue, so the submissions after it retire once its mips are in. With none after it, the next
-			// FrameTick installs the window.
-			if (up) {
-				(void)FirstLane();
-				RenderGraph::Frame::Retirement::SetRetiredWake([] {
-					if (S().firstStaged.load(std::memory_order_relaxed))
-						(void)FirstLane().Notify();
-				});
-			}
-			state.ready.store(up, std::memory_order_release);
-			if (up)
-				logger::info("[TextureStreaming] windows are made on the render graph: created with their mips in the native device's uploads, read by index");
-		}
-		const auto staged = TakeReady(false);
-		if (staged.empty())
-			return;
-		for (const auto& item : staged) {
-			(void)item->install(item->window, false);
-			Shown(*item);
-		}
+		// An upload runs on the graph's queue, so the submissions after it retire once its mips are in. This wakes the lane for those that none
+		// followed.
+		RenderGraph::Frame::Retirement::SetRetiredWake(&WakeInstalls);
+		WakeInstalls();
 	}
-
-	std::uint64_t FrameTicks() { return S().frameTicks.load(std::memory_order_relaxed); }
-
-	bool Available() { return S().ready.load(std::memory_order_acquire); }
 
 	ID3D11ShaderResourceView* ViewOf(const Window& a_window) { return a_window.view.get(); }
 
@@ -451,23 +406,12 @@ namespace TextureStreaming::GraphWindows
 		return out;
 	}
 
-	Waiting WaitingForRelease()
-	{
-		auto& state = S();
-		std::scoped_lock lock(state.mutex);
-		Waiting waiting;
-		for (const auto& parts : state.retired) {
-			++waiting.count;
-			waiting.bytes += parts.image->Size();
-		}
-		return waiting;
-	}
-
 	std::shared_ptr<PendingWindow> Queue(Upload a_upload, std::string& a_why)
 	{
-		// Gone only while the game exits.
-		if (!RenderGraphRuntime::Get().Host())
+		if (!RenderGraphRuntime::Get().Host()) {
+			a_why = "the render graph is not up";
 			return nullptr;
+		}
 		const auto shape = [&] {
 			return std::format("{}x{}, {} mips, format {}", a_upload.desc.Width, a_upload.desc.Height, a_upload.desc.MipLevels, static_cast<std::uint32_t>(a_upload.desc.Format));
 		};
@@ -487,14 +431,13 @@ namespace TextureStreaming::GraphWindows
 			return nullptr;
 		}
 		item->install = std::move(a_upload.install);
-		item->first = a_upload.first;
 		item->completion = std::make_shared<Completion>();
 		auto completion = item->completion;
 		{
 			auto& state = S();
 			std::scoped_lock lock(state.mutex);
-			state.firstStaged.fetch_add(item->first ? 1 : 0, std::memory_order_relaxed);
 			state.staged.push_back(std::move(item));
+			state.stagedCount.store(state.staged.size(), std::memory_order_relaxed);
 		}
 		return completion;
 	}

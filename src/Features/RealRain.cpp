@@ -243,11 +243,6 @@ std::string RealRain::UnavailableReason() const
 
 #undef I18N_KEY_PREFIX
 
-bool RealRain::HasShaderDefine(RE::BSShader::Type a_type)
-{
-	return a_type == RE::BSShader::Type::Particle;
-}
-
 void RealRain::LoadSettings(json& o_json)
 {
 	settings = o_json;
@@ -728,7 +723,7 @@ void RealRain::MeasureCameraVelocity(const FrameInputs& a_inputs)
 void RealRain::UpdateMotionHistory(const FrameInputs& a_inputs)
 {
 	// The shells take each drop's path relative to the camera from this history: how far the drops moved against the
-	// camera since each sample (UpdateDriftTable)
+	// camera since each sample (BuildDriftTable)
 	const float realSeconds = a_inputs.realSeconds;
 	const float gameSeconds = a_inputs.gameSeconds;
 	if (!std::isfinite(realSeconds) || realSeconds <= 0.0f || !std::isfinite(gameSeconds))
@@ -768,6 +763,40 @@ void RealRain::UpdateMotionHistory(const FrameInputs& a_inputs)
 		}
 		motionHistoryUpload[k] = oldest;
 	}
+}
+
+std::span<const float4> RealRain::BuildDriftTable()
+{
+	const float since = std::max(perFrameCache.MotionHistory.x, 1e-4f);  // Real s from now to the newest sample
+	const float rate = std::max(perFrameCache.MotionHistory.y, 1e-3f);
+	const float count = perFrameCache.MotionHistory.z;
+	// Current drop motion relative to the camera, which predicts the drops ahead of now
+	const float2 predicted{ perFrameCache.DropVelocity.x + perFrameCache.GustPush.z - perFrameCache.CameraVelocity.x, perFrameCache.DropVelocity.y + perFrameCache.GustPush.w - perFrameCache.CameraVelocity.y };
+	// The drops' travel since tau real s ago, linear between the history samples
+	const auto driftSince = [&](float a_tau) -> float2 {
+		if (a_tau <= 0.0f)
+			return predicted * a_tau;
+		const float index = a_tau < since ? a_tau / since : 1.0f + (a_tau - since) * rate;
+		if (index >= count)
+			return motionHistoryUpload[static_cast<UINT>(count)];
+		const UINT i = static_cast<UINT>(index);
+		return float2::Lerp(motionHistoryUpload[i], motionHistoryUpload[i + 1], index - static_cast<float>(i));
+	};
+	// The table times hold every bend of the travel and of its averaged rate past the newest sample, so the shader's
+	// linear lookup between them returns both exactly; before it, the shader takes the travel itself (DriftAt)
+	const float step = 0.5f / rate;
+	for (UINT j = 0; j < kDriftTableSize; ++j) {
+		const float tau = j == 0 ? -kSlopeWindow : since - kSlopeWindow + static_cast<float>(j - 1) * step;
+		const float2 path = driftSince(tau);
+		const float2 slope = (driftSince(tau + kSlopeWindow) - driftSince(tau - kSlopeWindow)) / (2.0f * kSlopeWindow);
+		driftTableUpload[j] = float4{ path.x, path.y, slope.x, slope.y };
+	}
+	return driftTableUpload;
+}
+
+void RealRain::Prepass()
+{
+	RealRainPasses::Get().Prepass();
 }
 
 namespace

@@ -5,7 +5,7 @@
 #include "SceneRenderer/Observe/PoseEvents.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
-#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 #include "Utils/Hash.h"
 
 #include <algorithm>
@@ -26,7 +26,7 @@ namespace PoseCapture
 		namespace WP = SceneRenderer::WriterPublish;
 		namespace Events = DCLF::Diagnostics;
 
-		std::atomic<bool> g_recording{ false };
+		Events::Arm g_recording;
 
 		// poses.bin: the header, then chunks of a tag byte, a u32 payload length and the payload. docs/development/diagnostic-capture.md
 		// documents every tag. Tags 10 to 13 and bit 6 of BlockFlags mean something else in older files of this version: don't reuse them.
@@ -136,30 +136,12 @@ namespace PoseCapture
 		struct State : Recorded
 		{
 			std::mutex lock;
-			// The hooks' cost.
-			std::atomic<std::uint64_t> recordNs{ 0 }, captureNs{ 0 }, blockNs{ 0 }, renderNs{ 0 }, recordMaxNs{ 0 }, captureMaxNs{ 0 }, renderMaxNs{ 0 };
-			std::atomic<std::uint64_t> recordCalls{ 0 }, renderCalls{ 0 };
 		};
 		State& S()
 		{
 			static State state;
 			return state;
 		}
-
-		/** @brief Times a hook into a total and a maximum. */
-		struct Timed
-		{
-			std::atomic<std::uint64_t>& total;
-			std::atomic<std::uint64_t>* max;
-			std::uint64_t start = Util::SteadyNowNs();
-			~Timed()
-			{
-				const auto spent = Util::SteadyNowNs() - start;
-				total.fetch_add(spent, std::memory_order_relaxed);
-				if (max)
-					Util::AtomicMax(*max, spent);
-			}
-		};
 
 		// Writing chunks: all under State::lock.
 
@@ -379,7 +361,7 @@ namespace PoseCapture
 			}
 			auto& out = a_s.out;
 			const auto at = Open(out, kSample);
-			PutAll(out, a_s.update, a_stage, a_clock, a_seq, a_actor.id, Util::SteadyNowNs(), a_position, static_cast<std::uint16_t>(a_skins.size()));
+			PutAll(out, a_s.update, a_stage, a_clock, a_seq, a_actor.id, Util::ClockNs(), a_position, static_cast<std::uint16_t>(a_skins.size()));
 			for (const auto& skin : a_skins)
 				PutAll(out, skin.skin, skin.flags, skin.palette);
 			Put(out, static_cast<std::uint32_t>(t_ids.size()));
@@ -475,8 +457,6 @@ namespace PoseCapture
 		void Reset(State& a_s)
 		{
 			static_cast<Recorded&>(a_s) = Recorded();
-			for (auto* counter : { &a_s.recordNs, &a_s.captureNs, &a_s.blockNs, &a_s.renderNs, &a_s.recordMaxNs, &a_s.captureMaxNs, &a_s.renderMaxNs, &a_s.recordCalls, &a_s.renderCalls })
-				counter->store(0, std::memory_order_relaxed);
 		}
 
 		/** @brief The hash poses.bin keys palettes by: FNV-1a over 64-bit words. */
@@ -501,8 +481,6 @@ namespace PoseCapture
 			const auto& a_actor = a_event.actor;
 			const auto& a_record = a_event.record;
 			auto& s = S();
-			const Timed timed{ s.recordNs, &s.recordMaxNs };
-			s.recordCalls.fetch_add(1, std::memory_order_relaxed);
 			std::scoped_lock lock(s.lock);
 			if (!Recording() || !Room(s))
 				return;
@@ -550,7 +528,6 @@ namespace PoseCapture
 			if (!Recording())
 				return;
 			auto& s = S();
-			const Timed timed{ s.captureNs, &s.captureMaxNs };
 			struct Named
 			{
 				const void* ref;
@@ -563,7 +540,7 @@ namespace PoseCapture
 				if (!Room(s))
 					return;
 				++s.update;
-				PutChunk(s.out, kUpdate, s.update, a_builder.Built().id, Util::SteadyNowNs());
+				PutChunk(s.out, kUpdate, s.update, a_builder.Built().id, Util::ClockNs());
 				actors.reserve(s.actors.size());
 				for (const auto& [ref, actor] : s.actors)
 					actors.push_back({ ref, actor.formID, actor.pendingNames });
@@ -605,7 +582,6 @@ namespace PoseCapture
 		{
 			const auto offset = a_event.offset, rows = a_event.rows;
 			auto& s = S();
-			const Timed timed{ s.blockNs, nullptr };
 			std::scoped_lock lock(s.lock);
 			if (!Recording())
 				return;
@@ -630,8 +606,7 @@ namespace PoseCapture
 		void OnDrawn(const Events::PalettesDrawn& a_event)
 		{
 			auto& s = S();
-			const auto start = Util::SteadyNowNs();
-			s.renderCalls.fetch_add(1, std::memory_order_relaxed);
+			const auto start = Util::ClockNs();
 			std::scoped_lock lock(s.lock);
 			if (!Recording() || !Room(s))
 				return;
@@ -665,29 +640,18 @@ namespace PoseCapture
 			const auto at = Open(s.out, kRender);
 			Put(s.out, out.data(), out.size());
 			Close(s.out, at);
-			const auto spent = Util::SteadyNowNs() - start;
-			s.renderNs.fetch_add(spent, std::memory_order_relaxed);
-			Util::AtomicMax(s.renderMaxNs, spent);
 			++s.renders;
 			s.renderBlocksTotal += count;
 		}
-
-		void SetRecording(bool a_on)
-		{
-			g_recording.store(a_on, std::memory_order_release);
-			Events::SetRecording<Events::ActorPoseSampled>(a_on);
-			Events::SetRecording<Events::PaletteBlockSampled>(a_on);
-			Events::SetRecording<Events::PalettesDrawn>(a_on);
-		}
 	}
 
-	bool Recording() noexcept { return g_recording.load(std::memory_order_relaxed); }
+	bool Recording() noexcept { return g_recording.On(); }
 
 	void Install()
 	{
-		Events::SubscribeRecorder<Events::ActorPoseSampled>(&OnRecord);
-		Events::SubscribeRecorder<Events::PaletteBlockSampled>(&OnBlock);
-		Events::SubscribeRecorder<Events::PalettesDrawn>(&OnDrawn);
+		Events::Subscribe<Events::ActorPoseSampled>(&OnRecord, &g_recording);
+		Events::Subscribe<Events::PaletteBlockSampled>(&OnBlock, &g_recording);
+		Events::Subscribe<Events::PalettesDrawn>(&OnDrawn, &g_recording);
 		Snapshot::RegisterCapture(&OnCapture);
 	}
 
@@ -701,12 +665,12 @@ namespace PoseCapture
 			Put(s.out, kVersion);
 			Put(s.out, std::uint32_t{ 0 });
 		}
-		SetRecording(true);
+		g_recording.Set(true);
 	}
 
 	void Cancel()
 	{
-		SetRecording(false);
+		g_recording.Set(false);
 		auto& s = S();
 		std::scoped_lock lock(s.lock);
 		Reset(s);
@@ -714,21 +678,18 @@ namespace PoseCapture
 
 	Result End()
 	{
-		SetRecording(false);
+		g_recording.Set(false);
 		auto& s = S();
 		std::vector<std::byte> out;
 		std::string summary;
 		{
 			std::scoped_lock lock(s.lock);
-			const auto ms = [](const std::atomic<std::uint64_t>& a_ns) { return static_cast<double>(a_ns.load(std::memory_order_relaxed)) / 1e6; };
 			summary = fmt::format(
 				"updates {}, actors {} ({} others refused at some record), skins {}, meshes {} ({} without CPU vertices), samples: actor-job {}, player-3d {}, republish {}, foreign {}, "
-				"capture {}; renders {}, render blocks {}, rows stored {}{}; hook time: records {:.1f} ms over {} (max {:.3f}), "
-				"captures {:.1f} ms (max {:.3f}), blocks {:.1f} ms, renders {:.1f} ms over {} (max {:.3f}); {:.1f} MB before the zip",
+				"capture {}; renders {}, render blocks {}, rows stored {}{}; {:.1f} MB before the zip",
 				s.update, s.actors.size(), s.refused.size(), s.skins.size(), s.meshes.size(), s.missingVertices, s.samples[0], s.samples[1], s.samples[2], s.samples[3],
 				s.samples[4], s.renders, s.renderBlocksTotal, s.rowsStored, s.full ? "; STOPPED at the size cap" : "",
-				ms(s.recordNs), s.recordCalls.load(), ms(s.recordMaxNs), ms(s.captureNs), ms(s.captureMaxNs), ms(s.blockNs), ms(s.renderNs), s.renderCalls.load(),
-				ms(s.renderMaxNs), static_cast<double>(s.out.size()) / (1 << 20));
+				static_cast<double>(s.out.size()) / (1 << 20));
 			const auto at = Open(s.out, kSummary);
 			PutString(s.out, summary);
 			Close(s.out, at);

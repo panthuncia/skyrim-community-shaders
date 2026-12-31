@@ -24,47 +24,35 @@ namespace SceneRenderer
 	{
 		None,
 		NotTriShape,        // BSDynamicTriShape, LOD shapes, ...
-		Skinned,            // has a skin instance
 		NoRendererData,     // no GPU buffers yet
 		NotLightingShader,  // effect, water, sky, grass, ...
 		Technique,          // technique outside the supported set
 		AlphaBlend,
-		Decal,
-		UnsupportedParent,
 		Hidden,
-		Actor,
-		Lod,                // object or landscape LOD
-		UnstableBuffer,     // a buffer the render graph cannot make stable (the game can map it)
-		SkinShape,          // a skin the skinned path does not take: dismember instance, several partitions, too many bones
-		Billboard,          // the main cull turns it to the camera
-		Switch,             // under an NiSwitchNode that does not select it
-		MultiIndex,         // BSMultiIndexTriShape: its main pass is the engine's (the snow layer), its shadow a tri-shape's
-		EffectOpaque,       // an effect without a blending alpha property
-		EffectVariant,      // an effect permutation not ported
-		WaterVariant,       // water the port does not draw: wading, a bad stencil bit, lights without Light Limit Fix
-		EmptyOverlay,       // a RaceMenu overlay layer with nothing on it, whose draw changes no pixel
+		UnstableBuffer,  // a buffer the render graph cannot make stable (the game can map it)
+		SkinShape,       // a skin the skinned path does not take, such as one with too many bones
+		Billboard,       // under an NiBillboardNode. Only a parent reason, never a verdict.
+		Switch,          // under an NiSwitchNode that does not select it
+		MultiIndex,      // BSMultiIndexTriShape: its main pass is the engine's (the snow layer), its shadow a tri-shape's
+		EffectVariant,   // an effect permutation not ported
+		WaterVariant,    // water the port does not draw: wading, a skin, or any without Light Limit Fix
+		EmptyOverlay,    // a RaceMenu overlay layer with nothing on it, whose draw changes no pixel
 		Count
 	};
 
 	constexpr std::array<std::string_view, static_cast<std::size_t>(Ineligible::Count)> kIneligibleNames{
 		"eligible",
 		"not-trishape",
-		"skinned",
 		"no-renderer-data",
 		"not-lighting-shader",
 		"technique",
 		"alpha-blend",
-		"decal",
-		"unsupported-parent",
 		"hidden",
-		"actor",
-		"lod",
 		"unstable-buffer",
 		"skin-shape",
 		"billboard",
 		"switch",
 		"multi-index",
-		"effect-opaque",
 		"effect-variant",
 		"water-variant",
 		"empty-overlay",
@@ -82,8 +70,6 @@ namespace SceneRenderer
 		std::uint32_t rawVertex = 0;  // what BeginTechnique receives, before State::ModifyShaderLookup
 		std::uint32_t rawPixel = 0;
 		std::uint32_t derivedPass = 0;  // or kNotDerived
-		// The technique behind Ineligible::Technique, or kRefractionReject. 62 means never set.
-		std::uint32_t rejectedTechnique = 62;
 		// 1 for hint 2 (opaque), 2 for hint 3 (blended), with the blend modes the engine leaves for them.
 		std::uint32_t decalGroup = 0;
 		std::uint32_t decalBlendMode = 0;
@@ -113,8 +99,6 @@ namespace SceneRenderer
 		bool projectedUV = false;
 	};
 
-	inline constexpr std::uint32_t kRefractionReject = 63;
-
 	inline constexpr std::uint32_t kNotDerived = ~0u;
 
 	/** @brief Taken from a registered pass: DoAlphaTest, which also follows an early-Z global, screen-door fade, and the snow bits. */
@@ -124,8 +108,6 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kShadowDirBit = 0x2000u;
 	/** @brief The sun's bit in a sunlit interior, else 0. The engine's light selection leaves it out there, and the sun would shine through walls. */
 	std::uint32_t SunlitInteriorBits();
-	/** @brief A multi-index shape's layer passes (AE 106570). */
-	inline constexpr std::uint32_t kLayerHint = 12;
 	/** @brief A BSMultiIndexTriShape's additional property (AE 106570). Null without a second index list. */
 	RE::BSShaderProperty* LayerPropertyOf(const RE::BSGeometry& a_geometry);
 	inline constexpr std::uint32_t kShadowBits = 0x61c0u;  // with the shadow light count
@@ -173,8 +155,6 @@ namespace SceneRenderer
 	constexpr std::uint32_t LightingTechniqueOf(std::uint32_t a_passDescriptor) { return (a_passDescriptor >> 24) & 0x3f; }
 	inline std::string_view LightingTechniqueName(std::uint32_t a_technique)
 	{
-		if (a_technique == kRefractionReject)
-			return "refraction";
 		return a_technique < kLightingTechniqueNames.size() ? kLightingTechniqueNames[a_technique] : "?";
 	}
 
@@ -183,14 +163,12 @@ namespace SceneRenderer
 	{
 		std::uint32_t technique = 0;  // key minus the Lighting base
 		std::uint32_t subPass = 0;    // batch list 0-4. The renderer alpha-tests 1, 3 and 4.
-		std::uint32_t passEnum = 0;   // diagnostics only
-		// BSRenderPass+0x1C, the batch renderer's geometry group.
-		std::uint32_t hint = 0;
 		// The technique carries the sun's bits, which the GPU drops on a cascade miss.
 		bool sunTest = false;
-		bool resident = false;
 		// Only while its fade node fades. Another pass follows when the fade settles.
 		bool fading = false;
+		// The engine's fading pass (BlendFading), drawn blended just before the blended list.
+		bool blendFade = false;
 		// Under a fade root: the distance BuildDraws tests, or 0 for none.
 		float fadeDistance = 0.0f;
 		// A tree: BuildDraws applies BSTreeNode::OnVisible's height test.
@@ -226,9 +204,6 @@ namespace SceneRenderer
 			a_descriptor &= ~kPassProjectedUV;
 		return (a_subPass == 1 || a_subPass == 3 || a_subPass == 4) ? (a_descriptor | kPassDoAlphaTest) : a_descriptor;
 	}
-
-	/** @brief A fading pass, drawn blended just before the blended list. */
-	inline constexpr std::uint32_t kFadingHint = 9;
 
 	/** @brief Whether GetRenderPasses (AE 106516) gives the main pass hint 9, so a fading object is drawn blended, without depth write or shadow bits. */
 	bool BlendFading(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord* a_property);

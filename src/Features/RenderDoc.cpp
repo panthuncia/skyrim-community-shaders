@@ -111,32 +111,8 @@ void RenderDoc::Load()
 		return;
 	}
 
-	// Log RenderDoc DLL version if possible. Prefer the actual loaded module path
-	try {
-		std::wstring dllPathW;
-		// If we had a computed path and it exists, prefer that; otherwise ask the OS for the loaded module filename
-		if (!renderdocPath.empty() && std::filesystem::exists(renderdocPath)) {
-			dllPathW = renderdocPath.wstring();
-		} else {
-			wchar_t buf[MAX_PATH]{ 0 };
-			if (GetModuleFileNameW((HMODULE)renderDocModule, buf, (DWORD)std::size(buf)) != 0) {
-				dllPathW = std::wstring(buf);
-			}
-		}
-
-		if (!dllPathW.empty()) {
-			auto ver = Util::GetDllVersion(dllPathW);
-			if (ver.has_value()) {
-				logger::info("[RenderDoc] Loaded renderdoc.dll version {} (from {})", Util::GetFormattedVersion(*ver), Util::WStringToString(dllPathW));
-			} else {
-				logger::info("[RenderDoc] Loaded renderdoc.dll (version unknown) from {}", Util::WStringToString(dllPathW));
-			}
-		} else {
-			logger::info("[RenderDoc] Loaded renderdoc.dll (module path unknown)");
-		}
-	} catch (...) {
-		logger::info("[RenderDoc] Loaded renderdoc.dll (version lookup failed)");
-	}
+	const auto version = Util::GetDllVersion(widePath);
+	logger::info("[RenderDoc] Loaded renderdoc.dll version {} (from {})", version ? Util::GetFormattedVersion(*version) : "unknown", Util::WStringToString(widePath));
 
 	// Get the API function pointer
 	auto RENDERDOC_GetAPI = (pRENDERDOC_GetAPI)GetProcAddress((HMODULE)renderDocModule, "RENDERDOC_GetAPI");
@@ -200,8 +176,7 @@ void RenderDoc::Load()
 		logger::warn("[RenderDoc] Failed to enable NvAPI passthrough (renderdoc.dll rejected vendor extensions, result {})", result);
 	}
 
-	// Initialize capture count tracking
-	lastCaptureCount = renderDocApi->GetNumCaptures();
+	commentedCaptures = renderDocApi->GetNumCaptures();
 
 	// Other plugins' overlays draw through DXVK, and RenderDoc's replay needs DXVK's classic descriptor and conservative barrier paths.
 	// DXVK reads only the environment, so these are not switches.
@@ -260,17 +235,6 @@ void RenderDoc::DrawSettings()
 				ImGui::TextColored(themeSettings.StatusPalette.InfoColor, "%s", T(TKEY("capture_active"), "RenderDoc capture is active."));
 				ImGui::SameLine();
 
-				std::string enabledFeaturesPreview;
-				for (auto* feat : Feature::GetFeatureList()) {
-					if (!feat->loaded)
-						continue;
-
-					std::string ver = feat->version.empty() ? std::string("<unknown>") : feat->version;
-					if (!enabledFeaturesPreview.empty())
-						enabledFeaturesPreview += '\n';
-					enabledFeaturesPreview += std::format("- {} ({})", feat->GetShortName(), ver);
-				}
-
 				// Comments input for next capture
 				static char commentsBuffer[kCommentsBufferSize] = { 0 };
 
@@ -289,20 +253,8 @@ void RenderDoc::DrawSettings()
 						if (!HasSufficientDiskSpaceForConfiguredCapture()) {
 							ImGui::OpenPopup("Not enough disk space##RenderDoc");
 						} else {
-							// Set comments if provided
-							if (strlen(commentsBuffer) > 0) {
-								// Build complete comments with automatic metadata plus user input
-								std::string userComments = std::string(commentsBuffer);
-
-								std::string completeComments = BuildAutomaticCaptureComments(userComments);
-
-								SetPendingCaptureComments(completeComments);
-								memset(commentsBuffer, 0, sizeof(commentsBuffer));  // Clear the buffer
-							}
-
-							// Actual capture logic
-							logger::info("[RenderDoc] Manual capture triggered by user");
-							TriggerConfiguredCapture(false);
+							TriggerCapture(GetCaptureFrameCount(), commentsBuffer);
+							commentsBuffer[0] = '\0';
 						}
 					} catch (const std::exception& e) {
 						logger::error("[RenderDoc] Exception during capture logic: {}", e.what());
@@ -557,13 +509,6 @@ void RenderDoc::DrawSettings()
 	}
 }
 
-std::string RenderDoc::GetCapturesDirectory() const
-{
-	auto path = GetCapturesPath();
-	Util::FileHelpers::EnsureDirectoryExists(path);
-	return path.string();
-}
-
 void RenderDoc::ClearFrameCaptures()
 {
 	try {
@@ -684,7 +629,6 @@ const std::vector<CaptureFileInfo>& RenderDoc::GetCachedCaptureFiles()
 		}
 		cacheLastUpdate = std::chrono::steady_clock::now();
 		cacheValid = true;
-		ApplyAutomaticCommentsToNewCaptures();
 	}
 
 	// Check if cache needs refresh (invalidate after 5 seconds or if not valid)
@@ -704,57 +648,50 @@ void RenderDoc::InvalidateCaptureCache()
 	captureFilesChanged.store(true, std::memory_order_release);
 }
 
-void RenderDoc::TriggerCapture()
+void RenderDoc::TriggerCapture(uint32_t a_frameCount, std::string_view a_userComments)
 {
 	if (!renderDocApi) {
-		logger::warn("[RenderDoc] Cannot trigger capture - RenderDoc API not available");
-		return;
-	}
-
-	logger::info("[RenderDoc] Triggering immediate capture");
-	renderDocApi->TriggerCapture();
-
-	// Invalidate cache so it refreshes when next accessed (capture should appear in list)
-	InvalidateCaptureCache();
-}
-
-void RenderDoc::TriggerMultiFrameCapture(uint32_t a_frameCount)
-{
-	if (!renderDocApi) {
-		logger::warn("[RenderDoc] Cannot trigger multi-frame capture - RenderDoc API not available");
+		logger::warn("[RenderDoc] Cannot trigger a capture - RenderDoc API not available");
 		return;
 	}
 
 	const uint32_t frameCount = std::clamp(a_frameCount, kMinCaptureFrameCount, kMaxCaptureFrameCount);
-	logger::info("[RenderDoc] Triggering multi-frame capture for {} frame(s)", frameCount);
+	logger::info("[RenderDoc] Capturing the next {} frame(s)", frameCount);
+	userComments = a_userComments;
+	userCommentCaptures = frameCount;
 	renderDocApi->TriggerMultiFrameCapture(frameCount);
-
-	// Invalidate cache so it refreshes when next accessed (capture should appear in list)
-	InvalidateCaptureCache();
 }
 
-bool RenderDoc::TriggerConfiguredCapture(bool a_checkDiskSpace)
+void RenderDoc::Poll()
+{
+	if (!renderDocApi)
+		return;
+
+	for (const uint32_t count = renderDocApi->GetNumCaptures(); commentedCaptures < count; ++commentedCaptures) {
+		uint32_t length = 0;
+		if (!renderDocApi->GetCapture(commentedCaptures, nullptr, &length, nullptr))
+			break;
+		std::string path(length, '\0');
+		renderDocApi->GetCapture(commentedCaptures, path.data(), &length, nullptr);
+		renderDocApi->SetCaptureFileComments(path.c_str(), BuildCaptureComments(userCommentCaptures ? userComments : std::string{}).c_str());
+		logger::info("[RenderDoc] Wrote the comments of capture {}", path.c_str());
+		if (userCommentCaptures)
+			--userCommentCaptures;
+		InvalidateCaptureCache();
+	}
+}
+
+bool RenderDoc::CaptureNow()
 {
 	if (!renderDocApi) {
-		logger::warn("[RenderDoc] Cannot trigger configured capture - RenderDoc API not available");
+		logger::warn("[RenderDoc] Cannot trigger a capture - RenderDoc API not available");
 		return false;
 	}
-
-	if (a_checkDiskSpace) {
-		uint64_t requiredSpace = 0;
-		if (!HasSufficientDiskSpaceForConfiguredCapture(&requiredSpace)) {
-			logger::warn("[RenderDoc] Not enough free disk space to create a capture. At least {} MB required.", requiredSpace / (1024 * 1024));
-			return false;
-		}
+	if (!HasSufficientDiskSpaceForConfiguredCapture()) {
+		logger::warn("[RenderDoc] Not enough free disk space to create a capture. At least {} MB required.", GetRequiredCaptureSpaceBytes() / (1024 * 1024));
+		return false;
 	}
-
-	const uint32_t frameCount = GetCaptureFrameCount();
-	if (frameCount > 1) {
-		TriggerMultiFrameCapture(frameCount);
-	} else {
-		TriggerCapture();
-	}
-
+	TriggerCapture(GetCaptureFrameCount());
 	return true;
 }
 
@@ -778,7 +715,7 @@ bool RenderDoc::HandleCaptureHotkey(uint32_t a_vkKey)
 	}
 
 	logger::info("[RenderDoc] Capture hotkey triggered");
-	TriggerConfiguredCapture();
+	CaptureNow();
 	return true;
 }
 
@@ -798,119 +735,26 @@ uint64_t RenderDoc::GetRequiredCaptureSpaceBytes() const
 	return std::max(estimated, kMinCaptureSpaceBytes);
 }
 
-bool RenderDoc::HasSufficientDiskSpaceForConfiguredCapture(uint64_t* a_requiredSpaceBytes) const
+bool RenderDoc::HasSufficientDiskSpaceForConfiguredCapture() const
 {
-	const uint64_t requiredSpace = GetRequiredCaptureSpaceBytes();
-	if (a_requiredSpaceBytes) {
-		*a_requiredSpaceBytes = requiredSpace;
-	}
-
 	try {
-		auto capturesDir = GetCapturesDirectory();
+		const auto capturesDir = GetCapturesPath();
+		Util::FileHelpers::EnsureDirectoryExists(capturesDir);
 		std::error_code ec;
 		const uint64_t freeSpace = std::filesystem::space(capturesDir, ec).available;
 		if (ec) {
-			logger::warn("[RenderDoc] Failed to check available space in '{}': {}", capturesDir, ec.message());
+			logger::warn("[RenderDoc] Failed to check available space in '{}': {}", Util::PathHelpers::ToUtf8(capturesDir), ec.message());
 			return false;
 		}
 
-		return freeSpace >= requiredSpace;
+		return freeSpace >= GetRequiredCaptureSpaceBytes();
 	} catch (const std::exception& e) {
 		logger::error("[RenderDoc] Exception while checking capture disk space: {}", e.what());
 		return false;
 	}
 }
 
-void RenderDoc::SetCaptureFilePathTemplate(const std::string& a_template)
-{
-	if (!renderDocApi) {
-		logger::warn("[RenderDoc] Cannot set capture template - RenderDoc API not available");
-		return;
-	}
-
-	renderDocApi->SetCaptureFilePathTemplate(a_template.c_str());
-	logger::info("[RenderDoc] Set capture file path template to: {}", a_template);
-}
-
-std::string RenderDoc::GetCapturePath(uint32_t a_index)
-{
-	if (!renderDocApi) {
-		logger::warn("[RenderDoc] Cannot get capture path - RenderDoc API not available");
-		return "";
-	}
-
-	uint32_t numCaptures = renderDocApi->GetNumCaptures();
-	if (a_index >= numCaptures) {
-		logger::warn("[RenderDoc] Capture index {} out of range ({} captures available)", a_index, numCaptures);
-		return "";
-	}
-
-	// Get the required buffer size first
-	uint32_t pathLength = 0;
-	uint32_t result = renderDocApi->GetCapture(a_index, nullptr, &pathLength, nullptr);
-	if (result == 0 || pathLength == 0) {
-		logger::warn("[RenderDoc] Failed to get capture path length for index {}", a_index);
-		return "";
-	}
-
-	// Allocate buffer and get the path
-	std::vector<char> pathBuffer(pathLength + 1, 0);
-	result = renderDocApi->GetCapture(a_index, pathBuffer.data(), &pathLength, nullptr);
-	if (result == 0) {
-		logger::warn("[RenderDoc] Failed to get capture path for index {}", a_index);
-		return "";
-	}
-
-	return std::string(pathBuffer.data());
-}
-
-uint32_t RenderDoc::GetNumCaptures() const
-{
-	if (!renderDocApi)
-		return 0;
-	return renderDocApi->GetNumCaptures();
-}
-
-void RenderDoc::SetPendingCaptureComments(std::string a_comments)
-{
-	std::lock_guard<std::mutex> lock(pendingCommentsMutex);
-	pendingCaptureComments = std::move(a_comments);
-	logger::info("[RenderDoc] Set pending capture comments: {}", pendingCaptureComments);
-}
-
-void RenderDoc::ApplyPendingCaptureComments(uint32_t a_index)
-{
-	if (!renderDocApi) {
-		logger::warn("[RenderDoc] Cannot apply capture comments - RenderDoc API not available");
-		return;
-	}
-
-	std::lock_guard<std::mutex> lock(pendingCommentsMutex);
-	if (pendingCaptureComments.empty()) {
-		return;
-	}
-
-	uint32_t numCaptures = renderDocApi->GetNumCaptures();
-	if (a_index >= numCaptures) {
-		logger::warn("[RenderDoc] Cannot apply comments to capture {} - index out of range ({} captures available)", a_index, numCaptures);
-		return;
-	}
-
-	// Get the capture file path
-	std::string capturePath = GetCapturePath(a_index);
-	if (capturePath.empty()) {
-		logger::warn("[RenderDoc] Cannot get capture path for index {}", a_index);
-		return;
-	}
-
-	// Use RenderDoc's built-in SetCaptureFileComments API to embed comments in the .rdc file
-	renderDocApi->SetCaptureFileComments(capturePath.c_str(), pendingCaptureComments.c_str());
-	logger::info("[RenderDoc] Applied comments to capture {}: {}", a_index, pendingCaptureComments);
-
-	pendingCaptureComments.clear();
-}
-
-std::string RenderDoc::BuildAutomaticCaptureComments(const std::string& userComments) const
+std::string RenderDoc::BuildCaptureComments(const std::string& a_userComments)
 {
 	std::string comments;
 
@@ -947,42 +791,12 @@ std::string RenderDoc::BuildAutomaticCaptureComments(const std::string& userComm
 	}
 
 	// Add user comments if provided
-	if (!userComments.empty()) {
+	if (!a_userComments.empty()) {
 		comments += "\nUser Comments:\n";
-		comments += userComments;
+		comments += a_userComments;
 	}
 
 	return comments;
-}
-
-void RenderDoc::ApplyAutomaticCommentsToNewCaptures()
-{
-	if (!renderDocApi) {
-		return;
-	}
-
-	uint32_t numCaptures = renderDocApi->GetNumCaptures();
-	if (numCaptures <= lastCaptureCount) {
-		return;  // No new captures
-	}
-
-	// Build automatic comments for new captures
-	std::string automaticComments = BuildAutomaticCaptureComments("");
-
-	// Apply comments to new captures: user comments to first capture, automatic to others
-	std::lock_guard<std::mutex> lock(pendingCommentsMutex);
-	for (uint32_t i = lastCaptureCount; i < numCaptures; ++i) {
-		std::string capturePath = GetCapturePath(i);
-		if (capturePath.empty()) {
-			break;
-		}
-
-		const std::string& commentsToApply = !pendingCaptureComments.empty() ? pendingCaptureComments : automaticComments;
-		renderDocApi->SetCaptureFileComments(capturePath.c_str(), commentsToApply.c_str());
-		logger::info("[RenderDoc] Applied comments to capture {}: {}", i, commentsToApply);
-		pendingCaptureComments.clear();
-		lastCaptureCount = i + 1;
-	}
 }
 
 void RenderDoc::ClearFailedDeletions()

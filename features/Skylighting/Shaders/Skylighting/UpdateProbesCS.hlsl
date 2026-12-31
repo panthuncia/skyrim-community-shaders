@@ -4,13 +4,6 @@
 
 #include "Common/DirectionalShadowLightData.hlsli"
 
-// The directional shadow data, a latch: stored as float4 columns so no load depends on matrix packing.
-struct UpdateProbesShadows
-{
-	float4 ShadowProj[8];   // the two cascades' columns, as DirectionalShadowLightData's column_major matrices
-	float4 SplitDistances;  // xy: end, zw: start
-};
-
 #define UPDATE_PROBES_RESOURCES(X)                           \
 	X(SHARED, ConstantBuffer, Shared, 0)                     \
 	X(SRV, Texture2D<unorm float>, srcOcclusionDepth, 0)     \
@@ -23,7 +16,7 @@ struct UpdateProbesShadows
 	X(UAV, RWTexture3D<float>, outShadowVisibility, 3)       \
 	X(UAV, RWTexture3D<uint>, outCoverage, 4)                \
 	X(SAMPLER, SamplerComparisonState, comparisonSampler, 0) \
-	X(CBUFFER, UpdateProbesShadows, Shadows, 0)
+	X(CBUFFER, DirectionalShadowLightData, Shadows, 0)
 ORG_PUSH_BLOCK(UPDATE_PROBES_RESOURCES(ORG_HANDLE))
 
 #include "Common/FrameBuffer.hlsli"
@@ -32,18 +25,8 @@ ORG_PUSH_BLOCK(UPDATE_PROBES_RESOURCES(ORG_HANDLE))
 
 UPDATE_PROBES_RESOURCES(ORG_RESOURCE)
 
-namespace UpdateProbes
-{
-	DirectionalShadowLightData ShadowLight()
-	{
-		DirectionalShadowLightData light = (DirectionalShadowLightData)0;
-		light.ShadowProj[0] = transpose(float4x4(ORG_CB(Shadows).ShadowProj[0], ORG_CB(Shadows).ShadowProj[1], ORG_CB(Shadows).ShadowProj[2], ORG_CB(Shadows).ShadowProj[3]));
-		light.ShadowProj[1] = transpose(float4x4(ORG_CB(Shadows).ShadowProj[4], ORG_CB(Shadows).ShadowProj[5], ORG_CB(Shadows).ShadowProj[6], ORG_CB(Shadows).ShadowProj[7]));
-		light.EndSplitDistances = ORG_CB(Shadows).SplitDistances.xy;
-		light.StartSplitDistances = ORG_CB(Shadows).SplitDistances.zw;
-		return light;
-	}
-}
+// Members, not a copy: DXC cannot copy this struct out of a constant buffer.
+#define SHADOW_LIGHT ORG_CB(Shadows)
 
 static const float3 noise3D[32] = {
 	float3(0.247, -0.583, 0.891),
@@ -133,8 +116,6 @@ static const float3 noise3D[32] = {
 	bool advanceShadowHistory = false;
 	float shadowSample = 1.0;
 	if (onScreen) {
-		DirectionalShadowLightData shadowData = UpdateProbes::ShadowLight();
-
 		float3 jitteredMS = cellCentreMS + noise3D[jitterIndex] * 128;
 		float4 jitteredCS = mul(FrameBuffer::CameraViewProj, float4(jitteredMS, 1));
 
@@ -143,19 +124,19 @@ static const float3 noise3D[32] = {
 			float linearDepth = SharedData::GetScreenDepth(ndcDepth);
 
 			if (ndcDepth > 0 && ndcDepth < 1 && linearDepth > 0) {
-				if (linearDepth >= shadowData.EndSplitDistances.y) {
+				if (linearDepth >= SHADOW_LIGHT.EndSplitDistances.y) {
 					// Past the directional shadow range: fully lit
 					advanceShadowHistory = true;
 				} else {
 					float3 positionWS = jitteredMS + FrameBuffer::CameraPosAdjust.xyz;
 
-					uint cascadeIndex = (linearDepth > shadowData.EndSplitDistances.x) ? 1u : 0u;
-					float3 positionLS = mul(shadowData.ShadowProj[cascadeIndex], float4(positionWS, 1)).xyz;
+					uint cascadeIndex = (linearDepth > SHADOW_LIGHT.EndSplitDistances.x) ? 1u : 0u;
+					float3 positionLS = mul(SHADOW_LIGHT.ShadowProj[cascadeIndex], float4(positionWS, 1)).xyz;
 					bool inCascade = all(positionLS.xy > 0) && all(positionLS.xy < 1) && positionLS.z > 0 && positionLS.z < 1;
 					// The jitter can leave cascade 0's footprint; cascade 1 covers a wider area, so try it next.
 					if (!inCascade && cascadeIndex == 0) {
 						cascadeIndex = 1;
-						positionLS = mul(shadowData.ShadowProj[1], float4(positionWS, 1)).xyz;
+						positionLS = mul(SHADOW_LIGHT.ShadowProj[1], float4(positionWS, 1)).xyz;
 						inCascade = all(positionLS.xy > 0) && all(positionLS.xy < 1) && positionLS.z > 0 && positionLS.z < 1;
 					}
 
@@ -164,7 +145,7 @@ static const float3 noise3D[32] = {
 						float esramShadow = ESRAMShadow.SampleCmpLevelZero(comparisonSampler, float3(positionLS.xy, cascadeIndex), positionLS.z);
 						shadowSample = min(cascadeShadow, esramShadow);
 
-						float fade = saturate(linearDepth / shadowData.EndSplitDistances.y);
+						float fade = saturate(linearDepth / SHADOW_LIGHT.EndSplitDistances.y);
 						float fadeFactor = 1.0 - pow(fade * fade, 8);
 						shadowSample = lerp(1.0, shadowSample, fadeFactor);
 						advanceShadowHistory = true;

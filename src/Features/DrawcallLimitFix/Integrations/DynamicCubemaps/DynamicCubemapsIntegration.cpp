@@ -17,16 +17,10 @@ namespace DCLF::Integrations::DynamicCubemaps
 			return dynamicCubemaps.loaded ? dynamicCubemaps.boundReflectionsId : std::string_view{};
 		}
 
-		std::string_view EnvironmentId()
-		{
-			const auto& dynamicCubemaps = globals::features::dynamicCubemaps;
-			return dynamicCubemaps.loaded && dynamicCubemaps.cubemapValid[0] ? DynamicCubemapsPasses::kEnvBC6HId : std::string_view{};
-		}
-
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterFrameTexture({ .name = "dynamic cubemaps reflections", .textureRegister = 30, .faces = true, .graphResources = { DynamicCubemapsPasses::kEnvReflectionsBC6HId, DynamicCubemapsPasses::kEnvBC6HId }, .graphId = &ReflectionsId, .declared = org::runtime::NullViewKind::TextureCube });
-			a_context.RegisterFrameTexture({ .name = "dynamic cubemaps environment", .textureRegister = 31, .faces = true, .graphResources = { DynamicCubemapsPasses::kEnvBC6HId }, .graphId = &EnvironmentId, .declared = org::runtime::NullViewKind::TextureCube });
+			a_context.RegisterFrameTexture({ .name = "dynamic cubemaps environment", .textureRegister = 31, .faces = true, .graphResources = { DynamicCubemapsPasses::kEnvBC6HId }, .declared = org::runtime::NullViewKind::TextureCube });
 		}
 	}
 

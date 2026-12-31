@@ -12,6 +12,7 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Mode.h"
 #include "State.h"
+#include "Utils/EngineCalls.h"
 #include "Utils/GameThread.h"
 
 namespace
@@ -127,7 +128,7 @@ namespace Util
 	float4 TryGetWaterData(const RE::NiPoint3& a_position)
 	{
 		{
-			if (auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton())) {
+			if (auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton())) {
 				if (auto cell = tes->GetCell(a_position)) {
 					float4 data = float4(1.0f, 1.0f, 1.0f, -FLT_MAX);
 
@@ -170,7 +171,7 @@ namespace Util
 						}
 					}
 
-					if (auto sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky)) {
+					if (auto sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 						const auto& color = sky->skyColor[RE::TESWeather::ColorTypes::kWaterMultiplier];
 						data.x *= color.red;
 						data.y *= color.green;
@@ -192,31 +193,14 @@ namespace Util
 		// last drew with on that thread: the load's camera on the render thread, or the main thread's last menu frame.
 		if (FrameAnchors::IsRenderOwner())
 			return Snapshot::FrameCamera::DrawnEye();
-		auto shadowState = CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState);
+		auto shadowState = CS_ENGINE_READ(ShadowState, globals::game::shadowState);
 		return shadowState->GetRuntimeData().posAdjust.getEye();
 	}
 
 	float4 GetCameraData()
 	{
-		float cameraNear = 0.0f, cameraFar = 0.0f;
-		if (Snapshot::EngineReads::InCapture()) {
-			// The high actor culler's frustum (+0x30 in it), which Main::SetupSunAndSky copies from the world camera.
-			static const auto culler = REL::RelocationID(517032, 403540).address();
-			cameraNear = CS_ENGINE_READ(Camera, CapturePoint, *reinterpret_cast<const float*>(culler + 0x40));
-			cameraFar = *reinterpret_cast<const float*>(culler + 0x44);
-		} else {
-			const auto& core = Snapshot::Core();
-			cameraNear = core.cameraNear;
-			cameraFar = core.cameraFar;
-		}
-
-		float4 cameraData{};
-		cameraData.x = cameraFar;
-		cameraData.y = cameraNear;
-		cameraData.z = cameraFar - cameraNear;
-		cameraData.w = cameraFar * cameraNear;
-
-		return cameraData;
+		const auto& core = Snapshot::Core();
+		return { core.cameraFar, core.cameraNear, core.cameraFar - core.cameraNear, core.cameraFar * core.cameraNear };
 	}
 
 	namespace
@@ -242,7 +226,7 @@ namespace Util
 		{
 			static RE::ImageSpaceManager::UNK_BSImagespaceShaderISTemporalAA* shader = nullptr;
 			if (!shader)
-				if (auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton()))
+				if (auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton()))
 					shader = imageSpaceManager->GetRuntimeData().BSImagespaceShaderISTemporalAA;
 			return shader;
 		}
@@ -269,13 +253,13 @@ namespace Util
 
 	void DisableVanillaTAA()
 	{
-		if (auto* setting = CS_ENGINE_READ(Ini, RecordTime, RE::GetINISetting("bUseTAA:Display")))
+		if (auto* setting = CS_ENGINE_READ(Ini, RE::GetINISetting("bUseTAA:Display")))
 			setting->data.b = false;
 	}
 
 	float GetWorldFOVDegrees()
 	{
-		return Snapshot::EngineReads::InCapture() ? GetGameWorldFOVDegrees() : Snapshot::Core().fovDegrees;
+		return Snapshot::Core().fovDegrees;
 	}
 
 	float GetGameWorldFOVDegrees()
@@ -283,7 +267,7 @@ namespace Util
 		// The FOV Main::SetWorldFOV last gave the world scene graph (+0x13C): PlayerCamera::worldFOV plus the camera node's
 		// fovOffset, the FOV the world camera's frustum was made from (SE 100409 / AE 107127).
 		static const auto worldSceneGraph = REL::RelocationID(528087, 415032).address();
-		if (const auto* graph = CS_ENGINE_READ(Camera, RecordTime, *reinterpret_cast<const std::byte* const*>(worldSceneGraph)))
+		if (const auto* graph = CS_ENGINE_READ(Camera, *reinterpret_cast<const std::byte* const*>(worldSceneGraph)))
 			return *reinterpret_cast<const float*>(graph + 0x13C);
 		static const auto* setting = RE::GetINISetting("fDefaultWorldFOV:Display");
 		return setting ? setting->GetFloat() : 80.0f;
@@ -502,16 +486,14 @@ namespace Util
 		using GetAsShaderTextureSet = RE::BSTextureSet*(RE::BGSTextureSet*);
 		// The call in TESObjectLAND::SetupMaterial that Seasons of Skyrim redirects to its swap lookup.
 		static const auto lookUpSwap = []() -> GetAsShaderTextureSet* {
-			constexpr std::uint8_t kCallOpcode = 0xE8;  // CALL rel32
-			constexpr std::size_t kCallSize = 5;
 			if (!IsSeasonsOfSkyrimLoaded())
 				return nullptr;
-			const auto site = REL::RelocationID(18368, 18791).address() + REL::Relocate(0x172, 0x174);
-			if (*reinterpret_cast<const std::uint8_t*>(site) != kCallOpcode) {
+			const auto target = Util::EngineCallTarget(REL::RelocationID(18368, 18791).address() + REL::Relocate(0x172, 0x174));
+			if (!target) {
 				logger::warn("Seasons of Skyrim land texture hook not found; LOD land keeps its unswapped textures");
 				return nullptr;
 			}
-			return reinterpret_cast<GetAsShaderTextureSet*>(site + kCallSize + *reinterpret_cast<const std::int32_t*>(site + 1));
+			return reinterpret_cast<GetAsShaderTextureSet*>(target);
 		}();
 
 		auto* swapped = textureSet && lookUpSwap ? lookUpSwap(textureSet) : nullptr;
@@ -545,9 +527,12 @@ namespace Util
 
 	bool IsInterior()
 	{
-		if (!Snapshot::EngineReads::InCapture())
-			return Snapshot::Core().noSky;
-		auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+		return Snapshot::Core().noSky;
+	}
+
+	bool IsGameInterior()
+	{
+		auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 		if (tes && !ShowsInterior(tes->interiorCell)) {
 			if (auto worldSpace = tes->GetRuntimeData2().worldSpace) {
 				if (!worldSpace->flags.any(RE::TESWorldSpace::Flag::kNoSky, RE::TESWorldSpace::Flag::kFixedDimensions)) {
@@ -561,7 +546,7 @@ namespace Util
 	bool ShowsInterior(const RE::TESObjectCELL* a_cell)
 	{
 		// The world map opened in an interior draws a worldspace while the cell stays loaded. The engine clears its flag for that time.
-		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 		return a_cell && a_cell->IsInteriorCell() && (!shaderState || shaderState->interior);
 	}
 

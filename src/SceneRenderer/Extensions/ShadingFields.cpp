@@ -1,4 +1,5 @@
 #include "SceneRenderer/Extensions/ShadingFields.h"
+#include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Runtime/KeptState.h"
@@ -14,9 +15,6 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures.
-		std::vector<Api::EntryClass> publishedClasses;
-
 		// Render thread only. Per published class, its member slots, and the slots that left since the last capture, to be zeroed first.
 		struct Members
 		{
@@ -25,19 +23,6 @@ namespace SceneRenderer::Extensions
 		};
 		std::array<Members, kPublishedEntryClasses> members;
 	}
-
-	void ResolvePublishedEntryClasses()
-	{
-		std::array<bool, kPublishedEntryClasses> published{};
-		for (const auto& owner : RegisteredOwnerClasses())
-			if (owner.published && owner.ownerClass != Api::EntryClass::None && owner.ownerClass < Api::EntryClass::Count)
-				published[static_cast<std::size_t>(owner.ownerClass)] = true;
-		for (std::size_t c = 0; c < published.size(); ++c)
-			if (published[c])
-				publishedClasses.push_back(static_cast<Api::EntryClass>(c));
-	}
-
-	std::span<const Api::EntryClass> PublishedEntryClasses() { return publishedClasses; }
 
 	void ForwardClassMembers(Api::EntryClass a_class, std::span<const Api::ClassMemberChange> a_changes)
 	{
@@ -52,7 +37,7 @@ namespace SceneRenderer::Extensions
 			}
 			if (mine.member.size() <= change.slot)
 				mine.member.resize(std::size_t(change.slot) + 1, 0);
-			const bool now = change.group != 0;
+			const bool now = change.owner != nullptr;
 			if (mine.member[change.slot] && !now)
 				mine.left.push_back(change.slot);
 			mine.member[change.slot] = now;
@@ -100,7 +85,8 @@ namespace SceneRenderer::Extensions
 		for (const auto& entry : ShadingFields()) {
 			DCLF_ZONE("CS.DCLF.ShadingField");
 			ZoneText(entry.name.data(), entry.name.size());
-			Api::ShadingFieldCapture capture{ entry.field, geometry, values, changedObjects, freedObjects, sample, settled };
+			Api::ShadingFieldCapture capture{ entry.field, geometry, values, changedObjects, freedObjects, sample, settled,
+				entry.rowsOf ? FrameRowSetRoom(entry.rowsOf) : 0u };
 			// Zero first, so a slot that left and rejoined takes its new owner's value from the capture.
 			if (entry.members != Api::EntryClass::None)
 				for (const auto slot : members[static_cast<std::size_t>(entry.members)].left)

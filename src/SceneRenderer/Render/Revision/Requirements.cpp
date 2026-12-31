@@ -4,12 +4,13 @@
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
+#include "SceneRenderer/Gpu/FrameValueStaging.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Gpu/FrameValuesScatter.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Readback/FoliageDemand.h"
-
-#include <ORGModuleServices/ElasticCapacity.h>
+#include "SceneRenderer/Render/Resources/TableSizes.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <numeric>
@@ -41,38 +42,44 @@ namespace SceneRenderer
 		}
 
 		/** @brief Returns the main total. The routing must match how BuildDrawsCS routes objects by key. */
-		std::uint64_t GrowSlotRanges(MainLayout& a_layout, MainLayoutWindows& a_windows, const DrawBoundStore& a_bound, const SceneTables& a_tables,
-			org::services::ShrinkWindow::Clock::time_point a_now)
+		std::uint64_t GrowSlotRanges(MainLayout& a_layout, const DrawBoundStore& a_bound, const SceneTables& a_tables)
 		{
-			const auto& shrink = PooledBackings::Shrink();
-			constexpr auto kSlotGrowth = org::services::GrowthPolicy::Doubling();
 			const auto slots = static_cast<std::uint32_t>(a_tables.pipelines.size());
 			// Both ways, since the table shrinks when its top slots go.
 			if (a_layout.slotCapacity.size() != slots) {
 				a_layout.slotCapacity.resize(slots, 0u);
 				++a_layout.slotsLayout;
 			}
-			a_windows.slots.resize(slots);
 			std::uint64_t main = 0, forward = 0, refractionDraws = 0;
 			std::array<std::uint64_t, kTerrainGroups> terrain{};
 			std::array<std::uint64_t, kDeferredRanges> deferred{};
+			// Decals and refraction take no room in the slots' ranges. Refraction has one range, the last.
+			std::vector<std::uint32_t> needs(std::size_t(slots) + 1), capacities(a_layout.slotCapacity);
 			for (std::uint32_t p = 0; p < slots; ++p) {
 				const std::uint32_t flags = a_tables.pipelines[p].rasterFlags;
 				const std::uint32_t draws = a_bound.PipelineDraws(p);
-				auto& capacity = a_layout.slotCapacity[p];
-				const bool refraction = RasterForward(flags) && RasterRefraction(flags);
-				if (RasterDecalGroup(flags) || refraction) {
-					if (refraction && !RasterDecalGroup(flags))
-						refractionDraws += draws;
-					// The slot may have held a key that took room here.
-					if (std::exchange(capacity, 0u)) {
-						a_windows.slots[p] = {};
-						++a_layout.slotsLayout;
-					}
+				if (RasterDecalGroup(flags))
+					capacities[p] = 0;  // the slot may have held a key that took room here
+				else if (RasterForward(flags) && RasterRefraction(flags)) {
+					refractionDraws += draws;
+					capacities[p] = 0;
+				} else
+					needs[p] = std::min(draws, 1u << 30);
+			}
+			needs.back() = static_cast<std::uint32_t>(std::min<std::uint64_t>(refractionDraws, 1u << 30));
+			capacities.push_back(a_layout.refractionCapacity);
+			TableSizes::FitRanges(capacities, needs, org::services::GrowthPolicy::Doubling(), PooledBackings::Shrink());
+			a_layout.refractionCapacity = capacities.back();
+			capacities.pop_back();
+			if (capacities != a_layout.slotCapacity) {
+				a_layout.slotCapacity = std::move(capacities);
+				++a_layout.slotsLayout;
+			}
+			for (std::uint32_t p = 0; p < slots; ++p) {
+				const std::uint32_t flags = a_tables.pipelines[p].rasterFlags;
+				const std::uint32_t capacity = a_layout.slotCapacity[p];
+				if (!capacity)
 					continue;
-				}
-				if (org::services::FitCapacity(capacity, a_windows.slots[p], std::min(draws, 1u << 30), kSlotGrowth, shrink, a_now))
-					++a_layout.slotsLayout;
 				// It takes room in each deferred range it draws in, and none in the main range.
 				if (Extensions::FamilyRules(flags).deferredRanges) {
 					const auto deferredDraws = Extensions::DeferredDrawsOf(a_tables.pipelines[p]);
@@ -91,7 +98,6 @@ namespace SceneRenderer
 			a_layout.forwardCapacity = static_cast<std::uint32_t>(std::min<std::uint64_t>(forward, 1u << 30));
 			for (std::uint32_t r = 0; r < kDeferredRanges; ++r)
 				a_layout.deferredCapacity[r] = static_cast<std::uint32_t>(std::min<std::uint64_t>(deferred[r], 1u << 30));
-			org::services::FitCapacity(a_layout.refractionCapacity, a_windows.refraction, std::min<std::uint64_t>(refractionDraws, 1u << 30), kSlotGrowth, shrink, a_now);
 			return main;
 		}
 	}
@@ -114,7 +120,7 @@ namespace SceneRenderer
 			buffers.Require(a_build, s.foliage->posed, s.foliage->demand->Groups());
 		}
 		if (inputs.shadow)
-			objects.Add(inputs.shadow->visibility).Add(inputs.shadow->casterFirsts);
+			objects.Add(inputs.shadow->casterFirsts);
 		objects.Require(a_build, a_tables.objects.size());
 		// Each bone block's current half, then its previous half (PaletteRowsOf).
 		UnitGroup palettes;
@@ -129,18 +135,29 @@ namespace SceneRenderer
 				i < inputs.poolRows.size() ? inputs.poolRows[i] : 0u };
 			buffers.Require(a_build, s.framePools[i], std::max<std::uint64_t>(pools[i].require(requirements), 1));
 		}
+		// After every row buffer. An upload may send each of them whole, as large as this seal's growth makes it.
+		std::uint64_t staging = FrameValuesScatter::TableAt(s.frameValues.size() + s.framePools.size());
+		const auto stage = [&](const Versioned& a_buffer, std::size_t a_at) {
+			if (a_buffer && FrameValues::Scattered(a_at))
+				staging += FrameValuesScatter::MostBytes(buffers.BytesAfter(a_build, a_buffer));
+		};
+		for (std::size_t i = 0; i < s.frameValues.size(); ++i)
+			stage(s.frameValues[i], i);
+		for (std::size_t i = 0; i < s.framePools.size(); ++i)
+			stage(s.framePools[i], s.frameValues.size() + i);
+		buffers.Require(a_build, s.frameStaging, (staging + FrameValueStaging::kUnitBytes - 1) / FrameValueStaging::kUnitBytes);
 		if (s.visibilityRootReported)
-			buffers.Require(a_build, s.visibilityRootReported, Extensions::TableFamilyRows(a_tables.families, Extensions::RootStatesFamily()));
+			buffers.Require(a_build, s.visibilityRootReported, Extensions::TableFamilyRows(a_tables.families, Api::RootStatesFamily()));
 		// The most a frame wanted, since dropped roots append again.
 		if (s.visibilityEvents && s.visibilityReadback)
 			buffers.Require(a_build, s.visibilityEvents, s.visibilityReadback->list->Wanted());
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
 			const auto family = static_cast<Api::DrawFamily>(d);
 			const auto& entry = Extensions::DrawFamilyOf(family);
-			if (!entry.contribution.faces.lists || !FamilySetUp(s, family))
+			if (!entry.faces.lists || !FamilySetUp(s, family))
 				continue;
-			Api::DrawFamilyLists lists{ s, Extensions::SceneResourceInputsOf(inputs.resourceInputs, entry.contribution.resources) };
-			entry.contribution.faces.lists(lists);
+			Api::DrawFamilyLists lists{ s, Extensions::SceneResourceInputsOf(inputs.resourceInputs, entry.resources) };
+			entry.faces.lists(lists);
 			UnitGroup faces;
 			for (const auto& view : inputs.views)
 				if (view.resources)
@@ -158,49 +175,30 @@ namespace SceneRenderer
 		const auto& drawBound = producer.drawBound;
 		std::uint32_t draws = drawBound.Draws();
 		auto& layout = producer.mainLayout;
-		auto& windows = producer.mainWindows;
-		if (!std::exchange(producer.mainLayoutMade, true))
-			layout = InitialMainLayout();
 		const auto& shrink = PooledBackings::Shrink();
-		const auto now = org::services::ShrinkWindow::Clock::now();
 		// In powers of two, so the recorded plain draws change only when the buckets grow.
 		const auto slots = static_cast<std::uint32_t>(tables.pipelines.size());
 		bool moved = layout.zBucketCapacity.size() != slots;
 		if (moved)
 			layout.zBucketCapacity.resize(slots, 0u);
-		windows.zBuckets.resize(slots);
+		std::vector<std::uint32_t> needs(slots);
 		for (std::uint32_t p = 0; p < slots; ++p) {
-			if (!Extensions::FamilyRules(tables.pipelines[p].rasterFlags).depthSegment) {
-				// The slot may have held a key that had a bucket.
-				if (std::exchange(layout.zBucketCapacity[p], 0u)) {
-					windows.zBuckets[p] = {};
-					moved = true;
-				}
-				continue;
-			}
-			moved |= org::services::FitCapacity(layout.zBucketCapacity[p], windows.zBuckets[p], drawBound.PipelineDraws(p), org::services::GrowthPolicy::Doubling(), shrink, now);
+			if (Extensions::FamilyRules(tables.pipelines[p].rasterFlags).depthSegment)
+				needs[p] = drawBound.PipelineDraws(p);
+			else
+				moved |= std::exchange(layout.zBucketCapacity[p], 0u) != 0;  // the slot may have held a key that had a bucket
 		}
-		if (moved) {
-			layout.zBucketFirst.resize(layout.zBucketCapacity.size());
-			std::uint64_t first = 0;
-			for (std::size_t p = 0; p < layout.zBucketCapacity.size(); ++p) {
-				layout.zBucketFirst[p] = static_cast<std::uint32_t>(first);
-				first += layout.zBucketCapacity[p];
-			}
-			draws = static_cast<std::uint32_t>(std::max<std::uint64_t>(draws, std::min<std::uint64_t>(first, UINT32_MAX)));
+		moved |= TableSizes::FitRanges(layout.zBucketCapacity, needs, org::services::GrowthPolicy::Doubling(), shrink);
+		if (moved)
 			++layout.zBucketsLayout;
-		} else if (!layout.zBucketFirst.empty()) {
-			draws = std::max(draws, layout.zBucketFirst.back() + layout.zBucketCapacity.back());
-		}
 		// Each terrain group 1 bucket has a twin for its near blocks.
-		std::uint64_t terrainTwins = 0, terrainSlots = 0;
-		for (std::uint32_t p = 0; p < slots; ++p)
-			if (RasterTerrainGroup(tables.pipelines[p].rasterFlags) == 1) {
-				terrainTwins += layout.zBucketCapacity[p];
-				++terrainSlots;
-			}
-		const std::uint64_t mainDraws = GrowSlotRanges(layout, windows, drawBound, tables, now);
-		const std::uint64_t phaseDraws = (layout.zBucketFirst.empty() ? 0ull : std::uint64_t(layout.zBucketFirst.back()) + layout.zBucketCapacity.back()) + terrainTwins;
+		std::uint64_t phaseDraws = 0, terrainSlots = 0;
+		for (std::uint32_t p = 0; p < slots; ++p) {
+			const bool twin = RasterTerrainGroup(tables.pipelines[p].rasterFlags) == 1;
+			phaseDraws += std::uint64_t(layout.zBucketCapacity[p]) * (twin ? 2 : 1);
+			terrainSlots += twin;
+		}
+		const std::uint64_t mainDraws = GrowSlotRanges(layout, drawBound, tables);
 		const std::uint64_t terrainRange = std::uint64_t(layout.terrainCapacity[0]) + layout.terrainCapacity[1] +
 		                                   std::accumulate(layout.deferredCapacity.begin(), layout.deferredCapacity.end(), std::uint64_t{ 0 });
 		draws = static_cast<std::uint32_t>(std::min<std::uint64_t>(std::max<std::uint64_t>({ draws, phaseDraws, terrainRange, mainDraws }), UINT32_MAX));
@@ -213,8 +211,8 @@ namespace SceneRenderer
 		CheckSequenceLimits("the main pass", draws);
 		CheckSequenceLimits("a decal group", decals);
 		const std::uint32_t oldDraws = layout.sequenceDraws, oldDecals = layout.sequenceDecals;
-		const bool drawsMoved = org::services::FitCapacity(layout.sequenceDraws, windows.sequenceDraws, draws, org::services::GrowthPolicy::Doubling(64), shrink, now);
-		const bool decalsMoved = org::services::FitCapacity(layout.sequenceDecals, windows.sequenceDecals, decals, org::services::GrowthPolicy::Doubling(16), shrink, now);
+		const bool drawsMoved = TableSizes::FitOne(layout.sequenceDraws, std::max(draws, 1u), org::services::GrowthPolicy::Doubling(64), shrink);
+		const bool decalsMoved = TableSizes::FitOne(layout.sequenceDecals, std::max(decals, 1u), org::services::GrowthPolicy::Doubling(16), shrink);
 		if (drawsMoved || decalsMoved)
 			logger::info("[DCLF] main sequences: {} draws and {} per decal group {} to {} and {}", oldDraws, oldDecals,
 				layout.sequenceDraws < oldDraws || layout.sequenceDecals < oldDecals ? "resized" : "grown", layout.sequenceDraws, layout.sequenceDecals);
@@ -230,8 +228,7 @@ namespace SceneRenderer
 		PlanPlainBuckets(layout, a_make.lookups, a_make.tables, a_make.indirect, *plan);
 		// Doubling, so a new decal bucket does not resize the decal region every time.
 		const std::uint32_t oldRanges = layout.decalRanges;
-		if (org::services::FitCapacity(layout.decalRanges, producer.mainWindows.decalRanges, plan->decalRanges, org::services::GrowthPolicy::Doubling(kDecalGroups),
-				PooledBackings::Shrink()))
+		if (TableSizes::FitOne(layout.decalRanges, std::max<std::uint64_t>(plan->decalRanges, 1), org::services::GrowthPolicy::Doubling(kDecalGroups), PooledBackings::Shrink()))
 			logger::info("[DCLF] main sequences: {} decal sub-ranges {} to {} ({} used)", oldRanges, layout.decalRanges < oldRanges ? "shrunk" : "grown", layout.decalRanges,
 				plan->decalRanges);
 		SceneBufferSet::Get().Require(a_build, a_resources.plainCounts, std::max(plan->Words(), 1u));
@@ -279,10 +276,7 @@ namespace SceneRenderer
 			layout.viewSlots = slots;
 			logger::info("[DCLF] shadow view slots: {} grown to {}", latches.shadow.viewSlots, layout.viewSlots);
 		}
-		if (a_keys > layout.keySlots) {
-			layout.keySlots = org::services::GrowthPolicy::Doubling().NextAs(layout.keySlots, a_keys);
-			logger::info("[DCLF] shadow key slots: {} grown to {}", latches.shadow.keySlots, layout.keySlots);
-		}
+		GrowTo(layout.keySlots, a_keys, "shadow key slots");
 		// Every epoch rewrites them whole, so they need no fill.
 		buffers.Require(a_build, a_shadow.viewBlocks.buffer, layout.viewSlots);
 		UnitGroup counts;
@@ -290,14 +284,8 @@ namespace SceneRenderer
 			for (const auto& words : slotBuffers->bucketCounts)
 				counts.Add(words);
 		counts.Require(a_build, layout.keySlots);
-		if (a_rasterStates > layout.rasterStates) {
-			layout.rasterStates = org::services::GrowthPolicy::Doubling().NextAs(layout.rasterStates, a_rasterStates);
-			logger::info("[DCLF] shadow view rasterizer state rows: {} grown to {}", latches.shadow.rasterStates, layout.rasterStates);
-		}
-		if (a_sunProcesses > layout.sunProcesses) {
-			layout.sunProcesses = org::services::GrowthPolicy::Doubling().NextAs(layout.sunProcesses, a_sunProcesses);
-			logger::info("[DCLF] sun full-frustum processes: {} grown to {}", latches.shadow.sunProcesses, layout.sunProcesses);
-		}
+		GrowTo(layout.rasterStates, a_rasterStates, "shadow view rasterizer state rows");
+		GrowTo(layout.sunProcesses, a_sunProcesses, "sun full-frustum processes");
 		if (layout == latches.shadow)
 			return;
 		latches.shadow = layout;
@@ -320,17 +308,11 @@ namespace SceneRenderer
 		if (!producer.latches.viewsLaidOut[v])
 			return;
 		auto& buffers = SceneBufferSet::Get();
-		ViewLatchLayout layout = producer.latches.views[v];
-		if (a_slots > layout.slots)
-			layout.slots = org::services::GrowthPolicy::Doubling().NextAs(layout.slots, a_slots);
-		if (a_buckets > layout.buckets)
-			layout.buckets = org::services::GrowthPolicy::Doubling().NextAs(layout.buckets, a_buckets);
+		ViewLatchLayout& layout = producer.latches.views[v];
+		GrowTo(layout.slots, a_slots, fmt::format("{} latch pipeline slots", traits.name));
+		GrowTo(layout.buckets, a_buckets, fmt::format("{} latch buckets", traits.name));
 		if (TakesShadowVolumes(traits))
 			layout.shadowVolumes = std::max(layout.shadowVolumes, producer.latches.main.shadowVolumes);
-		if (layout != producer.latches.views[v]) {
-			producer.latches.views[v] = layout;
-			logger::info("[DCLF] {} latch: {} pipeline slots, {} buckets", traits.name, layout.slots, layout.buckets);
-		}
 		buffers.Require(a_build, a_view.bucketCounts, traits.faces * layout.buckets);
 		buffers.Require(a_build, a_view.sequences, a_draws);
 	}
@@ -339,11 +321,8 @@ namespace SceneRenderer
 	{
 		const auto& latches = producer.latches;
 		const auto& handles = producer.latchHandles;
-		if (!handles)
-			return;
 		// A new layout gets a new block, so a frame in flight never reads one laid out anew.
-		if (latches.mainLaidOut)
-			SceneBufferSet::Require(a_build, handles.main, latches.main.Bytes(), LatchLayoutKey(latches.main));
+		SceneBufferSet::Require(a_build, handles.main, latches.main.Bytes(), LatchLayoutKey(latches.main));
 		// Shared by every frame slot and zeroed once.
 		if (latches.shadowLaidOut) {
 			SceneBufferSet::Require(a_build, handles.shadow, latches.shadow.Bytes(), LatchLayoutKey(latches.shadow));

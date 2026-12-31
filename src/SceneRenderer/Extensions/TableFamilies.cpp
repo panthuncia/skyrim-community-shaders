@@ -16,13 +16,6 @@ namespace SceneRenderer::Extensions
 			std::atomic<std::uint64_t> contentEpoch{ kNoneSent };
 		};
 		std::array<SentSlot, kTableFamilySlots> sentPosted;
-		// Per family, publications that replayed its marked rows since the last report.
-		std::array<std::atomic<std::uint64_t>, kTableFamilySlots> replays{};
-	}
-
-	std::uint64_t TakeTableFamilyReplays(std::uint32_t a_family)
-	{
-		return a_family < replays.size() ? replays[a_family].exchange(0, std::memory_order_relaxed) : 0;
 	}
 
 	void TableFamilySent(Api::TableFamilyId a_id, std::uint64_t a_contentEpoch)
@@ -179,15 +172,12 @@ namespace SceneRenderer::Extensions
 		return hash;
 	}
 
-	std::uint32_t TableFamilies::Publish(const TableFamilies& a_from, bool a_replayable, std::array<std::uint64_t, kTableFamilySlots>& a_kept)
+	void TableFamilies::Publish(const TableFamilies& a_from, bool a_replayable)
 	{
 		const auto registered = RegisteredTableFamilies();
-		std::uint32_t kept = 0;
 		for (std::size_t f = 0; f < registered.size(); ++f) {
 			const auto family = static_cast<std::uint32_t>(f);
 			if (a_replayable && StampOf(family) == a_from.StampOf(family)) {
-				++a_kept[f];
-				kept |= 1u << f;
 				// Copy the journal whatever the stamp, because a sent epoch trims it without a write.
 				if (f < entries.size() && f < a_from.entries.size() && a_from.entries[f].journaled)
 					entries[f].journal = a_from.entries[f].journal;
@@ -197,14 +187,10 @@ namespace SceneRenderer::Extensions
 			if (f >= a_from.entries.size())
 				continue;
 			// Only marks moved it, so replay the few marked rows instead of copying the family.
-			if (a_replayable && ReplayMarked(f, a_from.entries[f])) {
-				replays[f].fetch_add(1, std::memory_order_relaxed);
-				kept |= 1u << f;
+			if (a_replayable && ReplayMarked(f, a_from.entries[f]))
 				continue;
-			}
 			Assign(f, a_from.entries[f]);
 		}
-		return kept;
 	}
 
 	bool TableFamilies::ReplayMarked(std::size_t a_family, const TableFamilyColumns& a_from)

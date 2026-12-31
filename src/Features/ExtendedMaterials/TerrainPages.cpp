@@ -1,11 +1,16 @@
 #include "Features/ExtendedMaterials/TerrainPages.h"
 
+#include "Features/DrawcallLimitFix.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "Snapshot/Holders.h"
+#include "Utils/Game.h"
 #include "Utils/Zones.h"
 
 #include <algorithm>
 #include <cstddef>
+#include <format>
 #include <utility>
 
 namespace
@@ -22,16 +27,15 @@ namespace
 		.side = Snapshot::Holders::Side::Any,
 		.count = [] { return Snapshot::Holders::Count{ .items = g_scenes.load(std::memory_order_relaxed) }; },
 		.holds = "a scene whose land draws the terrain pages' lane has yet to list. Its end is the snapshot builder's" });
-
-	TerrainPages* g_pages = nullptr;
 }
 
-void TerrainPages::Setup()
+TerrainPages::TerrainPages()
 {
 	auto& port = TerrainVTPasses::Get();
-	g_pages = this;
+	port.Setup(*this);
 	{
 		TerrainVTPasses::Writes writes;
+		writes.Reserve(kTableStagingBytes, 1);
 		const std::vector<std::uint32_t> zeros(TerrainVT::kTableSize * TerrainVT::kTableSize, 0u);
 		for (std::uint32_t mip = 0; mip < TerrainVT::kMips; ++mip)
 			writes.WriteTexture(TerrainVTPasses::Target::PageTable, 0, mip, nullptr, zeros.data(), TerrainVT::kTableSize * 4);
@@ -45,17 +49,17 @@ void TerrainPages::Setup()
 	tableWrites.Reserve(kTableStagingBytes, kTableStagingRegions);
 	lane = &RenderGraph::Frame::MakeLane({ .name = "ExtendedMaterials.TerrainPages" }, [this] { Run(); });
 	tileRows = port.TileRows();
-	residency.SetupGraph(tableWrites, tileRows);
-	lod.SetupGraph(contentWrites, windowWrites, [this] { (void)lane->Notify(); });
-	port.SetSources([] { return g_pages->TakeGround(); }, [] { g_pages->GroundDone(); }, [] { return g_pages->TakeWork(); }, [] { g_pages->WorkDone(); });
 }
 
-void TerrainPages::BeginFrame(const std::vector<LandCell>& a_landCells, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams, std::uint64_t a_contentKey, bool a_land)
+void TerrainPages::BeginFrame(const ExtendedMaterials::Block* a_block, std::uint64_t a_contentKey, bool a_loading)
 {
-	seams = a_seams;
+	seams = a_block ? a_block->seams : nullptr;
 	auto& port = TerrainVTPasses::Get();
 	landDrawn = false;
-	auto view = LodTerrain::CurrentView(world);
+	const auto eye = Util::GetEyePosition();
+	LodTerrain::View view{ a_block ? a_block->landWorldSpace : 0, world, float3(eye.x, eye.y, eye.z), globals::features::extendedMaterials.settings.EnableHeightBlending != 0 };
+	// No land to page in an interior or outside the world, nor behind a loading screen, where no land is drawn.
+	const bool land = view.worldSpace && !a_loading;
 	// A resize can bring a pool with more or fewer rows, whose tiles hold nothing yet: every page is wrong, as in a new worldspace.
 	const auto rows = port.TileRows();
 	// A stage that was dropped after it took the table and the tiles leaves them unknown, so they start over, as in a new worldspace.
@@ -66,8 +70,6 @@ void TerrainPages::BeginFrame(const std::vector<LandCell>& a_landCells, const st
 	}
 	const bool again = reread.exchange(false, std::memory_order_relaxed) || dropped;
 	const bool changed = view.worldSpace != worldSpace || rows != tileRows || again;
-	if (rows != tileRows)
-		port.PoolChanged();
 	if (changed) {
 		tileRows = rows;
 		worldSpace = view.worldSpace;
@@ -78,13 +80,15 @@ void TerrainPages::BeginFrame(const std::vector<LandCell>& a_landCells, const st
 	}
 	if (!plan)
 		plan = plans.Take();
-	port.SetFeedback(a_land);
+	port.SetFeedback(land);
 	if (auto words = port.TakeFeedback(); !words.empty())
 		feedbacks.Post(std::make_unique<Feedback>(world, std::move(words)));
 	// Without land there is nothing to page, and the lane has cleared its state once it saw the change.
 	if (!worldSpace && !changed)
 		return;
-	states.Post(std::make_unique<State>(view, a_landCells, seams, a_contentKey * 31 + resets.load(std::memory_order_relaxed), tileRows));
+	// The world's frames under a kept loading screen wait for shaders and textures, for as long as those take.
+	const bool counts = land && !globals::features::drawcallLimitFix.LoadHeld();
+	states.Post(std::make_unique<State>(view, a_block ? a_block->landCells : std::vector<LandCell>{}, seams, a_contentKey * 31 + resets.load(std::memory_order_relaxed), tileRows, counts));
 	(void)lane->Notify();
 }
 
@@ -113,13 +117,15 @@ std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> TerrainPages::TakeGr
 	const bool current = plan && plan->world == world;
 	if (std::exchange(windowStale, false) && !current)
 		uploads.push_back(emptyWindow);
-	if (!plan)
-		return uploads;
-	// Taken out: the plan may stay for a later frame whose bakes run.
-	if (auto content = std::exchange(plan->content, nullptr))
-		uploads.push_back(std::move(content));
-	if (auto window = std::exchange(plan->window, nullptr); window && current)
-		uploads.push_back(std::move(window));
+	if (plan) {
+		// Taken out: the plan may stay for a later frame whose bakes run.
+		if (auto content = std::exchange(plan->content, nullptr))
+			uploads.push_back(std::move(content));
+		if (auto window = std::exchange(plan->window, nullptr); window && current)
+			uploads.push_back(std::move(window));
+	}
+	if (!uploads.empty())
+		FrameAnchors::AfterSubmit([this] { groundTaken.clear(); });
 	return uploads;
 }
 
@@ -132,10 +138,12 @@ TerrainVTPasses::Work TerrainPages::TakeWork()
 	workTaken = !work.uploads.empty();
 	// The first plan of a world sends the whole table.
 	tableStale = false;
+	if (workTaken || plan)
+		FrameAnchors::AfterSubmit([this] { WorkDone(); });
 	if (!plan)
 		return work;
 	workTaken = true;
-	Done done{ .seams = seams };
+	Done done{ .seams = seams, .notDrawn = std::exchange(notDrawn, {}) };
 	if (current) {
 		for (std::uint32_t i = 0; i < plan->pages.size(); ++i) {
 			const auto& [page, rect, land] = plan->pages[i];
@@ -175,12 +183,17 @@ void TerrainPages::ScanLand(const LandQuads& a_land)
 void TerrainPages::Finish(const Done& a_done)
 {
 	outstanding = false;
+	for (std::size_t i = 0; i < a_done.notDrawn.size(); ++i)
+		residency.counters.notDrawn[i] += a_done.notDrawn[i];
 	// Seams that came since the frame drew the land mark its pages stale after this.
 	bake.SetSeams(residency, a_done.seams);
 	for (std::uint32_t i = 0; i < planned.size(); ++i) {
 		const auto& [page, rect, land] = planned[i];
 		if (!((a_done.baked >> i) & 1))
 			continue;
+		baked = true;
+		bakedLand |= land;
+		residency.counters.landPages += land;
 		// The quads are now those of the scene that drew the land, so land that left it meanwhile makes the page incomplete.
 		residency.FinishPage(page, bake.GraphBakeOf(residency, page) == TerrainVTBake::GraphBake::Complete && land == bake.GraphQuadsUnder(page));
 	}
@@ -222,6 +235,7 @@ void TerrainPages::Run()
 	Feedback feedback;
 	if (feedbacks.TakeInto(feedback) && feedback.world == laneWorld)
 		residency.DecodeRequests(feedback.words.data());
+	crowded.store(residency.Crowded(), std::memory_order_relaxed);
 	Report();
 	if (outstanding)
 		return;
@@ -258,18 +272,27 @@ void TerrainPages::Run()
 
 void TerrainPages::Report()
 {
-	++residency.counters.frames;
-	const auto now = std::chrono::steady_clock::now();
-	if (now - windowStart < std::chrono::seconds(2))
+	if (!state.counts || ++residency.counters.frames < kWindow)
 		return;
-	windowStart = now;
-	residency.CloseWindow();
-	const auto& k = residency.shown;
+	const auto k = residency.CloseWindow();
 	windows.Post(std::make_unique<TerrainVT::Counters>(k));
-	// A line per window with bakes, and one for the first window without, which says that the pages have settled.
-	const bool baked = k.finished + k.incomplete != 0;
-	if (std::exchange(reported, baked) || baked)
-		logger::debug("[Extended Materials] terrain pages: {} asked for now, {} waiting; {} baked, {} of them again, {} without all their land, over {} passes; first shown after {:.0f} ms (median), {:.0f} ms (95%), {:.0f} ms (longest); {} of {} tiles, {} taken from other pages, {} not found; {:.2f}% of the view blends its layers itself, {:.1f}% shows a coarser page; {} passes had no free staging",
-			k.requested, k.pending, k.finished + k.incomplete, k.finished + k.incomplete - k.firstShown, k.incomplete, k.frames, k.delayMedian, k.delayP95, k.delayMax, k.tilesUsed, k.tileCount, k.lruEvicted, k.allocFailed,
-			k.blocks ? 100.0 * k.directBlocks / k.blocks : 0.0, k.blocks ? 100.0 * k.coarseBlocks / k.blocks : 0.0, k.stagingWaits);
+	logger::info("{}", Describe(k));
+	// A still view bakes nothing, so only a page ever baked counts.
+	const char* missing = !k.readbacks ? "no feedback readback arrived" :
+	                      !k.marked    ? "no page marked" :
+	                      !baked       ? "no page baked" :
+	                      !bakedLand   ? "no page baked with loaded land" :
+	                                     nullptr;
+	if (missing)
+		logger::error("[Extended Materials] terrain pages: {} over {} frames with land", missing, k.frames);
+}
+
+std::string TerrainPages::Describe(const TerrainVT::Counters& a_window)
+{
+	const auto& k = a_window;
+	return std::format(
+		"[Extended Materials] terrain pages: over {} frames with land {} readbacks, {} pages baked, {} with loaded land, {} without all of it; {} asked for now, {} waiting; "
+		"{} of {} tiles, {} taken from other pages, {} not found; land not drawn in {} frames without its draws, {} with stale inputs, {} without resources, {} failed; {} passes had no free staging",
+		k.frames, k.readbacks, k.finished + k.incomplete, k.landPages, k.incomplete, k.requested, k.pending, k.tilesUsed, k.tileCount, k.lruEvicted, k.allocFailed, k.notDrawn[0], k.notDrawn[1],
+		k.notDrawn[2], k.notDrawn[3], k.stagingWaits);
 }

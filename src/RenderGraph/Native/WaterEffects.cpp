@@ -2,15 +2,16 @@
 
 #include "RenderGraph/Native/WaterEffects.h"
 
-#include "EngineFixes/WaterReflectionCubemapFix.h"
 #include "EnginePorts/CodeCheck.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
-#include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
+#include "Globals.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/Native.h"
+#include "Snapshot/EngineReads.h"
 #include "Snapshot/GameCamera.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
@@ -82,7 +83,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			.count = [] { return Snapshot::Holders::Count{ .items = Pending().Count() }; },
 			.limit = "the updates since the last world frame",
 			.varies = "how many updates ran since the last world frame",
-			.holds = "a water update's faces, displacement steps and flow texture views, for the render side to draw" });
+			.holds = "a water update's faces and displacement steps, for the render side to draw" });
 
 		/**
 		* @brief The reflection faces updates asked for and no frame has drawn yet. A slow frame has several updates behind it and would draw all
@@ -158,7 +159,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 
 		struct Stats
 		{
-			std::atomic<std::uint64_t> updates = 0, early = 0, faces = 0, steps = 0, ripples = 0, copies = 0, masks = 0, drawnFaces = 0, rendered = 0;
+			std::atomic<std::uint64_t> updates = 0, early = 0, faces = 0, steps = 0, ripples = 0, masks = 0, drawnFaces = 0, rendered = 0;
 		};
 		Stats g_counts;
 
@@ -219,14 +220,34 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				ReflectionFaces::ReleaseRoots(a_camera);
 		}
 
-		/** @brief Water Reflection Cubemap Fix's exterior reflection, when the water update recorded no face. */
+		/** @brief The exterior reflection CS adds, when the water update recorded no face. */
 		void UpdateExterior(Work& a_work, const Snapshot::FrameSnapshot& a_snapshot)
 		{
 			if (!a_work.faces.empty())
 				return;
 			building = &a_work;
-			WaterReflectionCubemapFix::RenderExteriorCubemap(a_snapshot.menus.map);
+			DCLF::Features::Reflection::ReflectionFaces::UpdateExterior(a_snapshot.menus.map);
 			building = nullptr;
+		}
+
+		/** @brief Whether the cell or worldspace changed since the last call. Game thread. */
+		bool SceneChanged()
+		{
+			const auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
+			if (!tes)
+				return false;
+
+			const auto interiorCell = tes->interiorCell;
+			const auto worldSpace = interiorCell ? nullptr : tes->GetRuntimeData2().worldSpace;
+			static const RE::TESObjectCELL* previousInteriorCell = nullptr;
+			static const RE::TESWorldSpace* previousWorldSpace = nullptr;
+			static bool initialized = false;
+			if (initialized && interiorCell == previousInteriorCell && worldSpace == previousWorldSpace)
+				return false;
+			previousInteriorCell = interiorCell;
+			previousWorldSpace = worldSpace;
+			initialized = true;
+			return true;
 		}
 
 		/** @brief The ripple queue's positions: TESWaterSystem::AddRipple appends, the effect drains. */
@@ -290,10 +311,10 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		{
 			DisplacementStep step{ .kind = a_kind };
 			ReadPixelIds(a_effect, a_index, step);
-			const auto& blend = Global<float>(528281, 415231);
-			const auto* offset = &Global<float>(528288, 415238);
-			const auto* rain = &Global<float>(528304, 415254);
-			const auto* wading = &Global<float>(528308, 415258);
+			const auto& blend = Global<float>(REL::RelocationID(528281, 415231));
+			const auto* offset = &Global<float>(REL::RelocationID(528288, 415238));
+			const auto* rain = &Global<float>(REL::RelocationID(528304, 415254));
+			const auto* wading = &Global<float>(REL::RelocationID(528308, 415258));
 			SetId(step, 0, a_clock);
 			SetId(step, 1, blend);
 			SetId(step, 2, offset[0], offset[1]);
@@ -312,10 +333,10 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			auto* effect = manager && manager->effects.size() > 0x1f ? static_cast<void*>(manager->effects[0x1f]) : nullptr;
 			if (!effect)
 				RenderGraph::Fatal("native water effects", "the ImageSpace manager has no water displacement effect");
-			auto& rendering = Global<std::uint8_t>(528282, 415232);
-			auto& stepped = Global<std::uint8_t>(528283, 415233);
-			auto& rippleCount = Global<std::int32_t>(528284, 415234);
-			const float delta = Global<float>(513214, 390954);
+			auto& rendering = Global<std::uint8_t>(REL::RelocationID(528282, 415232));
+			auto& stepped = Global<std::uint8_t>(REL::RelocationID(528283, 415233));
+			auto& rippleCount = Global<std::int32_t>(REL::RelocationID(528284, 415234));
+			const float delta = Global<float>(REL::RelocationID(513214, 390954));
 			auto& clock = Field<float>(effect, 0x98);
 			auto& done = Field<float>(effect, 0x9c);
 			auto& sum = Field<float>(effect, 0xa4);
@@ -326,12 +347,12 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			if (rendering) {
 				a_out.steps.push_back(QuadStep(effect, DisplacementStep::Kind::TexOffset, 1, clock));
 				rippleCount = 0;
-				auto& positions = Global<RippleArray>(528290, 415240);
-				auto& previous = Global<RippleArray>(528293, 415243);
+				auto& positions = Global<RippleArray>(REL::RelocationID(528290, 415240));
+				auto& previous = Global<RippleArray>(REL::RelocationID(528293, 415243));
 				if (!positions.empty()) {
 					a_out.rippleGeometry = RippleGeometry(effect);
-					const float epsilon = Global<float>(229955, 187051);
-					const float c64 = Global<float>(528299, 415249), c74 = Global<float>(528303, 415253);
+					const float epsilon = Global<float>(REL::RelocationID(229955, 187051));
+					const float c64 = Global<float>(REL::RelocationID(528299, 415249)), c74 = Global<float>(REL::RelocationID(528303, 415253));
 					for (std::uint32_t i = 0; i < positions.size(); ++i) {
 						const auto& a = positions[i];
 						const auto& b = previous[i];
@@ -374,8 +395,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 					RenderGraph::Fatal("native water effects", "TESWaterSystem::RenderDisplacement ran outside the capture's water update");
 				auto& idle = a_system->timeSinceLastRipplePlaced;
 				auto& restart = a_system->ripplesActive;
-				auto& stepped = Global<std::uint8_t>(528283, 415233);
-				if (Global<float>(232794, 470027) <= idle) {
+				auto& stepped = Global<std::uint8_t>(REL::RelocationID(528283, 415233));
+				if (Global<float>(REL::RelocationID(232794, 470027)) <= idle) {
 					stepped = 0;
 					restart = true;
 					return;
@@ -383,17 +404,17 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				auto& out = building->displacement;
 				if (restart) {
 					// The engine clears to its constant in every channel. ClearSimulation's shader writes 0.5.
-					if (Global<float>(230690, 187405) != 0.5f)
+					if (Global<float>(REL::RelocationID(230690, 187405)) != 0.5f)
 						RenderGraph::Fatal("native water effects", "the displacement clear colour is not ClearSimulation's 0.5");
 					out.clear = true;
 					restart = 0;
 				}
-				auto& rendering = Global<std::uint8_t>(528282, 415232);
+				auto& rendering = Global<std::uint8_t>(REL::RelocationID(528282, 415232));
 				rendering = 1;
-				std::memcpy(&Global<float>(528308, 415258), reinterpret_cast<const void*>(REL::RelocationID(255829, 204903).address()), 16);
+				std::memcpy(&Global<float>(REL::RelocationID(528308, 415258)), reinterpret_cast<const void*>(REL::RelocationID(255829, 204903).address()), 16);
 				// The wading actors' ripples: each one's current and previous position.
-				auto& positions = Global<RippleArray>(528290, 415240);
-				auto& previous = Global<RippleArray>(528293, 415243);
+				auto& positions = Global<RippleArray>(REL::RelocationID(528290, 415240));
+				auto& previous = Global<RippleArray>(REL::RelocationID(528293, 415243));
 				for (const auto& item : a_system->wadingWaterData) {
 					const auto* data = reinterpret_cast<const std::array<float, 2>*>(item.second);
 					if (!data)
@@ -402,7 +423,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 					previous.push_back(data[1]);
 				}
 				if (positions.empty())
-					idle += Global<float>(513214, 390954);
+					idle += Global<float>(REL::RelocationID(513214, 390954));
 				else
 					idle = 0.0f;
 				PlanEffect(out);
@@ -414,7 +435,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 
 		std::atomic<std::size_t> g_heldQuads{ 0 };
 
-		/** @brief A reference any thread may let go of: it goes through the engine release lane. Game thread. */
+		/** @brief A reference any thread may let go of: the last one goes to the engine lane. Game thread. */
 		std::shared_ptr<RE::NiAVObject> HoldQuad(const RE::NiPointer<RE::NiAVObject>& a_quad)
 		{
 			g_heldQuads.fetch_add(1, std::memory_order_relaxed);
@@ -422,7 +443,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			return { a_quad.get(), [](RE::NiAVObject* a_held) {
 						RE::NiPointer<RE::NiRefObject> reference(a_held);
 						a_held->DecRefCount();
-						Snapshot::Retire::Gather(std::move(reference));
+						Snapshot::Retire::Release(std::move(reference));
 						g_heldQuads.fetch_sub(1, std::memory_order_relaxed);
 					} };
 		}
@@ -501,50 +522,26 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			return (((state & 0x70000000u) + 0xd0000000u) & 0xefffffffu) == 0;
 		}
 
-		/** @brief Unified Water removes the engine's flow copies from RenderWaterEffects. */
-		bool EngineFlowCopies()
-		{
-			const auto site = REL::RelocationID(35561, 36560).address() + REL::Relocate(0x202, 0x242);
-			return *reinterpret_cast<const std::uint8_t*>(site) == 0xE8;
-		}
-
-		/** @brief Drains BGSAutoWater's pending ring (+0x1008): a loaded entry's copy is queued and the entry returns to the free pool
-		*  (+0x1818), an unloaded one waits. */
-		void DrainFlowRing(Work& a_work)
+		/**
+		* @brief BGSAutoWater asks for copies into the engine's flow map, which no draw reads. A loaded entry of its pending ring (+0x1008) goes
+		* back to the free pool (+0x1818), an unloaded one waits.
+		*/
+		void DrainFlowRing()
 		{
 			auto* water = *reinterpret_cast<std::byte**>(REL::RelocationID(514289, 400449).address());
 			if (!water)
 				return;
 			using Push = std::uint32_t (*)(void*, void*);
 			static REL::Relocation<Push> push{ REL::RelocationID(31245, 32047) };
-			static const bool copies = EngineFlowCopies();
 			auto* ring = water + 0x1008;
 			const auto readIndex = *reinterpret_cast<const std::uint32_t*>(ring + 0x800) & 0xff;
 			const auto writeIndex = *reinterpret_cast<const std::uint32_t*>(ring + 0x808) & 0xff;
 			const auto count = writeIndex >= readIndex ? writeIndex - readIndex : writeIndex - readIndex + 0x100;
-			auto* flowMap = *reinterpret_cast<RE::NiSourceTexture**>(REL::RelocationID(527694, 414616).address());
 			for (std::uint32_t i = 0; i < count; ++i) {
 				void* entry = PopRing(ring);
 				if (!entry)
 					break;
-				if (!EntryLoaded(entry)) {
-					push(ring, entry);
-					continue;
-				}
-				auto* texture = Field<RE::NiSourceTexture*>(Field<void*>(entry, 0), 0x28);
-				if (copies && texture && flowMap) {
-					auto* renderer = reinterpret_cast<std::byte*>(texture->rendererTexture);
-					auto* view = renderer ? *reinterpret_cast<ID3D11ShaderResourceView**>(renderer + 0x10) : nullptr;
-					if (view) {
-						FlowCopy copy;
-						copy.source.copy_from(view);
-						copy.region = { Field<std::uint32_t>(entry, 0x14), Field<std::uint32_t>(entry, 0x8), Field<std::uint32_t>(entry, 0xc), Field<std::uint32_t>(entry, 0x10),
-							Field<std::uint32_t>(entry, 0x18), Field<std::uint32_t>(entry, 0x1c), 0, 0 };
-						a_work.copies.push_back(std::move(copy));
-						g_counts.copies.fetch_add(1, std::memory_order_relaxed);
-					}
-				}
-				push(water + 0x1818, entry);
+				push(EntryLoaded(entry) ? water + 0x1818 : ring, entry);
 			}
 		}
 
@@ -597,14 +594,6 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		steps.insert(steps.end(), std::make_move_iterator(a_newer.steps.begin()), std::make_move_iterator(a_newer.steps.end()));
 	}
 
-	void Simulation::AddCopies(std::vector<FlowCopy>&& a_newer)
-	{
-		for (auto& copy : a_newer) {
-			std::erase_if(copies, [&](const FlowCopy& a_old) { return a_old.region[4] == copy.region[4] && a_old.region[5] == copy.region[5]; });
-			copies.push_back(std::move(copy));
-		}
-	}
-
 	std::int32_t DisplacementTarget()
 	{
 		return displacementTarget.load(std::memory_order_acquire);
@@ -629,34 +618,45 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		return sunAndSky;
 	}
 
+	void ClearReflectionCube()
+	{
+		const auto renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
+		const auto context = globals::d3d::context;
+		if (!renderer || !context)
+			return;
+
+		auto& reflections = renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS];
+		for (auto* rtv : reflections.cubeSideRTV)
+			if (!rtv)
+				return;
+
+		const float clear[4]{};
+		for (auto* rtv : reflections.cubeSideRTV)
+			context->ClearRenderTargetView(RenderGraph::Engine::Tripwire::Unwrap(rtv), clear);
+	}
+
 	void Capture(const Snapshot::FrameSnapshot& a_snapshot)
 	{
 		if (!installed || a_snapshot.kind != Snapshot::FrameKind::World)
 			return;
-		namespace Trace = DCLF::Features::Water::Trace;
-		const auto trace = [&](Trace::Outcome a_outcome, std::size_t a_steps = 0) { Trace::AfterUpdate(a_snapshot.id, a_snapshot.gameTime, a_outcome, a_steps); };
-		Trace::BeforeUpdate();
 		auto* system = RE::TESWaterSystem::GetSingleton();
 		auto* culler = *reinterpret_cast<std::byte**>(REL::RelocationID(528002, 414947).address());
-		if (!system || !culler || !Field<void*>(culler, 0x18)) {
-			trace(Trace::Outcome::NoSystem);
+		if (!system || !culler || !Field<void*>(culler, 0x18))
 			return;
-		}
 		Work work;
 		work.snapshot = a_snapshot.id;
-		work.clearCube = WaterReflectionCubemapFix::SceneChanged();
+		work.clearCube = SceneChanged();
 		g_counts.updates.fetch_add(1, std::memory_order_relaxed);
 		auto* ui = RE::UI::GetSingleton();
 		auto* strings = RE::InterfaceStrings::GetSingleton();
 		auto* tes = RE::TES::GetSingleton();
 		const bool map = ui && strings && ui->IsMenuOpen(strings->mapMenu);
-		const bool waterOff = (Global<std::uint32_t>(514793, 400942) >> 11) & 1;
+		const bool waterOff = (Global<std::uint32_t>(REL::RelocationID(514793, 400942)) >> 11) & 1;
 		const bool dry = tes && tes->interiorCell && !tes->interiorCell->cellFlags.all(RE::TESObjectCELL::Flag::kHasWater);
-		if (!Global<bool>(508354, 379982)) {
-			trace(Trace::Outcome::EffectsOff);
-		} else if (!map && (waterOff || dry)) {
+		const bool effectsOn = Global<bool>(REL::RelocationID(508354, 379982));
+		if (effectsOn && !map && (waterOff || dry)) {
 			// The engine's early-out: its resets, with the water shapes hidden and the underwater effects off.
-			Global<std::int32_t>(513267, 391008) = 0;
+			Global<std::int32_t>(REL::RelocationID(513267, 391008)) = 0;
 			system->unk010 = 0;
 			system->playerUnderwater = false;
 			static REL::Relocation<void (*)(RE::TESWaterSystem*)> hideShapes{ REL::RelocationID(31412, 32219) };
@@ -664,8 +664,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			hideShapes(system);
 			underwaterOff(system);
 			g_counts.early.fetch_add(1, std::memory_order_relaxed);
-			trace(Trace::Outcome::WaterOff);
-		} else {
+		} else if (effectsOn) {
 			// The water test uses the game camera, as the engine's update does.
 			const auto& view = Snapshot::GameCameraAccess::Main(a_snapshot);
 			haveEye = view.valid;
@@ -678,8 +677,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			update(system, culler);
 			building = nullptr;
 			state[0x219] = previous;
-			trace(Trace::Outcome::Updated, work.displacement.steps.size());
-			DrainFlowRing(work);
+			DrainFlowRing();
 		}
 		UpdateExterior(work, a_snapshot);
 		Pending().Push(std::move(work));
@@ -712,8 +710,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			return;
 		}
 		g_counts.rendered.fetch_add(1, std::memory_order_relaxed);
-		// Several updates since the last render point: the faces FaceQueue picks, every displacement step in order, the newest flow copy of each
-		// tile, and the newest update's mask, which holds for its camera only.
+		// Several updates since the last render point: the faces FaceQueue picks, every displacement step in order, and the newest
+		// update's mask, which holds for its camera only.
 		Work merged;
 		std::size_t mostFaces = 0;
 		for (auto& work : ready) {
@@ -724,11 +722,10 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			g_faces.Add(work.faces);
 			mostFaces = std::max(mostFaces, work.faces.size());
 			s_simulation.waiting.Append(std::move(work.displacement));
-			s_simulation.AddCopies(std::move(work.copies));
 			merged.mask = std::move(work.mask);
 		}
 		if (merged.clearCube)
-			WaterReflectionCubemapFix::ClearCubemap();
+			ClearReflectionCube();
 		merged.faces = g_faces.Next(mostFaces);
 		if (!merged.faces.empty()) {
 			const auto result = DCLF::Features::Reflection::ReflectionFaces::DrawRecorded(merged.faces);
@@ -746,8 +743,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		auto& c = g_counts;
 		return fmt::format(
 			"[ORG native] water effects: {} water updates on the game thread ({} early-outs), {} faces recorded, {} displacement steps ({} ripples), "
-			"{} flow copies, {} underwater masks; {} render points, {} faces drawn",
-			c.updates.exchange(0), c.early.exchange(0), c.faces.exchange(0), c.steps.exchange(0), c.ripples.exchange(0), c.copies.exchange(0), c.masks.exchange(0),
+			"{} underwater masks; {} render points, {} faces drawn",
+			c.updates.exchange(0), c.early.exchange(0), c.faces.exchange(0), c.steps.exchange(0), c.ripples.exchange(0), c.masks.exchange(0),
 			c.rendered.exchange(0),
 			c.drawnFaces.exchange(0));
 	}

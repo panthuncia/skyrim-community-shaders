@@ -39,4 +39,7 @@ namespace RenderGraph::Engine::Buffers::PluginGeometry
 
 	/** @brief The scene wants a_buffer's pool copy, made at the first call. Null when it is not followed or was never written. Any thread. */
 	std::shared_ptr<org::RangeItem> Want(ID3D11Buffer* a_buffer);
+
+	/** @brief Moves when a buffer without a pool copy gets its first contents, so that Want can succeed where it returned null. Any thread. */
+	std::uint64_t FirstWrites();
 }

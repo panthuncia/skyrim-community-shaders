@@ -15,18 +15,16 @@ Exit code 0: all identical. 2: some differ. 1: a build failed.
 
 import argparse
 import difflib
-from importlib import import_module
 from pathlib import Path
 import subprocess
 import sys
 import tarfile
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
-STAGE_DEFINES = {"cs": "COMPUTESHADER", "ps": "PSHADER", "vs": "VSHADER"}
-SHOWN_LINES = 40
+from dxc import STAGE_DEFINES, find_dxc, include_args, spirv_flags, stage_library_shaders
 
-dual_target = import_module("check-dual-target-shaders")
+ROOT = Path(__file__).resolve().parents[1]
+SHOWN_LINES = 40
 
 
 def git(*args):
@@ -43,12 +41,6 @@ def extract_shaders(revision, target):
         sys.exit(f"git archive {revision} failed: {result.stderr.strip()}")
     with tarfile.open(archive) as tar:
         tar.extractall(target, filter="data")
-
-
-def include_args(root, shader, library):
-    own = next((root / parent for parent in shader.parents if parent.name == "Shaders"), None)
-    folders = [library, own, root / "package/Shaders", *sorted((root / "features").glob("*/Shaders"))]
-    return [arg for folder in dict.fromkeys(filter(None, folders)) for arg in ("-I", str(folder))]
 
 
 def assembly(dxc, output):
@@ -78,8 +70,8 @@ def main():
     name = shader.stem.lower()
     stage = args.stage or next((s for s in ("cs", "vs") if name.endswith(s)), "ps")
     permutations = args.permutation or [STAGE_DEFINES[stage], f"{STAGE_DEFINES[stage]} HDR_OUTPUT"]
-    dxc = dual_target.find_dxc(args.dxc)
-    formats = {"spv": dual_target.spirv_flags(), "dxil": []}
+    dxc = find_dxc(args.dxc)
+    formats = {"spv": spirv_flags(), "dxil": []}
 
     print(f"{shader.as_posix()} against {base}, {stage}_6_6 {args.entry}")
     failed = differs = False
@@ -89,7 +81,7 @@ def main():
         extract_shaders(base, before)
         if not (before / shader).is_file():
             sys.exit(f"{shader.as_posix()} is not in {base}")
-        library = dual_target.stage_library_shaders(Path(temp))
+        library = stage_library_shaders(Path(temp))
         for permutation in permutations:
             defines = [arg for define in permutation.split() for arg in ("-D", define if "=" in define else define + "=1")]
             for extension, flags in formats.items():

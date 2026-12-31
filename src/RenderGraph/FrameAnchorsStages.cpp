@@ -9,11 +9,9 @@
 
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/SlotParity.h"
 #include "RenderGraph/FrameStaging.h"
-#include "Snapshot/EngineReads.h"
 #include "Utils/Hash.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
@@ -39,7 +37,7 @@ namespace FrameAnchors
 			std::array<StepMask, kDeclared> steps{};  // Client::steps
 		};
 
-		/** @brief How deep the calling thread is in Run. */
+		/** @brief How deep the calling thread is in Run or Tap. */
 		thread_local std::uint32_t t_runDepth = 0;
 
 		struct RunDepthScope
@@ -82,9 +80,9 @@ namespace FrameAnchors
 		{
 			if (!a_state.host)
 				return { .declared = a_declaredByKind };
-			const auto key = a_state.declaredKeys[a_declared].load(std::memory_order_acquire);
-			return DescribeDeclaredFrom(a_state, a_declared, a_declaredByKind, a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire),
-				a_state.declaredPasses[a_declared].load(std::memory_order_acquire), a_state.host->BuildGeneration(EpochOfDeclared(a_declared)), key.get(), a_keyed, a_parity);
+			const auto built = a_state.attachedBuilds[a_declared].load(std::memory_order_acquire);
+			return DescribeDeclaredFrom(a_state, a_declared, a_declaredByKind, built.get(), a_state.host->BuildGeneration(EpochOfDeclared(a_declared)), a_keyed,
+				a_parity);
 		}
 
 		/** @brief Whether a recording that may still run has to be made again: a relocation moved a backing it bound, or the timestamp mode
@@ -108,10 +106,10 @@ namespace FrameAnchors
 		std::string ClientsTurned(const State& a_state, std::uint32_t a_declared, const SegmentFields& a_before, const SegmentFields& a_after)
 		{
 			const std::uint64_t changed = a_before.clientsOn ^ a_after.clientsOn;
-			const auto built = a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
+			const auto built = a_state.attachedBuilds[a_declared].load(std::memory_order_acquire);
 			if (!changed || !built)
 				return {};
-			const auto& clients = SegmentClients(*built, a_declared);
+			const auto& clients = SegmentClients(*built->snapshot, a_declared);
 			std::string on, off;
 			for (std::size_t i = 0; i < clients.size() && i < RenderGraph::Frame::kSegmentClients; ++i) {
 				if (!(changed >> i & 1u))
@@ -147,11 +145,10 @@ namespace FrameAnchors
 			// The full description, and the one cut to the attached build's key. Taps treat the difference as lagged work.
 			a_state.frameWanted[a_declared] = DescribeDeclared(a_state, a_declared, a_world, a_frame.parity, false);
 			SegmentFields wanted = a_state.frameWanted[a_declared];
-			if (a_world && wanted.graph)
-				if (const auto built = a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire)) {
-					const auto key = a_state.declaredKeys[a_declared].load(std::memory_order_acquire);
-					CutToKey(wanted, key.get(), SegmentClients(*built, a_declared));
-				}
+			// It changes only at a frame boundary, before this.
+			const auto attached = a_state.attachedBuilds[a_declared].load(std::memory_order_acquire);
+			if (a_world && wanted.graph && attached)
+				CutToKey(wanted, attached->key.get(), SegmentClients(*attached->snapshot, a_declared));
 			// A stage outside its frame kinds gets a first schedule recorded ahead for every slot, so it is never blank after a kind switch.
 			if (!a_world && host.StagedGeneration(epoch) == 0) {
 				const SegmentFields ahead = DescribeDeclared(a_state, a_declared, true, a_frame.parity);
@@ -166,7 +163,7 @@ namespace FrameAnchors
 					const auto entry = RequestDeclared(a_state, a_declared, ahead, s, a_frame.frame, " (ahead, for the next frame of its kinds)");
 					auto ready = recordings.cache.RecordingOf(*entry);
 					if (ready && host.EpochRecordingCurrent(*ready) && host.EpochRecordingVersionsCurrent(*ready, s) && !OutOfDate(host, *ready, s))
-						kept = { ahead, std::move(ready), a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire) };
+						kept = { ahead, std::move(ready), attached->snapshot };
 				}
 			}
 			if (!wanted.declared || !wanted.graph)
@@ -205,7 +202,7 @@ namespace FrameAnchors
 					                  retimed && active.fields == wanted ? std::string("recorded again for another timestamp mode") :
 					                  active.recording                   ? RenderGraph::Frame::DiffFields(active.fields, wanted) + ClientsTurned(a_state, a_declared, active.fields, wanted) :
 					                                                       fmt::format("the slot's first schedule on build {}", wanted.graph);
-					active = { wanted, std::move(ready), a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire) };
+					active = { wanted, std::move(ready), attached->snapshot };
 					Driver::NoteSwitch(segment, a_frame.frame, slot, a_frame.frame - a_state.waitFrame[a_declared], what);
 					// The UI stage switches its other slots at this boundary too.
 					for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight && declaredInfo[a_declared].switchesEverySlot; ++s) {
@@ -266,8 +263,10 @@ namespace FrameAnchors
 				if (use.last != std::chrono::steady_clock::time_point{})
 					use.clock += (std::min)(0.1, std::chrono::duration<double>(now - use.last).count());
 				use.last = now;
+				// Every client registered now, as a build with every pass would hold them.
+				const StageBuilt unbuilt{ .snapshot = snapshot };
 				a_state.describingKey = true;
-				const SegmentFields wanted = DescribeDeclaredFrom(a_state, a_declared, true, snapshot, nullptr, 1, nullptr, false, a_frame.parity);
+				const SegmentFields wanted = DescribeDeclaredFrom(a_state, a_declared, true, &unbuilt, 1, false, a_frame.parity);
 				a_state.describingKey = false;
 				if (wanted.graph) {
 					for (std::size_t i = 0; i < clients.size(); ++i) {
@@ -325,15 +324,15 @@ namespace FrameAnchors
 				keep->clients.front().rows = keep->clients.front().desc->passRows;
 			}
 			const auto epoch = EpochOfDeclared(a_declared);
-			const bool hasStaged = a_state.host->StagedGeneration(epoch) != 0 && a_state.stagedSnapshots[a_declared].load(std::memory_order_acquire);
-			const auto built = hasStaged ? a_state.stagedKeys[a_declared].load(std::memory_order_acquire) : a_state.declaredKeys[a_declared].load(std::memory_order_acquire);
+			auto newest = a_state.host->StagedGeneration(epoch) ? a_state.stagedBuilds[a_declared].load(std::memory_order_acquire) : nullptr;
+			if (!newest)
+				newest = a_state.attachedBuilds[a_declared].load(std::memory_order_acquire);
+			const auto built = newest ? newest->key : nullptr;
 			const auto next = a_state.nextKeys[a_declared].load(std::memory_order_acquire);
-			const auto builtFrom = hasStaged ? a_state.stagedSnapshots[a_declared].load(std::memory_order_acquire) :
-			                                   a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
 			// A build that fails is fatal, so a requested one that has not arrived is in flight.
 			const bool inFlight = use.requestedSerial && (!built || built->serial < use.requestedSerial);
 			const auto ask = AskForKey(
-				built.get(), next.get(), *keep, clients, [&](const auto& a_client) { return builtFrom && builtFrom->HoldsDesc(a_client); }, inFlight, load);
+				built.get(), next.get(), *keep, clients, [&](const auto& a_client) { return newest && newest->snapshot->HoldsDesc(a_client); }, inFlight, load);
 			if (ask != KeyAsk::None) {
 				const char* const why = ask == KeyAsk::Wanted   ? "a frame wants passes the build left out" :
 				                        ask == KeyAsk::FirstKey ? "the stage's first key" :
@@ -417,7 +416,7 @@ namespace FrameAnchors
 					fmt::format("slot {} of its graph published a new version after the frame's Begin; versions are published only at a frame boundary",
 						host.EpochRecordingStaleVersion(*recording, frame.slot)));
 			const auto expected = host.EpochCopyRun(epoch, frame.slot);
-			RenderGraphRuntime::EpochResult result = RenderGraphRuntime::EpochResult::Stopped;
+			bool submitted = false;
 			try {
 				struct SubmittingScope
 				{
@@ -427,7 +426,7 @@ namespace FrameAnchors
 					~SubmittingScope() { flag.store(false, std::memory_order_release); }
 				} submitting{ a_state.submittingStage };
 				host.SetEpochCopy(epoch, frame.slot);
-				result = runtime.TryExecuteEpoch(declaredInfo[a_declared].segment, [&](org::RenderGraph&) {
+				submitted = runtime.ExecuteEpoch(declaredInfo[a_declared].segment, [&](org::RenderGraph&) {
 					// The ticket is taken, so the copy's last run is done.
 					const auto run = host.CurrentRun();
 					if (!(run == expected))
@@ -453,14 +452,12 @@ namespace FrameAnchors
 			a_state.stagedFrame[a_declared] = 0;
 			CloseStagingWindow(a_state, a_declared);
 			UpdateStagesOpen(a_state);
-			if (result == RenderGraphRuntime::EpochResult::Skipped) {
+			if (!submitted) {
 				// Sealed at present, so a busy copy is a pacing defect.
 				RenderGraph::Fatal("frame segments", fmt::format("the {} found its frame slot's published copy busy at frame {} (slot {}) and would have "
 																 "skipped the frame's work. A stage never skips: the copy's last run was neither sealed by a present nor done.",
 														 declaredInfo[a_declared].names.label, frame.frame, frame.slot));
 			}
-			if (result != RenderGraphRuntime::EpochResult::Submitted)
-				RenderGraph::Fatal("frame segments", fmt::format("the {} could not be submitted: the render graph is not active", declaredInfo[a_declared].names.label));
 			// Last, since these may register or refresh.
 			for (const auto& completed : done)
 				completed();
@@ -472,28 +469,17 @@ namespace FrameAnchors
 
 		RunResult TapDeclared(State& a_state, const Point& a_point, std::uint32_t a_declared, std::uint32_t a_step, const std::vector<RunClient>& a_clients);
 
-		/** @brief The step a stage takes at its commit point, or kMaxSteps. */
-		std::uint32_t PointStep(std::uint32_t a_declared)
-		{
-			for (std::uint32_t k = 0; k < declaredInfo[a_declared].stepCount; ++k)
-				if (declaredInfo[a_declared].steps[k].point)
-					return k;
-			return kMaxSteps;
-		}
+		/** @brief The step a stage takes at its commit point: its last one. */
+		std::uint32_t PointStep(std::uint32_t a_declared) { return declaredInfo[a_declared].stepCount - 1; }
 
 		/** @brief Ends the stages before a_declared that are still open, as it opens. Their tickets go first, so its work follows theirs on
 		*  the GPU. Under the mutex. */
 		void EndEarlierStages(State& a_state, std::uint32_t a_declared)
 		{
 			const auto& frame = Driver::Current();
-			for (std::uint32_t before = 0; before < a_declared; ++before) {
-				if (a_state.endedFrame[before] == frame.frame || !a_state.declaredEpochs[before] || !frame.Segment(static_cast<SegmentId>(before)).declared)
-					continue;
-				if (a_state.stagedFrame[before] != frame.frame && !PointEnded(before))
-					continue;
-				if (const auto step = PointStep(before); step < kMaxSteps)
-					(void)TapDeclared(a_state, Point{}, before, step, {});
-			}
+			for (std::uint32_t before = 0; before < a_declared; ++before)
+				if (a_state.endedFrame[before] != frame.frame && frame.Segment(static_cast<SegmentId>(before)).declared)
+					(void)TapDeclared(a_state, Point{}, before, PointStep(before), {});
 		}
 
 		/** @brief A stage's tap at one of its steps' hooks: clients stage their values into the slot's staging run. The last step's tap
@@ -527,7 +513,7 @@ namespace FrameAnchors
 			if (end && !Driver::NoteTap(segment, tap))
 				return { RunStatus::Idle };
 			// The stage has no work, so no ticket is submitted.
-			if (end && step.point && a_state.stagedFrame[a_declared] != frame.frame) {
+			if (end && a_state.stagedFrame[a_declared] != frame.frame) {
 				a_state.endedFrame[a_declared] = frame.frame;
 				return { RunStatus::Idle };
 			}
@@ -607,13 +593,14 @@ namespace FrameAnchors
 				const auto& client = clients[committed[k]];
 				if (client->executed)
 					a_state.stagedExecuted[a_declared].emplace_back(client, a_point);
-				if (client->tapped)
-					client->tapped(a_point);
 			}
-			if (!end)
-				return { RunStatus::Ran };
-			a_state.endedFrame[a_declared] = frame.frame;
-			return SubmitSegment(a_state, a_declared);
+			RunResult result{ RunStatus::Ran };
+			if (end) {
+				a_state.endedFrame[a_declared] = frame.frame;
+				result = SubmitSegment(a_state, a_declared);
+			}
+			result.committed = committedCount > 0;
+			return result;
 		}
 
 		std::uint32_t TapStepAt(const State& a_state, std::uint32_t a_declared, Anchor a_anchor)
@@ -636,9 +623,8 @@ namespace FrameAnchors
 
 	namespace detail
 	{
-		SegmentFields DescribeDeclaredFrom(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, const std::shared_ptr<const Snapshot>& a_built,
-			const std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>& a_passes, std::uint64_t a_graph, const BuildKey* a_key, bool a_keyed,
-			std::uint32_t a_parity)
+		SegmentFields DescribeDeclaredFrom(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, const StageBuilt* a_built, std::uint64_t a_graph,
+			bool a_keyed, std::uint32_t a_parity)
 		{
 			SegmentFields fields;
 			fields.declared = a_declaredByKind;
@@ -646,7 +632,7 @@ namespace FrameAnchors
 			if (!a_declaredByKind || !a_state.host || !a_built)
 				return fields;
 			fields.graph = a_graph;
-			const auto& clients = SegmentClients(*a_built, a_declared);
+			const auto& clients = SegmentClients(*a_built->snapshot, a_declared);
 			// A stage with no client has nothing to record.
 			if (clients.empty()) {
 				fields.graph = 0;
@@ -657,7 +643,7 @@ namespace FrameAnchors
 			for (const auto& client : clients)
 				if (client->rows) {
 					std::array<std::uint64_t, 4> rows{};
-					a_state.describingAgainst = a_key;
+					a_state.describingAgainst = a_built->key.get();
 					a_state.describingClient = client.get();
 					client->rows(rows);
 					a_state.describingAgainst = nullptr;
@@ -674,27 +660,25 @@ namespace FrameAnchors
 						{ clients[i]->instances ? clients[i]->instances() : 1u, clients[i]->maxInstances, 255u }));
 			}
 			if (a_keyed)
-				CutToKey(fields, a_key, clients);
+				CutToKey(fields, a_built->key.get(), clients);
 			// A kept recording binds the revisions its passes depend on beyond their bindings.
-			if (a_passes) {
-				Util::Fnv1a hash;
-				std::uint32_t untold = 0;
-				for (const auto& weak : *a_passes) {
-					const auto pass = weak.lock();
-					std::uint64_t revision = 0;
-					if (!pass || !pass->RevisionHash(revision)) {
-						++untold;
-						continue;
-					}
-					hash.Mix(revision);
+			Util::Fnv1a hash;
+			std::uint32_t untold = 0;
+			for (const auto& weak : a_built->passes) {
+				const auto pass = weak.lock();
+				std::uint64_t revision = 0;
+				if (!pass || !pass->RevisionHash(revision)) {
+					++untold;
+					continue;
 				}
-				fields.passes = hash.Value();
-				static std::array<std::uint64_t, kDeclared> logged{};
-				if (untold && logged[a_declared] != fields.graph) {
-					logged[a_declared] = fields.graph;
-					logger::warn("[ORG] frame segments: {} of the {}'s passes recorded ahead give no revision; a change they depend on is not seen", untold,
-						info.names.label);
-				}
+				hash.Mix(revision);
+			}
+			fields.passes = hash.Value();
+			static std::array<std::uint64_t, kDeclared> logged{};
+			if (untold && logged[a_declared] != fields.graph) {
+				logged[a_declared] = fields.graph;
+				logger::warn("[ORG] frame segments: {} of the {}'s passes recorded ahead give no revision; a change they depend on is not seen", untold,
+					info.names.label);
 			}
 			return fields;
 		}
@@ -771,15 +755,15 @@ namespace FrameAnchors
 		{
 			const auto& frame = Driver::Current();
 			const auto& fields = frame.Segment(static_cast<SegmentId>(a_declared));
-			if (!a_state.declaredEpochs[a_declared] || !fields.declared || !fields.graph || a_state.endedFrame[a_declared] == frame.frame)
+			if (!fields.declared || !fields.graph || a_state.endedFrame[a_declared] == frame.frame)
 				return false;
 			if (a_state.stagedFrame[a_declared] == frame.frame)
 				return true;
-			// An earlier point-ended stage that staged nothing does not hold this one back: this stage's first tap ends it.
+			// An earlier stage that staged nothing does not hold this one back: this stage's first tap ends it.
 			const bool last = declaredInfo[a_declared].opensLast;
 			for (std::uint32_t before = 0; before < a_declared; ++before)
-				if (a_state.declaredEpochs[before] && frame.Segment(static_cast<SegmentId>(before)).declared && a_state.endedFrame[before] != frame.frame &&
-					(last || !(PointEnded(before) && a_state.stagedFrame[before] != frame.frame)))
+				if (frame.Segment(static_cast<SegmentId>(before)).declared && a_state.endedFrame[before] != frame.frame &&
+					(last || a_state.stagedFrame[before] == frame.frame))
 					return false;
 			return true;
 		}
@@ -803,23 +787,16 @@ namespace FrameAnchors
 			return true;
 		}
 
-		/** @brief Whether this frame's recipe has more than the UI stage. */
-		bool WorldKindNow()
-		{
-			const auto& frame = Driver::Current();
-			return Table::KindOf(frame.kind, frame.capture).count > 1;
-		}
-
 		bool WorldStepsEnded(const State& a_state, std::uint32_t a_declared)
 		{
-			return WorldKindNow() && a_state.worldEndedFrame[a_declared] == Driver::Current().frame;
+			return Driver::Current().DrawsWorld() && a_state.worldEndedFrame[a_declared] == Driver::Current().frame;
 		}
 
 		/** @brief The stage's world steps, once they take no more taps this frame. */
 		StepMask ClosedSteps(const State& a_state, std::uint32_t a_declared)
 		{
 			const std::uint32_t world = declaredInfo[a_declared].worldSteps;
-			if (!world || (WorldKindNow() && a_state.worldEndedFrame[a_declared] != Driver::Current().frame))
+			if (!world || (Driver::Current().DrawsWorld() && a_state.worldEndedFrame[a_declared] != Driver::Current().frame))
 				return 0;
 			return (StepMask{ 1 } << world) - 1;
 		}
@@ -834,6 +811,14 @@ namespace FrameAnchors
 		const auto d = static_cast<std::uint32_t>(a_segment);
 		if (d < kDeclared && declaredInfo[d].worldSteps)
 			state.worldEndedFrame[d] = Driver::Current().frame;
+	}
+
+	void EndStagesBefore(RenderGraph::Frame::SegmentId a_segment)
+	{
+		if (!Anchors().host || !IsRenderOwner())
+			return;
+		for (std::uint32_t d = 0; d < static_cast<std::uint32_t>(a_segment); ++d)
+			(void)TapPoint(static_cast<SegmentId>(d));
 	}
 
 	bool WorldStepsOpen(RenderGraph::Frame::SegmentId a_segment)
@@ -854,11 +839,9 @@ namespace FrameAnchors
 	void BeforeGpuWork(const char* a_why, std::uint32_t a_segment)
 	{
 		auto& state = Anchors();
-		// A point-ended stage commits just before the next GPU work in its commitBefore list, if its usual commit point did not come first.
-		if (a_segment != UINT32_MAX && state.host && IsRenderOwner())
-			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if (std::ranges::find(declaredInfo[d].commitBefore, static_cast<Segment>(a_segment)) != declaredInfo[d].commitBefore.end())
-					(void)TapPoint(static_cast<RenderGraph::Frame::SegmentId>(d));
+		// Their work goes to the GPU first, also when their usual commit points did not come.
+		if (a_segment != UINT32_MAX)
+			EndStagesBefore(static_cast<SegmentId>(Table::CsStagesBefore(static_cast<Segment>(a_segment))));
 		// While a stage holds its ticket, other GPU work submitted now runs ahead of the stage's work.
 		if (state.stagesOpen.load(std::memory_order_acquire) && IsRenderOwner()) {
 			auto lock = Guard();
@@ -902,23 +885,16 @@ namespace FrameAnchors
 		state.stagedDone[state.commitStage].push_back(std::move(a_done));
 	}
 
-	bool HeldByStage(Anchor a_anchor)
-	{
-		const auto& state = Anchors();
-		const std::uint32_t index = IndexOf(a_anchor);
-		return state.frozen && index < kAnchors && DeclaredOfAnchor(state, index) < kDeclared;
-	}
-
 	void DropKeptRecordings(Anchor a_anchor, std::string_view a_why)
 	{
 		auto lock = Guard();
 		auto& state = Anchors();
 		const std::uint32_t index = IndexOf(a_anchor);
-		if (!state.frozen || index >= kAnchors)
+		if (index >= kAnchors)
 			return;
 		std::size_t dropped = 0;
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
-			if (!state.declaredEpochs[d] || !(Table::WholeAnchors(d) >> index & 1u))
+			if (!(Table::WholeAnchors(d) >> index & 1u))
 				continue;
 			// A frame slot's schedule holds its own reference, so the recordings a frame runs on stay.
 			auto& recordings = state.declaredRecordings[d];
@@ -928,28 +904,12 @@ namespace FrameAnchors
 			logger::info("[ORG] frame segments: dropped {} kept recordings of the stages that hold the {} anchor ({})", dropped, kAnchorNames[index], a_why);
 	}
 
-	std::optional<std::uint32_t> FirstGraphInstance(Anchor a_anchor)
+	std::uint32_t FirstGraphInstance(Anchor a_anchor)
 	{
-		const std::uint32_t index = IndexOf(a_anchor);
-		if (!Anchors().frozen || index >= kAnchors)
-			return std::nullopt;
-		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (Anchors().declaredEpochs[d] && (Table::WholeAnchors(d) >> index & 1u))
-				if (const auto k = StepAt(d, a_anchor); k < kMaxSteps)
-					return declaredInfo[d].steps[k].firstInstance;
-		return std::nullopt;
-	}
-
-	bool NamedByStage(std::string_view a_id)
-	{
-		const auto& state = Anchors();
-		if (!state.frozen)
-			return false;
-		const auto& steps = NamedSteps(a_id);
-		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (state.declaredEpochs[d] && steps[d])
-				return true;
-		return false;
+		const auto d = DeclaredOfAnchor(IndexOf(a_anchor));
+		if (d >= kDeclared)
+			RenderGraph::Fatal("frame anchors", fmt::format("no stage holds the {} anchor alone", Name(a_anchor)));
+		return declaredInfo[d].steps[StepAt(d, a_anchor)].firstInstance;
 	}
 
 	bool StageInputs(std::string_view a_id, const std::function<void()>& a_write)
@@ -963,7 +923,7 @@ namespace FrameAnchors
 			return false;
 		const auto& frame = Driver::Current();
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
-			if (!state.declaredEpochs[d] || !ClientHolds(*client, d) || !WindowOpen(state, d))
+			if (!ClientHolds(*client, d) || !WindowOpen(state, d))
 				continue;
 			if (const auto closed = ClosedSteps(state, d); closed && !(client->steps[d] & ~closed))
 				continue;
@@ -1046,15 +1006,14 @@ namespace FrameAnchors
 		if (!IsRenderOwner() || !RenderGraphRuntime::Get().IsActive())
 			return { RunStatus::Refused };
 		const auto d = static_cast<std::uint32_t>(a_segment);
-		if (d >= kDeclared || !state.declaredEpochs[d])
+		if (d >= kDeclared)
 			return { RunStatus::Idle };
-		const auto step = PointStep(d);
 		// An absent segment ends here too, so the later windows open.
 		const auto& fields = Driver::Current().Segment(a_segment);
 		const bool absent = fields.declared && !fields.graph && state.endedFrame[d] != RenderGraph::FrameClock::BeginFrame();
-		if (step == kMaxSteps || !(absent || WindowOpen(state, d)))
+		if (!absent && !WindowOpen(state, d))
 			return { RunStatus::Idle };
-		return TapDeclared(state, Point{}, d, step, {});
+		return TapDeclared(state, Point{}, d, PointStep(d), {});
 	}
 
 	bool DescribingKey()
@@ -1079,16 +1038,13 @@ namespace FrameAnchors
 	std::vector<std::uint32_t> SegmentEpochs()
 	{
 		std::vector<std::uint32_t> epochs;
-		const auto& state = Anchors();
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (state.declaredEpochs[d])
-				epochs.push_back(EpochOfDeclared(d));
+			epochs.push_back(EpochOfDeclared(d));
 		return epochs;
 	}
 
 	void BeginFrame(RenderGraph::Frame::Description& a_frame)
 	{
-		::Snapshot::EngineReads::BeginFrame(static_cast<std::uint8_t>(a_frame.kind));
 		auto& state = Anchors();
 		if (!state.host || !IsRenderOwner())
 			return;
@@ -1107,115 +1063,118 @@ namespace FrameAnchors
 			state.frameRecording[d].reset();
 			state.frameBuilt[d].reset();
 			state.frameWanted[d] = {};
-			if (state.declaredEpochs[d]) {
-				const bool inRecipe = RenderGraph::Frame::Recipes::KindHas(a_frame.kind, a_frame.capture, static_cast<SegmentId>(d));
-				ZoneScopedN("CS.Anchors.Schedule");
-				a_frame.segments[d] = Schedule(state, d, inRecipe, a_frame);
-				if (state.frameRecording[d])
-					OpenInputs(state, d, a_frame.slot);
-			}
+			const bool inRecipe = a_frame.Holds(static_cast<SegmentId>(d));
+			ZoneScopedN("CS.Anchors.Schedule");
+			a_frame.segments[d] = Schedule(state, d, inRecipe, a_frame);
+			if (state.frameRecording[d])
+				OpenInputs(state, d, a_frame.slot);
 		}
-		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (state.declaredEpochs[d]) {
-				ZoneScopedN("CS.Anchors.UpdateKey");
-				UpdateKey(state, d, RenderGraph::Frame::Recipes::KindHas(a_frame.kind, a_frame.capture, static_cast<SegmentId>(d)), a_frame);
-			}
+		for (std::uint32_t d = 0; d < kDeclared; ++d) {
+			ZoneScopedN("CS.Anchors.UpdateKey");
+			UpdateKey(state, d, a_frame.Holds(static_cast<SegmentId>(d)), a_frame);
+		}
 	}
 
-	RunResult Run(const Point& a_point)
+	namespace
 	{
-		ZoneScopedN("CS.FrameAnchors.Run");
-		const RunDepthScope depth;
-		auto& state = Anchors();
-		const std::uint32_t index = IndexOf(a_point.anchor);
-		if (index >= kAnchors || !state.host)
-			return { RunStatus::Idle };
-		// A claim takes the same mutex, so ownership cannot move in the middle of this run.
-		auto lock = Guard();
-		if (!IsRenderOwner())
-			return { RunStatus::Refused };
-		auto& runtime = RenderGraphRuntime::Get();
-		if (!runtime.IsActive())
-			return { RunStatus::Refused };
-		// A client registered after the build waits for the next build.
-		std::vector<RunClient> clients;
-		for (const auto i : state.anchorClients[index]) {
-			const auto& client = state.clients[i];
-			if (!client.desc->active || client.desc->active())
-				clients.push_back({ client.desc, client.steps });
-		}
-		// An anchor a segment holds wholly is one of its taps whenever it fires.
-		if (const auto declared = DeclaredOfAnchor(state, index); declared < kDeclared) {
-			const auto step = TapStepAt(state, declared, a_point.anchor);
-			if (step >= kMaxSteps) {
-				Driver::NoteTapError(Driver::TapError::Repeated, static_cast<SegmentId>(declared), fmt::format("the {} tap fired after its steps took their last tap", kAnchorNames[index]));
+		/** @brief Run, or with an id Tap. */
+		RunResult RunClients(Anchor a_anchor, std::string_view a_id)
+		{
+			const RunDepthScope depth;
+			auto& state = Anchors();
+			if (!state.host)
 				return { RunStatus::Idle };
+			// A claim takes the same mutex, so ownership cannot move in the middle of this run.
+			auto lock = Guard();
+			if (!IsRenderOwner() || !RenderGraphRuntime::Get().IsActive())
+				return { RunStatus::Refused };
+			const Client* named = a_id.empty() ? nullptr : FindClient(state, a_id);
+			if (named && !named->desc->passes.empty())
+				a_anchor = named->desc->passes.front().anchor;
+			const std::uint32_t index = IndexOf(a_anchor);
+			if (index >= kAnchors)
+				return { RunStatus::Idle };
+			const Point point{ .anchor = a_anchor };
+			const auto whole = DeclaredOfAnchor(index);
+			// A client registered after the build waits for the next build.
+			std::vector<RunClient> clients;
+			for (const auto i : state.anchorClients[index]) {
+				const auto& client = state.clients[i];
+				if (&client == named || ((!named || whole < kDeclared) && (!client.desc->active || client.desc->active())))
+					clients.push_back({ client.desc, client.steps });
 			}
-			return TapDeclared(state, a_point, declared, step, clients);
-		}
-		// At a shared anchor, clients a segment names commit into it while its window is open.
-		const auto dropSegmentOnly = [&](std::vector<RunClient>& a_clients, std::string_view a_why) {
-			std::erase_if(a_clients, [&](const RunClient& a_client) {
-				if (!a_client.desc->segmentOnly)
-					return false;
-				Driver::NoteTapError(Driver::TapError::NotDeclared, SegmentId::Count, fmt::format("{} had work at the {} tap {}", a_client.desc->id, kAnchorNames[index], a_why));
-				return true;
-			});
-		};
-		if (clients.empty())
-			return { RunStatus::Idle };
-		if (AnyStepOpen(state, a_point.anchor)) {
-			std::vector<RunClient> others = clients;
-			RunResult tapped{ RunStatus::Idle };
-			// Two segments can be open at once: a stage whose commit point has not come yet, and the post stage after it.
-			for (std::uint32_t declared = 0; declared < kDeclared; ++declared) {
-				const auto first = StepAt(declared, a_point.anchor);
-				if (first == kMaxSteps || !WindowOpen(state, declared))
-					continue;
-				const auto& built = state.frameBuilt[declared];
-				for (std::uint32_t k = first; k < declaredInfo[declared].stepCount; ++k) {
-					const auto& stepInfo = declaredInfo[declared].steps[k];
-					if (stepInfo.anchor != a_point.anchor || !StepTakesTaps(state, declared, k))
-						continue;
-					std::vector<RunClient> stepMembers;
-					std::erase_if(others, [&](const RunClient& a_client) {
-						const auto* held = built && (a_client.steps[declared] >> k & 1u) ? built->ClientOf(*a_client.desc) : nullptr;
-						const bool member = held && SameClient(*held, a_client.desc);
-						if (member)
-							stepMembers.push_back(a_client);
-						return member;
-					});
-					const bool again = state.stagedFrame[declared] == RenderGraph::FrameClock::BeginFrame() && state.stepTaps[declared][k] > 0 &&
-					                   std::ranges::any_of(stepMembers, [](const RunClient& a_client) {
-										   return !a_client.desc->repeats && a_client.desc->maxInstances <= 1;
-									   });
-					if (again) {
-						Driver::NoteTapError(Driver::TapError::Repeated, static_cast<RenderGraph::Frame::SegmentId>(declared), fmt::format("the {} step ran again in one segment run", kAnchorNames[index]));
-						break;
-					}
-					if (!stepMembers.empty()) {
-						const auto result = TapDeclared(state, a_point, declared, k, stepMembers);
-						if (tapped.status == RunStatus::Idle || !result)
-							tapped = result;
-					}
+			// An anchor a segment holds wholly is one of its taps whenever it fires.
+			if (whole < kDeclared) {
+				const auto step = TapStepAt(state, whole, a_anchor);
+				if (step >= kMaxSteps) {
+					Driver::NoteTapError(Driver::TapError::Repeated, static_cast<SegmentId>(whole), fmt::format("the {} tap fired after its steps took their last tap", kAnchorNames[index]));
+					return { RunStatus::Idle };
 				}
+				return TapDeclared(state, point, whole, step, clients);
 			}
-			dropSegmentOnly(others, "outside its segment's built graph");
-			if (others.empty())
-				return tapped;
-			clients = std::move(others);
-		} else {
-			dropSegmentOnly(clients, "outside its segment's window");
+			// At a shared anchor, clients a segment names commit into it while its window is open.
 			if (clients.empty())
 				return { RunStatus::Idle };
+			RunResult tapped{ RunStatus::Idle };
+			if (AnyStepOpen(state, a_anchor)) {
+				// Two segments can be open at once: a stage whose commit point has not come yet, and the post stage after it.
+				for (std::uint32_t declared = 0; declared < kDeclared; ++declared) {
+					const auto first = StepAt(declared, a_anchor);
+					if (first == kMaxSteps || !WindowOpen(state, declared))
+						continue;
+					const auto& built = state.frameBuilt[declared];
+					for (std::uint32_t k = first; k < declaredInfo[declared].stepCount; ++k) {
+						const auto& stepInfo = declaredInfo[declared].steps[k];
+						if (stepInfo.anchor != a_anchor || !StepTakesTaps(state, declared, k))
+							continue;
+						std::vector<RunClient> stepMembers;
+						std::erase_if(clients, [&](const RunClient& a_client) {
+							const auto* held = built && (a_client.steps[declared] >> k & 1u) ? built->ClientOf(*a_client.desc) : nullptr;
+							const bool member = held && SameClient(*held, a_client.desc);
+							if (member)
+								stepMembers.push_back(a_client);
+							return member;
+						});
+						const bool again = state.stagedFrame[declared] == RenderGraph::FrameClock::BeginFrame() && state.stepTaps[declared][k] > 0 &&
+						                   std::ranges::any_of(stepMembers, [](const RunClient& a_client) {
+											   return !a_client.desc->repeats && a_client.desc->maxInstances <= 1;
+										   });
+						if (again) {
+							Driver::NoteTapError(Driver::TapError::Repeated, static_cast<RenderGraph::Frame::SegmentId>(declared), fmt::format("the {} step ran again in one segment run", kAnchorNames[index]));
+							break;
+						}
+						if (!stepMembers.empty()) {
+							const auto result = TapDeclared(state, point, declared, k, stepMembers);
+							const bool committed = tapped.committed || result.committed;
+							if (tapped.status == RunStatus::Idle || !result)
+								tapped = result;
+							tapped.committed = committed;
+						}
+					}
+				}
+				if (clients.empty())
+					return tapped;
+			}
+			// Anchors have no epochs of their own, so work left here is a mismatch.
+			std::string ids;
+			for (const auto& client : clients)
+				ids += (ids.empty() ? "" : ",") + client.desc->id;
+			Driver::NoteTapError(Driver::TapError::OwnEpoch, SegmentId::Count,
+				fmt::format("the {} anchor had work outside every stage's step (clients [{}]); no stage of the frame has a place for it", kAnchorNames[index], ids));
+			return tapped;
 		}
-		// Anchors have no epochs of their own, so work left here is a mismatch.
-		std::string ids;
-		for (const auto& client : clients)
-			ids += (ids.empty() ? "" : ",") + client.desc->id;
-		Driver::NoteTapError(Driver::TapError::OwnEpoch, SegmentId::Count,
-			fmt::format("the {} anchor had work outside every stage's step (clients [{}]); no stage of the frame has a place for it", kAnchorNames[index], ids));
-		return { RunStatus::Idle };
+	}
+
+	RunResult Run(Anchor a_anchor)
+	{
+		ZoneScopedN("CS.FrameAnchors.Run");
+		return RunClients(a_anchor, {});
+	}
+
+	RunResult Tap(std::string_view a_id)
+	{
+		ZoneScopedN("CS.FrameAnchors.Tap");
+		return RunClients(Anchor::Count, a_id);
 	}
 
 	void PrimeStages(std::string_view a_caller)
@@ -1228,7 +1187,7 @@ namespace FrameAnchors
 			return;
 		// The session's first frames are a Bink movie's, then the main menu's: the UI stage is ready before them.
 		const auto ui = static_cast<std::uint32_t>(RenderGraph::Frame::SegmentId::Ui);
-		if (!state.declaredEpochs[ui] || state.host->StagedGeneration(EpochOfDeclared(ui)) != 0)
+		if (state.host->StagedGeneration(EpochOfDeclared(ui)) != 0)
 			return;
 		const auto describe = [&](std::uint32_t a_parity) { return DescribeDeclared(state, ui, true, a_parity); };
 		RenderGraph::Frame::SlotDescriptions<SegmentFields, decltype(describe)> wanted(describe);

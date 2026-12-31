@@ -24,7 +24,7 @@ namespace Wind
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::Wind;
 
-		/** @brief What GetStorminess reads of a weather. */
+		/** @brief What a weather's storminess depends on. */
 		struct Weather
 		{
 			bool present = false;
@@ -65,7 +65,7 @@ namespace Wind
 		float turn = 0.0f;                  // 0-1 envelope of the gust turn now (readout)
 	};
 
-	/** @brief How the weather maps to storminess. The defaults match Tree Wind's; Tree Wind passes its own settings for now. */
+	/** @brief How the weather maps to storminess. The defaults match Tree Wind's settings, which it sets here every render. */
 	struct StormTuning
 	{
 		float rainy = 1.0f;      // storminess of a rainy weather
@@ -128,8 +128,5 @@ namespace Wind
 
 	/** @brief The state of the current frame. Zero wind (direction +X) before the first update or without a sky. */
 	[[nodiscard]] const Ambient& Get();
-
-	/** @brief How stormy a weather is, 0 calm to 1 storm: the larger of its type and its own wind speed. */
-	[[nodiscard]] float GetStorminess(const Block::Weather& a_weather);
 
 }

@@ -124,7 +124,7 @@ namespace SceneSettingsInternal
 		const auto components = Util::ParseSpid(std::string(formKey));
 		if (components.pluginName.empty() || components.localFormId == 0)
 			return std::string(formKey);
-		if (!CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton()))
+		if (!CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton()))
 			return std::string(formKey);
 		const auto formId = Util::SpidToFormId(std::string(formKey));
 		return formId != 0 ? Util::FormIdToSpid(formId) : std::string(formKey);
@@ -890,7 +890,7 @@ namespace SceneSettingsInternal
 	{
 		if (!cell || !cell->IsExteriorCell())
 			return 0;
-		auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
+		auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 		return sky && sky->region ? sky->region->GetFormID() : 0;
 	}
 

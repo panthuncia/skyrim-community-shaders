@@ -13,11 +13,6 @@ namespace DCLF::Features::TreeWind
 {
 	namespace
 	{
-		// Without WindTimers.y: the engine copies the current timer over the previous one after every draw.
-		constexpr Api::ShadingVariable kBlockVariables[] = {
-			{ .variable = kTreeParamsVariable, .firstWord = kBlockTreeParams, .floats = 4 },
-			{ .variable = kWindTimersVariable, .firstWord = kBlockWindTimers, .floats = 2 },
-		};
 		// The vtable's downcast to BSLeafAnimNode (BSTreeNode derives from it), or null.
 		constexpr std::size_t kAsLeafAnimNodeSlot = 0x1f8 / 8;
 
@@ -39,41 +34,46 @@ namespace DCLF::Features::TreeWind
 			const float estimate = std::bit_cast<float>(static_cast<std::uint32_t>(0x5f3759df - (bits >> 1)));
 			return (1.5f - a_value * 0.5f * estimate * estimate) * estimate * a_value;
 		}
-
-		/** @brief As BSLightingShader::SetupGeometry (AE 107300) computes them, without its previousWindTimer write. */
-		void DeriveTreeAnim(const Api::ShadingDerivation& a_derivation)
-		{
-			float* const treeParams = a_derivation.block.data() + kBlockTreeParams;
-			float* const windTimers = a_derivation.block.data() + kBlockWindTimers;
-			const void* node = AsLeafAnimNode(a_derivation.fadeNode);
-
-			const TreeWindFrame wind = TicketWindFrame();
-			treeParams[0] = 0.0f;
-			treeParams[1] = wind.windMagnitude;
-
-			// From the squared distance at +0x158. std::sqrt would differ for trees inside the fade band.
-			const float distance = node ? FastSqrt(Engine::At<const float>(node, 0x158)) : 0.0f;
-			const float maxAmplitude = node ? Engine::At<const float>(node, 0x15c) : 1.0f;
-			const float fadeStart = wind.fadeStart;
-			const float span = wind.fadeEnd - fadeStart;
-			float amplitude = (1.0f - (distance - fadeStart) / span) * maxAmplitude;
-			amplitude = std::max(amplitude, 0.0f);
-			amplitude = std::min(amplitude, maxAmplitude);
-			treeParams[2] = amplitude;
-			treeParams[3] = node ? Engine::At<const float>(node, 0x160) : 1.0f;
-
-			const float scale = wind.timerScale;
-			windTimers[0] = node ? Engine::At<const float>(node, 0x164) * scale : 0.0f;
-			windTimers[1] = node ? Engine::At<const float>(node, 0x168) * scale : 0.0f;
-			// Diagnostics only, past kBlockWords: the amplitude's inputs, so a parity mismatch can tell node from distance.
-			windTimers[2] = node ? Engine::At<const float>(node, 0x158) : -1.0f;
-			windTimers[3] = node ? Engine::At<const float>(node, 0x15c) : -1.0f;
-		}
 	}
 
 	void RegisterObjects(Api::InstallContext& a_context)
 	{
 		a_context.RegisterTechnique({ .technique = kTechniqueTreeAnim, .objectFlags = kObjectTreeAnim });
-		a_context.RegisterShading({ .name = "tree-anim", .propertyFlags = static_cast<std::uint64_t>(RE::BSShaderProperty::EShaderPropertyFlag::kTreeAnim), .derive = &DeriveTreeAnim, .objectFlags = kObjectTreeAnim, .blockWords = kBlockWords, .vsVariables = kBlockVariables });
+	}
+}
+
+namespace SceneRenderer::Api
+{
+	bool DerivesShading(std::uint64_t a_propertyFlags)
+	{
+		return (a_propertyFlags & static_cast<std::uint64_t>(RE::BSShaderProperty::EShaderPropertyFlag::kTreeAnim)) != 0;
+	}
+
+	// As BSLightingShader::SetupGeometry (AE 107300) computes them, without its previousWindTimer write.
+	void DeriveShading(const RE::BSFadeNode* a_fadeNode, std::span<float, kShadingBlockWords> a_block)
+	{
+		using namespace DCLF::Features::TreeWind;
+		float* const treeParams = a_block.data() + kBlockTreeParams;
+		float* const windTimers = a_block.data() + kBlockWindTimers;
+		const void* node = AsLeafAnimNode(a_fadeNode);
+
+		const TreeWindFrame wind = TicketWindFrame();
+		treeParams[0] = 0.0f;
+		treeParams[1] = wind.windMagnitude;
+
+		// From the squared distance at +0x158. std::sqrt would differ for trees inside the fade band.
+		const float distance = node ? FastSqrt(Engine::At<const float>(node, 0x158)) : 0.0f;
+		const float maxAmplitude = node ? Engine::At<const float>(node, 0x15c) : 1.0f;
+		const float fadeStart = wind.fadeStart;
+		const float span = wind.fadeEnd - fadeStart;
+		float amplitude = (1.0f - (distance - fadeStart) / span) * maxAmplitude;
+		amplitude = std::max(amplitude, 0.0f);
+		amplitude = std::min(amplitude, maxAmplitude);
+		treeParams[2] = amplitude;
+		treeParams[3] = node ? Engine::At<const float>(node, 0x160) : 1.0f;
+
+		const float scale = wind.timerScale;
+		windTimers[0] = node ? Engine::At<const float>(node, 0x164) * scale : 0.0f;
+		windTimers[1] = node ? Engine::At<const float>(node, 0x168) * scale : 0.0f;
 	}
 }

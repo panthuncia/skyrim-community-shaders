@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Feature.h"
+#include "RenderGraph/Frame/PresentationConfig.h"
 #include "Utils/Setting.h"
 #include <array>
 #include <atomic>
@@ -64,19 +65,16 @@ public:
 
 	struct Settings
 	{
-		// The method, the quality and frame generation choose textures, clients and the render size: frame revision events.
-		CS::Setting<uint> upscaleMethod = (uint)UpscaleMethod::kFSR;
-		CS::Setting<uint> upscaleMethodNoDLSS = (uint)UpscaleMethod::kFSR;
-		CS::Setting<uint> qualityMode = 1;
+		// The method and the quality reach the frames through Vars::UpscalerOptionsVar, frame generation through Vars::PresentationConfig.
+		uint upscaleMethod = (uint)UpscaleMethod::kFSR;
+		uint upscaleMethodNoDLSS = (uint)UpscaleMethod::kFSR;
+		uint qualityMode = 1;
 		float sharpnessFSR = 0.0f;
-		// RCAS after DLSS adds a pass and a display-size texture.
+		// RCAS after DLSS adds a pass and a display-size texture, so it is a frame revision event of its own.
 		CS::Setting<bool> sharpnessEnabledDLSS = false;
 		float sharpnessDLSS = 0.0f;
 		// The DLSS model: 0 the default for the GPU and the quality mode, then presets J, K, L and M.
 		uint presetDLSS = 0;
-		bool reflexEnabled = false;
-		bool reflexBoost = false;
-		// Legacy fields kept for JSON backward compatibility.
 		bool reflexLowLatencyMode = false;
 		bool reflexLowLatencyBoost = false;
 		// Reflex paces from its own frame timing, or from the PCL markers with this on.
@@ -84,15 +82,17 @@ public:
 		// A cap of any rate through Reflex's limiter, beside frameRateLimitDivisor's fractions of the refresh rate.
 		bool reflexUseFPSLimit = false;
 		float reflexFPSLimit = 60.0f;
-		CS::Setting<bool> frameGeneration = false;
-		CS::Setting<uint> frameGenMethod = (uint)FrameGenMethod::kDLSSG;
-		CS::Setting<uint> frameGenMultiplier = 2;
+		bool frameGeneration = false;
+		uint frameGenMethod = (uint)FrameGenMethod::kDLSSG;
+		uint frameGenMultiplier = 2;
 		bool dlssgDynamic = false;
 		bool hardwareDefaultsApplied = false;
 
 		bool vsync = false;
 		// Zero disables the cap; positive values divide the monitor refresh rate.
 		int frameRateLimitDivisor = 0;
+		// A cap a little under the refresh rate (BelowRefresh), for displays with a variable refresh rate.
+		bool limitBelowRefresh = false;
 	};
 
 	Settings settings;
@@ -106,16 +106,11 @@ public:
 	// Runtime state
 	bool hardwareKnown = false;  // SetupResources ran: Streamline says what the adapter supports
 
-	/** @brief Returns whether the game window is minimized. */
-	static bool IsWindowMinimized();
-
-	static void NotifyWindowFocus(bool a_focused);        // WM_ACTIVATEAPP / WM_ACTIVATE
 	static void NotifyWindowModifying(bool a_modifying);  // WM_ENTERSIZEMOVE / WM_EXITSIZEMOVE
-	static void NotifyDisplayState(bool a_on);            // GUID_CONSOLE_DISPLAY_STATE
 
 	/**
-	* @brief Whether frame generation, the PCL markers and HDR's composite are suspended: the window is minimized, unfocused, or being
-	* sized or moved. Once frames begin, this is LatchWindowState's answer for the frame.
+	* @brief Whether frame generation, the PCL markers and HDR's composite are suspended: the window is minimized, unfocused (unless
+	* CS_UPSCALE_UNFOCUSED=1), or being sized or moved. LatchWindowState's answer for the frame.
 	*/
 	static bool IsWindowUnusable();
 
@@ -138,8 +133,6 @@ public:
 	static inline std::atomic<bool> s_windowModifying{ false };
 	static inline std::atomic<bool> s_windowUnusableLatched{ false };
 	static inline std::atomic<bool> s_upscalerSuspendedLatched{ false };
-	static inline std::atomic<bool> s_windowLatched{ false };  // LatchWindowState has run
-	static inline std::atomic<bool> s_displayOff{ false };
 
 	// Timing and scaling
 	double refreshRate = 0.0;
@@ -156,6 +149,8 @@ public:
 
 	/** @brief What the feature decided and from what, for a diagnostic capture. Render thread. */
 	std::string DescribeState() const;
+	/** @brief The same for frame generation: the method wanted, the frame's, and the swap chain it waits for. */
+	std::string DescribeFrameGeneration() const;
 	virtual void PostPostLoad() override;
 	virtual void SetupResources() override;
 	/** @brief Asks for frame generation's presentation once HDR Display has written the colour space. */
@@ -176,11 +171,11 @@ public:
 	void ConfigureTAA();
 	/** @brief The frame's render size and upscaler jitter. a_jitter comes in as the TAA jitter and leaves as the frame's. */
 	void ConfigureUpscaling(std::array<float, 2>& a_jitter);
-	void Upscale();
-	/** @brief Frame generation is selected and its presenter's surface is ready for this frame's inputs. */
-	bool IsFrameGenerationActive() const;
-	/** @brief Frame generation is selected and can run, whether or not a presentation replacement is still in flight. */
-	bool IsFrameGenerationSelected() const;
+	/** @brief Queues the frame's evaluate. False when the upscaler skips the frame. Render thread. */
+	bool Upscale();
+	/** @brief The method whose swap chain the frame presents into. None while a new swap chain is on its way. Any thread. */
+	FrameGen::Method FrameGenerationMethod() const;
+	bool IsFrameGenerationActive() const { return FrameGenerationMethod() != FrameGen::Method::kNone; }
 
 	/** @brief DLSS-G generates (a_dlssg) and reports that vertical sync is not usable meanwhile (SL-VSYNC-011): the setting is ignored. */
 	[[nodiscard]] static bool IsVsyncForcedOff(bool a_dlssg);
@@ -210,6 +205,9 @@ public:
 	/** @brief The cap on shown frames, generated ones included: the tighter of the Frame Rate setting and the Reflex cap
 	 * (reflexUseFPSLimit). Zero when uncapped. */
 	[[nodiscard]] double GetTargetFrameRate() const;
+	/** @brief The cap limitBelowRefresh sets: 116 at 120 Hz, 138 at 144 Hz, 224 at 240 Hz. A frame that comes earlier than the display can
+	 * refresh again waits for it or tears, and the margin keeps uneven frames from doing that. */
+	[[nodiscard]] static double BelowRefresh(double a_refresh) { return a_refresh - a_refresh * a_refresh / 3600.0; }
 	/** @brief The Frame Rate setting's cap alone, or the refresh rate under vertical sync. Zero when uncapped. */
 	[[nodiscard]] double GetFrameRateSettingLimit() const;
 	/** @brief Returns the rendered-frame cap after accounting for fixed frame generation. */
@@ -218,12 +216,10 @@ public:
 	[[nodiscard]] uint32_t GetFixedDLSSGMultiplier() const;
 	/** @brief Shown frames per rendered frame, for a limiter: 1 while the presents carry no interpolation inputs (menus, load screens). */
 	[[nodiscard]] uint32_t GetFrameGenerationFactor() const;
-	HRESULT PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
-		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present);
+	/** @brief Before each present: notes whether it carries interpolation inputs. Gives DLSS-G its passthrough tags where it does not. */
+	void NotePresentInputs();
 
 	void PostDisplay();
-	void PerformUpscaling();
-	void UpscaleDepth();
 	/** @brief The frame's jitter in UV of its render-size textures, as the depth upscale takes it off. Zero when the frame is not
 	 * upscaled. Render thread. */
 	[[nodiscard]] float2 RenderJitterUv() const;
@@ -239,8 +235,12 @@ public:
 
 private:
 	void BeginRenderFrame();
-	/** @brief Hands the frame's inputs to the selected frame generation. a_hudless: the frame's hudless colour was copied. */
-	void PrepareFrameGeneration(bool a_hudless);
+	/** @brief The method the settings choose, none when the GPU has none. */
+	FrameGen::Method WantedFrameGeneration() const;
+	/** @brief Tells the swap chain's owner which frame generation and vsync it is to be made for. Render thread. */
+	void WantPresentation();
+	/** @brief Hands the frame's depth, motion vectors and hudless colour to the frame generation that runs. */
+	void PrepareFrameGeneration();
 
 	// Whether the last present carried interpolation inputs.
 	std::atomic<bool> presentHasInputs{ false };

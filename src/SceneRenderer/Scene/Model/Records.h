@@ -3,6 +3,7 @@
 // The scene's records, written by the coordinator and read by the render thread's builds and the shaders, whose HLSL layouts must match.
 
 #include "RenderGraph/BufferRef.h"
+#include "SceneRenderer/Api/ProgramKey.h"
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <array>
@@ -152,26 +153,22 @@ namespace SceneRenderer
 		std::uint32_t extraFeatureDescriptor = 0;
 	};
 
-	struct PipelineKey
+	struct PipelineKey : Api::ProgramKey
 	{
-		std::uint32_t vertexDescriptor = 0;  // after State::ModifyShaderLookup
-		std::uint32_t pixelDescriptor = 0;
-		std::uint32_t rasterFlags = 0;     // PipelineRasterFlags
-		std::uint32_t passDescriptor = 0;  // the raw technique the Setup* functions read
-		std::uint64_t vertexLayout = 0;    // BSGraphics::VertexDesc without the stride
-		// PipelinePermutation's first two words. The pulled stages are compiled for them (ShaderPrograms::ProgramDescriptorsOf).
+		// PipelinePermutation's first two words. The pulled stages are compiled for them (ProgramId::Of).
 		std::uint32_t runtimeVertex = 0;
 		std::uint32_t runtimePixel = 0;
 
 		bool operator==(const PipelineKey&) const = default;
 	};
-	static_assert(std::has_unique_object_representations_v<PipelineKey>);
+	// Hashed as bytes.
+	static_assert(std::has_unique_object_representations_v<PipelineKey> && sizeof(PipelineKey) == 32);
 
 	/** @brief A key space of its own: a caster's Utility technique does not follow its Lighting descriptors. */
 	struct ShadowPipelineKey
 	{
-		std::uint32_t technique = 0;     // mode bits included
-		std::uint32_t rasterFlags = 0;   // kRasterTwoSided
+		std::uint32_t technique = 0;    // mode bits included
+		std::uint32_t rasterFlags = 0;  // kRasterTwoSided
 		std::uint64_t vertexLayout = 0;
 		std::uint32_t viewState = 0;  // the view's rasterizer state id, 0 for a caster's base key
 		std::uint32_t reserved = 0;   // hashed as bytes: no padding
@@ -249,8 +246,7 @@ namespace SceneRenderer
 	 *
 	 * bit   Lighting key            Effect or particle key   refraction key (kRasterRefraction)
 	 * 20    kRasterHairNormalFlow   kRasterSourceAlphaBlend  kRasterRefractionLines
-	 * 21-23 Api::LightingKeyBits'   the family's own         none
-	 *       claimant
+	 * 21-23 Api::LightingKeyBitsOf  the family's own         none
 	 * 30    kRasterWireframe        kRasterWireframe         kRasterRefractionFalloff
 	 * 31    kRasterLines            kRasterLines             kRasterRefractionClamp
 	 *
@@ -406,10 +402,10 @@ namespace SceneRenderer
 		float fadeAmount = 1.0f;       // NiAVObject +0x100
 		float nearDistance = 0.0f;     // +0x128
 		float farDistance = 0.0f;      // +0x12C
-		std::uint32_t object = ~0u;    // a member's object slot, set for a listed row
+		std::uint32_t pad = 0;         // the shaders' Object, where ~0 means no root. The generation says that
 		std::uint32_t bits = 0;        // kFadeRoot*, and +0x109 in bits 8-15
 		float lodScale = 1.0f;         // powf(e44, logf(+0xF0 / e40) * e54) with +0x109 bit 1
-		std::uint32_t generation = 0;  // new for every listing and input refresh, so the state row is seeded again
+		std::uint32_t generation = 0;  // new for every listing and reseed, so the state row is seeded again. 0: no root
 	};
 	static_assert(sizeof(FadeRootStatic) == 80);
 	/** @brief The node's world bound, sampled every frame, as BSFadeNode::OnVisible reads it. Valid only with the root row's generation. */
@@ -433,8 +429,6 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kFadeRootAlwaysDraw = 1u << 20;
 	inline constexpr std::uint32_t kFadeRootPreprocessed = 1u << 21;
 	inline constexpr std::uint32_t kFadeRootPreprocessHidden = 1u << 22;
-	// DCLF draws its every part (EntryOwnership). FadeStateCS alone owns its state, and the write-back gives the node the GPU's result.
-	inline constexpr std::uint32_t kFadeRootEntryOwned = 1u << 19;
 	// Under a node the world map hides. The main view skips it while FadeFrame::mapHides is 1.
 	inline constexpr std::uint32_t kFadeRootMapHiddenShift = 18;
 	inline constexpr std::uint32_t kFadeRootMapHidden = 1u << kFadeRootMapHiddenShift;
@@ -448,7 +442,7 @@ namespace SceneRenderer
 	// From the node's seed, and from the coordinator's row.
 	inline constexpr std::uint32_t kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw |
 	                                                   kFadeRootPreprocessed | kFadeRootPreprocessHidden;
-	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootMapHidden | kFadeRootEntryOwned | kFadeRootSeedOdd |
+	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootMapHidden | kFadeRootSeedOdd |
 	                                                          kFadeRootTypeMask | kFadeRootTyped;
 	inline constexpr std::size_t FadeSeedRow(std::uint32_t a_slot, std::uint32_t a_bits) { return 2ull * a_slot + ((a_bits & kFadeRootSeedOdd) ? 1u : 0u); }
 	/** @brief False without a seed of the row's generation. Must match FadeStateCS.hlsl's MergeSeed. */
@@ -459,7 +453,6 @@ namespace SceneRenderer
 			return false;
 		// a_out may be a_root.
 		FadeRootStatic merged = a_seeds[at];
-		merged.object = a_root.object;
 		merged.generation = a_root.generation;
 		merged.fadeAmount = a_root.fadeAmount;
 		merged.bits = (a_seeds[at].bits & kFadeRootNodeBits) | (a_root.bits & kFadeRootCoordinatorBits);
@@ -468,8 +461,8 @@ namespace SceneRenderer
 	}
 
 	/**
-	 * @brief A row at fade 1 with neither flag is a node no fade update has reached, and reads as faded out. Must match BuildDrawsCS.hlsl's
-	 * SeedState.
+	 * @brief A row at fade 1 with neither flag is a node no fade update has reached, and reads as faded out. Must match FadeRows.hlsli's
+	 * FadeUnseededState.
 	 */
 	inline FadeNodeState UnseededFadeState(const FadeRootStatic& a_root)
 	{
@@ -545,7 +538,7 @@ namespace SceneRenderer
 	struct DrawSequence
 	{
 		std::uint32_t pipelineIndex;  // a template's pipeline table index. BuildDraws writes 0
-		// The next 24 words are one Constant argument, the per-draw push data, in the order of DCLFObjects.hlsli's DCLFPushData.
+		// The next 18 words are one Constant argument, the per-draw push data, in the order of DCLFObjects.hlsli's DCLFPushData.
 		std::uint64_t pipelineRowAddress;
 		std::uint64_t materialRowAddress;
 		std::uint32_t objectIndex;
@@ -556,9 +549,6 @@ namespace SceneRenderer
 		std::uint32_t streamBufferSize;          // no draw reads it
 		std::uint32_t streamStride;
 		std::uint32_t blockPad;            // 0. BasicRHI aligns pushed addresses to 8 bytes
-		std::uint64_t psTechniqueAddress;  // PS b0: pipeline row + kPipelineRowTechniquePS
-		std::uint64_t vsGeometryAddress;   // VS b2: pipeline row + kPipelineRowGeometryVS
-		std::uint64_t psGeometryAddress;   // PS b2: pipeline row + kPipelineRowGeometryPS
 		std::uint64_t permutationAddress;  // b4, both stages: pipeline row + kPipelineRowPermutation
 		std::uint64_t psMaterialAddress;   // PS b1: material row + kMaterialRowPS
 		std::uint64_t indexBufferAddress;  // GeometryBuffers::indexAddress
@@ -571,19 +561,16 @@ namespace SceneRenderer
 		std::uint32_t firstInstance;
 	};
 #pragma pack(pop)
-	static_assert(sizeof(DrawSequence) == 136);
+	static_assert(sizeof(DrawSequence) == 112);
 	static_assert(offsetof(DrawSequence, pipelineRowAddress) == 4);
 	static_assert(offsetof(DrawSequence, materialRowAddress) == 12);
 	static_assert(offsetof(DrawSequence, objectIndex) == 20);
 	static_assert(offsetof(DrawSequence, vertexBufferRef) == 24);
 	static_assert(offsetof(DrawSequence, streamBufferRef) == 40);
 	static_assert(offsetof(DrawSequence, blockPad) == 56);
-	static_assert(offsetof(DrawSequence, psTechniqueAddress) == 60);
-	static_assert(offsetof(DrawSequence, vsGeometryAddress) == 68);
-	static_assert(offsetof(DrawSequence, psGeometryAddress) == 76);
-	static_assert(offsetof(DrawSequence, permutationAddress) == 84);
-	static_assert(offsetof(DrawSequence, psMaterialAddress) == 92);
-	static_assert(offsetof(DrawSequence, indexBufferAddress) == 100);
-	static_assert(offsetof(DrawSequence, indexCount) == 116 && offsetof(DrawSequence, firstIndex) == 124);
-	static_assert(offsetof(DrawSequence, instanceCount) == 120 && offsetof(DrawSequence, vertexOffset) == 128 && offsetof(DrawSequence, firstInstance) == 132);
+	static_assert(offsetof(DrawSequence, permutationAddress) == 60);
+	static_assert(offsetof(DrawSequence, psMaterialAddress) == 68);
+	static_assert(offsetof(DrawSequence, indexBufferAddress) == 76);
+	static_assert(offsetof(DrawSequence, indexCount) == 92 && offsetof(DrawSequence, firstIndex) == 100);
+	static_assert(offsetof(DrawSequence, instanceCount) == 96 && offsetof(DrawSequence, vertexOffset) == 104 && offsetof(DrawSequence, firstInstance) == 108);
 }

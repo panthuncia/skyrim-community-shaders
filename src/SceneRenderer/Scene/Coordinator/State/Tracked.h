@@ -7,7 +7,7 @@
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-// Each tracked geometry's entry with its caches and list keys, the scene identity, and the walk's and joins' orders.
+// Each tracked geometry's entry with its caches and list keys, the scene identity, and the walk's order.
 
 namespace SceneRenderer::Scene
 {
@@ -28,38 +28,47 @@ namespace SceneRenderer::Scene
 			bool leafWaiting = false;
 			std::uint64_t identity = 0;
 			std::uint64_t groupIdentity = 0;
-			const RE::TESObjectREFR* ownerReference = nullptr;  // its owner class's, for lookup only
+			const RE::TESObjectREFR* ownerReference = nullptr;  // the actor that owns it, for lookup only
 			const void* ancestorKey = nullptr;                  // AncestorKeyOf, refreshed on structural attachment
 			std::uint64_t ancestorMapGeneration = 0;
 			std::int32_t ancestorValue = -1;
 			RE::NiNode* categoryNode = nullptr;
 			Ineligible parentReason = Ineligible::None;
 
+			/** @brief What a join's binding is made from. While it is equal, the binding stands. */
+			struct JoinWitness
+			{
+				std::uint32_t generation = 0;  // of the slot tables
+				std::uint32_t geometrySlot = ~0u;
+				const RE::BSShaderProperty* property = nullptr;
+				const RE::BSShaderMaterial* material = nullptr;  // also the material slot's key
+				// A change, such as SetRefraction's kTempRefraction, changes the pass with the same material.
+				std::uint64_t flags = 0;
+				std::uint32_t alphaState = 0;  // LeafView::AlphaState, 0 for a layer, whose draws apply no alpha property
+				std::uint32_t biasWitness = 0;
+				std::uint32_t technique = 0;
+				std::uint32_t subPass = 0;
+				bool interior = false;
+				bool alphaBelowOne = false;
+				bool fading = false, blendFade = false;
+
+				bool operator==(const JoinWitness&) const = default;
+			};
+			struct JoinBinding
+			{
+				std::uint32_t pipelineSlot = ~0u;
+				std::uint32_t materialSlot = ~0u;
+				std::uint32_t staticFlags = 0;
+				std::uint32_t featureBits = 0;  // made with the static flags
+				PipelineKey key{};
+			};
 			/** @brief Slots are checked against their keys before use, so a reused one is never handed back. */
 			struct Derived
 			{
 				bool valid = false;
-				std::uint32_t generation = 0;  // of the slot tables
-				const RE::BSGraphics::TriShape* triShape = nullptr;
-				const RE::BSShaderProperty* property = nullptr;
-				const RE::BSShaderMaterial* material = nullptr;
-				// A change, such as SetRefraction's kTempRefraction, changes the pass with the same material.
-				std::uint64_t flags = 0;
-				bool interior = false;
-				bool alphaBelowOne = false;
-				std::uint32_t alphaState = 0;  // LeafView::AlphaState
-				std::uint32_t technique = 0;
-				std::uint32_t subPass = 0;
-				std::uint32_t hint = 0;
-				bool fading = false;
-				std::uint32_t biasWitness = 0;
+				JoinWitness witness;
 				LightingDescriptors descriptors;
-				std::uint32_t staticFlags = 0;
-				std::uint32_t featureBits = 0;
-				PipelineKey key{};
-				std::uint32_t geometrySlot = ~0u;
-				std::uint32_t pipelineSlot = ~0u;
-				std::uint32_t materialSlot = ~0u;
+				JoinBinding binding;
 			};
 			Derived derived;
 
@@ -76,29 +85,19 @@ namespace SceneRenderer::Scene
 			RE::NiPointer<RE::NiAVObject> fadeNodeRef;
 			std::uint8_t veto = 0;
 			// Separate from entryClass, since a face shape is both.
-			Extensions::OwnerClassRule owner;
+			bool actorOwned = false;
 			bool ownerResolved = false;
 			Ineligible accumulateReason = Ineligible::None;
-			std::uint64_t accumulateReasonPass = 0;  // a join failed for a verdict of this pass
-			// Valid while objectStamp is the coordinator's.
-			std::uint32_t objectStamp = 0;
-			std::uint32_t objectId = 0;
-			std::uint32_t slot = kNoObjectSlot;
+			std::uint32_t slot = kNoObjectSlot;  // its object record's, kNoObjectSlot without one
 			// The node whose bound decides sun caster candidacy, fixed while the geometry is tracked. listedRoot is cleared on unlisting.
 			const RE::NiAVObject* entryRoot = nullptr;
 			std::uint32_t layerSlot = kNoObjectSlot;
 			Derived layerDerived;
 			MembershipDerived membershipDerived, membershipLayerDerived;
-			// Its inputs change every frame. Set by a classifying evaluation and kept.
-			bool perFrame = false;
-			bool perFrameListed = false;
-			// Why it is per frame. Never 0 while perFrame. The light path keeps its record while its classification stands and its palette fits its
-			// block.
-			std::uint32_t lightTraits = 0;
-			std::uint32_t movedWalk = 0;
-			// The innermost reference on its chain, with the outermost in moveKeyOuter, or its category node without one.
+			// MoverTrait bits: why it moves with no event to say so, or 0. Set by a classifying evaluation and kept.
+			std::uint32_t moverTraits = 0;
+			// The innermost reference on its chain, or its category node without one.
 			const void* moveKey = nullptr;
-			const void* moveKeyOuter = nullptr;
 			// The nodes whose hidden stores name it. Listed while the epoch is the index's.
 			std::vector<const RE::NiAVObject*> hiddenChain;
 			std::uint32_t hiddenChainEpoch = 0;
@@ -114,21 +113,12 @@ namespace SceneRenderer::Scene
 			};
 			std::array<DependentIndex::Listing, kPropertyListings> propertyListings;
 			const RE::NiAVObject* listedRoot = nullptr;
-			std::uint32_t fullWalk = 0;  // the walk that must write it in full
 			std::uint8_t bucket = kNoBucket;
 			std::uint32_t scheduledWalk = 0;
 			static constexpr std::uint8_t kNoBucket = 0xFF;
 		};
 		ankerl::unordered_dense::map<RE::BSGeometry*, Tracked> tracked;
 		SceneIdentity sceneIdentity;
-		struct OrderEntry
-		{
-			RE::BSGeometry* geometry;
-			Tracked* tracked;  // mutable for ClassifyObjects
-			const AccumulatedPass* accumulated;
-			bool layer = false;  // the entry's layer, not its base
-		};
-		std::vector<OrderEntry> order;
-		std::vector<OrderEntry> accumulateOrder;
+		std::vector<Tracked*> order;  // the entries of the walk, by round
 	};
 }

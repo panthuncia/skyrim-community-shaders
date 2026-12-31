@@ -4,9 +4,8 @@
 #include <bit>
 
 #include "EngineFixes/LandscapeSeamsFix.h"
-#include "Features/ExtendedMaterials.h"
 #include "Features/ExtendedMaterials/TerrainVTPasses.h"
-#include "Snapshot/Publication.h"
+#include "Globals.h"
 #include "State.h"
 #include "TruePBR.h"
 #include "Util.h"
@@ -292,21 +291,12 @@ namespace
 	}
 }
 
-void LodTerrain::SetupGraph(TerrainVTPasses::Writes& a_writes, TerrainVTPasses::Writes& a_constants, std::function<void()> a_wake)
+LodTerrain::LodTerrain(TerrainVTPasses::Writes& a_writes, TerrainVTPasses::Writes& a_constants, std::function<void()> a_wake) :
+	writes(a_writes), constantWrites(a_constants), wake(std::move(a_wake))
 {
-	writes = &a_writes;
-	constantWrites = &a_constants;
-	wake = std::move(a_wake);
 	// The data's first contents are unloaded texels (TerrainVTPasses::Setup).
 	lane = std::make_unique<RenderGraph::Frame::JobLane<Request>>(RenderGraph::Frame::LaneDesc{ .name = "ExtendedMaterials.LodTerrain", .taskClass = RenderGraph::Frame::Executor::Streaming },
 		[this](Request& a_request) { Run(a_request); });
-}
-
-LodTerrain::View LodTerrain::CurrentView(uint64_t a_world)
-{
-	const auto* block = Snapshot::CurrentBlock<ExtendedMaterials::Block>();
-	const auto eye = Util::GetEyePosition();
-	return { block ? block->landWorldSpace : 0, a_world, float3(eye.x, eye.y, eye.z), globals::features::extendedMaterials.settings.EnableHeightBlending != 0 };
 }
 
 void LodTerrain::Post(Request request)
@@ -336,12 +326,12 @@ std::vector<uint32_t> LodTerrain::UnloadedTexels(size_t texels)
 
 void LodTerrain::WriteData(const D3D11_BOX* a_box, const void* a_bytes, uint32_t a_rowPitch)
 {
-	writes->WriteTexture(TerrainVTPasses::Target::LodData, 0, 0, a_box, a_bytes, a_rowPitch);
+	writes.WriteTexture(TerrainVTPasses::Target::LodData, 0, 0, a_box, a_bytes, a_rowPitch);
 }
 
 void LodTerrain::WriteConstants()
 {
-	constantWrites->WriteLodConstants(std::as_bytes(std::span(&cbData, 1)));
+	constantWrites.WriteLodConstants(std::as_bytes(std::span(&cbData, 1)));
 }
 
 void LodTerrain::ClearData()
@@ -490,7 +480,7 @@ void LodTerrain::Upload(PaletteJob& job)
 	for (uint32_t layer = 0; layer < kPaletteLayers; ++layer) {
 		for (uint32_t mip = 0; mip < kPaletteMips; ++mip) {
 			const uint32_t blocks = std::max((kPaletteResolution >> mip) / 4, 1u);
-			writes->WriteTexture(TerrainVTPasses::Target::LodPalette, mip, job.slice * kPaletteLayers + layer, nullptr, job.pixels.data() + offset, blocks * 16);
+			writes.WriteTexture(TerrainVTPasses::Target::LodPalette, mip, job.slice * kPaletteLayers + layer, nullptr, job.pixels.data() + offset, blocks * 16);
 			offset += static_cast<size_t>(blocks) * blocks * 16;
 		}
 	}

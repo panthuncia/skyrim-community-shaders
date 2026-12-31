@@ -1,298 +1,92 @@
-// The culling's counters, always on. The colour epoch's count words are copied to the host every execution and sampled every 120th
-// epoch. Under full statistics or set parity they are compared with the CPU's sun test. Set parity adds the terrain near test.
+// The main camera's cull counts, always on: a row per colour run, for a capture's history/cull.csv.
 
-#include "CullCounters.h"
-#include "CullHistory.h"
+#include "Diagnostics/Capture/Helpers.h"
+#include "Diagnostics/History/History.h"
 #include "DrawsState.h"
-#include "DrawsView.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Observers.h"
-#include "RenderGraph/Fatal.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
-#include "Snapshot/CopyGroup.h"
-#include "State.h"
-#include "Utils/Zones.h"
+#include "SceneRenderer/Observe/Hooks.h"
 
-#include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/RenderGraph/RenderGraphExtension.h>
+#include <Render/Capture/RunRing.h>
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <utility>
 
 namespace DCLF::Diagnostics
 {
 	namespace
 	{
-		/**
-		 * @brief The CPU's side of a sample, a copy group member (the collecting group's, or the next update's). It tests the bounds of the
-		 * rows the GPU read. The render thread reads the results once `done` is set.
-		 */
-		struct CpuSide
+		struct CullColumn
 		{
-			decltype(KeptView<Draws::DrawInput>::elements) resident;  // immutable
-			std::vector<Draws::DrawInput> inputs;                     // its input list, copied
-			org::async::KeptElements<BindlessPlacement> rows;         // the frame's, as the GPU has them
-			std::vector<Draws::GpuCascade> cascades;
-			bool sunOn = false, terrain = false;
-			float margin = 0.0f;
-			std::array<float, 4> terrainNear{};
-			std::uint32_t sunTested = 0, sunMissed = 0, sunBorderMissed = 0, sunBorderMet = 0, terrainTested = 0, terrainNearCount = 0;
-			std::atomic<bool> done{ false };
-
-			void Run()
-			{
-				DCLF_ZONE("CS.DCLF.CullCounters.CpuSide");
-				const RE::NiPoint3 eye{ terrainNear[0], terrainNear[1], terrainNear[2] };
-				const auto test = [&](const Draws::DrawInput& a_input) {
-					// These conditions and their order match BuildDrawsCS.
-					const bool sun = sunOn && (a_input.view.mask & Draws::kColourViewBits) && (a_input.flags & kObjectSunTest);
-					const bool nearTest = terrain && (a_input.view.mask & Draws::kDepthViewBits) && ObjectTerrainGroup(a_input.flags) == 1;
-					if ((!sun && !nearTest) || a_input.objectIndex >= rows->size())
-						return;
-					const auto& bound = (*rows)[a_input.objectIndex].bound;
-					if (bound[3] < 0.0f)
-						return;  // its ticket hides it, so the shader drops it first
-					if (sun) {
-						++sunTested;
-						bool met = false, surely = false, border = false;
-						for (const auto& cascade : cascades) {
-							double slack = 0.0;
-							const auto side = Draws::SunCascadeSide(cascade, bound, bound[3] + margin, slack);
-							met |= slack >= 0.0;
-							surely |= side == Draws::CascadeSide::In;
-							border |= side == Draws::CascadeSide::Border;
-						}
-						sunMissed += met ? 0 : 1;
-						if (border && !surely)
-							++(met ? sunBorderMet : sunBorderMissed);
-					}
-					if (nearTest) {
-						++terrainTested;
-						terrainNearCount += RE::NiPoint3{ bound[0], bound[1], bound[2] }.GetDistance(eye) - bound[3] <= terrainNear[3] ? 1 : 0;
-					}
-				};
-				if (resident)
-					for (const auto& input : *resident)
-						test(input);
-				for (const auto& input : inputs)
-					test(input);
-				rows = {};
-				resident.reset();
-				inputs = {};
-				done.store(true, std::memory_order_release);
-			}
+			const char* name;
+			std::uint32_t word;
 		};
+		// tested to occluded: phase 1's inputs, those the frustum or the portals rejected, and those the HZB did. member_stale: rejected
+		// because the member evaluation's result was not this frame's.
+		constexpr std::array kCullColumns{ CullColumn{ "tested", Draws::kCountTestedWord }, CullColumn{ "culled", Draws::kCountCulledWord },
+			CullColumn{ "occluded", Draws::kCountOccludedWord }, CullColumn{ "drawn", Draws::kCountDrawnWord }, CullColumn{ "drawn_p2", Draws::kCountDrawnPhaseTwoWord },
+			CullColumn{ "member_stale", Draws::kCountMemberStaleWord } };
 
-		/** @brief A colour sample, armed after its epoch and read at its slot's next colour commit. */
-		struct ColourSample
+		struct CullRow
 		{
-			std::weak_ptr<Draws::CounterReadback> on;  // a graph build makes another
-			std::shared_ptr<CpuSide> cpu;
-			bool terrainCpu = false;
-			bool read = false;
-			std::array<std::uint32_t, Draws::kCountWords> words{};
+			std::uint64_t renderFrame = 0;
+			std::uint32_t sceneStep = 0, inputs = 0;
+			std::array<std::uint32_t, kCullColumns.size()> counts{};
 		};
-
-		/** @brief Render thread. Never destroyed, so nothing is released at exit. */
-		struct CullCounterState
+		using CullRows = org::capture::LastValues<CullRow, 2048>;
+		CullRows& CullRowRing()
 		{
-			// The colour commit's readback range and culling stamp. ReadCullCounters arms a sample with them after the epoch.
-			std::uint32_t colourSlot = 0, colourStamp = 0;
-			bool colourNoted = false;
-			std::optional<ColourSample> sample;
-			std::uint32_t epochs = 0;
-			// The cull history's row for each range's last execution, read at the range's next colour commit.
-			std::weak_ptr<Draws::CounterReadback> historyOn;
-			std::vector<std::optional<CullHistory::CounterRow>> historyPending;
-		};
-		CullCounterState& State()
-		{
-			static auto* state = new CullCounterState();
-			return *state;
+			// Never destroyed, so nothing is released at exit.
+			static auto* const rows = new CullRows();
+			return *rows;
 		}
 
-		/** @brief Hands the range's last execution to the cull history, and holds this one's row until the range comes round again. */
-		void NoteHistory(CullCounterState& a_counters, const std::shared_ptr<Draws::CounterReadback>& a_readback, const Draws::BuildDrawsLatch& a_latch)
+		std::string CullCsv()
 		{
-			bool rebuilt = false;
-			if (a_counters.historyOn.lock() != a_readback) {
-				// A graph build made another readback, so the executions still pending are lost.
-				rebuilt = !a_counters.historyOn.expired() || !a_counters.historyPending.empty();
-				a_counters.historyPending.clear();
-				a_counters.historyOn = a_readback;
+			std::string text = "render_frame,scene_step,inputs";
+			for (const auto& column : kCullColumns)
+				text += fmt::format(",{}", column.name);
+			text += '\n';
+			std::uint64_t lost = 0;
+			for (const auto& row : CullRowRing().Read(lost)) {
+				text += fmt::format("{},{},{}", row.renderFrame, row.sceneStep, row.inputs);
+				for (const auto count : row.counts)
+					text += fmt::format(",{}", count);
+				text += '\n';
 			}
-			const std::uint32_t range = a_counters.colourSlot;
-			if (!a_readback || range == org::RunReadback::kNoRegion)
+			return text;
+		}
+
+		void NoteCullLatch(const CullLatchWritten& a_written)
+		{
+			DrawsState::Get().colourLatch = a_written.latch;
+			if (!a_written.counts)
 				return;
-			auto& pending = a_counters.historyPending;
-			if (range >= pending.size())
-				pending.resize(range + 1);
-			if (auto& last = pending[range]) {
-				last->read = a_readback->Read(range, 0, last->stamp, [&](const std::uint32_t* a_words) { std::copy_n(a_words, Draws::kCountWords, last->words.begin()); });
-				CullHistory::NoteCounters(*last);
-			}
-			auto& row = pending[range].emplace();
-			row.renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
-			row.sceneStep = Scene::FrameView::Get().SceneStep();
-			row.stamp = a_latch.visibilityStamp;
-			row.inputs = a_latch.drawCount;
-			row.rebuilt = rebuilt;
+			const auto& words = *a_written.counts;
+			CullRow row{ .renderFrame = a_written.counted.renderFrame, .sceneStep = a_written.counted.stamp, .inputs = a_written.counted.inputs };
+			for (std::size_t c = 0; c < kCullColumns.size(); ++c)
+				row.counts[c] = words[kCullColumns[c].word];
+			CullRowRing().Push(row);
+			// Rooted inputs without this frame's member result: the results were not written, or not visible to phase 1. Noted when it starts.
+			constexpr std::uint32_t kStaleRows = 100;
+			static bool stale = false;
+			const std::uint32_t staleRows = words[Draws::kCountMemberStaleWord];
+			const bool wasStale = std::exchange(stale, staleRows > kStaleRows);
+			if (stale && !wasStale)
+				::Diagnostics::History::Note(::Diagnostics::History::Kind::Skipped, "member results stale",
+					fmt::format("{} rooted objects culled in render frame {}", staleRows, row.renderFrame));
 		}
 	}
 
-	void AppendCullCounterPass(const MainGraphPasses& a_passes)
+	void InstallCullCounters()
 	{
-		const auto& resources = a_passes.resources;
-		if (!resources->count)
-			return;
-		// The colour shape's culling latch is at its slot region's start.
-		auto pass = Draws::MakeCounterReadbackPass(Draws::CullCounterView::kColour, { resources->count }, [](const org::PassPrepareContext& a_preparation) {
-			Draws::CounterSource out;
-			if (const auto frame = Draws::CurrentFrame(a_preparation, RenderGraphRuntime::Segment::MainOpaque); frame && frame->latch) {
-				out.latch = frame->latch;
-				out.copies.push_back({ 0, 0 });
-			}
-			return out;
+		Subscribe<CullLatchWritten>(&NoteCullLatch);
+		namespace Capture = ::Diagnostics::Capture;
+		Capture::RegisterRing({ .name = "history/cull.csv" }, [](const Capture::Keys&, const Capture::Keys&) {
+			return Capture::Files{ { .name = "history/cull.csv", .text = CullCsv() } };
 		});
-		// Graphics queue, after the draws it counts. On the copy queue it would add a wait between queues.
-		a_passes.out.push_back(org::ExternalPassDesc::Copy("cs.dclf.cull-counters", std::move(pass))
-				.PreferQueue(org::QueueKind::Graphics)
-				.Epoch(a_passes.epoch));
-	}
-
-	void NoteCullLatch(const CullLatchWritten& a_written)
-	{
-		auto& state = DrawsState::Get();
-		if (a_written.depthOnly) {
-			std::copy(std::begin(a_written.latch.terrainNear), std::end(a_written.latch.terrainNear), state.terrainNearUpload.begin());
-			return;
-		}
-		state.sunUpload = a_written.latch;
-		// Inside the colour commit the lease has retired: this range's last execution is done, and this one is not yet submitted.
-		auto& counters = State();
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host)
-			return;
-		const auto readback = Draws::CullCounterReadback(Draws::CullCounterView::kColour);
-		counters.colourSlot = readback ? readback->RangeOf(org::host::CurrentRun(*host)) : org::RunReadback::kNoRegion;
-		counters.colourStamp = a_written.latch.visibilityStamp;
-		counters.colourNoted = true;
-		NoteHistory(counters, readback, a_written.latch);
-		auto& sample = counters.sample;
-		if (!readback || !readback->armed.armed || readback->armed.range != counters.colourSlot || !sample || sample->read || sample->on.lock() != readback)
-			return;
-		auto& armed = readback->armed;
-		armed.armed = false;
-		sample->read = readback->Read(armed.range, armed.source, armed.stamp, [&](const std::uint32_t* a_words) { std::copy_n(a_words, Draws::kCountWords, sample->words.begin()); });
-		++(sample->read ? readback->harvested : readback->missed);
-		if (!sample->read)
-			sample.reset();
-	}
-
-	void ReadCullCounters(const MainEpochDone& a_epoch)
-	{
-		if (a_epoch.depthOnly)
-			return;
-		auto& a_stats = a_epoch.stats;
-		const MainPayload& a_payload = a_epoch.payload;
-		const auto& impl = DrawsView::Get();
-		auto& counters = State();
-		const bool noted = std::exchange(counters.colourNoted, false);
-		const auto readback = Draws::CullCounterReadback(Draws::CullCounterView::kColour);
-		if (auto& sample = counters.sample) {
-			if (!sample->read) {
-				// Waits for its slot's next colour commit. Dropped when a graph build replaced its readback.
-				if (!readback || sample->on.lock() != readback || !readback->armed.armed)
-					sample.reset();
-				return;
-			}
-			if (sample->cpu && !sample->cpu->done.load(std::memory_order_acquire))
-				return;
-			const auto& words = sample->words;
-			a_stats.cullDrawn = words[kCountDrawnWord];
-			a_stats.cullRejected = words[kCountCulledWord];
-			a_stats.cullTested = words[kCountTestedWord];
-			a_stats.cullOccluded = words[kCountOccludedWord];
-			a_stats.hzbNear = words[kCountHzbNearWord];
-			a_stats.hzbFar = words[kCountHzbFarWord];
-			a_stats.hzbSampled = words[kCountHzbSampledWord];
-			auto& hzb = a_stats.hzbSample;
-			hzb.valid = words[kSampleTakenWord] != 0;
-			if (hzb.valid) {
-				hzb.farthest = std::bit_cast<float>(words[kSampleFarthestWord]);
-				hzb.nearestZ = std::bit_cast<float>(words[kSampleNearestZWord]);
-				hzb.uvMin[0] = (words[kSampleUvMinWord] & 0xFFFF) / 65535.0f;
-				hzb.uvMin[1] = (words[kSampleUvMinWord] >> 16) / 65535.0f;
-				hzb.uvMax[0] = (words[kSampleUvMaxWord] & 0xFFFF) / 65535.0f;
-				hzb.uvMax[1] = (words[kSampleUvMaxWord] >> 16) / 65535.0f;
-				hzb.mip = words[kSampleMipWord];
-			}
-			a_stats.cullDrawnPhaseTwo = words[kCountDrawnPhaseTwoWord];
-			a_stats.cullRescuedByPhaseTwo = words[kCountRescuedByPhaseTwoWord];
-			a_stats.cullRetests = words[kCountRetestsWord];
-			a_stats.foliageNumbers = words[kCountFoliageNumbersWord];
-			a_stats.foliagePoseGroups = words[kCountFoliagePoseGroupsWord];
-			a_stats.foliageRaster = words[kCountFoliageRasterWord];
-			a_stats.foliagePixels = words[kCountFoliagePixelsWord];
-			a_stats.foliageBadIds = words[kCountFoliageBadIdsWord];
-			std::copy_n(words.begin() + kCountFoliageBadIdWord, a_stats.foliageBadId.size(), a_stats.foliageBadId.begin());
-			a_stats.foliageUnlit = words[kCountFoliageUnlitWord];
-			a_stats.decalsCulled = words[kCountDecalsCulledWord];
-			a_stats.decalsTested = words[kCountDecalsTestedWord];
-			a_stats.sunTested = words[kCountSunTestedWord];
-			a_stats.sunMissed = words[kCountSunMissedWord];
-			a_stats.fadeTested = words[kCountFadeTestedWord];
-			a_stats.fadeHidden = words[kCountFadeHiddenWord];
-			if (impl.scene) {
-				if (const auto* fades = Features::Fades::SceneOf(*impl.scene))
-					a_stats.fadeRoots = fades->fadeRootCount;
-			}
-			a_stats.sunCpu = sample->cpu != nullptr;
-			if (const auto& cpu = sample->cpu) {
-				a_stats.sunCpuTested = cpu->sunTested;
-				a_stats.sunCpuMissed = cpu->sunMissed;
-				a_stats.sunBorderMissed = cpu->sunBorderMissed;
-				a_stats.sunBorderMet = cpu->sunBorderMet;
-				a_stats.terrainCpuTested = cpu->terrainTested;
-				a_stats.terrainCpuNear = cpu->terrainNearCount;
-			}
-			a_stats.terrainNearTested = words[kCountTerrainNearTestedWord];
-			a_stats.terrainNear = words[kCountTerrainNearWord];
-			a_stats.terrainCpu = sample->terrainCpu;
-			a_stats.unplannedDraws = words[kCountUnplannedWord];
-			a_stats.bucketOverflow = words[kCountBucketOverflowWord];
-			a_stats.deferredTested = words[kCountDeferredTestedWord];
-			a_stats.deferredInView = words[kCountDeferredInViewWord];
-			a_stats.deferredOccluded = words[kCountDeferredOccludedWord];
-			a_stats.deferredDropped = words[kCountDeferredDroppedWord];
-			sample.reset();
-			return;
-		}
-		if ((counters.epochs++ % 120) != 0 || !readback || !noted || counters.colourSlot == org::RunReadback::kNoRegion)
-			return;
-		// The CPU's side costs a job over every resident, so it runs only where its result is read.
-		const bool compare = Reports::FullStatistics() || Diagnostics::Observe().parity;
-		const auto rows = compare ? FrameValues::Get().SharedRowsIfDone() : org::async::KeptElements<BindlessPlacement>{};
-		if (compare && !rows)
-			return;
-		readback->armed = { true, counters.colourSlot, 0, counters.colourStamp, 0, 0, {} };
-		auto& sample = counters.sample.emplace();
-		sample.on = readback;
-		if (!compare)
-			return;
-		const auto& terrainNearUpload = DrawsState::Get().terrainNearUpload;
-		sample.terrainCpu = Diagnostics::Observe().parity && terrainNearUpload[3] > 0.0f;
-		auto cpu = std::make_shared<CpuSide>();
-		cpu->resident = a_payload.resident.elements;
-		cpu->inputs = a_payload.body->inputList;
-		cpu->rows = rows;
-		cpu->cascades = impl.sunCascades;
-		cpu->margin = DrawsState::Get().sunUpload.cullEye[3];
-		cpu->sunOn = (DrawsState::Get().sunUpload.sunState & kSunTestOn) != 0;
-		cpu->terrain = sample.terrainCpu;
-		cpu->terrainNear = terrainNearUpload;
-		sample.cpu = cpu;
-		Snapshot::CopyGroup::Submit("DCLF cull counters", [cpu = std::move(cpu)] { cpu->Run(); });
 	}
 }

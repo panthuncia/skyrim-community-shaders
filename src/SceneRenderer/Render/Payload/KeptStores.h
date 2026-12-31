@@ -14,20 +14,14 @@
 namespace SceneRenderer::Draws
 {
 
-	// What a build addresses in an epoch's buffers. A change means the resources were recreated. The payload's tables are not here.
+	// What a build addresses in an epoch's buffers. The payload's tables are not here.
 	struct ResourceAddresses
 	{
-		std::uint64_t frameConstants = 0;
 		RenderGraph::BufferRef streamBuffer;  // SceneBuffers::vertexStream while its entry class is taken
-		std::uint32_t placementsIndex = 0;    // FrameValues::PlacementsIndex
-		std::uint32_t palettesIndex = 0;      // FrameValues::PalettesIndex
-		std::uint32_t shadingIndex = 0;       // FrameValues::ShadingIndex
 		Extensions::FrameBindingValues frameBindings{};
 		std::uint32_t sequenceDecals = 0;  // the sequences' decal range per group. A decal past it waits for their growth
 		SceneFit fit;                      // what the scene's buffers hold. An object past them waits
-		const void* identity = nullptr;
-
-		bool operator==(const ResourceAddresses&) const = default;
+		const void* identity = nullptr;    // the resources they are of
 	};
 
 	/** @brief Per-object records, rewritten only when the change log names a column they use. */
@@ -36,10 +30,6 @@ namespace SceneRenderer::Draws
 		LogCursor cursor;
 		MarkedList changedObjects;
 		KeptArray<BindlessObject> records;
-		// Report counters. streamOnly: only per-frame placement and palette changes.
-		std::uint64_t updates = 0, rewritten = 0, resyncs = 0;
-		std::uint64_t streamOnly = 0, structural = 0;
-		std::array<std::uint64_t, kChangeCauseCount> byCause{};
 	};
 
 	/**
@@ -69,7 +59,7 @@ namespace SceneRenderer::Draws
 		struct ShadowShare
 		{
 			std::uint32_t produced = 0;
-			bool caster = false;         // not kObjectNoShadow
+			bool caster = false;  // not kObjectNoShadow
 			std::uint32_t technique = 0;
 			std::array<std::uint32_t, kOcclusionViews> occlusion{};
 			std::uint32_t rasterFlags = 0;
@@ -84,7 +74,6 @@ namespace SceneRenderer::Draws
 		ModeKeyDraws modeKeyDraws;
 		// Over all modes. Each view family takes one draw, not each mode.
 		std::uint64_t casterRows = 0;
-		std::uint64_t updates = 0, changes = 0, resyncs = 0;
 		// Bumped when modeKeyDraws changes, which sizes the shadow shapes.
 		std::uint64_t shadowVersion = 0;
 
@@ -95,14 +84,8 @@ namespace SceneRenderer::Draws
 		}
 	};
 
-	/** @brief The draw bound from a full scan, to check DrawBoundStore. */
-	struct ScannedDrawBound
-	{
-		std::uint32_t draws = 0;
-		std::vector<std::uint32_t> perPipeline;  // by pipeline slot
-		ModeKeyDraws modeKeys;
-	};
-	ScannedDrawBound ScanDrawBound(const SceneTables& a_tables);
+	/** @brief Brings the draw bound up to date with the tables' change log. A new store is filled from the tables. */
+	void UpdateDrawBound(DrawBoundStore& a_store, const SceneTables& a_tables, std::uint32_t a_generation);
 
 	using ObjectRecordsOut = KeptView<BindlessObject>;
 
@@ -111,7 +94,6 @@ namespace SceneRenderer::Draws
 	{
 		LogCursor cursor;
 		ChangeJournal rows;
-		std::uint64_t updates = 0, resyncs = 0;
 	};
 
 	/** @brief A build's view of the extras rows. Content epoch 0 means sent whole. */
@@ -123,30 +105,16 @@ namespace SceneRenderer::Draws
 		std::uint64_t ContentEpoch() const { return changes.contentEpoch; }
 		std::uint32_t Rows() const { return extraRows; }
 		const float* Row(std::uint64_t a_row) const { return extras + std::size_t(a_row) * 4; }
-		void Reset() { *this = {}; }
+		/** @brief Emits the rows a buffer at a_contentEpoch lacks. */
+		template <class Fn>
+		void Emit(std::uint64_t a_contentEpoch, Fn&& a_emit) const
+		{
+			if (extraRows && extras)
+				changes.ForEachRun(a_contentEpoch, extraRows, [&](std::uint64_t a_first, std::uint64_t a_count) { a_emit(Row(a_first), std::size_t(a_count) * 16, std::size_t(a_first) * 16); });
+		}
 	};
 
 	void UpdateExtras(ExtrasStore& a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation, ExtrasOut& a_out);
-
-	/** @brief Emits the rows a buffer at a_contentEpoch lacks. Rows past a_bufferRows wait for growth. a_mirror gets a copy. */
-	template <class Emit>
-	std::size_t EmitExtras(const ExtrasOut& a_out, std::uint64_t a_contentEpoch, std::vector<float>* a_mirror, Emit&& a_emit, std::uint32_t a_bufferRows = ~0u)
-	{
-		const std::uint32_t rows = std::min(a_out.Rows(), a_bufferRows);
-		if (!rows || !a_out.extras)
-			return 0;
-		std::size_t sent = 0;
-		a_out.changes.ForEachRun(a_contentEpoch, rows, [&](std::uint64_t a_first, std::uint64_t a_count) {
-			a_emit(a_out.Row(a_first), std::size_t(a_count) * 16, std::size_t(a_first) * 16);
-			if (a_mirror) {
-				if (a_mirror->size() < std::size_t(rows) * 4)
-					a_mirror->resize(std::size_t(rows) * 4, 0.0f);
-				std::memcpy(&(*a_mirror)[std::size_t(a_first) * 4], a_out.Row(a_first), std::size_t(a_count) * 16);
-			}
-			sent += static_cast<std::size_t>(a_count);
-		});
-		return sent;
-	}
 
 	/** @brief A build's geometry table. The vertex stream rows follow the slots and are sent whole every build. */
 	struct GeometryDrawsOut
@@ -174,12 +142,11 @@ namespace SceneRenderer::Draws
 	{
 		LogCursor cursor;
 		KeptArray<GeometryDraw> packed;
-		std::uint64_t updates = 0, rewritten = 0, resyncs = 0;
 	};
 
-	/** @brief Snapshot builder only. Brings the stores up to a_tables and returns them as views. */
+	/** @brief Snapshot builder only. Brings the stores up to a_tables and returns them as views, which keep the tables. */
 	std::shared_ptr<const StreamViews> MakeStreamViews(ObjectRecordStore& a_objects, ExtrasStore& a_extras, GeometryStore& a_geometries, const TablesContentEpochs& a_oldest,
-		std::shared_ptr<const SceneTables> a_hold, const SceneTables& a_tables, std::uint32_t a_generation, std::uint32_t a_frame);
+		std::shared_ptr<const SceneTables> a_tables, std::uint32_t a_generation, std::uint32_t a_frame);
 
 	// The change causes a record is built from.
 	constexpr std::uint32_t kObjectRecordCauses = kChangeBindings | kChangeAncestorValue | kChangeSkin | kChangeExtras;

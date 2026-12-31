@@ -14,20 +14,18 @@ namespace DCLF::Diagnostics
 		static const auto& mirror(const Scene::Coordinator& s) { return s.mirror; }
 		static const auto& stats(const Scene::Coordinator& s) { return s.stats; }
 		static std::uint32_t sceneFrame(const Scene::Coordinator& s) { return s.sceneFrame; }
-		static const auto& mirrorGeometries(const SceneMirror& m) { return m.geometries; }
 
 		/** @brief Logs the coordinator's lines. Coordinator thread. */
 		static void Report(Scene::Coordinator& s, std::uint32_t a_sceneFrame);
-		/** @brief The lines of what the render thread keeps, newline-terminated. Render thread. */
-		static std::string FrameLines();
-		/** @brief The lines of the game half's captures, newline-terminated. */
-		static std::string CaptureLines();
 
 	private:
-		static std::string FanoutLine(Scene::Coordinator& s);
-		static std::string PlacementLine(Scene::Coordinator& s);
-		static std::string MirrorLines(SceneMirror& m);
-		static std::string MirrorReadLines(Scene::Coordinator& s);
-		static std::string SceneLines(Scene::Coordinator& s);
+		/** @brief How many slots wait for each reason, and the first of them. */
+		static std::string WaitingText(const Scene::Coordinator& s);
+		/** @brief What holds the oldest replaced versions, which keep all that was retired after them. */
+		static std::string HeldVersionsLine(const Scene::Coordinator& s);
+		/** @brief The skeleton rows by where they are, the slots, and the memory that grows with them. */
+		static std::string MemoryLine(const Scene::Coordinator& s);
+		/** @brief A marked line for each count that should be 0. Resets them. */
+		static std::string DefectLines(Scene::Coordinator& s);
 	};
 }

@@ -29,18 +29,25 @@ namespace GpuCounters::detail
 	inline constexpr std::uint8_t kPlainSummed = 100, kPlainAveraged = 101;
 
 	std::vector<MetricRequest> NvPerfDefaultMetrics();
-	/// Whether a metric is a range's GPU time, the weight of averaged metrics.
-	bool IsTimeMetric(const MetricRequest& a_metric);
-
-	bool IsSummed(const MetricRequest& a_metric);
-	bool NameMatches(std::string_view a_filter, std::string_view a_name);
-	const std::string* MatchingFilter(const std::vector<std::string>& a_filters, std::string_view a_name);
-	/// No filters: every range.
+	/// A filter's trailing '*' matches a prefix. No filters: every range.
 	bool RangeSelected(const std::vector<std::string>& a_filters, std::string_view a_name);
 
 	/// Loads nvperf_grfx_host.dll by path before the first NVPW call: a missing delay-loaded import raises instead of failing. Sets
 	/// a_device.libraryPath, and its error on failure.
 	bool LoadHostLibrary(DeviceInfo& a_device);
+
+	/// A rebuild of every epoch's graph, so that recordings kept across frames are recorded again. The host replaces the epochs' graphs at
+	/// different times. Render thread.
+	class WholeRebuild
+	{
+	public:
+		void Ask(org::GraphHost& a_host, std::string_view a_why);
+		/// Whether every epoch that had a graph at the last Ask has a new one. True before the first.
+		bool Done(const org::GraphHost& a_host) const;
+
+	private:
+		std::vector<std::pair<std::uint32_t, std::uint64_t>> builds;  // per epoch with a graph, its build at Ask
+	};
 
 	/// The capture in flight, on the render thread.
 	struct Capture

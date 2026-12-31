@@ -31,10 +31,21 @@ namespace FormEditSources
 		};
 
 		// Render side.
-		Files files;
+		std::optional<Files> files;  // the last complete read, kept up to date with the user's saves
 		Util::FileRead<Files> pending;
-		bool requested = false;
-		bool documentsHeld = false;
+
+		const Files& Current()
+		{
+			static const Files none{};
+			return files ? *files : none;
+		}
+
+		/** @brief What a worker read before a save may be older than the file. */
+		void ReadAgainIfPending()
+		{
+			if (pending.Pending())
+				RequestFiles();
+		}
 
 		/** @brief Visits each .json file in every save folder under @p formsRoot. */
 		void ForEachFormFile(const std::filesystem::path& formsRoot,
@@ -89,7 +100,16 @@ namespace FormEditSources
 			return document;
 		}
 
-		/** @brief Worker, or the render side when it cannot wait. */
+		/** @brief What ReadDocument would give for a file just written with a_content. */
+		Document Written(const std::filesystem::path& a_path, const nlohmann::json& a_content)
+		{
+			Document document;
+			document.path = Util::PathHelpers::ToUtf8(a_path);
+			document.content.emplace(a_content);
+			return document;
+		}
+
+		/** @brief Worker, or the render side for an editor that opens before a worker is done. */
 		Files ReadAll(const Paths& a_paths)
 		{
 			Files read;
@@ -105,10 +125,9 @@ namespace FormEditSources
 
 		FormKeySet Adopt(Files&& a_read)
 		{
-			auto changed = files.packKeys;
+			auto changed = Current().packKeys;
 			files = std::move(a_read);
-			documentsHeld = true;
-			changed.insert(files.packKeys.begin(), files.packKeys.end());
+			changed.insert(files->packKeys.begin(), files->packKeys.end());
 			return changed;
 		}
 	}
@@ -149,13 +168,12 @@ namespace FormEditSources
 	void RequestFiles()
 	{
 		static auto* lane = new Util::FileLane("CS Editor files");
-		requested = true;
 		pending.Start(*lane, [paths = CurrentPaths()] { return ReadAll(paths); });
 	}
 
 	std::optional<FormKeySet> TakeFiles()
 	{
-		if (!requested)
+		if (!files && !pending.Pending())
 			RequestFiles();
 		auto read = pending.Take();
 		if (!read)
@@ -163,67 +181,61 @@ namespace FormEditSources
 		return Adopt(std::move(*read));
 	}
 
-	bool HoldsDocuments() { return documentsHeld; }
-
-	void ReadFilesNow()
+	void EnsureFiles()
 	{
-		requested = true;
+		if (files)
+			return;
 		pending.Cancel();
 		Adopt(ReadAll(CurrentPaths()));
-	}
-
-	void DropDocuments()
-	{
-		files.documents.clear();
-		files.editorSettings = {};
-		documentsHeld = false;
 	}
 
 	void Reset()
 	{
 		pending.Cancel();
-		files = {};
-		documentsHeld = false;
-		requested = false;
+		files.reset();
 	}
 
 	Document Read(const FormKey& key)
 	{
-		if (documentsHeld) {
-			const auto found = files.documents.find(key);
-			return found != files.documents.end() ? found->second : Document{};
+		const auto& documents = Current().documents;
+		const auto found = documents.find(key);
+		return found != documents.end() ? found->second : Document{};
+	}
+
+	const Document& ReadEditorSettings() { return Current().editorSettings; }
+
+	void NoteSaved(const FormKey& key, const nlohmann::json& content)
+	{
+		if (files) {
+			files->userKeys.insert(key);
+			files->documents.insert_or_assign(key, Written(GetFilePath(Util::PathHelpers::GetCommunityShaderPath(), key), content));
 		}
-		return ReadDocument(ResolveFile(CurrentPaths(), key), "editor widget settings");
+		ReadAgainIfPending();
 	}
 
-	Document ReadEditorSettings()
+	void NoteDeleted(const FormKey& key)
 	{
-		return documentsHeld ? files.editorSettings : ReadDocument(EditorWindow::GetSettingsPath(), "editor settings");
-	}
-
-	void NoteUserFile(const FormKey& key, bool exists)
-	{
-		if (exists)
-			files.userKeys.insert(key);
-		else
-			files.userKeys.erase(key);
-		NoteEditorSettingsSaved();
-	}
-
-	void NoteEditorSettingsSaved()
-	{
-		// What a worker read may be older than the file.
-		if (pending.Pending() || documentsHeld) {
-			DropDocuments();
-			RequestFiles();
+		if (files) {
+			files->userKeys.erase(key);
+			files->documents.erase(key);
+			if (files->packKeys.contains(key))
+				files->documents.emplace(key, ReadDocument(ResolveFile(CurrentPaths(), key), "editor widget settings"));
 		}
+		ReadAgainIfPending();
 	}
 
-	const FormKeySet& GetPackFormKeys() { return files.packKeys; }
+	void NoteEditorSettingsSaved(const nlohmann::json& content)
+	{
+		if (files)
+			files->editorSettings = Written(EditorWindow::GetSettingsPath(), content);
+		ReadAgainIfPending();
+	}
 
-	bool HasUserFile(const FormKey& key) { return files.userKeys.contains(key); }
+	const FormKeySet& GetPackFormKeys() { return Current().packKeys; }
 
-	bool HasFormEdits() { return !files.userKeys.empty() || !files.packKeys.empty(); }
+	bool HasUserFile(const FormKey& key) { return Current().userKeys.contains(key); }
+
+	bool HasFormEdits() { return !Current().userKeys.empty() || !Current().packKeys.empty(); }
 
 	std::string GetActivePackName()
 	{
@@ -234,8 +246,8 @@ namespace FormEditSources
 
 	FormKeySet GetEffectiveKeys()
 	{
-		auto keys = files.userKeys;
-		keys.insert(files.packKeys.begin(), files.packKeys.end());
+		auto keys = Current().userKeys;
+		keys.insert(Current().packKeys.begin(), Current().packKeys.end());
 		return keys;
 	}
 

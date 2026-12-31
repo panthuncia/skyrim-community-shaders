@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Format.h"
-#include "HangWatchdog.h"
+#include "PlayerWait.h"
 #include "WinApi.h"
 #include <algorithm>
 #include <cstdint>
@@ -56,7 +56,7 @@ namespace Util
 		HWND Window() const { return onGameThread ? game : standIn; }
 
 	private:
-		HangWatchdog::PlayerWaitScope wait;
+		PlayerWaitScope wait;
 		HWND game = nullptr;
 		HWND standIn = nullptr;
 		bool onGameThread = false;  // the calling thread made the game's window
@@ -87,6 +87,12 @@ namespace Util
 		 * @return Data / "SKSE" / "Plugins" / "CommunityShaders"
 		 */
 		std::filesystem::path GetCommunityShaderPath();
+
+		/**
+		 * The folder of the DLLs CS ships: "CommunityShaders" / "bin" beside CS's own DLL, for the mod managers' virtual file systems.
+		 * Empty when CS's DLL has no known path.
+		 */
+		std::filesystem::path GetRuntimeDir();
 
 		/**
 		 * Gets the CommunityShaders_ImGui.ini file path

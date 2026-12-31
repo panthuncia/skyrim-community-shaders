@@ -3,6 +3,7 @@
 #include "Features/DrawcallLimitFix/Features/Fades/FadeNodeFields.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
+#include "Features/DrawcallLimitFix/Features/Fades/Fades.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Fatal.h"
@@ -16,6 +17,8 @@
 #include "Snapshot/EngineReads.h"
 
 #include <ankerl/unordered_dense.h>
+#include <cstdint>
+#include <cstring>
 
 namespace DCLF::Features::Fades
 {
@@ -61,7 +64,6 @@ namespace DCLF::Features::Fades
 				return;
 			storedFadeEvents.Push(node);
 			ChangeOrder::Push([&] { Extensions::PushNodeUpdate(node, Scene::kFadeStatics | Scene::kFadeState | Api::kNodeFieldFadeAmount); }, [&] { fadeSnapEvents.Push(node); });
-			Extensions::WakeChannel(Scene::FadeSnapsChannelId());
 		}
 
 		// The attach writes the fade statics before the snap, so this update carries them too.
@@ -79,22 +81,45 @@ namespace DCLF::Features::Fades
 			}
 		}
 
-		void PushFadeAmount(const void* a_key)
+		/** @brief Any thread, lock-free, after a store to a 3D root's fadeAmount or LOD type. The next pass takes it, without a wake. */
+		void PushFadeAmount(RE::NiAVObject* a_root)
 		{
-			auto* root = static_cast<RE::NiAVObject*>(const_cast<void*>(a_key));
 			ChangeOrder::Push(
 				[&] {
-					if (root->AsFadeNode())
-						Extensions::PushNodeUpdate(root, Api::kNodeFieldFadeAmount | SceneCapture::NodeRecord::kFadeType);
+					if (a_root->AsFadeNode())
+						Extensions::PushNodeUpdate(a_root, Api::kNodeFieldFadeAmount | SceneCapture::NodeRecord::kFadeType);
 				},
-				[&] { fadeAmountEvents.Push(a_key); });
+				[&] { fadeAmountEvents.Push(a_root); });
+		}
+
+		/** @brief Actor::SetAlpha (vfunc 0xE1, AE 38722) writes fadeAmount on the 3D root and the first-person root. */
+		void OnSetAlpha(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
+		{
+			// PRE saves both roots in scratch[0..1] and their fadeAmount in scratch[2..3].
+			if (SceneWriter::IsPre(a_event)) {
+				auto* actor = SceneWriter::Arg<RE::Actor*>(a_event, 0);
+				RE::NiAVObject* roots[2]{ actor->Get3D1(false), actor->Get3D1(true) };
+				for (std::uint32_t i = 0; i < 2; ++i) {
+					const float before = roots[i] ? SceneRenderer::Engine::At<float>(roots[i], FadeNodeField::kFadeAmount) : 0.0f;
+					a_scratch[i] = reinterpret_cast<std::uintptr_t>(roots[i]);
+					std::memcpy(&a_scratch[2 + i], &before, sizeof(before));
+				}
+				return;
+			}
+			for (std::uint32_t i = 0; i < 2; ++i) {
+				auto* root = reinterpret_cast<RE::NiAVObject*>(a_scratch[i]);  // lifetime-ok: the actor holds it across its own call
+				float before;
+				std::memcpy(&before, &a_scratch[2 + i], sizeof(before));
+				if (root && SceneRenderer::Engine::At<float>(root, FadeNodeField::kFadeAmount) != before && (i == 0 || a_scratch[1] != a_scratch[0]))
+					PushFadeAmount(root);
+			}
 		}
 
 		/**
 		 * @brief A LOD type stored on a placed node. A disable with a fade sets type 9, which is past any fade distance, and the engine removes the
 		 * 3D once currentFade reaches 0.
 		 */
-		void NoteFadeType(const RE::NiAVObject* a_node)
+		void NoteFadeType(RE::NiAVObject* a_node)
 		{
 			if (a_node)
 				PushFadeAmount(a_node);
@@ -148,7 +173,7 @@ namespace DCLF::Features::Fades
 			bool operator==(const Seen&) const = default;
 		};
 		static Seen seen[2];
-		auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+		auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 		for (const bool firstPerson : { false, true }) {
 			auto* root = player ? player->Get3D(firstPerson) : nullptr;
 			auto* node = root ? root->AsFadeNode() : nullptr;
@@ -159,8 +184,6 @@ namespace DCLF::Features::Fades
 			if (!node)
 				continue;
 			PushFadeAmount(node);
-			// The store may be the only change of the frame.
-			Extensions::WakeChannel(Scene::FadeAmountsChannelId());
 		}
 	}
 
@@ -168,21 +191,17 @@ namespace DCLF::Features::Fades
 	{
 		// Snaps apply before amounts.
 		a_snaps = a_context.RegisterEngineChannel({ .name = "fade snaps",
-			.kind = Api::ChannelKind::Keys,
-			.apply = Api::ChannelApply::BeforeStructural,
 			.drain = [](Api::KeySink& a_sink) -> std::size_t { return fadeSnapEvents.Drain(a_sink); } });
 		a_amounts = a_context.RegisterEngineChannel({ .name = "fade amounts",
-			.kind = Api::ChannelKind::Keys,
-			.apply = Api::ChannelApply::BeforeStructural,
-			.drain = [](Api::KeySink& a_sink) -> std::size_t { return fadeAmountEvents.Drain(a_sink); },
-			.push = &PushFadeAmount });
+			.drain = [](Api::KeySink& a_sink) -> std::size_t { return fadeAmountEvents.Drain(a_sink); } });
 	}
 
 	void InstallEarlyHooks()
 	{
-		// The entry ownership will not install without NoteRootStatesInstalled.
+		// InstallUpdateEntry fails without NoteRootStatesInstalled.
 		SceneWriter::FollowCall(SWF_HOOK_FADE_SNAP, &OnFadeSnap, SWF_PHASE_POST);
 		SceneWriter::Follow(SWF_EVENT_WRITTEN, &OnFadeWritten);
+		SceneWriter::FollowCall(SWF_HOOK_ACTOR_SET_ALPHA, &OnSetAlpha);
 		SceneWriter::FollowCall(SWF_HOOK_FADE_SET_LOD_TYPE, &OnFadeLodType, SWF_PHASE_POST);
 		SceneWriter::FollowCall(SWF_HOOK_REFERENCE_DISABLE, &OnReferenceFade<0>, SWF_PHASE_POST);
 		SceneWriter::FollowCall(SWF_HOOK_REFERENCE_ENABLE, &OnReferenceFade<0>, SWF_PHASE_POST);

@@ -58,6 +58,7 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief What Core builds a draw family's pipelines from.
 	 *
+	 * - The strings are literals. keyName is one word, which names the family's lines in the pipeline key lists.
 	 * - shaderType: the engine shader whose defines the programs use. It must not be Lighting or another family's.
 	 * - descriptors.forward is 0 without faces. colour2 is used only when colours is 2.
 	 * - writeMode: the engine alphaBlendWriteMode (0-12) whose blend state the colour pipelines use.
@@ -81,21 +82,18 @@ namespace SceneRenderer::Api
 	 *
 	 * - frame.serve: render thread, at each render's start.
 	 * - frame.decide: once per game half, unless the family is off or not set up. Returns whether DCLF draws the family this frame.
-	 * - frame.owned: every frame after the decision, even when decide was skipped. Listen here for the frame's ownership.
 	 * - main.record: only once the slot's pipelines are published.
 	 * - faces: the callbacks and data come all together or not at all. The faces' cull is the feature's own pass.
 	 */
 	struct DrawFamilyContribution
 	{
 		DrawFamily family = DrawFamily::Count;
-		ObjectClass objectClass = ObjectClass::Count;
 		SceneResourcesId resources;
 		std::string_view colourRange;  // the timing range of its colour draws, empty for VisibilityThenResolve
 		struct Frame
 		{
 			void (*serve)(const DrawFamilyFrame& a_frame) = nullptr;
 			bool (*decide)(const DrawFamilyFrame& a_frame) = nullptr;
-			void (*owned)(bool a_owned) = nullptr;
 			const void* (*programSource)() = nullptr;
 		} frame;
 		struct Main
@@ -124,15 +122,12 @@ namespace SceneRenderer::Api
 		DrawFamilyProgram program;
 	};
 
-	/** @brief Core's fixed slot per program family, with key bits beside Lighting's. */
+	/** @brief Core's fixed slot per program family. Its key bits, beside Lighting's, are in kProgramFamilySlots. */
 	enum class ProgramFamily : std::uint8_t
 	{
-		// Key bit 17, spare bits 21-23, stage-key bit 37, program-id bit 63.
 		Effect,
-		// Key bit 18, spare bits 21-23, stage-key bit 39, program-id bit 62.
 		Water,
-		// Key bit 19, spare bits 21-23, stage-key bit 49, program-id bit 61. Drawn by the forward epoch.
-		ParticleShader,
+		ParticleShader,  // drawn by the forward epoch
 		Count,
 	};
 
@@ -147,7 +142,7 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief Draws a material port's keys with the main pipeline set.
 	 *
-	 * - rowBlocks: false leaves the technique and geometry blocks zero, because the variants read the frame and object instead.
+	 * - keyName: one word, and not "lighting", "shadow", "forward" or "refraction". It is the tag of the family's lines in the pipeline key lists.
 	 * - rootViewsForwardOnly: a category root's view, such as first person, draws these keys only when forward.
 	 * - records.alphaRefPassBits: pass bits whose keys keep the alpha threshold as reference whatever the alpha test.
 	 */
@@ -157,7 +152,6 @@ namespace SceneRenderer::Api
 		std::uint8_t shaderType = 0xFF;
 		std::string_view name, keyName, sourcePath;
 		ProgramBuild build = ProgramBuild::ForwardOrDecal;
-		bool rowBlocks = true;
 		bool rootViewsForwardOnly = false;
 		struct Records
 		{

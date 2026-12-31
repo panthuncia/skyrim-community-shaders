@@ -2,117 +2,12 @@
 
 #include "Menu.h"
 #include "OverlayFeature.h"
-#include "PerformanceOverlay/ABTesting/ABTestAggregator.h"
-#include "Utils/PerfUtils.h"
+#include "PerformanceOverlay/Metrics.h"
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <string>
 #include <string_view>
-#include <unordered_map>
-#include <variant>
-
-// Forward declarations
-struct DrawCallRow;
-
-// Special shader type enum for summary rows
-enum class SpecialShaderType
-{
-	Total = -1,
-	Other = -2,
-	CSPasses = -3,
-	Present = -4
-};
-
-// Constants for special draw call values
-static constexpr int kDrawCallsNotApplicable = -1;  // Special value to indicate draw calls are not applicable
-
-struct DrawCallRow
-{
-	std::string label;
-	int shaderType = 0;  // a SpecialShaderType, or the row's index among the views
-	int drawCalls = kDrawCallsNotApplicable;
-	float frameTime = 0.0f;
-	float percent = 0.0f;
-	float median = 0.0f;  // an A/B result's median frame time of variant A
-	std::string tooltip;
-	std::optional<float> testFrameTime;
-	std::optional<float> testMedian;  // and of variant B
-};
-
-// Legend and configuration structures
-struct ColumnLegend
-{
-	std::string header;
-	Util::ColoredTextLines tooltip;
-};
-
-struct ABTestLegends
-{
-	ColumnLegend shaderType;
-	ColumnLegend aAvg;
-	ColumnLegend bAvg;
-	ColumnLegend delta;
-	ColumnLegend aMedian;
-	ColumnLegend bMedian;
-	ColumnLegend medianDelta;
-};
-
-struct DrawCallLegends
-{
-	ColumnLegend shaderType;
-	ColumnLegend drawCalls;
-	ColumnLegend frameTime;
-	ColumnLegend testFrameTime;
-};
-
-struct ColumnConfig
-{
-	std::string header;
-	std::function<void(const DrawCallRow&, int colIdx)> cellRender;
-	std::function<bool(const DrawCallRow&, const DrawCallRow&, bool)> sortFunc;
-	std::function<void()> headerTooltip;
-};
-
-template <typename T>
-class CircularBuffer
-{
-	std::vector<T> data = {};
-	size_t headIdx = 0;
-
-public:
-	CircularBuffer(size_t size)
-	{
-		size = std::max((size_t)1, size);
-		data.resize(size);
-	}
-	CircularBuffer() :
-		CircularBuffer(1) {}
-
-	void Resize(size_t newSize)
-	{
-		if (data.size() == newSize)
-			return;
-		data.resize(newSize);
-		if (headIdx >= newSize)
-			headIdx = 0;
-	}
-
-	void Push(const T& val)
-	{
-		data[headIdx++] = val;
-		if (headIdx >= data.size())
-			headIdx = 0;
-	}
-
-	/** @brief Empties the buffer without changing its size: every slot back to T{}. */
-	void Clear()
-	{
-		std::fill(data.begin(), data.end(), T{});
-		headIdx = 0;
-	}
-
-	std::span<const T> GetData() const { return { data }; }
-	size_t GetHeadIdx() const { return headIdx; }
-};
+#include <vector>
 
 /**
  * @brief Visual layout of the performance overlay window. Every style reads the same metrics; only the presentation differs.
@@ -130,10 +25,6 @@ enum class PerfOverlayStyle : int
 
 struct PerformanceOverlay : OverlayFeature
 {
-	static constexpr std::string_view kWindowId = "###PerformanceOverlay";
-	/// Window of the non-Classic styles: they auto-size to their content, so they don't share the Classic window's size.
-	static constexpr std::string_view kStyledWindowId = "###PerformanceOverlayStyled";
-
 	// ============================================================================
 	// VIRTUAL OVERRIDES (Feature.h interface)
 	// ============================================================================
@@ -160,194 +51,39 @@ struct PerformanceOverlay : OverlayFeature
 
 	/** @brief Once per present, drawn or not: a metric that stops while hidden would report that time as one long frame. */
 	void UpdateMetrics();
-	virtual void DataLoaded() override;
-	void DrawOverlay() override;
 	// Settings persistence and defaults
 	void SaveSettings(json& j) override;
 	void LoadSettings(json& j) override;
 	void RestoreDefaultSettings() override;
 
 	// ============================================================================
-	// STYLED LAYOUTS (PerformanceOverlay/OverlayStyles.cpp)
+	// THE OVERLAY (PerformanceOverlay/OverlayStyles.cpp)
 	// ============================================================================
-	/** @brief Draws the overlay window in one of the non-Classic styles. */
-	void DrawStyledOverlay();
+	void DrawOverlay() override;
 
 	/**
 	 * @brief Draws the Classic layout's sections into the open overlay window: the FPS readout, frametime
-	 * graphs, draw calls table, render pass graph and VRAM, each under a heading, at a fixed content width.
-	 * @param mainRows The draw call rows, one per view of the scene.
-	 * @param summaryRows CS passes, Present, Other and Total rows.
+	 * graphs, draw calls, render pass graph and VRAM, each under a heading, at a fixed content width.
 	 */
-	void DrawClassicStyle(const std::vector<DrawCallRow>& mainRows, const std::vector<DrawCallRow>& summaryRows);
+	void DrawClassicStyle();
 	void DrawOSDStyle();
 	void DrawCompactBarStyle();
 	void DrawAnalysisStyle();
 	void DrawMinimalStyle();
 	/** @brief The style the settings select, clamped to a valid value. */
 	PerfOverlayStyle GetStyle() const;
-	/** @brief Present interval, each thread's CPU time, main passes against rendered frames. */
-	void DrawFrameTiming(float a_width);
-	/** @brief Each main-loop pass's interval, with the update rate's average and 1% low. */
-	void DrawUpdateGraph(float a_width);
-	/** @brief The input thread's mouse events a second at each rendered frame (native only). */
-	void DrawInputGraph(float a_width);
 
-	// ============================================================================
-	// A/B TESTING FUNCTIONS
-	// ============================================================================
-	void DrawABTestSection();
-	void DrawABTestResultsTable();
-	void DrawABTestStatisticalValidity(const Menu::ThemeSettings& theme, const ABTestAggregator& aggregator) const;
-	void ConvertABTestResultsToRows(const std::vector<AggregatedDrawCallStats>& results, std::vector<DrawCallRow>& rows) const;
-	ABTestLegends BuildABTestLegends(const Menu::ThemeSettings& theme) const;
-	std::vector<ColumnConfig> BuildABTestResultsTableColumns(const Menu::ThemeSettings& theme, const ABTestLegends& legends) const;
-	static ABTestAggregator& GetABTestAggregator();
-
-	// ============================================================================
-	// TABLE BUILDING AND RENDERING FUNCTIONS
-	// ============================================================================
-	void DrawDrawCallsTable(const std::vector<DrawCallRow>& mainRows, const std::vector<DrawCallRow>& summaryRows);
-	DrawCallLegends BuildDrawCallLegends(const Menu::ThemeSettings& theme) const;
-	std::vector<ColumnConfig> BuildDrawCallTableColumns(const Menu::ThemeSettings& theme, const DrawCallLegends& legends, bool anyTestData);
-	/** @brief A row per view of the scene, then the summary rows. a_timePasses times every pass on the GPU. */
-	std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> BuildDrawCallRows(bool a_timePasses, float a_frameTimeMs) const;
-
-	/** @brief Keeps the frame times of an A/B test's variant B while it runs, for the table's test column. */
-	void UpdateTestData();
-	std::string GetTestDataTooltip() const;
-
-	// ============================================================================
-	// PERFORMANCE OVERLAY STATE MANAGEMENT
-	// ============================================================================
-
-	struct State
-	{
-		// Frame time history buffers
-		CircularBuffer<float> frameTimeHistory;
-		CircularBuffer<float> postFGFrameTimeHistory;
-		// Game update intervals (ms, one a main-loop pass) and input events a second (one a rendered frame)
-		CircularBuffer<float> updateTimeHistory;
-		CircularBuffer<float> inputRateHistory;
-
-		// State flags
-		bool isFrameGenerationActive = false;
-
-		// Performance counters
-		int64_t frequency = 0;
-		int64_t lastFrameCounter = 0;
-		int64_t currentFrameCounter = 0;
-
-		// Current frame metrics
-		float frameTimeMs = 0.0f;
-		float fps = 0.0f;
-		float postFGFrameTimeMs = 0.0f;
-		float postFGFps = 0.0f;
-
-		// Smoothed metrics
-		float smoothFps = 0.0f;
-		float smoothFrameTimeMs = 0.0f;
-		uint64_t lastPresentedFrames = 0;
-		/// Seconds the FSR-FG presented-frame counter has not advanced. A swapchain recreate stops it for good.
-		float presentedStalledSeconds = 0.0f;
-		float postFGSmoothFps = 0.0f;
-		float postFGSmoothFrameTimeMs = 0.0f;
-
-		// Over the history the graphs draw. The 1% low shows uneven frames, which an average hides.
-		float avgFps = 0.0f;
-		float low1PctFps = 0.0f;
-		float postFGAvgFps = 0.0f;
-		float postFGLow1PctFps = 0.0f;
-		float windowMinFrameTimeMs = 0.0f;  // over the history
-		float windowMaxFrameTimeMs = 0.0f;
-		float postFGWindowMinFrameTimeMs = 0.0f;
-		float postFGWindowMaxFrameTimeMs = 0.0f;
-
-		// Update timing using QueryPerformanceCounter
-		float updateTimer = 0.0f;
-		LARGE_INTEGER overlayTimingFrequency = { 0 };
-		LARGE_INTEGER lastUpdateTime = { 0 };
-
-		float smoothedMaxFrameTime = 50.0f;
-		// The graphs' tops: up at once, down slowly.
-		float updateGraphMax = 50.0f;
-		float inputGraphMax = 1000.0f;
-
-		// Over the update graph's history.
-		float avgUpdates = 0.0f;
-		float low1PctUpdates = 0.0f;
-
-		// The input thread's counts at the last rendered frame. Mouse events are Raw Input reports or DirectInput reads.
-		std::uint64_t lastMouseEvents = 0;
-		std::uint64_t lastPadPolls = 0;
-		bool inputSeen = false;
-
-		/// The readouts' window (UpdateInterval): its presents, and each counter at its start.
-		struct Window
-		{
-			double presentMs = 0.0;
-			std::uint32_t presents = 0;
-			float maxPresentMs = 0.0f;
-			double postFGMs = 0.0;  // the time with frame generation on, and the frames it presented
-			double postFGPresents = 0.0;
-			std::uint32_t renders = 0;  // UpdateMetrics calls
-			double waitMs = 0.0;        // the presenting thread blocked on the GPU or the display
-			double renderCpuMs = 0.0;
-			double mainCpuMs = 0.0;
-			double submitCpuMs = 0.0;
-			std::uint64_t passes = 0;
-			std::uint64_t laneSteps = 0;
-			std::uint64_t snapshot = 0;
-			std::uint64_t mouseEvents = 0;
-			std::uint64_t padPolls = 0;
-			bool started = false;
-		};
-		Window window;
-
-		/// What the frame timing rows show, from the last whole window. CPU times are per frame or pass, busy is a share of the wall clock.
-		struct Readout
-		{
-			float presentMs = 0.0f;     // mean interval
-			float maxPresentMs = 0.0f;  // longest interval
-			float presentsPerS = 0.0f;
-			float rendersPerS = 0.0f;
-			float renderCpuMs = 0.0f;
-			float renderBusy = 0.0f;
-			float waitMs = 0.0f;       // for the GPU or the display, a frame
-			float submitCpuMs = 0.0f;  // native only
-			float submitBusy = 0.0f;
-			float mainCpuMs = 0.0f;
-			float mainBusy = 0.0f;
-			float mainPassesPerS = 0.0f;  // game updates
-			float laneStepsPerS = 0.0f;   // simulation lane
-			float mousePerS = 0.0f;
-			float padPerS = 0.0f;        // while a pad is connected
-			bool rendersOnMain = false;  // the main thread renders and presents
-		};
-		Readout readout;
-	};
-	State state;
+	OverlayMetrics metrics;
 
 	// ============================================================================
 	// SETTINGS STRUCTURE
 	// ============================================================================
 	struct Settings
 	{
-		// Performance threshold constants
-		static constexpr float kSmoothingFactor = 0.15f;                  // Smoothing factor: 0.1f = slow, 0.3f = fast.
-		static constexpr float kFrameTimeGoodThreshold = 2.0f;            // ms - Good performance threshold
-		static constexpr float kFrameTimeWarningThreshold = 5.0f;         // ms - Warning performance threshold
-		static constexpr float kPercentDisplayThreshold = 0.01f;          // Minimum percent difference to display
-		static constexpr float kGraphMinSpread = 2.0f;                    // ms - Minimum graph spread
-		static constexpr float kGraphMaxRangeMs = 100.0f;                 // ms - The frame time graph's highest top
-		static constexpr float kUpdateGraphMaxRangeMs = 250.0f;           // ms - The update graph's highest top: a long update shows whole
-		static constexpr float kInputGraphMinRange = 125.0f;              // events/s - The input graph's lowest top
 		static constexpr float kMaxUpdateInterval = 2.0f;                 // seconds - Maximum update interval
 		static constexpr float kDefaultWindowPadding = 10.0f;             // pixels - Default window padding
 		static constexpr float kClassicBaseWidth = 320.0f;                // pixels - Classic content width for FPS, graphs and VRAM
 		static constexpr float kDrawCallsTableWidth = 460.0f;             // pixels - Classic content width with the draw calls table or pass graph
-		static constexpr float kDrawCallsTestTableWidth = 620.0f;         // pixels - Classic content width while the table shows test columns
-		static constexpr ImVec2 kClassicWindowPadding = { 10.0f, 8.0f };  // pixels - Classic window padding
 		static constexpr ImVec2 kClassicCellPadding = { 6.0f, 2.0f };     // pixels - Classic draw calls table cell padding
 		static constexpr int kMinFrameHistorySize = 120;                  // 2s @ 60fps, 0.5s @ 240fps
 		static constexpr int kMaxFrameHistorySize = 1800;                 // 30s @ 60fps, 7.5s @ 240fps
@@ -411,23 +147,9 @@ private:
 	// ============================================================================
 	// PRIVATE DATA STRUCTURES
 	// ============================================================================
-	struct TestData
-	{
-		float frameTime;
-		float percent;
-	};
-
-	// A/B testing settings diff data
-	std::vector<SettingsDiffEntry> settingsDiff;
-	bool settingsDiffLoaded = false;
-
 	/// Where the window was put while no position is saved; cleared once one is.
 	std::optional<ImVec2> defaultPlacement;
 
 	/** @brief The settings' render pass picker: a filter chip per profiler group, with Show All / Hide All. */
 	void DrawProfilerGroupFilter();
-
-	// Test data management
-	LARGE_INTEGER testDataLastUpdated = { 0 };
-	std::unordered_map<int, TestData> testData;
 };

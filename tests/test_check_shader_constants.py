@@ -31,14 +31,15 @@ namespace Draws
 
 
 class ShaderConstantsTest(unittest.TestCase):
-    def check(self, hlsl, cpp=LATCH):
-        """The check's exit code and output for a tree of one shader and one header."""
+    def check(self, hlsl, cpp=LATCH, shared=""):
+        """The check's exit code and output for a tree of one shader, one header and one file that either can include."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "src").mkdir()
             (root / "package/Shaders").mkdir(parents=True)
             (root / "src/Latch.h").write_text(cpp, encoding="utf-8")
             (root / "package/Shaders/Test.hlsl").write_text(hlsl, encoding="utf-8")
+            (root / "package/Shaders/Shared.hlsli").write_text(shared, encoding="utf-8")
             output = io.StringIO()
             with mock.patch.multiple(CHECK, ROOT=root, LOCAL={}), mock.patch.object(sys, "argv", ["check"]), contextlib.redirect_stdout(output):
                 return CHECK.main(), output.getvalue()
@@ -102,6 +103,15 @@ class ShaderConstantsTest(unittest.TestCase):
                 code, output = self.check(hlsl)
                 self.assertEqual(code, 1)
                 self.assertIn("nothing compares it", output)
+
+    def test_a_file_that_both_sides_include_is_the_cpp_side(self):
+        cpp = 'namespace Draws\n{\n#include "../package/Shaders/Shared.hlsli"\n\tconstexpr std::uint32_t kTwice = 2 * kShared;\n}\n'
+        shared = "static const uint kShared = 4;"
+        code, output = self.check("static const uint kLocal = 4;  // Mirrors Draws::kShared\nstatic const uint kTwice = 8;  // Mirrors kTwice", cpp, shared)
+        self.assertEqual(code, 0, output)
+        self.assertIn("2 shader constants compared", output)
+        code, output = self.check("static const uint kShared = 5;", cpp, shared)
+        self.assertEqual(code, 1, output)
 
     def test_other_constants_are_left_alone(self):
         code, output = self.check("static const uint kLocal = 9;\nstatic const uint THREADS = 8;")

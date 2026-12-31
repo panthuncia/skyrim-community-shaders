@@ -7,7 +7,6 @@
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
-#include "RenderGraph/FrameClock.h"
 #include "State.h"
 #include "Utils/DebugSection.h"
 #include "Utils/GameThread.h"
@@ -43,7 +42,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 ProceduralAurora::ProceduralAurora()
 {
-	settings.Enabled.Bind(CS::SettingRegistry::Declare("ProceduralAurora.Enabled"));
+	CS_BIND_SETTINGS("ProceduralAurora", settings, Enabled);
 }
 
 namespace
@@ -498,33 +497,14 @@ void ProceduralAurora::DrawDebugSection()
 	ImGui::Text(T(TKEY("debug_time"), "Animation Time: %.1f"), animationTime);
 }
 
-bool ProceduralAurora::IsWorldspaceDisabled(const RE::TESWorldSpace* worldspace) const
-{
-	return Util::IsWorldspaceListed(gameDisabledWorldspaces, worldspace);
-}
-
 void ProceduralAurora::PublishDisabledWorldspaces()
 {
-	GameThread::Write(GameWrite::kAuroraWorldspaces, [this, list = settings.DisabledWorldspaces]() mutable {
-		gameDisabledWorldspaces = std::move(list);
-		realmListChanged = true;
+	GameThread::Queue("Procedural Aurora's disabled worldspaces", [this, list = settings.DisabledWorldspaces]() mutable {
+		disabledWorldspaces.Set(std::move(list));
 	});
 }
 
 ProceduralAurora::CommonBufferData ProceduralAurora::GetCommonBufferData()
-{
-	// The feature buffer is packed several times a frame, and the animation clock advances once.
-	static std::uint64_t packedFrame = UINT64_MAX;
-	static CommonBufferData packed{};
-	const auto frame = RenderGraph::FrameClock::BeginFrame();
-	if (packedFrame != frame) {
-		packedFrame = frame;
-		packed = PackCommonBufferData();
-	}
-	return packed;
-}
-
-ProceduralAurora::CommonBufferData ProceduralAurora::PackCommonBufferData()
 {
 	const Block* frame = Snapshot::CurrentBlock<Block>();
 	if (!IsActive() || (frame && frame->inOtherRealm)) {
@@ -647,16 +627,12 @@ void ProceduralAurora::Capture(Snapshot::Builder& a_builder)
 void ProceduralAurora::OnSkyUpdate(RE::Sky* a_sky)
 {
 	ZoneScoped;
-	const auto player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+	const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	const auto worldspace = player ? player->GetWorldspace() : nullptr;
-	if (worldspace != lastWorldspace || std::exchange(realmListChanged, false)) {
-		lastWorldspace = worldspace;
-		worldspaceDisabled = IsWorldspaceDisabled(worldspace);
-	}
 	// Always-visible aurora models are scripted skies (eclipse, Bloodmoon, realm vortexes), so they keep their own art
 	const auto weather = a_sky ? a_sky->currentWeather : nullptr;
 	const bool specialSky = weather && weather->data.flags.any(RE::TESWeather::WeatherDataFlag::kPermAurora);
-	inOtherRealm = worldspaceDisabled || specialSky;
+	inOtherRealm = disabledWorldspaces.Lists(worldspace) || specialSky;
 	const bool hideRibbons = IsActive() && !inOtherRealm;
 	if (!hideRibbons && !ribbonsCulled)
 		return;

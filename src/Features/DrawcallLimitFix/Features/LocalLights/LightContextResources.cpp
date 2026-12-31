@@ -2,10 +2,12 @@
 
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightContextResources.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
+#include "Features/DrawcallLimitFix/Features/Portals/StrictGateWords.h"
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "RenderGraph/Async/Retirement.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -23,8 +25,8 @@
 
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/GrowableBufferTypes.h>
+#include <ORGModuleServices/PublishedWords.h>
 #include <algorithm>
-#include <bit>
 #include <map>
 #include <stdexcept>
 #include <utility>
@@ -75,56 +77,39 @@ namespace DCLF::Features::LocalLights
 		};
 
 		// Late-bound, with each publication's backing a version of one, so a reader on another queue waits for the upload that fills it.
-		constexpr const char* kAtlasStandInName = "cs.dclf.light-contexts.atlas.stand-in";
-		constexpr const char* kGatesStandInName = "cs.dclf.light-contexts.gates.stand-in";
+		constexpr const char* kGatesStandInName = "cs.dclf.strict-gates.stand-in";
+
+		/** @brief One selection's gate words. Hold it while you use its descriptor. */
+		struct GatePublication
+		{
+			std::uint32_t frame = 0, descriptor = 0;
+			std::uint64_t selection = 0;  // LightSelectionFrame::serial
+			std::vector<std::uint32_t> words;
+			std::shared_ptr<const org::BufferVersion> backing;
+		};
 
 		struct Scene
 		{
-			std::shared_ptr<org::services::BackingPool> pool;
-			std::shared_ptr<org::VersionedBuffer> atlasVersions, gateVersions;
-			std::shared_ptr<const LightContextPublication> current;
+			org::services::PublishedWords gateWords;  // Shaders read them as a ByteAddressBuffer.
+			std::shared_ptr<const GatePublication> current;
 			Draws::Versioned objectGates;                       // By object slot.
 			org::services::FilledContents<> objectGatesFilled;  // Which version holds which column key.
 			Gates gates;
 		};
 
-		struct PublicationBackings
-		{
-			std::shared_ptr<const org::BufferVersion> atlas, gates;
-		};
-
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto scene = std::make_shared<Scene>();
-			scene->pool = org::services::BackingPool::Create(PooledBackings::PerFrameHooks(), ::RenderGraph::Frame::Retirement::Clock(),
-				{ .name = "cs.dclf.light-contexts", .maxPerClass = 0, .spareFree = PooledBackings::PerFrameSpares() });
-			auto atlasStandIn = a_setup.StructuredBuffer(1, 4, kAtlasStandInName);
+			auto pool = org::services::BackingPool::Create(PooledBackings::PerFrameHooks(), ::RenderGraph::Frame::Retirement::Clock(),
+				{ .name = "cs.dclf.strict-gates", .maxPerClass = 0, .spareFree = PooledBackings::PerFrameSpares() });
 			auto gatesStandIn = a_setup.StructuredBuffer(1, 4, kGatesStandInName);
-			if (!atlasStandIn || !gatesStandIn)
+			if (!gatesStandIn)
 				return nullptr;
-			scene->atlasVersions = org::VersionedBuffer::CreateLateBound(std::move(atlasStandIn));
-			scene->gateVersions = org::VersionedBuffer::CreateLateBound(std::move(gatesStandIn));
+			scene->gateWords = { std::move(pool), std::move(gatesStandIn), "cs.dclf.strict-gates" };
 			scene->objectGates = Draws::MakeVersioned(a_setup.StructuredBuffer(4096u, sizeof(std::uint32_t), kObjectGatesName), { .extent = { 0, 4, 4 } });
 			scene->gates.Reset();
+			a_setup.PerObject({ scene->objectGates });
 			return scene;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			const auto& scene = a_graph.State<Scene>();
-			Draws::Register(a_graph.graph, org::ResourceIdentifier(kObjectGatesName), scene.objectGates);
-		}
-
-		void Require(const Api::SceneResourcesRequirements& a_requirements)
-		{
-			Draws::UnitGroup{}.Add(a_requirements.State<Scene>().objectGates).Require(a_requirements.build, a_requirements.objectRows);
-		}
-
-		void Fit(Api::SceneResourcesFit& a_fit)
-		{
-			// A set sealed before any revision required the column names none of it, and then no object fits.
-			const auto units = Draws::NamedUnits(a_fit.sealed, a_fit.State<Scene>().objectGates);
-			a_fit.fit.objects = std::min(a_fit.fit.objects, static_cast<std::uint32_t>(std::min<std::uint64_t>(units, UINT32_MAX)));
 		}
 
 		// An object takes its fade root's gate, or its own chain's without a root. The chains are the scene family's records, so this reads no engine memory.
@@ -208,47 +193,20 @@ namespace DCLF::Features::LocalLights
 			a_scene.objectGatesFilled.Filled(version.serial, a_scene.gates.columnKey);
 		}
 
-		// One word per interned gate per context. Empty when no context is strict.
-		std::vector<std::uint32_t> EncodeVerdicts(const Gates& a_gates, const LightSelection::Frame& a_selection)
+		/** @brief The selection of the light set this render draws, or null. */
+		const LightSelectionFrame* DrawnSelection()
 		{
-			const auto& atlas = a_selection.portalContexts;
-			const std::uint32_t contexts = atlas.empty() ? 0u : atlas[0];
-			std::vector<const Portals::Context*> byEntry(contexts, nullptr);
-			bool strict = false;
-			for (const auto& entry : a_selection.frameLights)
-				if (entry.portalContext && entry.portalContextIndex < contexts) {
-					byEntry[entry.portalContextIndex] = entry.portalContext.get();
-					strict = strict || entry.portalContext->strict;
-				}
-			if (!strict)
-				return {};
-			const auto gateCount = static_cast<std::uint32_t>(a_gates.chains.size());
-			std::vector<std::uint32_t> words;
-			words.reserve(Portals::kGateHeaderWords + std::size_t(gateCount) * contexts);
-			words.insert(words.end(), { gateCount, contexts, atlas[2], atlas[3], 0u, 0u, 0u, 0u });
-			for (const auto& chain : a_gates.chains)
-				for (std::uint32_t c = 0; c < contexts; ++c)
-					words.push_back(byEntry[c] ? Portals::GateWord(chain, *byEntry[c]) : kPortalNoProgram);
-			return words;
+			const auto* set = Features::Shadows::Native::RenderSet();
+			return set ? set->selection.get() : nullptr;
 		}
 
-		// Shaders read this structured buffer as a ByteAddressBuffer.
-		std::shared_ptr<const org::BufferVersion> Upload(Scene& a_scene, const Api::CommitContext& a_commit, const std::vector<std::uint32_t>& a_words, const char* a_name,
-			org::VersionedBuffer& a_buffer, std::uint32_t& a_descriptor)
+		// This frame's gate words, never an older frame's or another selection's. Null without a portal-strict light.
+		std::shared_ptr<const GatePublication> CurrentGates(const Scene* a_scene, std::uint32_t a_frame)
 		{
-			const auto capacity = std::bit_ceil(std::max<std::uint64_t>(64, a_words.size()));
-			org::services::BackingPool::AcquireInfo acquired;
-			auto lease = std::make_shared<org::services::BackingLease>(
-				a_scene.pool->Acquire({ .capacityClass = capacity, .stride = 4, .name = a_name }, org::services::BackingPool::kAnyEpoch, &acquired));
-			if (!*lease)
-				throw std::runtime_error("allocation failed: " + acquired.error);
-			if (!(*lease)->srvIndex)
-				throw std::runtime_error("missing GPU descriptor");
-			a_descriptor = (*lease)->srvIndex;
-			a_commit.uploads((*lease)->buffer, a_words.data(), a_words.size() * sizeof(std::uint32_t), 0);
-			// Copied first, because the lease moves into the version.
-			auto buffer = (*lease)->buffer;
-			return a_buffer.PublishLate(std::move(buffer), std::move(lease));
+			const auto* selection = DrawnSelection();
+			if (!a_scene || !a_scene->current || !selection || a_scene->current->frame != a_frame || a_scene->current->selection != selection->serial)
+				return nullptr;
+			return a_scene->current;
 		}
 
 		void Commit(const Api::CommitContext& a_commit)
@@ -256,54 +214,44 @@ namespace DCLF::Features::LocalLights
 			auto* scene = Extensions::SceneResourcesOf<Scene>(a_commit.scene, sceneId);
 			if (!scene)
 				return;
-			const auto* selection = LightSelection::Get().Current(a_commit.frame);
-			if (!selection || selection->portalContexts.empty()) {
+			const auto* selection = DrawnSelection();
+			if (!selection || selection->strictContexts.empty()) {
 				scene->current.reset();
 				return;
 			}
-			const auto& words = selection->portalContexts;
-			// Without a publication every reader takes the frustum alone, which draws more and hides nothing, so a rejected atlas is not fatal.
-			if (!scene->current || scene->current->frame != a_commit.frame ||
-				scene->current->generation != (words.size() >= 4 ? std::uint64_t(words[2]) | (std::uint64_t(words[3]) << 32) : 0)) {
-				scene->current.reset();
+			const bool published = CurrentGates(scene, a_commit.frame) != nullptr;
+			// Only here: the frame's later commits still use this publication's gate ids.
+			if (!published && scene->gates.chains.size() > kMaxGates)
+				scene->gates.Reset();
+			// At every commit, because the column is versioned and a later commit's version must be filled too. Before the words, because it
+			// interns the chains the verdicts cover.
+			UploadColumn(*scene, a_commit);
+			if (!published) {
+				auto publication = std::make_shared<GatePublication>();
+				publication->frame = a_commit.frame;
+				publication->selection = selection->serial;
+				const auto& chains = scene->gates.chains;
+				publication->words = Portals::EncodeStrictGates(static_cast<std::uint32_t>(chains.size()), selection->strictContexts,
+					[&](std::uint32_t a_gate, const Portals::Context& a_context) { return Portals::GateWord(chains[a_gate], a_context); });
 				try {
-					auto publication = std::make_shared<LightContextPublication>();
-					publication->frame = a_commit.frame;
-					// The contexts carry the selection's step, which a repeated render does not share.
-					publication->generation = DCLF::Portals::ValidateContexts(words, selection->sceneFrame);
-					publication->words = words;
-					auto backings = std::make_shared<PublicationBackings>();
-					backings->atlas = Upload(*scene, a_commit, words, "cs.dclf.light-contexts.atlas", *scene->atlasVersions, publication->descriptor);
-					// The column must come first, because it interns the chains the verdicts cover.
-					if (std::any_of(selection->frameLights.begin(), selection->frameLights.end(), [](const auto& a_entry) { return a_entry.portalContext && a_entry.portalContext->strict; })) {
-						// Only here: the frame's later commits still use this publication's gate ids.
-						if (scene->gates.chains.size() > kMaxGates)
-							scene->gates.Reset();
-						UploadColumn(*scene, a_commit);
-						publication->gateWords = EncodeVerdicts(scene->gates, *selection);
-						if (!publication->gateWords.empty())
-							backings->gates = Upload(*scene, a_commit, publication->gateWords, "cs.dclf.light-contexts.gates", *scene->gateVersions, publication->gatesDescriptor);
-					}
-					publication->owner = std::move(backings);
-					scene->current = std::move(publication);
+					auto words = scene->gateWords.Publish(a_commit.uploads, publication->words);
+					publication->descriptor = words.srv;
+					publication->backing = std::move(words.version);
 				} catch (const std::exception& e) {
-					static std::uint64_t rejected = 0;  // Render thread.
-					if (std::has_single_bit(++rejected))
-						logger::error("[DCLF] point-light context publication rejected at frame {}: {}. Occurrences: {}", a_commit.frame, e.what(), rejected);
-					return;
+					::RenderGraph::Fatal("the portal-strict lights' gates", e.what());
 				}
-			} else if (scene->current->gatesDescriptor)
-				UploadColumn(*scene, a_commit);  // The column is versioned, so a later commit's version must be filled too.
+				scene->current = std::move(publication);
+			}
 			a_commit.executionOwners.push_back(scene->current);
 		}
 
-		template <bool Gates>
-		void SelectContexts(Api::CullBindingSelect& a_select)
+		void SelectStrictGates(Api::CullBindingSelect& a_select)
 		{
-			if (auto* scene = Extensions::SceneResourcesOf<Scene>(a_select.scene, sceneId))
-				a_select.Published(Gates ? scene->gateVersions : scene->atlasVersions);
-			if (const auto publication = CurrentLightContexts(a_select.scene, a_select.frame))
-				a_select.Index(Gates ? publication->gatesDescriptor : publication->descriptor);
+			const auto* scene = Extensions::SceneResourcesOf<Scene>(a_select.scene, sceneId);
+			if (scene)
+				a_select.Published(scene->gateWords.Versions());
+			if (const auto publication = CurrentGates(scene, a_select.frame))
+				a_select.Index(publication->descriptor);
 		}
 
 		void SelectObjectGates(Api::CullBindingSelect& a_select)
@@ -315,34 +263,22 @@ namespace DCLF::Features::LocalLights
 		// Gives the CPU pipeline the same gates the GPU path binds.
 		Direct::StrictGates FrameStrictGatesOf(const Draws::SceneBuffers& a_scene, std::uint32_t a_frame)
 		{
-			const auto publication = CurrentLightContexts(a_scene, a_frame);
 			const auto* scene = Extensions::SceneResourcesOf<Scene>(a_scene, sceneId);
-			if (!publication || !publication->gatesDescriptor || !scene || !scene->gates.published)
+			const auto publication = CurrentGates(scene, a_frame);
+			if (!publication || !scene->gates.published)
 				return {};
-			using Hold = std::pair<std::shared_ptr<const LightContextPublication>, std::shared_ptr<const std::vector<std::uint32_t>>>;
+			using Hold = std::pair<std::shared_ptr<const GatePublication>, std::shared_ptr<const std::vector<std::uint32_t>>>;
 			auto hold = std::make_shared<const Hold>(publication, scene->gates.published);
-			return DCLF::Portals::StrictGatesOf(hold->first->gateWords, hold->first->words, *hold->second, hold);
+			return Portals::StrictGatesOf(hold->first->words, *hold->second, hold);
 		}
 	}
 
-	void RegisterLightContexts(Api::InstallContext& a_context)
+	void RegisterStrictGates(Api::InstallContext& a_context)
 	{
 		Direct::SetStrictGatesSource(&FrameStrictGatesOf);
-		sceneId = a_context.RegisterSceneResources({ .name = "point-light contexts", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .fit = &Fit });
-		a_context.RegisterCommitHook({ .name = "point-light contexts", .commit = &Commit });
-		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::LightContexts, .name = "cs.dclf.light-contexts", .select = &SelectContexts<false> });
-		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::StrictGates, .name = "cs.dclf.strict-gates", .select = &SelectContexts<true> });
+		sceneId = a_context.RegisterSceneResources({ .name = "strict light gates", .setup = &Setup });
+		a_context.RegisterCommitHook({ .name = "strict light gates", .commit = &Commit });
+		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::StrictGates, .name = "cs.dclf.strict-gates", .select = &SelectStrictGates });
 		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::ObjectGates, .name = kObjectGatesName, .select = &SelectObjectGates });
-	}
-
-	std::shared_ptr<const LightContextPublication> CurrentLightContexts(const Draws::SceneBuffers& a_scene, std::uint32_t a_frame)
-	{
-		const auto* scene = Extensions::SceneResourcesOf<Scene>(a_scene, sceneId);
-		const auto* selection = LightSelection::Get().Current(a_frame);
-		if (!scene || !scene->current || scene->current->frame != a_frame || !selection || selection->portalContexts.size() < 4)
-			return nullptr;
-		const auto& words = selection->portalContexts;
-		const auto generation = std::uint64_t(words[2]) | (std::uint64_t(words[3]) << 32);
-		return scene->current->generation == generation ? scene->current : nullptr;
 	}
 }

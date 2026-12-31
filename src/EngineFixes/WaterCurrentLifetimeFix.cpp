@@ -1,7 +1,11 @@
 #include "WaterCurrentLifetimeFix.h"
 
+#include <atomic>
+
 namespace
 {
+	std::atomic<bool> g_clearedLogged{ false };
+
 	struct WaterDataDelete
 	{
 		static void* thunk(RE::ExtraWaterData* a_this, std::uint32_t a_flags)
@@ -12,8 +16,11 @@ namespace
 				static const auto* nodes = reinterpret_cast<const std::uintptr_t*>(REL::RelocationID(516218, 402382).address());
 				for (auto node = *nodes; node; node = *reinterpret_cast<std::uintptr_t*>(node + 0x28)) {
 					auto& zones = *reinterpret_cast<const void**>(node + 0x38);
-					if (zones == currents)
+					if (zones == currents) {
 						zones = nullptr;
+						if (!g_clearedLogged.exchange(true, std::memory_order_relaxed))
+							logger::info("[Engine Fixes] Water Current Lifetime: cleared a freed current array from a water phantom");
+					}
 				}
 			}
 			return func(a_this, a_flags);

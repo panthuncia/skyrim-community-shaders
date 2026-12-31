@@ -50,5 +50,5 @@ jobs:
             # The reader of diagnostic captures, on small made-up ones.
             - name: Run the capture reader's tests
               run: |
-                  python -m pip install pytest
+                  python -m pip install pytest numpy
                   python -m pytest tools/capture/tests

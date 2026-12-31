@@ -54,6 +54,7 @@ struct PhysicalSky final : public Feature
 	void FormsReloaded() override;
 	void RestoreDefaultSettings() override;
 	void LoadSettings(json& o_json) override;
+	void LoadChangedSettings(json& a_document, std::span<const std::string_view> a_changed) override;
 	void SaveSettings(json& o_json) override;
 	json GetSettingMapEntrySchemas() const override;
 
@@ -100,18 +101,14 @@ struct PhysicalSky final : public Feature
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::PhysicalSky;
 
 		std::string worldspace;  // the current worldspace's editor ID, or empty
-		bool interior = false;   // for the settings page
 		std::uint32_t screenWidth = 0;
 		std::uint32_t screenHeight = 0;
-		bool skyRoot = false;  // the billboard tangents below are set
-		float sunTan = 0.f;    // billboards' half tangents as seen from the sky root, 0 for none
+		float sunTan = 0.f;  // billboards' half tangents as seen from the sky root, 0 for none
 		float masserTan = 0.f;
 		float secundaTan = 0.f;
 		// Masser and Secunda: the texture the mesh has bound, and the full-moon texture. Empty for none.
 		std::array<std::string, 2> moonBoundTexture{};
 		std::array<std::string, 2> moonFullTexture{};
-		bool sunLight = false;             // the shadow scene node has one
-		RE::NiPoint3 sunLightDirection{};  // in the world
 		bool operator==(const Block&) const = default;
 	};
 
@@ -125,9 +122,9 @@ struct PhysicalSky final : public Feature
 	void PostPostLoad() override;
 
 	////////////////////////////////////////////////// Feature Specific Data
-	constexpr static float kClearTransmittance[4] = { 1.f, 1.f, 1.f, 1.f };
-	constexpr static float kClearLuminance[4] = {};
-	constexpr static float kClearShadowVolume[4] = { 1.f, 0.f, 0.f, 0.f };
+	constexpr static std::array<float, 4> kClearTransmittance{ 1.f, 1.f, 1.f, 1.f };
+	constexpr static std::array<float, 4> kClearLuminance{};
+	constexpr static std::array<float, 4> kClearShadowVolume{ 1.f, 0.f, 0.f, 0.f };
 	constexpr static uint16_t kTrLutW = 256;
 	constexpr static uint16_t kTrLutH = 64;
 	constexpr static uint16_t kMsLutW = 32;
@@ -368,8 +365,6 @@ struct PhysicalSky final : public Feature
 	std::array<MoonPhotometry, 2> moonPhotometry;  // Masser, Secunda
 
 	constexpr static uint32_t kDiskPhaseLutSize = 2048;
-	std::array<float, 12> diskPhaseParameters = {};
-	bool diskPhaseValid = false;
 	/** @brief DiskPhaseLut.cs.hlsl's DiskPhaseConstants: finite-disc scattering, from the angular radii and the particle optics. */
 	std::array<float, 12> DiskPhaseParameters() const;
 	PhysicalSkyLut::AtmosphereLutCache atmosphereLutCache;
@@ -440,11 +435,11 @@ struct PhysicalSky final : public Feature
 	std::array<int, 2> cloudWeatherPreviewChannel{};
 
 	CloudTexture baseShapeNoise;
-	winrt::com_ptr<ID3D11ShaderResourceView> cloudProfileLutSrv = nullptr;
+	CloudFile cloudProfileLut;
 	CloudTexture cloudAdjustmentLut;
-	winrt::com_ptr<ID3D11ShaderResourceView> importedShapeNoiseSrv = nullptr;
-	winrt::com_ptr<ID3D11ShaderResourceView> importedAdjustmentLutSrv = nullptr;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> adoptedCloudTextures;  // before the checks that may refuse one
+	CloudFile importedShapeNoise;
+	CloudFile importedAdjustmentLut;
+	std::array<CloudFile, 3> adoptedCloudTextures;  // before the checks that may refuse one
 	uint64_t adoptedCloudRevision = 0;  // ndfTexManager's at the last adoption
 	CloudNoiseGenerator cloudNoiseGenerator;
 	TextureManager ndfTexManager{ "Cloud Map" };
@@ -501,7 +496,6 @@ struct PhysicalSky final : public Feature
 	static_assert(sizeof(CloudAmbientVolumeCB) == 32);
 	uint32_t volFrameIndex = 0;
 	bool volMainHistoryValid = false;
-	bool cloudHeightBoundsDirty = true;
 	bool cloudWeatherChanged = false;
 	bool volHistoryUnifiedMedium = false;
 	float2 volHistoryFrameDim = {};
@@ -548,11 +542,9 @@ struct PhysicalSky final : public Feature
 	static constexpr uint32_t kMiddleBoundsSize = 32, kMiddleBoundsLevels = 6;
 	const GraphResources::Texture2D* texMiddleBounds = nullptr;
 	const GraphResources::Texture2D* texUpperTiles = nullptr;
-	bool middleBoundsDirty = true;
 	// Volumetric cloud methods
 	void SetupVolumetricResources();
-	bool rendersWhenEnabled = false;        ///< BeginRender's checks but the toggle
-	bool volumetricNeutralCleared = false;  ///< asked for since the clouds last rendered
+	bool rendersWhenEnabled = false;  ///< BeginRender's checks but the toggle
 	/** @brief A worker reads them, and AdoptCloudTextures takes them over. */
 	void LoadCloudTextures();
 	void AdoptCloudTextures();
@@ -585,6 +577,8 @@ struct PhysicalSky final : public Feature
 	float2 CloudVolumeRangeKm() const;
 	void SetCloudAltitudes();
 	void RenderVolumetricClouds();
+	/** @brief Brings loaded settings into the ranges the shaders need. */
+	void SanitizeSettings();
 	/// Rebuilds the low-cloud slab preview used by DrawCloudLayerProfile().
 	void RenderCloudCrossSection();
 };

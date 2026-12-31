@@ -2,7 +2,6 @@
 
 #include "Snapshot/EngineReads.h"
 
-#include "Diagnostics/History/MenuTimes.h"
 #include "EnginePorts/CodeCheck.h"
 #include "EnginePorts/Scaleform/Display.h"
 #include "EnginePorts/Scaleform/DueMenu.h"
@@ -10,7 +9,6 @@
 #include "EnginePorts/Scaleform/Passes.h"
 #include "EnginePorts/Scaleform/UiResources.h"
 #include "EnginePorts/Scaleform/UiStream.h"
-#include "EnginePorts/Scaleform/UiTrace.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/Upscaling.h"
@@ -20,12 +18,12 @@
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/RenderThread.h"
+#include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/Publication.h"
-#include "Snapshot/Retire.h"
 #include "Snapshot/UiCommandStream.h"
 #include "State.h"
-#include "Utils/Clocks.h"
 #include "Utils/Game.h"
+#include "Utils/Hash.h"
 
 #include <algorithm>
 #include <array>
@@ -89,13 +87,9 @@ namespace RenderGraph::Engine::Scaleform
 					std::memcpy(&viewport, args.viewport, sizeof(viewport));
 					state.videoModeSet = display.videoModeSet;
 					const DisplayTargets* targets = display.targets >= 0 ? &a_stream.targets[display.targets] : nullptr;
-					// A record-only stream holds GFx's current target, for when the engine's shadow state names none.
 					DisplayTargets engine;
-					if (display.readsEngineTargets) {
-						const auto found = ReadEngineTargets(engine, true, a_replay.target);
-						if (found != EngineTargets::Renderer)
-							targets = found == EngineTargets::Read ? &engine : nullptr;
-					}
+					if (display.readsEngineTargets && ReadEngineTargets(engine, true, a_replay.target))
+						targets = &engine;
 					TranslateBeginDisplay(state, args.background, viewport, args.x0, args.x1, args.y0, args.y1, targets);
 					break;
 				}
@@ -174,13 +168,6 @@ namespace RenderGraph::Engine::Scaleform
 					TranslatePopRenderTarget();
 				}
 				break;
-			case UiOp::SetDisplayRenderTarget:
-				if (TakesDisplayTarget()) {
-					Flush();
-					const auto index = c.Get<UiOp::SetDisplayRenderTarget>().targets;
-					TranslateSetDisplayTarget(index >= 0 ? &a_stream.targets[index] : nullptr);
-				}
-				break;
 			case UiOp::ForeignLayer:
 				QueueForeignLayer(Tripwire::ForeignDraws::UiLayerView(c.Get<UiOp::ForeignLayer>().layer));
 				break;
@@ -199,9 +186,8 @@ namespace RenderGraph::Engine::Scaleform
 				ClearDisplay();
 			}
 			// The GPU may still read the views the stream before holds.
-			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(a_replay.stream, a_stream));
+			RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::exchange(a_replay.stream, a_stream));
 			g_streamsReplayed.fetch_add(1, std::memory_order_relaxed);
-			Diagnostics::History::MenuTimes::NoteUiDrawn(a_stream->begun);
 			a_replay.cursor = 0;
 			a_replay.vertexAt = a_replay.indexAt = std::nullopt;
 			a_replay.textures.clear();
@@ -217,9 +203,7 @@ namespace RenderGraph::Engine::Scaleform
 			auto& replay = Replayer();
 			if (replay.stream != a_stream)
 				StartReplay(replay, a_stream);
-			const auto applied = UiResources::ApplyUploads(a_stream->sequence);
-			if (UiTrace::On() && replay.cursor == 0)
-				UiTrace::Stream(*a_stream, applied);
+			UiResources::ApplyUploads(a_stream->sequence);
 			replay.state.stream = a_stream.get();
 			replay.state.textures = &replay.textures;
 			// A stream drawn display by display is still being recorded, so its payload may have moved since the arrays were set.
@@ -229,8 +213,6 @@ namespace RenderGraph::Engine::Scaleform
 				replay.state.indexData = a_stream->payload.data() + *replay.indexAt;
 			while (replay.cursor < a_stream->commands.size()) {
 				const auto& command = a_stream->commands[replay.cursor++];
-				if (UiTrace::On())
-					UiTrace::At(replay.cursor - 1, command.op);
 				ReplayCommand(replay, *a_stream, command);
 				if (a_oneDisplay && command.op == UiOp::EndDisplay)
 					break;
@@ -254,6 +236,14 @@ namespace RenderGraph::Engine::Scaleform
 			float worldValues[16]{};
 			// For a repeated render: GFx's calls are not recorded, and this stream is replayed in their place.
 			std::shared_ptr<const UiStream> repeat;
+			/** @brief What PushRenderTarget (SE 82887) saves and PopRenderTarget (SE 82882) sets back. */
+			struct PushedFrame
+			{
+				float view[16];
+				float perspective[16];
+				const float* world;
+			};
+			std::vector<PushedFrame> pushed;
 			// The last finished stream's sizes, which a new one reserves.
 			std::size_t commands = 0, payload = 0, textures = 0;
 		};
@@ -318,9 +308,7 @@ namespace RenderGraph::Engine::Scaleform
 				recorder.stream->payload.reserve(recorder.payload);
 				recorder.stream->textures.reserve(recorder.textures);
 				recorder.stream->sequence = ++recorder.sequence;
-				recorder.stream->begun = Util::ClockNs();
 				recorder.stream->header = recorder.next;
-				UiResources::OpenStream(recorder.stream->sequence);
 				// The new stream carries its own copies.
 				recorder.vertexPending = recorder.mirror.vertexData != nullptr;
 				recorder.indexPending = recorder.mirror.indexData != nullptr;
@@ -405,8 +393,9 @@ namespace RenderGraph::Engine::Scaleform
 				stream.Add<UiOp::ForeignLayer>({ .layer = foreignLayer });
 			DisplayTargets targets;
 			std::int32_t targetIndex = -1;
+			// A display into a render texture of GFx's gets no target, and the replay refuses it.
 			const bool targetsAtReplay = !renderTexture && t_uiMode == UiMode::RecordOnly;
-			if (targetsAtReplay ? ReadCurrentTarget(targets) : ReadTargets(targets, renderTexture)) {
+			if (!renderTexture && !targetsAtReplay && ReadEngineTargets(targets, false)) {
 				targetIndex = static_cast<std::int32_t>(stream.targets.size());
 				stream.targets.push_back(std::move(targets));
 			}
@@ -433,17 +422,9 @@ namespace RenderGraph::Engine::Scaleform
 
 		void SetDisplayRenderTarget(void*, void* a_target, bool)
 		{
-			NativeTargets().current = a_target;
-			if (!Recording())
-				return;
-			auto& stream = Stream();
-			DisplayTargets targets;
-			std::int32_t targetIndex = -1;
-			if (ReadTargetViews(a_target, targets)) {
-				targetIndex = static_cast<std::int32_t>(stream.targets.size());
-				stream.targets.push_back(std::move(targets));
-			}
-			stream.Add<UiOp::SetDisplayRenderTarget>({ .targets = targetIndex });
+			static std::atomic_flag logged;
+			if (a_target && !logged.test_and_set())
+				logger::warn("[ORG] Scaleform: GFx was given a display target of its own, which CS does not draw onto: menus go to the target the engine bound");
 		}
 
 		void DrawBlurRect(void*, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
@@ -676,10 +657,8 @@ namespace RenderGraph::Engine::Scaleform
 			return nullptr;
 		}
 
-		void ReleaseTempRenderTargets(void*, std::uint32_t a_keepPixels)
-		{
-			UiResources::ReleaseTempTargets(a_keepPixels);
-		}
+		/** @brief ReleaseTempRenderTargets (SE 82895 / AE 85012). CS's temp targets have no memory of their own to give back. */
+		void ReleaseTempRenderTargets(void*, std::uint32_t) {}
 
 		/** @brief GetRenderCaps (SE 82852 / AE 84973). */
 		bool GetRenderCaps(void*, std::uint32_t* a_caps)
@@ -739,20 +718,17 @@ namespace RenderGraph::Engine::Scaleform
 			return UiResources::VideoModeSet() ? 0u : 1u;
 		}
 
-		/** @brief PushRenderTarget (SE 82887): makes the target current, with a camera for its frame and no world matrix. */
+		/** @brief PushRenderTarget (SE 82887): draws go into the target, with a camera for its frame and no world matrix. */
 		void PushRenderTarget(void* a_renderer, const float* a_frame, void* a_target)
 		{
 			if (!a_frame || !a_target)
 				RenderGraph::Fatal("Scaleform", "GFx pushed a render target without a frame or a target");
 			const PushedTarget pushed = ReadPushedTarget(a_target);
-			auto& targets = NativeTargets();
 			auto& recorder = Rec();
-			PushedFrame& frame = targets.pushed.emplace_back();
-			frame.target = targets.current;
+			auto& frame = recorder.pushed.emplace_back();
 			std::memcpy(frame.view, recorder.mirror.view3D, sizeof(frame.view));
 			std::memcpy(frame.perspective, recorder.mirror.perspective3D, sizeof(frame.perspective));
 			frame.world = recorder.world;
-			targets.current = a_target;
 			if (Recording()) {
 				auto& stream = Stream();
 				stream.NoteTexture(pushed.texture);
@@ -772,29 +748,21 @@ namespace RenderGraph::Engine::Scaleform
 			SetWorld3D(a_renderer, nullptr);
 		}
 
-		RE::GTexture* PushTempRenderTarget(void* a_renderer, const float* a_frame, std::uint32_t a_width, std::uint32_t a_height, bool a_stencil)
+		RE::GTexture* PushTempRenderTarget(void* a_renderer, const float* a_frame, std::uint32_t a_width, std::uint32_t a_height, bool)
 		{
-			auto* target = UiResources::AcquireTempTarget(a_renderer, a_width, a_height, a_stencil);
+			auto* target = UiResources::AcquireTempTarget(a_renderer, a_width, a_height);
 			PushRenderTarget(a_renderer, a_frame, target);
 			return target->target;
 		}
 
-		/** @brief PopRenderTarget (SE 82882). A pooled target lets its depth-stencil go. */
+		/** @brief PopRenderTarget (SE 82882). */
 		void PopRenderTarget(void* a_renderer)
 		{
-			auto& targets = NativeTargets();
-			if (targets.pushed.empty())
+			auto& pushed = Rec().pushed;
+			if (pushed.empty())
 				RenderGraph::Fatal("Scaleform", "GFx popped a render target it never pushed");
-			if (UiResources::IsRenderTarget(targets.current)) {
-				auto* popped = static_cast<UiResources::RenderTarget*>(targets.current);
-				if (popped->pooled && popped->depth) {
-					UiResources::Release(popped->depth);
-					popped->depth = nullptr;
-				}
-			}
-			const PushedFrame frame = targets.pushed.back();
-			targets.pushed.pop_back();
-			targets.current = frame.target;
+			const auto frame = pushed.back();
+			pushed.pop_back();
 			if (Recording())
 				Stream().Add(UiOp::PopRenderTarget);
 			SetFloats<UiOp::SetView3D, 16>(a_renderer, frame.view);
@@ -848,14 +816,14 @@ namespace RenderGraph::Engine::Scaleform
 			static void RunDue(bool a_repeat = false)
 			{
 				// The UI job is joined and this is the thread that would handle messages, so the stack stays as it is through the call.
-				auto* menu = due.Take(CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton())->menuStack);
+				auto* menu = due.Take(CS_ENGINE_READ(UI, RE::UI::GetSingleton())->menuStack);
 				if (!Frame::MemoryDemand::Held(Memory))
 					drawn.store(false, std::memory_order_relaxed);
 				// A repeat's stream has no displays of a call that was left out.
 				if (!menu || !Frame::MemoryDemand::Held(Memory) || (a_repeat && !drawn.load(std::memory_order_relaxed)))
 					return;
 				// DrawInterface keeps the bound target and depth when one is set, so the pages' targets must not stay bound.
-				auto& shadow = CS_ENGINE_READ(ShadowState, RecordTime, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData();
+				auto& shadow = CS_ENGINE_READ(ShadowState, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData();
 				const auto target = shadow.renderTargets[0];
 				const auto depth = shadow.depthStencil;
 				const auto slice = shadow.depthStencilSlice;
@@ -885,25 +853,18 @@ namespace RenderGraph::Engine::Scaleform
 		using BookPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::Book>;
 		using MapPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::LocalMap>;
 
-		/** @brief Marks the thread's allocations as the UI's, as DrawInterface does: the context id in the executable's TLS block. */
+		/** @brief Marks the thread's allocations as the UI's, as DrawInterface does. */
 		class UiMemoryContext
 		{
 		public:
-			UiMemoryContext()
-			{
-				constexpr std::uint32_t kUiContext = 0x46;
-				constexpr std::size_t kContextInTls = 0x768;
-				static const REL::Relocation<std::uint32_t*> tlsIndex{ RELOCATION_ID(528600, 415542) };
-				auto* const* tls = reinterpret_cast<std::byte* const*>(__readgsqword(0x58));  // the thread's TLS blocks, one a module
-				context = reinterpret_cast<std::uint32_t*>(tls[*tlsIndex.get()] + kContextInTls);
-				saved = std::exchange(*context, kUiContext);
-			}
-			~UiMemoryContext() { *context = saved; }
+			UiMemoryContext() :
+				saved(std::exchange(RE::GetStaticTLSData()->taskFlag, 0x46))
+			{}
+			~UiMemoryContext() { RE::GetStaticTLSData()->taskFlag = saved; }
 			UiMemoryContext(const UiMemoryContext&) = delete;
 			UiMemoryContext& operator=(const UiMemoryContext&) = delete;
 
 		private:
-			std::uint32_t* context;
 			std::uint32_t saved;
 		};
 
@@ -966,22 +927,21 @@ namespace RenderGraph::Engine::Scaleform
 		 */
 		std::uint64_t MenuScenesKey()
 		{
-			const auto* manager = CS_ENGINE_READ(UI, CapturePoint, RE::UI3DSceneManager::GetSingleton());
-			const auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+			const auto* manager = CS_ENGINE_READ(UI, RE::UI3DSceneManager::GetSingleton());
+			const auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 			if (!manager || !ui)
 				return 0;
 			const auto& schemes = manager->GetSchemeData();
 			if (schemes.currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kJournal || schemes.currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading)
 				return 0;
-			std::uint64_t key = 0xcbf29ce484222325ull;
-			const auto add = [&key](std::uint64_t a_value) { key = (key ^ a_value) * 0x100000001b3ull; };
-			add(static_cast<std::uint64_t>(schemes.currentlightScheme));
-			add(schemes.lightSchemes.size());
+			Util::Fnv1a key;
+			key.Mix(static_cast<std::uint64_t>(schemes.currentlightScheme));
+			key.Mix(static_cast<std::uint64_t>(schemes.lightSchemes.size()));
 			for (const auto scheme : schemes.lightSchemes)
-				add(static_cast<std::uint64_t>(scheme));
+				key.Mix(static_cast<std::uint64_t>(scheme));
 			for (const auto& menu : ui->menuStack)
-				add(reinterpret_cast<std::uintptr_t>(menu.get()));
-			return key ? key : 1;
+				key.Mix(menu.get());
+			return key.Value() ? key.Value() : 1;
 		}
 
 		/**
@@ -1004,7 +964,7 @@ namespace RenderGraph::Engine::Scaleform
 		 */
 		bool MenuSceneUp()
 		{
-			const auto* manager = CS_ENGINE_READ(UI, CapturePoint, RE::UI3DSceneManager::GetSingleton());
+			const auto* manager = CS_ENGINE_READ(UI, RE::UI3DSceneManager::GetSingleton());
 			if (!manager)
 				return false;
 			const auto scheme = manager->GetSchemeData().currentlightScheme;
@@ -1069,7 +1029,7 @@ namespace RenderGraph::Engine::Scaleform
 				const auto repeat = holder ? holder->Get() : nullptr;
 				if (repeat) {
 					recorder.repeat = repeat;
-					Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(replay.stream, nullptr));
+					RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::exchange(replay.stream, nullptr));
 				}
 				{
 					const UiModeScope mode(UiMode::PerDisplay);
@@ -1096,7 +1056,7 @@ namespace RenderGraph::Engine::Scaleform
 				if (finished && holder)
 					holder->Set(std::exchange(finished, nullptr));
 				// A stream no snapshot took still went to the GPU through its replay.
-				Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::move(finished));
+				RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::move(finished));
 			}
 
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -1253,8 +1213,8 @@ namespace RenderGraph::Engine::Scaleform
 			for (const auto& [reason, count] : counters.reasons)
 				out += fmt::format("  left out or lost: {} x {}\n", count, reason);
 		}
-		out += fmt::format("  seen: {} 3D draws, {} blur filters, {} colour matrices, {} pushed targets, {} display target switches\n", counters.draws3D.load(),
-			counters.blurs.load(), counters.colorMatrices.load(), counters.pushes.load(), counters.displayTargets.load());
+		out += fmt::format("  seen: {} 3D draws, {} blur filters, {} colour matrices, {} pushed targets\n", counters.draws3D.load(),
+			counters.blurs.load(), counters.colorMatrices.load(), counters.pushes.load());
 		out += fmt::format(
 			"  streams: {} finished, {} replays started; DrawInterface {} record-only, {} per display; {} GFx calls on the render owner outside DrawInterface, "
 			"{} on other threads outside a UI producer (dropped); {} engine render calls inside a record-only DrawInterface\n",
@@ -1280,7 +1240,7 @@ namespace RenderGraph::Engine::Scaleform
 			return false;
 		// A menu the update's UI jobs opened after the capture draws in this DrawInterface already (its first frame), so the menus
 		// are asked again here. The UI is game state and DrawInterface's start is a capture point.
-		auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+		auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 		return ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::MapMenu::MENU_NAME) && !MenuSceneUp();
 	}
 
@@ -1306,7 +1266,7 @@ namespace RenderGraph::Engine::Scaleform
 			return;
 		auto& replay = Replayer();
 		// So that a repeated render's replay starts from the header again.
-		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(replay.stream, nullptr));
+		RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::exchange(replay.stream, nullptr));
 		replay.target = a_target;
 		RunReplay(stream);
 	}

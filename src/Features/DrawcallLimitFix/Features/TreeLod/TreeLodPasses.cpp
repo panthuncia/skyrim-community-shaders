@@ -7,139 +7,61 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/ComputeProgram.h"
+#include "RenderGraph/LinearDispatch.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include <Render/LatchBlock.h>
+#include <ORGModuleServices/Passes/DispatchPass.h>
 #include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
-#include <RenderPasses/RunReadbackPass.h>
 #include <rhi.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <memory>
-#include <vector>
 
 namespace SceneRenderer::Draws
 {
-	struct TreeLodCullBindings
-	{
-		org::DeclaredViewToken shapes, instances, draw, visible, hzb;
-	};
-
-	struct TreeLodCullPrepared
-	{
-		std::shared_ptr<const ComputeProgram> program;
-		DCLF::Features::TreeLod::TreeLodCullConstants constants{};
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t groups = 0;
-		bool occlusion = false;  // the HZB test: its view is bound
-	};
-
 	/**
 	 * @brief Tree LOD's cull in the depth segment's two phases. Phase 1 tests every instance against the frustum and last frame's HZB.
-	 * Phase 2 retests phase 1's occluded instances against this frame's HZB.
+	 * Phase 2 retests phase 1's occluded instances against this frame's HZB. a_conditions is the build's.
 	 */
-	class TreeLodCullPass final : public org::TypedRenderGraphPass<TreeLodCullPass, TreeLodCullPrepared, TreeLodCullBindings>
+	static std::shared_ptr<org::RenderPass> MakeTreeLodCullPass(std::shared_ptr<Resources> a_resources, std::shared_ptr<const DCLF::Features::TreeLod::TreeLodTables> a_tables,
+		std::uint32_t a_phase, RenderGraphRuntime::Segment a_segment, const GraphConditions& a_conditions)
 	{
-	public:
-		TreeLodCullPass(std::shared_ptr<Resources> a_resources, std::shared_ptr<const DCLF::Features::TreeLod::TreeLodTables> a_tables, std::uint32_t a_phase,
-			RenderGraphRuntime::Segment a_segment, const GraphConditions& a_conditions) :
-			resources(std::move(a_resources)), tables(std::move(a_tables)), phase(a_phase), segment(a_segment), conditions(a_conditions) {}
-
-		TreeLodCullBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			TreeLodCullBindings bindings{};
-			bindings.shapes = a_builder.ShaderResource(*tables->shapes).View();
-			bindings.instances = a_builder.ShaderResource(*tables->instances).View();
-			bindings.draw = a_builder.ShaderResource(tables->draw).View();
-			bindings.visible = a_builder.UnorderedAccess(*tables->visible).View();
+		using Constants = DCLF::Features::TreeLod::TreeLodCullConstants;
+		org::services::DispatchPassDesc<Constants> desc;
+		desc.declare = [resources = a_resources, tables = a_tables](org::PassBuilder& a_builder, auto& a_views) {
+			a_views.Bind(&Constants::shapesIndex, a_builder.ShaderResource(*tables->shapes).View());
+			a_views.Bind(&Constants::instancesIndex, a_builder.ShaderResource(*tables->instances).View());
+			a_views.Bind(&Constants::drawIndex, a_builder.ShaderResource(tables->draw).View());
+			a_views.Bind(&Constants::visibleIndex, a_builder.UnorderedAccess(*tables->visible).View());
 			if (resources->hzb)
-				bindings.hzb = a_builder.ShaderResource(resources->hzb).View();
-			return bindings;
-		}
-
-		void Revision(std::vector<std::uint64_t>&) const {}
-
-		TreeLodCullPrepared Prepare(const TreeLodCullBindings&, const org::PassPrepareContext& a_preparation) const
-		{
-			TreeLodCullPrepared prepared{};
-			const auto frame = CurrentFrame(a_preparation, segment);
+				a_views.Bind(&Constants::hzbIndex, a_builder.ShaderResource(resources->hzb).View());
+		};
+		desc.prepare = [resources = std::move(a_resources), tables = std::move(a_tables), a_phase, a_segment, conditions = a_conditions](const org::PassPrepareContext& a_preparation) {
+			org::services::Dispatch<Constants> dispatch;
+			const auto frame = CurrentFrame(a_preparation, a_segment);
 			const std::uint64_t shapes = std::min({ NamedUnitsOf(a_preparation, tables->shapes), NamedUnitsOf(a_preparation, tables->instances),
 				NamedUnitsOf(a_preparation, tables->visible) });
-			if (!tables->cull || !shapes || !frame || !frame->latch)
-				return prepared;
-			prepared.program = tables->cull;
-			prepared.latch = frame->latch;
-			auto& constants = prepared.constants;
-			constants.phase = phase;
+			if (!shapes || !frame || !frame->latch)
+				return dispatch;
+			dispatch.kernel = tables->cull;
+			dispatch.latch = frame->latch;
+			auto& constants = dispatch.constants;
+			constants.phase = a_phase;
 			const std::uint64_t records = shapes * DCLF::TreeInstances::kMaxGroupInstances;
 			constants.retestOffset = static_cast<std::uint32_t>(sizeof(DCLF::TreeInstances::VisibleHeader) + records * sizeof(std::uint32_t));
 			if (Draws::OcclusionTested(conditions, *resources, *frame)) {
-				prepared.occlusion = true;
 				constants.hzbSizePacked = (resources->hzbWidth & 0xFFFF) | (resources->hzbHeight << 16);
 				constants.hzbMips = resources->hzbMips;
+			} else {
+				dispatch.LeaveOut(&Constants::hzbIndex);
 			}
 			// Dispatched for full capacity; the shader stops at the real counts.
-			prepared.groups = static_cast<std::uint32_t>((records + DCLF::Features::TreeLod::kTreeLodCullGroup - 1) / DCLF::Features::TreeLod::kTreeLodCullGroup);
-			return prepared;
-		}
-
-		static void Record(const TreeLodCullBindings& a_bindings, const TreeLodCullPrepared& a_frame, org::PassRecordContext& a_recording)
-		{
-			if (!a_frame.program)
-				return;
-			auto constants = a_frame.constants;
-			constants.shapesIndex = a_recording.Index(a_bindings.shapes);
-			constants.instancesIndex = a_recording.Index(a_bindings.instances);
-			constants.drawIndex = a_recording.Index(a_bindings.draw);
-			constants.visibleIndex = a_recording.Index(a_bindings.visible);
-			if (a_frame.occlusion)
-				constants.hzbIndex = a_recording.Index(a_bindings.hzb);
-			SetLatchWords(constants, *a_frame.latch, a_recording.Run());
-			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_frame.program->Layout(a_recording));
-			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
-			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, DCLF::Features::TreeLod::kTreeLodCullConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-			const auto grid = ::RenderGraph::LinearGroups(a_frame.groups);
-			commands.Dispatch(grid.x, grid.y, 1);
-		}
-
-	private:
-		std::shared_ptr<Resources> resources;
-		std::shared_ptr<const DCLF::Features::TreeLod::TreeLodTables> tables;
-		std::uint32_t phase = 1;
-		RenderGraphRuntime::Segment segment;
-		GraphConditions conditions;  // the build's
-	};
-
-	/** @brief Reads the region's previous copy, then copies this frame's visible header. */
-	static std::shared_ptr<org::RenderPass> MakeTreeLodReadbackPass(std::shared_ptr<const DCLF::Features::TreeLod::TreeLodTables> a_tables)
-	{
-		org::RunReadbackPassDesc desc;
-		desc.readback = a_tables->counts->readback;
-		desc.sources.push_back([tables = a_tables](org::PassBuilder& a_builder) { return a_builder.CopySource(*tables->visible); });
-		desc.fixed.copies.push_back({ 0, 0, 0, sizeof(DCLF::TreeInstances::VisibleHeader) });
-		desc.beforeCopies = [counts = a_tables->counts](std::uint32_t a_region, org::PassRecordContext&) {
-			// The region's last copy is done, since its lease retired before it recorded again.
-			if (a_region >= counts->filled.size())
-				return false;
-			if (counts->filled[a_region]) {
-				counts->readback->ReadRegion(a_region, [&](const std::byte* a_bytes) {
-					DCLF::TreeInstances::VisibleHeader header;
-					std::memcpy(&header, a_bytes, sizeof(header));
-					counts->frames.fetch_add(1, std::memory_order_relaxed);
-					counts->phaseOne.fetch_add(header.phaseOne[1], std::memory_order_relaxed);
-					counts->retests.fetch_add(header.retests, std::memory_order_relaxed);
-					counts->phaseTwo.fetch_add(header.phaseTwo[1], std::memory_order_relaxed);
-				});
-			}
-			counts->filled[a_region] = 1;
-			return true;
+			dispatch.Groups(::RenderGraph::LinearGroups(
+				static_cast<std::uint32_t>((records + DCLF::Features::TreeLod::kTreeLodCullGroup - 1) / DCLF::Features::TreeLod::kTreeLodCullGroup)));
+			return dispatch;
 		};
-		return org::MakeRunReadbackPass(std::move(desc));
+		return org::services::MakeDispatchPass(std::move(desc));
 	}
 }
 
@@ -152,26 +74,13 @@ namespace DCLF::Features::TreeLod
 			return SharedTablesOf(a_setup.scene);
 		}
 
-		std::shared_ptr<const void> CountsSetup(const Api::PassSetup& a_setup)
-		{
-			auto tables = SharedTablesOf(a_setup.scene);
-			return tables && tables->counts ? tables : nullptr;
-		}
-
 		// No tree LOD in an interior: its passes are left out. Phase 2's retest only runs with the HZB rebuilt this frame.
 		template <std::uint32_t Phase>
 		std::shared_ptr<org::RenderPass> MakeCull(const Api::PassContext& a_context)
 		{
 			if (a_context.Interior() || (Phase == 2 && !a_context.PhaseTwo()))
 				return nullptr;
-			return std::make_shared<Draws::TreeLodCullPass>(a_context.Main(), a_context.State<TreeLodTables>(), Phase, a_context.segment, a_context.Conditions());
-		}
-
-		std::shared_ptr<org::RenderPass> MakeCounts(const Api::PassContext& a_context)
-		{
-			if (a_context.Interior())
-				return nullptr;
-			return Draws::MakeTreeLodReadbackPass(a_context.State<TreeLodTables>());
+			return Draws::MakeTreeLodCullPass(a_context.Main(), a_context.State<TreeLodTables>(), Phase, a_context.segment, a_context.Conditions());
 		}
 	}
 
@@ -179,6 +88,5 @@ namespace DCLF::Features::TreeLod
 	{
 		a_context.RegisterPass({ .key = "tree-lod.cull", .passName = "cs.dclf.z.tree-lod-cull", .make = &MakeCull<1>, .setup = &CullSetup, .cpuPipeline = true });
 		a_context.RegisterPass({ .key = "tree-lod.cull-phase2", .passName = "cs.dclf.tree-lod-cull-phase2", .make = &MakeCull<2>, .setup = &CullSetup });
-		a_context.RegisterPass({ .key = "tree-lod.counts", .passName = "cs.dclf.z.tree-lod-counts", .kind = Api::PassKind::Copy, .make = &MakeCounts, .setup = &CountsSetup });
 	}
 }

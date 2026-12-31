@@ -3,15 +3,12 @@
 #include <d3d11.h>
 #include <dxgi.h>
 
-#include <bitset>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 #include <winrt/base.h>
 
 namespace org
@@ -26,8 +23,7 @@ namespace org
  * IUnknown, GetDesc and debug names work. A handle can wrap another object and forwards every call to it. The native services
  * (NativeServices) answer the device, the context and the swap chain, and the context keeps binds and drops draws. Every other method logs
  * its call site once and fails harmlessly. Never pass a handle to the side device (ForeignDraws), which casts it to its own class and
- * crashes. The last Release frees the handle on any thread, but its ORG resource goes through ServiceRetired.
- * CS_ORG_TRIPWIRE_LOG=1 logs call site reports.
+ * crashes. The last Release frees the handle on any thread, but its ORG resource waits for the GPU (RenderGraphRuntime::ReleaseAtFrameEnd).
  */
 namespace RenderGraph::Engine::Tripwire
 {
@@ -68,7 +64,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		/** @brief The debug name. SetPrivateData can change it later. */
 		std::string name;
-		/** @brief The ORG resource the handle stands for. All three go through ServiceRetired after the last Release or a Retarget. */
+		/** @brief The ORG resource the handle stands for. All three wait for the GPU after the last Release or a Retarget. */
 		std::shared_ptr<org::Resource> graph;
 		/** @brief Anything else the handle keeps alive. */
 		std::shared_ptr<const void> owner;
@@ -91,12 +87,11 @@ namespace RenderGraph::Engine::Tripwire
 		Options a_options = {}, ID3D11DepthStencilView* a_wrap = nullptr);
 	winrt::com_ptr<ID3D11UnorderedAccessView> CreateUnorderedAccessView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc,
 		Options a_options = {}, ID3D11UnorderedAccessView* a_wrap = nullptr);
-	/** @brief Shader handles keep no bytecode, since the native pipelines are built from the HLSL sources. */
+	/** @brief Shader and input layout handles keep neither bytecode nor elements: the native pipelines are built from CS's own. */
 	winrt::com_ptr<ID3D11VertexShader> CreateVertexShader(Options a_options = {});
 	winrt::com_ptr<ID3D11PixelShader> CreatePixelShader(Options a_options = {});
 	winrt::com_ptr<ID3D11ComputeShader> CreateComputeShader(Options a_options = {});
-	/** @brief Keeps a copy of the elements. */
-	winrt::com_ptr<ID3D11InputLayout> CreateInputLayout(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements, Options a_options = {});
+	winrt::com_ptr<ID3D11InputLayout> CreateInputLayout(Options a_options = {});
 	winrt::com_ptr<ID3D11BlendState> CreateBlendState(const D3D11_BLEND_DESC& a_desc, Options a_options = {});
 	winrt::com_ptr<ID3D11DepthStencilState> CreateDepthStencilState(const D3D11_DEPTH_STENCIL_DESC& a_desc, Options a_options = {});
 	winrt::com_ptr<ID3D11RasterizerState> CreateRasterizerState(const D3D11_RASTERIZER_DESC& a_desc, Options a_options = {});
@@ -104,7 +99,7 @@ namespace RenderGraph::Engine::Tripwire
 	winrt::com_ptr<ID3D11Query> CreateQuery(const D3D11_QUERY_DESC& a_desc, Options a_options = {});
 	winrt::com_ptr<ID3D11DeviceContext> CreateDeviceContext(Options a_options = {});
 	winrt::com_ptr<ID3D11Device> CreateDevice(Options a_options = {});
-	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(const DXGI_SWAP_CHAIN_DESC& a_desc, Options a_options = {});
+	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(Options a_options = {});
 	/** @} */
 
 	/** @brief What a handle stands for after Retarget. */
@@ -118,7 +113,7 @@ namespace RenderGraph::Engine::Tripwire
 	};
 
 	/**
-	 * @brief Points a_handle at another object, which gets one reference. What it stood for goes through ServiceRetired. Fatal for a handle that
+	 * @brief Points a_handle at another object, which gets one reference. What it stood for waits for the GPU. Fatal for a handle that
 	 * is not a resource or view handle, for a kind mismatch, and outside the frame's adoption point.
 	 * The engine's shadow state still holds the same pointer, so the caller marks its bindings dirty afterwards.
 	 */
@@ -140,8 +135,26 @@ namespace RenderGraph::Engine::Tripwire
 	/** @brief Whether the handle has nothing behind it. Any thread. */
 	bool IsUnbacked(const void* a_object);
 
-	/** @brief So each answers the other. Call once, before either is handed out. */
-	bool PairDeviceAndContext(ID3D11Device* a_device, ID3D11DeviceContext* a_context);
+	/** @brief The handles the engine has for the whole process. */
+	struct EngineObjects
+	{
+		ID3D11Device* device = nullptr;
+		ID3D11DeviceContext* context = nullptr;
+		IDXGISwapChain* swapChain = nullptr;
+	};
+
+	/**
+	 * @brief Keeps the engine's handles for the process and recognises them by their addresses from then on. Overlays hook these by pointing them at
+	 * a changed copy of their vtable, which IsHandle would otherwise take for a foreign object. Once, before the engine or another plugin can
+	 * reach them.
+	 */
+	void InstallEngineObjects(const EngineObjects& a_objects);
+
+	/** @brief All null before InstallEngineObjects. Any thread. */
+	EngineObjects EngineHandles();
+
+	inline ID3D11Device* EngineDevice() { return EngineHandles().device; }
+	inline ID3D11DeviceContext* EngineContext() { return EngineHandles().context; }
 
 	struct Info
 	{
@@ -154,13 +167,6 @@ namespace RenderGraph::Engine::Tripwire
 
 	/** @brief Safe on any COM object. */
 	bool IsHandle(const void* a_object);
-
-	/**
-	 * @brief Keeps the engine's device, context or swap chain handle for the process and recognises it by its address from then on. Overlays hook
-	 * these by pointing them at a changed copy of their vtable, which IsHandle would otherwise take for a foreign object. Call before the
-	 * engine or another plugin can reach the handle.
-	 */
-	void KeepEngineObject(IUnknown* a_handle);
 
 	/** @brief kind is Count when a_object is not a handle. */
 	Info Describe(const void* a_object);
@@ -183,9 +189,6 @@ namespace RenderGraph::Engine::Tripwire
 	 */
 	bool AttachGraphResource(void* a_object, std::shared_ptr<org::Resource> a_graph, std::shared_ptr<const void> a_owner = {},
 		std::shared_ptr<org::RangeItem> a_geometry = {});
-
-	/** @brief The semantic names are the handle's. */
-	std::span<const D3D11_INPUT_ELEMENT_DESC> InputElements(const void* a_object);
 
 	/** @brief What a handle wraps, through any handles it wraps in turn, without a reference: for a native handle the innermost handle, else a_object. */
 	IUnknown* UnwrapObject(IUnknown* a_object);
@@ -212,46 +215,15 @@ namespace RenderGraph::Engine::Tripwire
 		return Unwrap(static_cast<std::conditional_t<std::is_const_v<T>, const Real, Real>*>(real));
 	}
 
-	/** @brief Hands what released handles stood for to the runtime, which keeps it until the GPU finished with it. Render thread. */
-	void ServiceRetired();
-
-	/** @brief Takes it instead of ServiceRetired. */
-	std::vector<std::shared_ptr<const void>> TakeRetired();
-
-	/** @brief Starts the periodic report when its switch is on. */
-	void Start();
-
-	/** @brief Logs PluginGaps' summary, and every call site with CS_ORG_TRIPWIRE_LOG=1. */
-	void Report(std::string_view a_reason);
-
-	/** @brief Stops the periodic report and logs the exit report. */
-	void Stop();
-
-	/** @brief Names a code address for logs, with the Address Library ID and offset for game code. */
-	std::string DescribeCaller(const void* a_address);
-
-	/** @brief The module and offset a code address leads to, past the jump stubs of hook libraries. */
-	std::string DescribeCode(const void* a_address);
-
 	/** @brief For logs: whose vtable the object has and which slots other plugins patched. Safe on a pointer that is not an object. Slow. */
 	std::string DescribeObject(const void* a_object, Kind a_expected);
 
 	/** @brief The DLL that made or patched an object that is not CS's handle, or empty when it cannot be told. */
 	std::string ReplacingModule(const void* a_object);
 
-	/** @brief The file name of the module a_address lies in. */
-	std::string ModuleNameAt(const void* a_address);
-
-	bool IsOwnCode(const void* a_address);
-
-	bool IsGameCode(const void* a_address);
-
-	/** @brief The Address Library ID of the game function holding a_address and the offset in it. Any thread. */
-	bool GameFunction(const void* a_address, std::uint64_t& a_id, std::uint64_t& a_within);
-
 	std::shared_ptr<const void> OwnerOf(const void* a_object);
 
-	/** @brief What native device, context and swap chain handles answer. A null entry leaves its method a tripwire. */
+	/** @brief What native device, context and swap chain handles answer. Every entry is set. */
 	struct NativeServices
 	{
 		/** @name Resources. Each returns S_OK with one reference in the last argument, or a failure with it null. */
@@ -289,12 +261,7 @@ namespace RenderGraph::Engine::Tripwire
 		void (*updateSubresource)(ID3D11Resource* a_resource, UINT a_subresource, const D3D11_BOX* a_box, const void* a_data, UINT a_rowPitch,
 			UINT a_depthPitch) = nullptr;
 		void (*copyResource)(ID3D11Resource* a_destination, ID3D11Resource* a_source) = nullptr;
-		void (*copySubresourceRegion)(ID3D11Resource* a_destination, UINT a_destinationSubresource, UINT a_x, UINT a_y, UINT a_z, ID3D11Resource* a_source,
-			UINT a_sourceSubresource, const D3D11_BOX* a_box) = nullptr;
-		void (*generateMips)(ID3D11ShaderResourceView* a_view) = nullptr;
 		void (*clearRenderTargetView)(ID3D11RenderTargetView* a_view, const FLOAT a_color[4]) = nullptr;
-		void (*clearUnorderedAccessViewUint)(ID3D11UnorderedAccessView* a_view, const UINT a_values[4]) = nullptr;
-		void (*clearUnorderedAccessViewFloat)(ID3D11UnorderedAccessView* a_view, const FLOAT a_values[4]) = nullptr;
 		void (*clearDepthStencilView)(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil) = nullptr;
 		/** @brief End marks the context's work so far, and GetData answers once it is done. */
 		void (*end)(ID3D11Asynchronous* a_query) = nullptr;
@@ -303,24 +270,6 @@ namespace RenderGraph::Engine::Tripwire
 		/** @} */
 	};
 
-	/** @brief Installs the native services once, before the native handles reach the engine. */
+	/** @brief Installs the native services once, before the device, context and swap chain handles are made. */
 	void SetNativeServices(const NativeServices& a_services);
-
-	/** @brief Told of every context call that reaches nothing. It must be cheap and must not call the context. Any thread. */
-	using ContextObserver = void (*)(std::uint16_t a_slot, void* a_caller);
-
-	/** @brief The single observer (DrawCensus.h). Null removes it. */
-	void SetContextObserver(ContextObserver a_observer);
-
-	/**
-	 * @brief Lets EngineConstants answer a Map or Unmap of the engine's pool constant buffers from CS memory. a_resource is the handle the engine
-	 * passed. Must not call the context.
-	 */
-	struct MapHooks
-	{
-		bool (*map)(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out) = nullptr;
-		bool (*unmap)(ID3D11Resource* a_resource, UINT a_subresource) = nullptr;
-	};
-
-	void SetMapHooks(const MapHooks& a_hooks);
 }

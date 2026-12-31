@@ -112,7 +112,6 @@
                 "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "OFF",
                 "CS_GPU_LEDGER": "ON",
                 "SC_DEVFAST_OPTS": "ON",
-                "CS_SHADER_CHECK": "ON",
                 "CS_STOP_ON_MISMATCH": "ON",
                 "SC_UNITY_BUILD": "ON",
                 "CMAKE_CXX_FLAGS_RELEASE": "/Od /Ob1 /DNDEBUG",

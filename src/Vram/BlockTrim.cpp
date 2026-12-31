@@ -14,11 +14,7 @@ namespace Vram::BlockTrim
 	{
 		org::services::memory::BlockTrim& Trim()
 		{
-			static org::services::memory::BlockTrim trim(Vram::Target(), { .onBudget = [](std::uint64_t a_budgetBytes, bool a_drainPending) {
-				RenderGraph::Engine::Native::FreeSlice::NoteBudget(a_budgetBytes);
-				if (a_drainPending)
-					RenderGraph::Engine::Native::FreeSlice::RequestDrain();
-			} });
+			static org::services::memory::BlockTrim trim(Vram::Target(), { .drainPendingFrees = &RenderGraph::Engine::Native::FreeSlice::RequestDrain });
 			return trim;
 		}
 	}

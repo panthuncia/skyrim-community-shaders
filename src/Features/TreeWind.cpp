@@ -49,8 +49,7 @@ namespace
 
 TreeWind::TreeWind()
 {
-	settings.Enabled.Bind(CS::SettingRegistry::Declare("TreeWind.Enabled"));
-	settings.TreeModSupport.Bind(CS::SettingRegistry::Declare("TreeWind.TreeModSupport"));
+	CS_BIND_SETTINGS("TreeWind", settings, Enabled, TreeModSupport);
 }
 
 void TreeWind::DrawSettings()

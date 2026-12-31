@@ -1,4 +1,4 @@
-// The coordinator's placement work on the scene lane: move events into move keys, the light path's gate, the placement set,
+// The coordinator's placement work on the scene lane: move events into move keys, the placement set,
 // and the plan published when that set changes.
 
 #include "Internal.h"
@@ -6,63 +6,29 @@
 
 namespace SceneRenderer::Scene
 {
-	void Coordinator::DrainMoveEvents(bool a_full)
+	void Coordinator::DrainMoveEvents()
 	{
 		// A reference's animation pushes several in a row.
 		const void* last = nullptr;
-		// Keys turn over when the pass's frame moves on, so a burst's passes add to the same frame.
-		if (std::exchange(movedKeysFrame, sceneFrame) != sceneFrame) {
-			movedKeys.clear();
-			movedKeysQueued = 0;
-		}
-		stats.moveEvents += moveEvents.Drain([&](const void* a_key) {
-			if (a_key != std::exchange(last, a_key)) {
-				movedFrame[a_key] = sceneFrame;
+		moveEvents.Drain([&](const void* a_key) {
+			if (a_key != std::exchange(last, a_key))
 				movedKeys.push_back(a_key);
-			}
 		});
-		for (const auto& node : nodeChanged) {
+		for (const auto& node : nodeChanged)
 			// The mirror's chain, since the scene work reads no engine memory.
-			const void* key = nullptr;
-			for (const void* at = node.get(); at && !key; at = mirror.Parent(at))
-				if (const auto* record = mirror.Node(at))
-					key = record->userData;
-			if (!key)
-				key = FindCategoryNode(node.get(), nullptr);
-			if (key) {
-				movedFrame[key] = sceneFrame;
-				movedKeys.push_back(key);
-			}
-		}
-		if (a_full)
-			moveUngatedThrough = sceneFrame + 1;
-		// The passes may skip the multiples of 256.
-		if (sceneFrame - movedPruneFrame >= 256) {
-			movedPruneFrame = sceneFrame;
-			std::erase_if(movedFrame, [&](const auto& a_entry) { return sceneFrame - a_entry.second > 1; });
-		}
-		moveGating = sceneFrame > moveUngatedThrough;
+			for (const void* at = node.get(); at; at = mirror.Parent(at))
+				if (const auto* record = mirror.Node(at); record && record->userData) {
+					movedKeys.push_back(record->userData);
+					break;
+				}
 	}
 
-	std::pair<const void*, const void*> Coordinator::MoveKeysOf(const RE::BSGeometry& a_geometry, const RE::NiNode* a_categoryNode) const
+	const void* Coordinator::MoveKeyOf(const RE::BSGeometry& a_geometry, const RE::NiNode* a_categoryNode) const
 	{
-		++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::MoveKey)];
-		// An outer reference's update moves the inner's 3D, and the inner may move on its own. A cell's update keys its dynamic subtree by the node.
-		const void* inner = nullptr;
-		const void* outer = nullptr;
 		for (const void* object = &a_geometry; object && object != a_categoryNode; object = mirror.Parent(object))
-			if (const auto* record = mirror.Node(object); record && record->userData) {
-				inner = inner ? inner : record->userData;
-				outer = record->userData;
-			}
-		if (!inner)
-			return { a_categoryNode, nullptr };
-		return { inner, outer != inner ? outer : nullptr };
-	}
-
-	bool Coordinator::MoverDue(const Tracked& a_tracked, const RE::BSGeometry* a_geometry) const
-	{
-		return !a_tracked.moveKey || MovedRecently(a_geometry) || MovedRecently(a_tracked.moveKey) || (a_tracked.moveKeyOuter && MovedRecently(a_tracked.moveKeyOuter));
+			if (const auto* record = mirror.Node(object); record && record->userData)
+				return record->userData;
+		return a_categoryNode;
 	}
 
 	Coordinator::PlacementPlan& Coordinator::WalkPlan()
@@ -97,77 +63,66 @@ namespace SceneRenderer::Scene
 
 	Coordinator::PlacementPlan::Item Coordinator::PlanItemOf(RE::BSGeometry* a_geometry, Tracked& a_tracked)
 	{
-		const PlannedKey key = PlacedKeyOf(a_geometry, a_tracked);
 		PlacementPlan::Item item;
+		static_cast<PlannedKey&>(item) = PlacedKeyOf(a_geometry, a_tracked);
 		item.geometry = a_tracked.geometry;
 		item.listedRoot = OwnedRoot(a_tracked.entryRoot);
-		item.slot = key.slot;
-		item.layerSlot = key.layerSlot;
-		item.firstPerson = key.firstPerson;
-		item.boneOffset = key.boneOffset;
-		item.boneRows = key.boneRows;
-		item.itemClass = key.itemClass;
-		item.skinPartition = key.skinPartition;
-		item.slotGeneration = key.slotGeneration;
-		item.layerGeneration = key.layerGeneration;
-		item.blockGeneration = key.blockGeneration;
 		return item;
 	}
 
 	bool Coordinator::IsPlacedMover(const Tracked& a_tracked) const
 	{
 		// An actor's skeleton moves with no controller or body on its chain, through Havok's behaviour graph.
-		return a_tracked.perFrame &&
-		       ((a_tracked.lightTraits & (kTraitMoves | kTraitRootMoves | kTraitSkin)) || ((a_tracked.lightTraits & kTraitOwnerClass) && a_tracked.owner.ownMotion)) &&
-		       a_tracked.geometry && a_tracked.slot != kNoObjectSlot && a_tracked.objectStamp == objectStamp && a_tracked.slot < tables.objects.size();
+		return (a_tracked.moverTraits & (kTraitMoves | kTraitRootMoves | kTraitSkin | kTraitActor)) && a_tracked.geometry &&
+		       a_tracked.slot < tables.objects.size();
 	}
 
-	bool Coordinator::NoteMover(RE::BSGeometry* a_geometry, const Tracked& a_tracked, bool a_written)
+	void Coordinator::NoteMover(RE::BSGeometry* a_geometry, const Tracked& a_tracked)
 	{
 		const bool placed = IsPlacedMover(a_tracked);
-		const bool changed = placed ? moverSet.insert(a_geometry).second : moverSet.erase(a_geometry) != 0;
-		if (changed || (placed && a_written))
+		if (placed ? (moverSet.insert(a_geometry), true) : moverSet.erase(a_geometry) != 0)
 			placementMoversTouched.push_back(a_geometry);
-		return changed;
 	}
 
 	void Coordinator::QueueRoots()
 	{
 		// Cell update passes recompute a still root's bound once its reference had a move event, as FireSpitCooking drifts by a tenth of
 		// a unit with nothing under it moving.
-		for (; movedKeysQueued < movedKeys.size(); ++movedKeysQueued) {
-			const auto it = referenceRoot.find(movedKeys[movedKeysQueued]);
+		for (const void* key : movedKeys) {
+			const auto it = referenceRoot.find(key);
 			if (it == referenceRoot.end() || movingRoots.contains(it->second) || !rootDependents.Find(it->second))
 				continue;
-			if (stillRoots.insert(it->second).second) {
-				++placementStats.stillRoots;
+			if (stillRoots.insert(it->second).second)
 				placementRootsTouched.push_back(it->second);
-			}
 		}
+		movedKeys.clear();
+	}
+
+	void Coordinator::TouchPlaced(RE::BSGeometry* a_geometry)
+	{
+		if (!a_geometry)
+			return;
+		if (plannedMovers.contains(a_geometry))
+			placementMoversTouched.push_back(a_geometry);
+		if (const auto it = tracked.find(a_geometry); it != tracked.end())
+			TouchPlacedDependent(it->second.listedRoot, a_geometry);
 	}
 
 	void Coordinator::SyncPlacementSet()
 	{
-		// A planned slot's change may change the key of an item naming it. A log this reader cannot continue makes the set anew.
+		// A slot's change may change the key of its planned object. A log this reader cannot continue makes the set anew.
 		auto& log = tables.changeLog;
 		if (!placementCursor.Continues(log, tablesGeneration)) {
 			placementCursor.Restart(tablesGeneration);
 			placementDirty = true;
 		} else if (!placementDirty) {
 			for (const auto& change : placementCursor.Unread(log)) {
-				const auto it = plannedSlots.find(change.slot);
-				if (it == plannedSlots.end())
-					continue;
-				for (const auto& owner : it->second) {
-					if (owner.root)
-						placementDependentsTouched.emplace_back(owner.root, owner.geometry);
-					else
-						placementMoversTouched.push_back(static_cast<RE::BSGeometry*>(const_cast<void*>(owner.geometry)));
-				}
+				if (change.slot < tables.objectGeometry.size())
+					TouchPlaced(tables.objectGeometry[change.slot]);
 			}
 		}
 		placementCursor.Advance(log);
-		if (objectStamp != plannedObjectStamp || viewRoots != plannedViewRoots)
+		if (viewRoots != plannedViewRoots)
 			placementDirty = true;
 	}
 
@@ -205,33 +160,6 @@ namespace SceneRenderer::Scene
 		return key;
 	}
 
-	void Coordinator::AddPlannedSlots(const PlannedKey& a_key, const PlannedOwner& a_owner)
-	{
-		for (const std::uint32_t slot : { a_key.slot, a_key.layerSlot }) {
-			if (slot == kNoObjectSlot)
-				continue;
-			auto& owners = plannedSlots[slot];
-			if (std::find_if(owners.begin(), owners.end(), [&](const auto& candidate) { return candidate == a_owner; }) == owners.end())
-				owners.push_back(a_owner);
-		}
-	}
-
-	void Coordinator::RemovePlannedSlots(const PlannedKey& a_key, const PlannedOwner& a_owner)
-	{
-		for (const std::uint32_t slot : { a_key.slot, a_key.layerSlot }) {
-			const auto it = slot != kNoObjectSlot ? plannedSlots.find(slot) : plannedSlots.end();
-			if (it == plannedSlots.end())
-				continue;
-			auto& owners = it->second;
-			if (const auto at = std::find_if(owners.begin(), owners.end(), [&](const auto& candidate) { return candidate == a_owner; }); at != owners.end()) {
-				*at = owners.back();
-				owners.pop_back();
-			}
-			if (owners.empty())
-				plannedSlots.erase(it);
-		}
-	}
-
 	void Coordinator::DiffPlacementSet(PlacementPlan& a_plan, bool a_reset)
 	{
 		if (a_reset) {
@@ -239,7 +167,6 @@ namespace SceneRenderer::Scene
 			a_plan.reset = true;
 			plannedMovers.clear();
 			plannedRoots.clear();
-			plannedSlots.clear();
 			placementMoversTouched.assign(moverSet.begin(), moverSet.end());
 			placementRootsTouched.clear();
 			for (const auto& [root, moving] : movingRoots)
@@ -252,22 +179,16 @@ namespace SceneRenderer::Scene
 		for (auto* geometry : placementMoversTouched) {
 			const auto now = PlannedMoverNow(geometry);
 			const auto planned = plannedMovers.find(geometry);
-			const PlannedOwner owner{ geometry, nullptr };
 			if (!now) {
 				if (planned != plannedMovers.end()) {
 					a_plan.moversLeft.push_back(geometry);
-					RemovePlannedSlots(planned->second, owner);
 					plannedMovers.erase(planned);
 				}
 				continue;
 			}
-			if (planned != plannedMovers.end()) {
-				if (planned->second == *now)
-					continue;
-				RemovePlannedSlots(planned->second, owner);
-			}
+			if (planned != plannedMovers.end() && planned->second == *now)
+				continue;
 			a_plan.movers.push_back(PlanItemOf(geometry, tracked.find(geometry)->second));
-			AddPlannedSlots(*now, owner);
 			plannedMovers.insert_or_assign(geometry, *now);
 		}
 		ankerl::unordered_dense::map<const RE::NiAVObject*, std::size_t> rootAt;
@@ -279,11 +200,8 @@ namespace SceneRenderer::Scene
 		};
 		auto dependentItem = [&](const PlannedKey& a_key) {
 			PlacementPlan::Item item;
+			static_cast<PlannedKey&>(item) = a_key;
 			item.geometry = tracked.find(static_cast<RE::BSGeometry*>(const_cast<void*>(a_key.object)))->second.geometry;
-			item.slot = a_key.slot;
-			item.layerSlot = a_key.layerSlot;
-			item.slotGeneration = a_key.slotGeneration;
-			item.layerGeneration = a_key.layerGeneration;
 			return item;
 		};
 		for (const auto* root : placementRootsTouched) {
@@ -291,8 +209,6 @@ namespace SceneRenderer::Scene
 			const auto planned = plannedRoots.find(root);
 			if (!listed) {
 				if (planned != plannedRoots.end()) {
-					for (const auto& [geometry, key] : planned->second)
-						RemovePlannedSlots(key, { geometry, root });
 					plannedRoots.erase(planned);
 					a_plan.rootsLeft.push_back(root);
 				}
@@ -306,7 +222,6 @@ namespace SceneRenderer::Scene
 				if (const auto key = PlannedDependentNow(root, geometry)) {
 					entry.dependents.push_back(dependentItem(*key));
 					dependents.insert_or_assign(geometry, *key);
-					AddPlannedSlots(*key, { geometry, root });
 				}
 		}
 		for (const auto& [root, geometry] : placementDependentsTouched) {
@@ -316,23 +231,17 @@ namespace SceneRenderer::Scene
 			auto& dependents = planned->second;
 			const auto now = PlannedDependentNow(root, geometry);
 			const auto was = dependents.find(geometry);
-			const PlannedOwner owner{ geometry, root };
 			if (!now) {
 				if (was != dependents.end()) {
-					RemovePlannedSlots(was->second, owner);
 					dependents.erase(was);
 					a_plan.dependentsLeft.emplace_back(root, geometry);
 				}
 				continue;
 			}
-			if (was != dependents.end()) {
-				if (was->second == *now)
-					continue;
-				RemovePlannedSlots(was->second, owner);
-			}
+			if (was != dependents.end() && was->second == *now)
+				continue;
 			rootEntry(root).dependents.push_back(dependentItem(*now));
 			dependents.insert_or_assign(geometry, *now);
-			AddPlannedSlots(*now, owner);
 		}
 		placementMoversTouched.clear();
 		placementRootsTouched.clear();
@@ -341,11 +250,12 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::PublishPlacementPlan()
 	{
-		DCLF_SCENE_PART(Placements, "CS.DCLF.Scene.Placements");
+		DCLF_ZONE("CS.DCLF.Scene.Placements");
 		// Between two worlds no publication takes a plan. One made and dropped by each pass would also come back through the retirement chain,
 		// whose return wakes the next pass, without an end. The next world's first plan is a reset, which names every mover and root anew.
 		if (!::Snapshot::Holders::Current(passWorld)) {
 			placementDirty = true;
+			movedKeys.clear();
 			placementMoversTouched.clear();
 			placementRootsTouched.clear();
 			placementDependentsTouched.clear();
@@ -375,7 +285,6 @@ namespace SceneRenderer::Scene
 		if (touched)
 			DiffPlacementSet(plan, reset);
 		placementDirty = false;
-		plannedObjectStamp = objectStamp;
 		plannedViewRoots = viewRoots;
 		const bool changed = plan.reset || plan.movers.size() + plan.roots.size() != joinedBefore || !plan.moversLeft.empty() || !plan.rootsLeft.empty() ||
 		                     !plan.dependentsLeft.empty();
@@ -389,12 +298,9 @@ namespace SceneRenderer::Scene
 		tables.releasedBlocks.clear();
 		plannedObjectSlots = objectSlots;
 		plannedBoneCapacity = boneCapacity;
-		placementStats.roots += plan.roots.size();
 		plan.slots = objectSlots;
 		plan.boneCapacity = boneCapacity;
 		// A plan no publication took yet is kept for the next one. Each plan is a delta, so none may be replaced.
-		if (placementPlanReady)
-			placementPlansHeld.push_back(std::move(placementPlanReady));
-		placementPlanReady = std::move(placementPlan);
+		placementPlansReady.push_back(std::exchange(placementPlan, nullptr));
 	}
 }

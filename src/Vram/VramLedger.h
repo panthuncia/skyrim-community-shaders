@@ -6,18 +6,12 @@
 #include <string_view>
 #include <vector>
 
+#include <Render/FrameGraphSnapshot.h>
+
 /** @brief VRAM attribution: every byte of the process's device memory by owner path, reconciled against what the driver reports per heap, so
 *  that unclaimed memory shows up as a residual. */
 namespace Vram
 {
-	enum RowFlags : std::uint32_t
-	{
-		kRowAliased = 1u << 0,       // placed in an aliasing pool, whose own row counts the bytes
-		kRowNotCounted = 1u << 1,    // shown, but counted elsewhere: left out of totals
-		kRowUnattributed = 1u << 3,
-		kRowInternal = 1u << 4,  // ORG's alias pools
-	};
-
 	struct Row
 	{
 		std::string name;
@@ -28,16 +22,14 @@ namespace Vram
 		std::string detail;
 		std::uint64_t bytes = 0;
 		std::uint64_t uid = 0;  // ORG resource ID
-		std::uint32_t flags = 0;
+		std::uint32_t flags = 0;  // org::ui::MemoryRowFlags
 		bool deviceLocal = true;
-		std::uint32_t heapIndex = ~0u;  // ~0u where unknown
 	};
 
 	struct Heap
 	{
 		std::uint32_t index = 0;
 		bool deviceLocal = false;
-		bool hasBudget = false;
 		std::uint64_t size = 0;
 		std::uint64_t usage = 0;  // process-wide
 		std::uint64_t budget = 0;
@@ -45,36 +37,18 @@ namespace Vram
 		bool usageAtBudget = false;    // AMD clamps it there: the real usage may be higher
 	};
 
-	enum class Kind : std::uint8_t
-	{
-		Total,
-		Attributed,
-		Residual,
-		Opaque
-	};
-
-	struct Line
-	{
-		std::string label;
-		std::uint64_t bytes = 0;
-		Kind kind = Kind::Attributed;
-		int depth = 0;
-		std::string note;
-	};
-
 	struct Snapshot
 	{
 		std::vector<Row> rows;
 		std::vector<Heap> heaps;
-		std::vector<Line> reconciliation;          // device-local heaps
-		std::vector<Line> nonLocalReconciliation;  // the others
+		std::vector<org::ui::MemoryReconciliationRow> reconciliation;  // device-local heaps
 	};
 
-	/** @brief Refreshed when older than a_maxAgeSeconds. Render thread. */
-	Snapshot Current(double a_maxAgeSeconds = 0.5);
+	/** @brief The memory now, by thousands of rows, so not for every frame. Empty without the render graph. Render thread. */
+	Snapshot Current();
 
-	/** @brief The snapshot, plus what keeps memory alive: every engine texture with its age and holder counts, a histogram of those counts,
-	*  and the replaced graph versions something still holds. Render thread. */
+	/** @brief The snapshot, plus what keeps memory alive: every engine texture with its age and holder counts, and the replaced graph
+	*  versions something still holds. Render thread. */
 	std::string JsonText();
 
 	/** @brief Writes CommunityShaders-VRAM-<ms>.json under a_directory. Empty on failure. Render thread. */

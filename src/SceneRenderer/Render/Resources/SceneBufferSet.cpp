@@ -2,6 +2,7 @@
 #include "RenderGraph/Relocation/Holders.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Runtime/SceneGraph.h"
 
 #include <ORGModuleServices/ElasticCapacity.h>
 
@@ -29,7 +30,7 @@ namespace SceneRenderer::Draws
 		set([this] {
 			org::services::GrowableBufferSetHooks hooks;
 			// On the preparation pool. A finished batch wakes the builder, which seals again.
-			hooks.post = [](org::async::VersionGrowthWork a_work) { return SceneScheduler::Graph().PostGrowth(std::move(a_work)); };
+			hooks.post = [](org::async::VersionGrowthWork a_work) { return Runtime::SceneGraph::Shared().PostGrowth(std::move(a_work)); };
 			hooks.wake = [] { WakeSnapshotBuilder(); };
 			hooks.uploads = [this] { return uploads.lock(); };
 			hooks.addressOf = [](const org::Buffer& a_buffer) { return DeviceAddressOf(a_buffer); };
@@ -82,14 +83,5 @@ namespace SceneRenderer::Draws
 		if (!sealed.error.empty() && failuresLogged++ < 8)
 			logger::error("[DCLF] a growth of the scene's buffers failed: {}", sealed.error);
 		return sealed;
-	}
-
-	std::string SceneBufferSet::Report()
-	{
-		const auto stats = set.TakeStats();
-		if (!stats.batches && !stats.grown && !stats.failed && !stats.latches && !stats.sealed && !stats.kept)
-			return {};
-		return fmt::format("{} growth batches posted, {} buffers grown ({} of them shrunk), {} failed; {} latch blocks made; {} sets sealed, {} seals kept the last set",
-			stats.batches, stats.grown, stats.shrunk, stats.failed, stats.latches, stats.sealed, stats.kept);
 	}
 }

@@ -4,7 +4,6 @@
 
 #include <DirectXMath.h>
 #include <dxgi.h>
-#include <functional>
 #include <mutex>
 #include <optional>
 
@@ -80,51 +79,16 @@ public:
 	float4 GetSharedDataHDR() const;
 	/** @brief Adopts the HDR mode of the frame's revision, before rendering starts. */
 	void BeginRenderFrame();
-	bool IsHDREnabledForFrame() const { return hdrEnabledForFrame; }
+	/** @brief Whether the adopted revision's frame is HDR. Render thread. */
+	bool IsHDREnabledForFrame() const;
 
-	/** @brief Before a Bink movie's tiles draw: with HDR on, asks the composite to clear the scene, since the movie draws into the UI texture. */
+	/** @brief Before a Bink movie's tiles draw: with HDR on, leaves the scene out of the composite, since the movie draws into the UI texture. */
 	void PrepareMovieDraw();
-	/** @brief Clears the UI texture, unless the graph cleared it after this frame's composite. */
-	void ClearUIBuffer();
 	/** @brief Returns true when HDR deferred compositing is active (composite after Present-hook mods). */
 	bool UsesDeferredPresentComposite() const;
 
 	/** @brief Composes scene and UI on the render graph, into the back buffer. */
 	void ApplyHDR();
-
-	/**
-	 * @brief Installs the hook at the bottom of the swap chain's Present chain.
-	 * @param swapChain The DXGI swap chain to hook.
-	 * @param originalPresent Present before other plugins patched its vtable slot.
-	 */
-	static void InstallSwapChainPresentHooks(IDXGISwapChain* swapChain, std::uintptr_t originalPresent);
-
-	/** @brief Calls the hooks other plugins set before CS's, then the swap chain's own Present. */
-	static HRESULT WINAPI PresentBelowHooks(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags);
-	/**
-	 * @brief Handles the swap chain Present call, drawing ImGui overlay and running HDR compositing.
-	 * @param swapChain The DXGI swap chain.
-	 * @param syncInterval VSync interval.
-	 * @param flags Present flags.
-	 * @param presentChain The original Present call chain to invoke.
-	 * @param frameEnd Ends the frame (the UI stage's commit), then calls the present it is given. With HDR on it runs after ApplyHDR, so the
-	 * composite is a step of the UI stage.
-	 * @return The HRESULT from the final Present call.
-	 */
-	HRESULT HandleSwapChainPresent(
-		IDXGISwapChain* swapChain,
-		UINT syncInterval,
-		UINT flags,
-		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& presentChain,
-		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT, const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>&)>& frameEnd);
-
-	/** @brief Returns true while the Present bottom hook is suppressed during deferred compositing. */
-	bool IsPresentSuppressed() const { return presentSuppressed; }
-	/**
-	 * @brief Sets whether the Present bottom hook should be suppressed.
-	 * @param value True to suppress, false to allow.
-	 */
-	void SetPresentSuppressed(bool value) { presentSuppressed = value; }
 
 	XM_ALIGNED_STRUCT(16)
 	HDRDataCB
@@ -134,19 +98,17 @@ public:
 		float uiBrightness;         ///< HDR UI brightness multiplier
 		float isSceneLinear;        ///< 1.0 = Linear Lighting active, scene already linear
 		float isMainOrLoadingMenu;  ///< 1.0 = main menu/loading screen active
-		float omitUI;               ///< 1.0 = the scene alone, without the UI texture (a screenshot's clean composite)
+		float omitUI;               ///< 1.0 = the scene alone, without the UI texture (CleanComposite)
 		float applyAutoHDR;         ///< 1.0 = expand SDR tonemap output (Effects11 or PP SDR tonemapper + AutoHDR) into HDR
-		float pad0;
+		float omitScene;            ///< 1.0 = the UI texture over black (a Bink movie's frame)
 	};
 
 	static_assert((sizeof(HDRDataCB) % 16) == 0, "CB size not padded correctly");
 
-	HDRDataCB BuildHDRData() const;
-	/** @brief BuildHDRData under the settings' lock. */
+	/** @brief The composite's constants for this frame. */
 	HDRDataCB FrameHDRData();
 
 	uint movieDrawnFrame = UINT32_MAX;  // frameCount when a Bink movie was last drawn into the UI buffer
-	uint sceneClearFrame = UINT32_MAX;  // frameCount whose movie draw asked ApplyHDR to clear the scene
 
 	/** @brief Detects whether Windows HDR is currently active on the swap chain's monitor. */
 	static bool DetectHDR();
@@ -182,8 +144,6 @@ public:
 
 private:
 	bool showHDRWarningPopup = false;
-	bool hdrEnabledForFrame = false;
 	// HDR at the first PreCreateRenderTargets, which gave the main target its format for the session.
 	std::optional<bool> startedWithHdr;
-	bool presentSuppressed = false;
 };

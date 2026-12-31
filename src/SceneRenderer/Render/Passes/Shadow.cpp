@@ -9,17 +9,21 @@
 
 namespace SceneRenderer::Draws
 {
-	class ShadowExtension final : public org::IRenderGraphExtension
+	std::shared_ptr<org::RenderPass> MakeShadowIndexPoolPass(const std::shared_ptr<ShadowResources>& a_resources)
 	{
-	public:
-		explicit ShadowExtension(std::shared_ptr<const BuildState> a_build) :
-			build(std::move(a_build)), resources(build->shadow), slots(build->shadowSlots) {}
+		return MakeIndexPoolPass(a_resources->pool, [shadow = a_resources](const org::PassPrepareContext& a_preparation) {
+			const auto frame = CurrentShadowFrame(a_preparation);
+			return IndexPoolLatch{ frame ? frame->latch : nullptr, frame ? frame->latchLayout.PoolOffset() : 0u };
+		});
+	}
 
-		void PrepareForBuild(org::RenderGraph& a_graph) override
-		{
+	std::unique_ptr<org::IRenderGraphExtension> MakeShadowExtension(std::shared_ptr<const BuildState> a_build)
+	{
+		if (!a_build || !a_build->shadow || !a_build->shadowSlots)
+			return nullptr;
+		auto registers = [resources = a_build->shadow, slots = a_build->shadowSlots](org::RenderGraph& a_graph) {
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.shadow.constants"), resources->constants);
 			RegisterSceneBuffers(a_graph, *resources->scene);
-			Register(a_graph, org::ResourceIdentifier("cs.dclf.shadow.visibility"), resources->visibility);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.shadow.view-blocks"), resources->viewBlocks.buffer);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.shadow.caster-rows"), resources->casterRows);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.shadow.caster-firsts"), resources->casterFirsts);
@@ -33,34 +37,7 @@ namespace SceneRenderer::Draws
 			}
 			for (std::uint32_t i = 0; i < kShadowDepthTargets; ++i)
 				Register(a_graph, org::ResourceIdentifier(fmt::format("cs.dclf.shadow.depth{}", i)), slots->depth[i]);
-		}
-
-		void GatherStructuralPasses(org::RenderGraph& a_graph, std::vector<org::ExternalPassDesc>& a_out) override
-		{
-			Api::PassContext context{};
-			context.shadow = &build->shadow;
-			context.build = build.get();
-			GatherScheduled(Api::EpochShape::Shadow, {}, context, a_graph.PassEpochFilter(), a_out);
-		}
-
-	private:
-		std::shared_ptr<const BuildState> build;  // held for the build
-		std::shared_ptr<ShadowResources> resources;
-		std::shared_ptr<const ShadowSlotBuffers> slots;
-	};
-
-	std::shared_ptr<org::RenderPass> MakeShadowIndexPoolPass(const std::shared_ptr<ShadowResources>& a_resources)
-	{
-		return std::static_pointer_cast<org::RenderPass>(std::make_shared<IndexPoolPass>(a_resources->pool, [shadow = a_resources](const org::PassPrepareContext& a_preparation) {
-			const auto frame = CurrentShadowFrame(a_preparation);
-			return IndexPoolPass::LatchOf{ frame ? frame->latch : nullptr, frame ? frame->latchLayout.PoolOffset() : 0u };
-		}));
-	}
-
-	std::unique_ptr<org::IRenderGraphExtension> MakeShadowExtension(std::shared_ptr<const BuildState> a_build)
-	{
-		if (!a_build || !a_build->shadow || !a_build->shadowSlots)
-			return nullptr;
-		return std::make_unique<ShadowExtension>(std::move(a_build));
+		};
+		return MakeEpochExtension(std::move(a_build), Api::EpochShape::Shadow, {}, std::move(registers));
 	}
 }

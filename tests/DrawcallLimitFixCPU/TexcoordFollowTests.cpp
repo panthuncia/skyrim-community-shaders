@@ -1,14 +1,18 @@
-// The game half's kept texcoord values, against a read of every entry.
+// The kept texcoord values of the game half and of the shadow rows, against a read of every slot.
 #include "Check.h"
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TexcoordFollow.h"
 #include "SceneRenderer/Gpu/TexcoordRecords.h"
 
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <random>
+#include <set>
 #include <thread>
+#include <unordered_map>
+#include <vector>
 
-using DCLF::Features::TextureTransforms::EntryIndex;
+using DCLF::Features::TextureTransforms::SlotIndex;
 using DCLF::Features::TextureTransforms::TexcoordFollower;
 using SceneRenderer::TexcoordRecords;
 
@@ -21,15 +25,19 @@ namespace
 
 	struct List
 	{
-		struct Entry
+		struct Slot
 		{
 			const Material* material = nullptr;
-			const void* components = nullptr;
+			bool texcoord = false;
+
+			bool Texcoord() const { return texcoord; }
+			bool operator==(const Slot&) const = default;
 		};
-		std::vector<Entry> entries;
-		EntryIndex<Material> index;
+		std::vector<Slot> slots;
+		std::vector<std::array<TexcoordRecords::Value, 2>> first;
+		SlotIndex<Material> index;
 	};
-	using Values = std::vector<TexcoordRecords::Value>;
+	using Rows = decltype(List::first);
 
 	struct Engine
 	{
@@ -53,24 +61,28 @@ namespace
 	{
 		TexcoordFollower<List, Material> follower;
 		std::shared_ptr<const List> last;
-		Values kept;
+		Rows kept;
 
-		/** @brief One frame start, compared with a read of every entry. Returns how many materials it read. */
+		/** @brief One frame start, compared with a read of every slot. Returns how many materials it read. */
 		std::size_t Step(Engine& a_engine, const std::shared_ptr<const List>& a_list, std::uint32_t a_buffer, std::uint64_t a_flips)
 		{
-			Values out(3);  // a reused vector holds old values
+			Rows out(3);  // a reused vector holds old values
 			const auto read = follower.Read(*a_list, last.get(), kept, out, a_engine.records, a_buffer, a_flips);
 			Require(read != follower.kMissing, "a listed material without a record");
-			Require(out.size() == a_list->entries.size(), "the values are not the list's");
-			for (std::size_t i = 0; i < out.size(); ++i) {
-				const auto& entry = a_list->entries[i];
-				if (entry.components)
+			Require(out.size() == a_list->slots.size(), "the rows are not the list's");
+			for (std::size_t s = 0; s < out.size(); ++s) {
+				const auto& slot = a_list->slots[s];
+				if (!slot.texcoord) {
+					Require(out[s][0] == a_list->first[s][0], "a slot without texcoords is written");
 					continue;
+				}
 				TexcoordRecords::Value whole{};
-				Require(a_engine.records.At(entry.material, a_buffer, a_flips, whole), "no record");
-				Require(whole == out[i], "a kept value differs from the full read");
+				Require(a_engine.records.At(slot.material, a_buffer, a_flips, whole), "no record");
+				Require(whole == out[s][0], "a kept value differs from the full read");
 				TexcoordRecords::Value checked{};
-				Require(!a_engine.records.AtForCheck(entry.material, a_buffer, a_flips, checked) || checked == out[i], "the check reports a right value");
+				Require(!a_engine.records.AtForCheck(TexcoordRecords::Follower::MainRows, slot.material, a_buffer, a_flips, checked) || checked == out[s][0], "the check reports a right value");
+				const bool same = last && s < last->slots.size() && last->slots[s] == slot;
+				Require(out[s][1] == (same ? kept[s][1] : a_list->first[s][1]), "another value is not the last read's");
 			}
 			last = a_list;
 			kept = std::move(out);
@@ -78,16 +90,59 @@ namespace
 		}
 	};
 
+	/** @brief As the kept shadow build: a row is written again after a note, and at every build until its material rests. */
+	struct ShadowRows
+	{
+		std::unordered_map<const void*, TexcoordRecords::Value> rows;
+		std::set<const void*> dirty;
+
+		void Add(const Material& a_material)
+		{
+			rows.try_emplace(&a_material);
+			dirty.insert(&a_material);
+		}
+		void Remove(const Material& a_material)
+		{
+			rows.erase(&a_material);
+			dirty.erase(&a_material);
+		}
+		/** @brief Returns how many rows it read. */
+		std::size_t Build(Engine& a_engine, std::uint32_t a_buffer, std::uint64_t a_flips)
+		{
+			constexpr auto kSelf = TexcoordRecords::Follower::ShadowRows;
+			a_engine.records.TakeWritten(kSelf, [&](const void* a_material) {
+				if (rows.contains(a_material))
+					dirty.insert(a_material);
+			});
+			const std::size_t count = dirty.size();
+			std::erase_if(dirty, [&](const void* a_material) {
+				return a_engine.records.Follow(kSelf, a_material, a_buffer, a_flips, rows.at(a_material)) == TexcoordRecords::Read::AtRest;
+			});
+			for (const auto& [material, row] : rows) {
+				TexcoordRecords::Value whole{};
+				if (a_engine.records.At(material, a_buffer, a_flips, whole))
+					Require(whole == row, "a kept shadow row differs from the record");
+				else
+					Require(dirty.contains(material), "a row without a record is not asked for again");
+			}
+			return count;
+		}
+	};
+
+	/** @brief A slot a material, and after every third one a slot that reads no texcoords. */
 	std::shared_ptr<const List> ListOf(const std::vector<const Material*>& a_materials)
 	{
+		static float made = 0;
+		++made;
 		auto list = std::make_shared<List>();
-		static const int variable = 0;
 		for (std::size_t i = 0; i < a_materials.size(); ++i) {
-			list->entries.push_back({ a_materials[i], nullptr });
+			list->slots.push_back({ a_materials[i], true });
 			if (i % 3 == 0)
-				list->entries.push_back({ a_materials[i], &variable });
+				list->slots.push_back({ a_materials[i], false });
 		}
-		list->index.Build(list->entries);
+		// The second value names the list whose row the slot started from.
+		list->first.assign(list->slots.size(), { TexcoordRecords::Value{}, TexcoordRecords::Value{ made } });
+		list->index.Build(list->slots);
 		return list;
 	}
 
@@ -144,12 +199,44 @@ namespace
 				engine.records.Publish(&materials[m], engine.Read(materials[m]));
 				Require(reader.follower.Written(engine.records), "a write at the same flip asks for no read");
 				reader.Step(engine, list, engine.Buffer(), engine.flips);
-				Require(reader.kept[reader.last->index.first.at(&materials[m])][0] == float(write), "a write at the same flip is not shown");
+				Require(reader.kept[reader.last->index.first.at(&materials[m])][0][0] == float(write), "a write at the same flip is not shown");
 				Require(!reader.follower.Written(engine.records), "a read write asks for another read");
 			}
 		// Writing what is there asks for nothing.
 		engine.records.Publish(&materials[0], engine.Read(materials[0]));
 		Require(!reader.follower.Written(engine.records), "a write of the same value asks for a read");
+	}
+
+	/** @brief Each follower hears of every write, however long the other one or itself was away. */
+	void TwoFollowers()
+	{
+		Engine engine;
+		std::vector<Material> materials(4);
+		std::vector<const Material*> all;
+		ShadowRows shadows;
+		for (auto& material : materials) {
+			engine.records.Hold(&material, engine.Read(material));
+			all.push_back(&material);
+			shadows.Add(material);
+		}
+		const auto list = ListOf(all);
+		Reader reader;
+		reader.Step(engine, list, engine.Buffer(), engine.flips);
+		Require(shadows.Build(engine, engine.Buffer(), engine.flips) == 4, "the first build is not of every row");
+		Require(shadows.Build(engine, engine.Buffer(), engine.flips) == 0, "rows at rest are written again");
+		// The shadows are off for many steps of a scroll that then stops.
+		for (int step = 0; step < 100; ++step) {
+			++engine.flips;
+			engine.Control(materials[1], 0, 0.01f * float(std::min(step, 90)));
+			reader.Step(engine, list, engine.Buffer(), engine.flips);
+		}
+		++engine.flips;
+		Require(shadows.Build(engine, engine.Buffer(), engine.flips) == 1, "a scroll without builds is not found at the next one");
+		Require(shadows.Build(engine, engine.Buffer(), engine.flips) == 0, "a material that rests is written again");
+		// The other way round.
+		engine.Control(materials[2], 0, 3.0f);
+		Require(shadows.Build(engine, engine.Buffer(), engine.flips) == 1, "the shadow rows miss a write");
+		Require(reader.Step(engine, list, engine.Buffer(), engine.flips) == 1, "the main rows miss a write that the shadow rows took");
 	}
 
 	void Random(std::uint32_t a_seed)
@@ -168,6 +255,7 @@ namespace
 		std::vector<std::size_t> listed;
 		std::shared_ptr<const List> list = ListOf({});
 		Reader reader;
+		ShadowRows shadows;
 		for (int step = 0; step < 2000; ++step) {
 			for (std::uint32_t w = below(12); w; --w) {
 				auto& material = materials[below(static_cast<std::uint32_t>(materials.size()))];
@@ -185,11 +273,14 @@ namespace
 					next.erase(next.begin() + below(static_cast<std::uint32_t>(next.size())));
 				for (std::uint32_t n = below(4); n; --n)
 					next.insert(next.begin() + below(static_cast<std::uint32_t>(next.size() + 1)), below(static_cast<std::uint32_t>(materials.size())));
-				for (const auto m : next)
+				for (const auto m : next) {
 					hold(m);
+					shadows.Add(materials[m]);
+				}
 				for (const auto m : listed) {
 					engine.records.Release(&materials[m]);
-					--references[m];
+					if (!--references[m])
+						shadows.Remove(materials[m]);
 				}
 				listed = std::move(next);
 				std::vector<const Material*> named;
@@ -206,6 +297,8 @@ namespace
 					engine.Control(materials[below(static_cast<std::uint32_t>(materials.size()))], 0, float(below(3)));
 			}
 			reader.Step(engine, list, buffer, flips);
+			if (below(2))
+				shadows.Build(engine, buffer, flips);
 			if (below(3))
 				++engine.flips;
 		}
@@ -237,9 +330,9 @@ namespace
 				}
 				--left;
 			});
-		Values out;
+		Rows out;
 		while (left) {
-			Values next;
+			Rows next;
 			Require(reader.follower.Read(*list, list.get(), out.empty() ? reader.kept : out, next, engine.records, 0, 1) != reader.follower.kMissing, "a lost record");
 			out = std::move(next);
 		}
@@ -255,6 +348,7 @@ int main()
 {
 	FewWritten();
 	Paused();
+	TwoFollowers();
 	for (std::uint32_t seed = 1; seed <= 20; ++seed)
 		Random(seed);
 	Threads();

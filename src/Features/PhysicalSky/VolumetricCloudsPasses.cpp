@@ -1,11 +1,10 @@
 
-#include "Features/CloudShadows.h"
 #include "Features/PhysicalSky/VolumetricCloudsPassesInternal.h"
-#include "Features/TerrainShadows.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 #include "Snapshot/FrameCamera.h"
 #include "State.h"
 
@@ -15,11 +14,11 @@ namespace
 	constexpr const char* kMiddleBoundsShader = "PhysicalSky/MidCloudBounds.cs.hlsl";
 	constexpr const char* kBoundaryShader = "PhysicalSky/CloudBoundary.hlsl";
 	// The push blocks' words. Volumetrics.cs.hlsl: the shared handles, the table, the cloud constants, then nine latches.
-	constexpr std::uint32_t kCloudWords = 4 + 2 + 1 + 9 * 2;
+	constexpr std::uint32_t kCloudWords = SharedConstants::kWords + 2 + 1 + 9 * 2;
 	// MidCloudBounds.cs.hlsl: the weather map, the finer mip and the output mip.
 	constexpr std::uint32_t kMiddleBoundsWords = 3;
 	// CloudBoundary.hlsl: the shared handles, the NDF height and modeling maps, the sampler and the parameters' latch.
-	constexpr std::uint32_t kBoundaryWords = 4 + 1 + 1 + 1 + 2;
+	constexpr std::uint32_t kBoundaryWords = SharedConstants::kWords + 1 + 1 + 1 + 2;
 
 	struct CloudProgramDesc
 	{
@@ -128,17 +127,14 @@ namespace
 		return { .lifetime = GraphResources::Lifetime::History, .birth = a_neutral == std::array<float, 4>{} ? Birth::Zero() : Birth::Value(a_neutral) };
 	}
 
-	/** @brief Keeps a new texture under its name, publishes it when it has an id, and registers the client again. */
-	template <class Store, class Declared, class... More>
-	auto* CloudKeep(Store& a_store, Declared a_declared, std::string_view a_publishedId, More... a_more)
+	/** @brief Keeps a new texture, and publishes it when it has an id. */
+	template <class Kept, class Declared, class... More>
+	auto* CloudKeep(std::vector<Kept>& a_store, Declared a_declared, std::string_view a_publishedId, More... a_more)
 	{
 		const auto* texture = a_declared.Get();
 		if (!a_publishedId.empty())
 			PublishedResources::Publish(a_publishedId, *texture);
-		const auto [_, added] = a_store.emplace(texture->Name(), typename Store::mapped_type{ std::move(a_declared), a_more... });
-		if (!added)
-			RenderGraph::Fatal("Physical Sky clouds", fmt::format("{} is made twice", texture->Name()));
-		++Twins().generation;
+		a_store.push_back(Kept{ std::move(a_declared), a_more... });
 		return texture;
 	}
 
@@ -148,18 +144,20 @@ namespace
 	}
 }
 
-const GraphResources::Texture2D* VolumetricCloudsPasses::MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::string_view a_publishedId)
+const GraphResources::Texture2D* VolumetricCloudsPasses::MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::string_view a_publishedId,
+	const std::array<float, 4>& a_neutral)
 {
 	using namespace RenderGraph::Frame;
 	return CloudKeep(Twins().textures2D,
-		DeclareTexture2D(CloudTextureName(a_name, a_publishedId), Dependencies{}, [desc = CloudTextureDesc(a_desc)](const Inputs&) { return desc; }, CloudTargetOptions({})), a_publishedId);
+		DeclareTexture2D(CloudTextureName(a_name, a_publishedId), Dependencies{}, [desc = CloudTextureDesc(a_desc)](const Inputs&) { return desc; }, CloudTargetOptions(a_neutral)), a_publishedId);
 }
 
-const GraphResources::Texture3D* VolumetricCloudsPasses::MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name, std::string_view a_publishedId)
+const GraphResources::Texture3D* VolumetricCloudsPasses::MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name, std::string_view a_publishedId,
+	const std::array<float, 4>& a_neutral)
 {
 	using namespace RenderGraph::Frame;
 	return CloudKeep(Twins().textures3D,
-		DeclareTexture3D(CloudTextureName(a_name, a_publishedId), Dependencies{}, [desc = CloudTextureDesc(a_desc)](const Inputs&) { return desc; }, CloudTargetOptions({})), a_publishedId);
+		DeclareTexture3D(CloudTextureName(a_name, a_publishedId), Dependencies{}, [desc = CloudTextureDesc(a_desc)](const Inputs&) { return desc; }, CloudTargetOptions(a_neutral)), a_publishedId);
 }
 
 void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
@@ -218,8 +216,8 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 	using namespace RenderGraph::Frame;
 	const auto& settings = a_feature.settings;
 	const std::weak_ptr<Impl> weak = next;
-	next->client = DeclareClient<CloudClientKey, const CloudClientKey>(
-		kCloudsClientId, DependsOn(Vars::RenderSize(), settings.enabled, settings.enableVolumetricClouds, Vars::MemoryDemands(), next->observed.Var()),
+	next->client = DeclareKeyedClient<CloudClientKey>(
+		kCloudsClientId, DependsOn(Vars::RenderSize(), settings.enabled, settings.enableVolumetricClouds, Vars::MemoryDemands(), Vars::ShadowCascades(), next->observed.Var()),
 		[weak](const Inputs& a_in) -> std::optional<CloudClientKey> {
 			const auto state = weak.lock();
 			const auto& sky = globals::features::physicalSky.settings;
@@ -229,35 +227,26 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 			const auto* seen = state->observed.Get(a_in);
 			if (!seen)
 				return std::nullopt;
-			return CloudClientKey{ seen->Resolved(), CloudScreenExtent(a_in) };
+			return CloudClientKey{ *seen, a_in.Get(Vars::ShadowCascades()).size.width != 0, CloudScreenExtent(a_in) };
 		},
-		[weak](const CloudClientKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const CloudClientKey> {
+		[weak](const CloudClientKey& a_key, FrameAnchors::ClientDesc& a_client) {
 			const auto state = weak.lock();
-			if (!state || !state->Make(globals::features::physicalSky, a_key, state, a_client))
-				return nullptr;
-			return std::make_shared<const CloudClientKey>(a_key);
+			if (!state)
+				return false;
+			state->Make(globals::features::physicalSky, a_key, state, a_client);
+			return true;
 		});
 	impl = next;
 	logger::info("[ORG] Physical Sky clouds: {} programs loaded; the client follows the frame revisions once a frame found its inputs", kCloudProgramCount + 3);
 }
 
-void VolumetricCloudsPasses::RequestNeutral()
-{
-	if (!impl)
-		return;
-	impl->neutral = true;
-	// A run committed before this request does not answer it.
-	impl->neutralCommitted = false;
-}
-
 bool VolumetricCloudsPasses::OutputsWritten()
 {
-	// The first run also cleared the plain textures (the shadow volume and its mean) to neutral.
 	const auto& screens = Twins().screens;
 	if (screens.empty())
 		return false;
 	const auto& adopted = RenderGraph::Frame::Revision::Adopted();
-	return std::ranges::all_of(screens, [&](const auto& a_entry) { return a_entry.second.lightning || adopted.Written(a_entry.second.twin); });
+	return std::ranges::all_of(screens, [&](const auto& a_entry) { return a_entry.lightning || adopted.Written(a_entry.twin); });
 }
 
 const GraphResources::Texture2D* VolumetricCloudsPasses::MakeScreenTarget(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::string_view a_publishedId,
@@ -285,7 +274,7 @@ const GraphResources::Texture2D* VolumetricCloudsPasses::MakeTraceTarget(const D
 		return out;
 	};
 	const auto& settings = globals::features::physicalSky.settings;
-	return CloudKeep(Twins().traces,
+	return CloudKeep(Twins().textures2D,
 		DeclareTexture2D(a_name, DependsOn(Vars::RenderSize()), sized, CloudTargetOptions(a_neutral),
 			MemoryDemand::ExistsFor(MemoryDemand::Use::Clouds, ExistsWhen(settings.enabled, settings.enableVolumetricClouds))),
 		{});
@@ -300,7 +289,7 @@ void VolumetricCloudsPasses::FollowVersions(PhysicalSky& a_feature)
 {
 	bool changed = false;
 	const auto& adopted = RenderGraph::Frame::Revision::Adopted();
-	for (const auto& [_, screen] : Twins().screens)
+	for (const auto& screen : Twins().screens)
 		if (screen.twin && !screen.lightning)
 			changed |= !adopted.Written(screen.twin);
 	if (changed) {
@@ -320,7 +309,7 @@ const CloudInputs::Inputs* VolumetricCloudsPasses::LatestInputs()
 {
 	const auto& state = Get().impl;
 	const auto* seen = state ? state->observed.Latest() : nullptr;
-	return seen ? &seen->key.inputs : nullptr;
+	return seen ? &seen->inputs : nullptr;
 }
 
 std::uint32_t VolumetricCloudsPasses::WrittenSlot()
@@ -354,27 +343,6 @@ bool VolumetricCloudsPasses::TakeLightningCandidates(std::array<float4, SkyLight
 
 namespace
 {
-	/** @brief Fills in what the key reads of the AP shadow's inputs, and returns the latch's light. */
-	PhysicalSkyPasses::ShadowLatch CloudObserveShadowInputs(VolumetricCloudsPasses::Impl& state, CloudRegistrationKey& key, CloudSeen& seen)
-	{
-		PhysicalSkyPasses::ShadowLatch light{};
-		if (!globals::state->isMapMenuOpen) {
-			const auto shadow = Deferred::LatchDirectionalShadow();
-			light.light = shadow.light;
-			light.lightCount = shadow.lit ? 1u : 0u;
-			seen.shadowMap = RenderGraph::DepthViewSource::Of(shadow.map);
-			if (globals::features::terrainShadows.IsShadowMapReady())
-				key.terrain = TerrainShadowsPasses::kShadowHeightId;
-			if (globals::features::cloudShadows.loaded)
-				key.cloudLayer = CloudShadowsPasses::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
-		} else if (const auto* last = state.observed.Latest()) {
-			seen.shadowMap = last->shadowMap;
-			key.terrain = last->key.terrain;
-			key.cloudLayer = last->key.cloudLayer;
-		}
-		return light;
-	}
-
 	/** @brief What Stage's steps share once the frame stages work. */
 	struct CloudFrameStager
 	{
@@ -483,6 +451,7 @@ namespace
 				if (const auto update = f.voxelCloudManager.PlanLighting(f.cloudPlacement.Voxels(), c.dirlightDir)) {
 					Impl::Put(frame, kVoxelUpdateOffset, std::array<std::uint32_t, 4>{ (*update)[0], (*update)[1], 0u, 0u });
 					state.Open(frame, kVoxelLighting, 64, 64, ((*update)[1] + 3u) / 4u);
+					frame.marks.push_back([&f = f, count = (*update)[1]] { f.voxelCloudManager.LightingBuilt(count); });
 				}
 			state.Open(frame, kAmbientSH, 8);
 			state.Open(frame, kAmbientReduce, 1);
@@ -494,20 +463,8 @@ namespace
 
 		void StageBounds()
 		{
-			// The bounds do not describe a newly adopted registration's maps yet.
-			if (const auto registration = state.client.Adopted(); registration != state.boundsRegistration) {
-				state.boundsRegistration = registration;
-				f.middleBoundsDirty = f.cloudHeightBoundsDirty = true;
-			}
-			// The middle weather map can be made frames after the manager's update, so its bounds follow each committed update.
-			if (const auto middleCommits = CloudMaps::Get().Committed("middle"); middleCommits != state.middleCommits) {
-				state.middleCommits = middleCommits;
-				f.middleBoundsDirty = true;
-			}
-			if (std::exchange(f.middleBoundsDirty, false))
-				state.middleBoundsShot.Request();
-			if (c.middleLayer.z > 0.f && state.middleBoundsShot.Due()) {
-				frame.middleBounds = true;
+			// Each run makes the bounds again from the maps it reads, so they can't be older than the maps.
+			if (c.middleLayer.z > 0.f) {
 				state.Open(frame, kMiddleBounds, PhysicalSky::kMiddleBoundsSize, PhysicalSky::kMiddleBoundsSize);
 				for (std::uint32_t mip = 1; mip < PhysicalSky::kMiddleBoundsLevels; ++mip) {
 					const auto groups = ((PhysicalSky::kMiddleBoundsSize >> mip) + 7u) / 8u;
@@ -516,32 +473,27 @@ namespace
 			}
 			if (c.middleLayer.z > 0.f || a_frame.renderCirrus)
 				state.Open(frame, kUpperSunDepth, 32, 32);
-			// The same for the NDF maps and the noise LUTs, which the height bounds read.
-			if (const auto& maps = CloudMaps::Get(); maps.Committed("ndf") + maps.Committed("noise") != state.ndfCommits) {
-				state.ndfCommits = maps.Committed("ndf") + maps.Committed("noise");
-				f.cloudHeightBoundsDirty = true;
-			}
-			if (std::exchange(f.cloudHeightBoundsDirty, false) || !f.volMainHistoryValid)
-				state.heightBoundsShot.Request();
-			if (state.heightBoundsShot.Due()) {
-				frame.heightBounds = true;
-				state.Open(frame, kHeightBounds, 16, 16);
-				state.Open(frame, kHeightBoundsReduce, 1);
-			}
+			state.Open(frame, kHeightBounds, 16, 16);
+			state.Open(frame, kHeightBoundsReduce, 1);
 		}
 
 		void StageAmbientTransport(bool ambient)
 		{
 			if (ambient) {
 				const bool resetField = !f.cloudAmbientValid;
-				if (resetField) {
+				if (resetField)
 					state.Open(frame, kAmbientReset, 1);
-					f.cloudAmbientIterations.fill(0);
-					f.cloudAmbientUpdateIndex = 0;
-					f.cloudAmbientValid = true;
-				}
+				const std::uint32_t updateIndex = resetField ? 0u : f.cloudAmbientUpdateIndex;
 				static constexpr std::uint32_t schedule[] = { 0, 1, 0, 2, 0, 3 };
-				const std::uint32_t cascade = schedule[f.cloudAmbientUpdateIndex++ % std::size(schedule)];
+				const std::uint32_t cascade = schedule[updateIndex % std::size(schedule)];
+				const std::uint32_t iterations = resetField ? 1u : f.cloudAmbientIterations[cascade] + 1u;
+				frame.marks.push_back([&f = f, resetField, updateIndex, cascade, iterations] {
+					if (resetField)
+						f.cloudAmbientIterations.fill(0);
+					f.cloudAmbientIterations[cascade] = iterations;
+					f.cloudAmbientUpdateIndex = updateIndex + 1u;
+					f.cloudAmbientValid = true;
+				});
 				const std::uint32_t width = cascade == 0 ? PhysicalSky::kCloudAmbientVolumeWidth : PhysicalSky::kCloudAmbientVolumeWidth / 2;
 				const std::uint32_t depth = width / 2;
 				const PhysicalSky::CloudAmbientVolumeCB volume{
@@ -549,7 +501,7 @@ namespace
 					.cascade = cascade,
 					.width = width,
 					.reset = resetField ? 1u : 0u,
-					.iterations = ++f.cloudAmbientIterations[cascade]
+					.iterations = iterations
 				};
 				Impl::Put(frame, kAmbientOffset, volume);
 				state.Open(frame, kAmbientBoundary, 1, 5);
@@ -651,16 +603,19 @@ namespace
 
 		void FinishHistory()
 		{
-			f.lightning.CloudFrameComplete(f.volMainHistoryValid && !mapMenu);
-			f.volMainHistoryValid = true;
-			f.volHistoryWind = f.volWind;
-			f.cloudStormManager.Storms().CommitMotion();
-			f.cloudPlacement.CommitMotion();
-			f.volHistoryViewProj = Snapshot::FrameCamera::Main().GetCameraViewProj();
-			f.volHistoryCamera = a_frame.camera;
-			f.volHistoryCurvatureRadius = c.cloudCurvatureRadius;
-			f.volHistoryFrameDim = mapMenu ? float2{} : a_frame.frameDim;
-			++f.volFrameIndex;
+			frame.marks.push_back([&f = f, usedHistory = f.volMainHistoryValid && !mapMenu, wind = f.volWind, viewProj = Snapshot::FrameCamera::Main().GetCameraViewProj(),
+									  camera = a_frame.camera, curvatureRadius = c.cloudCurvatureRadius, frameDim = mapMenu ? float2{} : a_frame.frameDim] {
+				f.lightning.CloudFrameComplete(usedHistory);
+				f.volMainHistoryValid = true;
+				f.volHistoryWind = wind;
+				f.cloudStormManager.Storms().CommitMotion();
+				f.cloudPlacement.CommitMotion();
+				f.volHistoryViewProj = viewProj;
+				f.volHistoryCamera = camera;
+				f.volHistoryCurvatureRadius = curvatureRadius;
+				f.volHistoryFrameDim = frameDim;
+				++f.volFrameIndex;
+			});
 		}
 	};
 }
@@ -673,19 +628,15 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 	auto& state = *impl;
 	state.pending.reset();
 	CloudRegistrationKey key;
-	CloudSeen seen;
 	// Without the frame's inputs the adopted registration goes on with its own.
 	const bool gathered = CloudInputs::Gather(f, key.inputs);
 
-	const PhysicalSkyPasses::ShadowLatch light = CloudObserveShadowInputs(state, key, seen);
 	if (gathered) {
-		key.twins = Twins().generation;
 		key.mapSets = { f.localNdfManager.MapSet(), f.cloudStormManager.MapSet(), f.voxelCloudManager.MapSet() };
 		f.cloudPlacement.Keep(f.localNdfManager, f.cloudStormManager, f.voxelCloudManager, key.mapSets);
-		seen.key = std::move(key);
-		state.observed.Observe(seen);
+		state.observed.Observe(key);
 	}
-	// Until then the targets keep their neutral clears.
+	// Until then the targets keep the neutral values they were born with.
 	if (!state.client.Adopted())
 		return;
 
@@ -693,7 +644,9 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 	state.pendingFrame = RenderGraph::FrameClock::BeginFrame();
 	CloudFrameStager stager{ state, frame, f, a_frame };
 
-	stager.PutLatch(light);
+	// No light without a map or in the map menu, so the shader does not read another frame's.
+	const auto& sun = Deferred::Sun();
+	stager.PutLatch({ .light = sun.light, .lightCount = sun.map && !globals::state->isMapMenuOpen ? 1u : 0u });
 	stager.StageShadowVolume();
 	const bool ambient = stager.StageVoxelLightingAndSH();
 	stager.StageBounds();

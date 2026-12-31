@@ -128,20 +128,15 @@ namespace SceneRenderer
 	TechniqueInputs SampleTechniqueInputs();
 	/** @brief AE 107320: a_sceneNode's fog property, none without one. */
 	void SampleFog(const RE::ShadowSceneNode* a_sceneNode, TechniqueInputs& a_inputs);
+	/** @brief The filter modes SetupTechnique writes for a technique, without the shadow mask's. kUnwrittenFilterMode where it leaves a slot. */
+	std::array<std::uint32_t, kPixelTextureSlots> TechniqueFilterModes(std::uint32_t a_technique);
 	/** @brief Pure. */
 	void EvaluateTechnique(std::uint32_t a_passDescriptor, const TechniqueInputs& a_inputs, TechniqueConstants& a_out);
-	/** @brief From the frame's sample. */
-	inline void EvaluateTechnique(std::uint32_t a_passDescriptor, TechniqueConstants& a_out)
-	{
-		EvaluateTechnique(a_passDescriptor, FrameGlobals::Current().technique, a_out);
-	}
-
-	/** @brief What EvaluateTechnique reads of a pass descriptor. */
-	inline std::uint32_t TechniqueKey(std::uint32_t a_passDescriptor)
+	/** @brief Whether SetupTechnique binds the shadow mask: shadowed directional or shadow-casting point lights with DefShadow. */
+	inline bool PassTakesShadowMask(std::uint32_t a_passDescriptor)
 	{
 		const bool shadowLights = (a_passDescriptor & (1u << 13)) || (a_passDescriptor & 0x1c0u);
-		const bool shadowMask = shadowLights && (a_passDescriptor & (1u << 14));
-		return (((a_passDescriptor >> 24) & 0x3f) << 1) | (shadowMask ? 1u : 0u);
+		return shadowLights && (a_passDescriptor & (1u << 14));
 	}
 
 	struct GeometryConstants

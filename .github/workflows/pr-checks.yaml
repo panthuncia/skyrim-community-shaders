@@ -30,10 +30,9 @@ on:
             - "tests/**/CMakeLists.txt"
             - "tools/build-dxvk.ps1"
             - "tools/build-streamline.ps1"
-            - "tools/stage-dxvk-dlls.ps1"
             - "tools/validate-shaders.py"
             - "tools/validate_changed_shaders.py"
-            - "tools/check-dual-target-shaders.py"
+            - "tools/dxc.py"
             - "tools/pulled-source/**"
             - "tools/shader-check/**"
             - ".github/configs/**"
@@ -97,9 +96,6 @@ jobs:
                         - 'tests/**/CMakeLists.txt'
                         - 'tools/build-dxvk.ps1'
                         - 'tools/build-streamline.ps1'
-                        - 'tools/stage-dxvk-dlls.ps1'
-                        # CMake builds it into the plugin.
-                        - 'tools/shader-check/**'
                       cmake:
                         - 'CMakeLists.txt'
                         - 'CMakePresets.json'
@@ -120,7 +116,7 @@ jobs:
                         - 'tools/validate-shaders.py'
                         - 'tools/pulled-source/**'
                         - 'tools/shader-check/**'
-                        - 'tools/check-dual-target-shaders.py'
+                        - 'tools/dxc.py'
                         - 'tools/validate_changed_shaders.py'
                         - 'src/**'
                   base_sha: ${{ github.event.pull_request.base.sha }}

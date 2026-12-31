@@ -3,21 +3,16 @@
 #include "SceneRenderer/Scene/Coordinator/State/Slots.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-// The resident slots and their patches, and the pipelines and materials they keep alive.
+// The resident slots, and the pipelines and materials they keep alive.
 
 namespace SceneRenderer::Scene
 {
 	struct CoordinatorResidents
 	{
-		struct ResidentPatch
-		{
-			AccumulatedPass pass;
-			std::uint32_t pipeline = 0, material = 0;
-		};
 		static constexpr std::uint32_t kNotResident = ~0u;
 		std::vector<std::uint32_t> residents;
 		std::vector<std::uint32_t> residentPos;
-		std::vector<ResidentPatch> residentPatches;
+		std::vector<std::uint8_t> residentFading;  // by slot: bound by a fade's pass, for a resident
 		// Recount every slot, not only those NoteResidentTouched named.
 		bool residentMaintenanceDirty = true;
 		/** @brief A slot is in one list at a time. */
@@ -41,16 +36,11 @@ namespace SceneRenderer::Scene
 				list.pop_back();
 				position[a_slot] = ~0u;
 			}
-			std::uint32_t First(std::uint32_t a_key) const { return a_key < lists.size() && !lists[a_key].empty() ? lists[a_key].front() : ~0u; }
 			std::size_t Count(std::uint32_t a_key) const { return a_key < lists.size() ? lists[a_key].size() : 0; }
 			void Clear()
 			{
 				lists.clear();
 				position.clear();
-			}
-			bool Has(std::uint32_t a_key, std::uint32_t a_slot) const
-			{
-				return a_key < lists.size() && a_slot < position.size() && position[a_slot] < lists[a_key].size() && lists[a_key][position[a_slot]] == a_slot;
 			}
 		};
 		struct ResidentCounted
@@ -74,7 +64,6 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::map<std::uint32_t, StagedBinding> stagedBindings;
 		std::vector<ResidentCounted> stagedCounted;
 		SlotMembers stagedPipelineMembers;
-		ankerl::unordered_dense::set<std::uint32_t> rebindingMembers;
 		// A fading object is keyed to its blended forward pipeline, and otherwise to its opaque one. Once it has switched it holds both until it
 		// leaves, so a switch never waits for a pipeline it just gave up.
 		std::vector<SlotReference> fadeCompanions;
@@ -84,24 +73,5 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::map<const RE::BSGeometry*, SlotReference> hiddenHolds;
 		std::vector<std::uint32_t> hiddenHoldCount;    // by pipeline
 		std::vector<std::uint32_t> hiddenHoldTouched;  // pipelines to recount
-		// CS_DCLF_RESIDENCY_TRACE: who took each pipeline's last user away, and who brought it back.
-		struct ResidencyTraceLeave
-		{
-			std::string name, why;
-			const void* geometry = nullptr;
-			std::uint32_t object = ~0u, frame = 0;
-			bool valid = false;
-		};
-		std::vector<ResidencyTraceLeave> traceDrops;    // by object: its last departure
-		std::vector<std::uint32_t> traceLastUncounted;  // by pipeline
-		ankerl::unordered_dense::map<PipelineKey, ResidencyTraceLeave, PipelineKeyHash> traceLeft;
-		std::uint32_t traceLogged = 0;
-		// Catches a move split across passes.
-		ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint32_t> erasedByDetach;
-		std::uint64_t splitMoves = 0;
-		std::uint32_t splitWindow = ~0u;
-		ankerl::unordered_dense::map<const void*, std::uint32_t> splitLines;  // per reference
-		ankerl::unordered_dense::set<const RE::BSGeometry*> residentJoining;  // this pass's, until patched
-		ankerl::unordered_dense::set<const RE::BSGeometry*> residentLayerJoining;
 	};
 }

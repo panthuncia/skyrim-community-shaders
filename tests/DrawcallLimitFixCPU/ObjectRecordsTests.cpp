@@ -39,12 +39,12 @@ namespace
 	struct Values
 	{
 		std::array<float, 28> transform{};
-		bool turned = false, moving = false, drawnIsWorld = false;
+		bool turned = false, drawnIsWorld = false;
 		bool operator==(const Values&) const = default;
 	};
 	Values ValuesOf(const ObjectRecord& a_record)
 	{
-		Values out{ {}, a_record.turn != nullptr, a_record.moving, a_record.drawnIsWorld };
+		Values out{ {}, a_record.turn != nullptr, a_record.drawnIsWorld };
 		std::memcpy(out.transform.data(), a_record.transform, sizeof(a_record.transform));
 		return out;
 	}
@@ -94,7 +94,7 @@ namespace
 		void Write(std::size_t a_geometry)
 		{
 			auto& at = engine[a_geometry];
-			switch (Pick(6)) {
+			switch (Pick(5)) {
 			case 0:
 				at.transform[Pick(12)] = static_cast<float>(Pick(2));
 				break;
@@ -106,9 +106,6 @@ namespace
 				break;
 			case 3:
 				at.turned = Pick(2) != 0;
-				break;
-			case 4:
-				at.moving = Pick(2) != 0;
 				break;
 			default:
 				at.drawnIsWorld = Pick(2) != 0;
@@ -167,7 +164,7 @@ namespace
 						for (auto& record : state->reads[r].found) {
 							const auto& from = engine[state->reads[r].geometry];
 							std::memcpy(record.transform, from.transform.data(), sizeof(record.transform));
-							record.turn = from.turned ? kTurn : nullptr, record.moving = from.moving, record.drawnIsWorld = from.drawnIsWorld;
+							record.turn = from.turned ? kTurn : nullptr, record.drawnIsWorld = from.drawnIsWorld;
 						}
 				});
 				then([this, state, r, main] {

@@ -11,84 +11,45 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <span>
+#include <vector>
 
 namespace SceneRenderer::Direct::detail
 {
 	namespace
 	{
-		struct FamilyFrame
-		{
-			std::array<FamilyDraw, Extensions::kDrawFamilies> draws{};
-		};
+		using FamilyFrame = std::vector<FamilyDraw>;
 
-		/** @brief Render thread, depth run. Null when no family is drawn. */
+		/** @brief Render thread, depth run. What the frame draws, complete, with the families that write IDs last. */
 		std::shared_ptr<FamilyFrame> ResolveFamilies(FrameSlot& a_slot, const MainCommitInputs& a_inputs)
 		{
 			if (!a_inputs.adopted || !a_inputs.resources || !a_inputs.resources->scene)
 				return nullptr;
 			const auto& scene = *a_inputs.resources->scene;
 			const auto& draws = IndirectDraws::Get();
-			std::shared_ptr<FamilyFrame> frame;
+			auto frame = std::make_shared<FamilyFrame>();
 			for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {
 				const auto family = static_cast<Api::DrawFamily>(f);
-				const auto resolve = Extensions::DrawFamilies()[f].contribution.main.direct;
+				const auto resolve = Extensions::DrawFamilies()[f].main.direct;
 				if (!resolve || !draws.DrawFamilyOwned(family) || !Draws::FamilySetUp(scene, family))
 					continue;
 				auto pipelines = Draws::FamilyPipelinesOf(scene, family);
 				Api::DrawFamilyDirect direct{ scene, *a_inputs.adopted };
 				if (!pipelines || !resolve(direct) || !direct.arguments)
 					continue;
-				if (!frame)
-					frame = std::make_shared<FamilyFrame>();
-				auto& draw = frame->draws[f];
-				draw.pipelines = std::move(pipelines);
-				draw.row = direct.row;
-				draw.arguments = direct.arguments->GetAPIResource().GetHandle();
+				const auto arguments = direct.arguments->GetAPIResource().GetHandle();
+				if (!arguments.valid())
+					continue;
+				auto& draw = frame->emplace_back(FamilyDraw{ .family = f, .pipelines = std::move(pipelines), .row = direct.row, .arguments = arguments });
 				a_slot.holds.push_back(std::move(direct.arguments));
 				if (direct.indices) {
 					draw.indices = direct.indices->buffer->GetAPIResource().GetHandle();
 					a_slot.holds.push_back(std::move(direct.indices));
 				}
 			}
+			(void)std::ranges::stable_partition(*frame, [](const FamilyDraw& a_draw) { return !Extensions::Resolves(a_draw.family); });
 			return frame;
 		}
-
-		/** @brief Colour or depth only, all loaded. */
-		struct FamilyPass
-		{
-			std::array<rhi::ColorAttachment, Draws::kColorTargets> colours{};
-			rhi::ColorAttachment ids{};
-			rhi::DepthAttachment depth{};
-			rhi::PassBeginInfo begin{};
-
-			FamilyPass(const SiteRun& a_run, bool a_colours, const char* a_name)
-			{
-				const auto& targets = *a_run.targets;
-				const auto& shape = *a_run.shape;
-				for (std::uint32_t i = 0; a_colours && i < targets.count; ++i)
-					colours[i] = { .rtv = targets.colours[i], .resource = targets.colourResources[i] };
-				depth = { .dsv = targets.depth, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
-				begin.colors = { colours.data(), a_colours ? targets.count : 0u };
-				begin.depth = &depth;
-				begin.width = shape.width;
-				begin.height = shape.height;
-				begin.minDepth = shape.minDepth;
-				begin.maxDepth = shape.maxDepth;
-				begin.contents = rhi::PassContents::Inline;
-				begin.debugName = a_name;
-			}
-			/** @brief The CPU pipeline's one depth pass starts the ID target at no ID. */
-			void UseIds(const FamilyTarget& a_target)
-			{
-				ids.rtv = a_target.view;
-				ids.resource = a_target.resource;
-				ids.loadOp = rhi::LoadOp::Clear;
-				ids.clear.rgba[3] = 0.0f;
-				begin.colors = { &ids, 1u };
-			}
-			FamilyPass(const FamilyPass&) = delete;
-			FamilyPass& operator=(const FamilyPass&) = delete;
-		};
 	}
 
 	void PrepareFamilies(FrameSlot& a_slot, SiteRun& a_run, const MainCommitInputs& a_inputs)
@@ -97,37 +58,39 @@ namespace SceneRenderer::Direct::detail
 		if (a_run.site == Site::Depth)
 			a_slot.familyState = ResolveFamilies(a_slot, a_inputs);
 		if (const auto* frame = static_cast<const FamilyFrame*>(a_slot.familyState.get()))
-			a_run.bindings.families = frame->draws;
+			a_run.bindings.families = *frame;
 	}
 
-	void RecordFamilies(rhi::CommandList& a_list, SiteRun& a_run, bool a_depthPass)
+	void RecordFamilies(rhi::CommandList& a_list, SiteRun& a_run, const SiteTargets& a_targets, bool a_depthPass)
 	{
-		const auto& families = a_run.bindings.families;
-		if (!a_run.slot->set || std::none_of(families.begin(), families.end(), [](const FamilyDraw& a_draw) { return a_draw.pipelines != nullptr; }))
-			return;
+		const auto families = a_run.bindings.families;
 		auto& slot = *a_run.slot;
-		const auto record = [&](const FamilyPass& a_pass, std::uint32_t a_families) {
+		if (!slot.set || families.empty())
+			return;
+		const auto record = [&](const SiteRendering& a_pass, std::span<const FamilyDraw> a_draws) {
 			a_list.BeginPass(a_pass.begin);
-			RecordContext context{ a_list, *slot.set, ViewType::Main, 0, a_run.site, a_depthPass, a_run.bindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, ViewType::Main, a_run.site, a_depthPass, a_run.bindings, slot.counters };
 			if (BeginList(context))
-				RecordFamilyDraws(context, a_families);
+				RecordFamilyDraws(context, a_draws);
 			a_list.EndPass();
 		};
-		// A family that writes IDs draws in a pass of its own, and its feature's resolve pass draws its colour.
-		std::uint32_t plain = 0, resolves = 0;
-		for (std::size_t f = 0; f < families.size(); ++f)
-			if (families[f].pipelines)
-				(Extensions::Resolves(f) ? resolves : plain) |= 1u << f;
-		if (plain) {
-			const FamilyPass pass(a_run, !a_depthPass, a_depthPass ? "DCLF direct families depth" : "DCLF direct families colour");
-			record(pass, plain);
+		const auto plain = families.first(static_cast<std::size_t>(std::ranges::count_if(families, [](const FamilyDraw& a_draw) { return !Extensions::Resolves(a_draw.family); })));
+		if (!plain.empty()) {
+			const char* const name = a_depthPass ? "DCLF direct families depth" : "DCLF direct families colour";
+			const auto colours = a_depthPass ? std::span<const Attachment>{} : std::span<const Attachment>(a_targets.colours);
+			record(SiteRendering(name, colours, a_targets.depth, MainArea(a_run)), plain);
 		}
-		for (std::size_t f = 0; a_depthPass && f < families.size(); ++f)
+		if (!a_depthPass)
+			return;
+		// A family that writes IDs draws in a pass of its own, and its feature's resolve pass draws its colour.
+		for (const FamilyDraw& draw : families.subspan(plain.size()))
 			// The target may not exist (Draws::HasIdTarget).
-			if (((resolves >> f) & 1u) && a_run.familyTargets[f].resource.valid()) {
-				FamilyPass pass(a_run, false, "DCLF direct family IDs");
-				pass.UseIds(a_run.familyTargets[f]);
-				record(pass, 1u << f);
+			if (const auto& target = a_targets.colours[draw.family]; target.resource.valid()) {
+				SiteRendering pass("DCLF direct family IDs", { &target, 1 }, a_targets.depth, MainArea(a_run));
+				// The CPU pipeline's one depth pass starts the ID target at no ID.
+				pass.colours[0].loadOp = rhi::LoadOp::Clear;
+				pass.colours[0].clear.rgba[3] = 0.0f;
+				record(pass, { &draw, 1 });
 			}
 	}
 }

@@ -1,7 +1,7 @@
 // SceneGraph: the state graph's hooks, the growth producer and the payload parts' producer.
 // Producers run on the preparation pool and their outcomes on the coordinator lane.
 #include "SceneRenderer/Runtime/SceneGraph.h"
-#include "RenderGraph/Async/Executor.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "Snapshot/Holders.h"
 
 #include <ORGModuleServices/Async/GraphDiagnostics.h>
@@ -13,7 +13,6 @@
 
 #include <array>
 #include <atomic>
-#include <format>
 #include <span>
 
 namespace SceneRenderer::Runtime
@@ -39,6 +38,7 @@ namespace SceneRenderer::Runtime
 		constexpr auto kPayloadPart = static_cast<std::uint16_t>(SceneArtifact::PayloadPart);
 		constexpr auto kTextureWindow = static_cast<std::uint16_t>(SceneArtifact::TextureWindow);
 		constexpr auto kTextureGate = static_cast<std::uint16_t>(SceneArtifact::TextureGate);
+		constexpr std::uint64_t kFirstWindow = 1;  // the only revision of a texture's window: later windows are not the graph's work
 	}
 
 	namespace
@@ -61,8 +61,15 @@ namespace SceneRenderer::Runtime
 			.holds = "the scene graph's signature, generation or generation alias of an artifact revision" });
 	}
 
-	SceneGraph::SceneGraph(std::shared_ptr<org::async::GraphScheduler> a_scheduler) :
-		graph(std::make_unique<Graph>(std::move(a_scheduler), "DCLF scene", Hooks())),
+	SceneGraph& SceneGraph::Shared()
+	{
+		static auto* const graph = new SceneGraph();
+		return *graph;
+	}
+
+	SceneGraph::SceneGraph() :
+		// The graph holds the executor without owning it.
+		graph(std::make_unique<Graph>(std::shared_ptr<org::async::GraphScheduler>(&::RenderGraph::Frame::SharedExecutor(), [](org::async::GraphScheduler*) {}), "DCLF scene", Hooks())),
 		growths(std::make_unique<org::async::VersionGrowthPosts<org::async::DefaultStateGraphTypes>>(kBufferVersion, ::RenderGraph::Frame::Executor::Coordinator.lane,
 			::RenderGraph::Frame::Executor::Coordinator.domain)),
 		payloadParts(std::make_unique<org::services::VersionedBufferPosts<org::async::DefaultStateGraphTypes>>(kPayloadPart, ::RenderGraph::Frame::Executor::Coordinator.lane,
@@ -77,21 +84,15 @@ namespace SceneRenderer::Runtime
 		// Growth runs on the preparation pool and is ready once its uploads complete.
 		org::async::RegisterVersionGrowthProducer(*graph, kBufferVersion, ::RenderGraph::Frame::Executor::Preparation.lane, ::RenderGraph::Frame::Executor::Preparation.domain, "DCLF buffer version");
 		// A payload part version is built from its predecessor on the preparation pool, ready once its copy and upload complete.
-		// Its tag's built runs on the producer's thread before it is frozen.
-		org::services::VersionedBufferProducerHooks<org::async::DefaultStateGraphTypes> hooks;
-		hooks.decorate = [](org::services::PublishedBufferVersion& a_version, const org::services::VersionedBufferBuildInput& a_input) {
-			if (const auto* tag = static_cast<const PayloadPartTag*>(a_input.tag.get()); tag && tag->built)
-				tag->built(a_version);
-		};
 		static constexpr std::array<std::uint16_t, 1> kPayloadKinds{ kPayloadPart };
 		org::services::RegisterVersionedBufferProducer(*graph, std::span<const std::uint16_t>(kPayloadKinds), ::RenderGraph::Frame::Executor::Preparation.lane,
-			::RenderGraph::Frame::Executor::Preparation.domain, "DCLF payload part", std::move(hooks));
+			::RenderGraph::Frame::Executor::Preparation.domain, "DCLF payload part");
 		g_graph.store(this, std::memory_order_release);
 	}
 
-	bool SceneGraph::PostTextureWindow(std::uint64_t a_texture, std::uint64_t a_revision, std::function<std::shared_ptr<const org::async::GpuSubmissionSet>()> a_build)
+	bool SceneGraph::PostTextureWindow(std::uint64_t a_texture, std::function<std::shared_ptr<const org::async::GpuSubmissionSet>()> a_build)
 	{
-		return textureGates->PostWindow(*graph, a_texture, a_revision, std::move(a_build));
+		return textureGates->PostWindow(*graph, a_texture, kFirstWindow, std::move(a_build));
 	}
 
 	void SceneGraph::RetireTextureWindow(std::uint64_t a_texture)
@@ -99,19 +100,9 @@ namespace SceneRenderer::Runtime
 		textureGates->RetireWindow(*graph, a_texture);
 	}
 
-	bool SceneGraph::PostTextureGate(std::uint64_t a_texture, std::uint64_t a_revision, std::function<void()> a_run)
+	bool SceneGraph::PostTextureGate(std::uint64_t a_texture, std::function<void()> a_run)
 	{
-		return textureGates->PostGate(*graph, a_texture, a_revision, std::move(a_run));
-	}
-
-	std::string SceneGraph::DescribeTextureWindow(std::uint64_t a_texture) const
-	{
-		const auto snapshot = graph->Snapshot(Graph::ArtifactKey{ kTextureWindow, a_texture, 0 });
-		const auto state = org::async::ReadinessName(snapshot.readiness);
-		std::string waits;
-		if (const auto& set = snapshot.gpuSubmissions; set && set->describe)
-			waits = std::format(", waits on {} (complete {})", set->describe(), set->isComplete ? set->isComplete() : false);
-		return std::format("window {} revision {} {}{}", a_texture, snapshot.revision, state, waits);
+		return textureGates->PostGate(*graph, a_texture, kFirstWindow, std::move(a_run));
 	}
 
 	bool SceneGraph::PostGrowth(GrowthWork a_work)

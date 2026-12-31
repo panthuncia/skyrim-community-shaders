@@ -15,19 +15,13 @@
 * @brief Texture streaming's windows as ORG textures: images from ORG's allocator, wrapped for D3D11 so the shell can name them, and imported
 * so DCLF binds them by index.
 *
-* A worker builds a window with its mips as the wrap's initial data. Nothing waits for the upload. Once the mips are in, a lane installs a
-* texture's first window, which nothing draws yet, and the render thread installs the others after a Present. It is Static from then on. Windows built before the graph is up are D3D11's.
+* A worker builds a window with its mips as the wrap's initial data. Nothing waits for the upload. Once the mips are in, a lane installs the window,
+* also in the middle of a frame: a reader gets the old window or the new one, each with its owner. It is Static from then on.
 */
 namespace TextureStreaming::GraphWindows
 {
-	/** @brief Render thread, after each Present. Releases let-go windows and installs new ones, also the first windows that the lane left. */
+	/** @brief Render thread, after each Present. Releases let-go windows. */
 	void FrameTick();
-	/** @brief Any thread. How many FrameTicks could show windows so far. */
-	std::uint64_t FrameTicks();
-
-	/** @brief Any thread. Requested, and the graph is up. */
-	bool Available();
-
 	/** @brief Held by the texture that shows it and by each DCLF import of it. */
 	class Window;
 
@@ -54,14 +48,6 @@ namespace TextureStreaming::GraphWindows
 	/** @brief Any thread; the last holder may let a window go on this thread. */
 	std::vector<LiveWindow> LiveWindows();
 
-	/** @brief Windows let go that the next FrameTick begins to release. */
-	struct Waiting
-	{
-		std::uint64_t count = 0;
-		std::uint64_t bytes = 0;
-	};
-	Waiting WaitingForRelease();
-
 	/** @brief Lives as long as a_window, as its index does. */
 	ID3D11ShaderResourceView* ViewOf(const Window& a_window);
 	std::uint32_t IndexOf(const Window& a_window);
@@ -71,18 +57,14 @@ namespace TextureStreaming::GraphWindows
 		D3D11_TEXTURE2D_DESC desc{};               // the window's
 		std::string path;                          // for names and the owner label
 		std::vector<D3D11_SUBRESOURCE_DATA> mips;  // each mip's bytes, only read during the call
-		bool first = false;                        // the texture had no window when this one was read
-		/**
-		* @brief Once the mips are uploaded, on the render thread or, with a_unseen, on a lane. With a_unseen it shows the window only if nothing
-		* can have used the texture yet, and otherwise returns false: the render thread shows it.
-		*/
-		std::function<bool(const std::shared_ptr<Window>& a_window, bool a_unseen)> install;
+		/** @brief On a lane, once the mips are uploaded. */
+		std::function<void(const std::shared_ptr<Window>& a_window)> install;
 		Shell shell;
 	};
 
 	/**
-	* @brief On a window build's thread, while Available. Makes the window and queues it for the next FrameTick.
-	* @return Done once installed. Null when no window could be made, with a_why; a_why stays empty while the game exits.
+	* @brief On a window build's thread. Makes the window. The lane installs it once its mips are in.
+	* @return Done once installed. Null when no window could be made, with a_why.
 	* Throws when the graph has no room for the window.
 	*/
 	std::shared_ptr<PendingWindow> Queue(Upload a_upload, std::string& a_why);

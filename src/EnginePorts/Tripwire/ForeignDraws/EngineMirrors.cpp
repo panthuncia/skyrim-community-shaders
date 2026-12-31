@@ -6,8 +6,6 @@
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
 #include "EnginePorts/Tripwire/ForeignDraws/SideObjects.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Features/TerrainBlending/TerrainBlendingPasses.h"
-#include "RenderGraph/DxgiFormats.h"
 #include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -49,7 +47,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			std::mutex lock;
 			std::unordered_map<const void*, MirrorPtr> byTexture;  // engine texture handle -> its current mirror
 			std::unordered_map<const void*, View> byHandle;        // engine view handle -> the view on its mirror
-			std::unordered_map<const void*, View> made;            // a plugin's side view on a mirror -> its mirror
 			// Cannot be mirrored (logged once each). Kept so a refused address is never another texture's.
 			std::unordered_map<const void*, winrt::com_ptr<ID3D11Texture2D>> refused;
 		};
@@ -60,20 +57,46 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			return *cache;
 		}
 
-		/** @brief Under the lock. The views plugins made that only the cache still holds, for the caller to release after the lock. */
-		std::vector<View> TakeUnheld(Cache& a_cache)
+		// {A3F1C2D7-5E64-4B0A-9C38-2F7D61B4E095} is a MirrorTag.
+		constexpr GUID kMirrorTag{ 0xa3f1c2d7, 0x5e64, 0x4b0a, { 0x9c, 0x38, 0x2f, 0x7d, 0x61, 0xb4, 0xe0, 0x95 } };
+
+		/** @brief The private data that names the mirror of a side-device object. A view keeps its mirror; the mirror's own texture does not. */
+		struct MirrorTag final : IUnknown
 		{
-			std::vector<View> unheld;
-			for (auto it = a_cache.made.begin(); it != a_cache.made.end();) {
-				it->second.key->AddRef();
-				if (it->second.key->Release() == 1) {
-					unheld.push_back(std::move(it->second));
-					it = a_cache.made.erase(it);
-				} else {
-					++it;
+			MirrorTag(const MirrorPtr& a_mirror, bool a_keep) :
+				mirror(a_mirror), kept(a_keep ? a_mirror : nullptr) {}
+
+			std::atomic<ULONG> references{ 1 };
+			const std::weak_ptr<Mirror> mirror;
+			const MirrorPtr kept;
+
+			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_iid, void** a_out) override
+			{
+				if (!a_out)
+					return E_POINTER;
+				if (a_iid != __uuidof(IUnknown)) {
+					*a_out = nullptr;
+					return E_NOINTERFACE;
 				}
+				AddRef();
+				*a_out = static_cast<IUnknown*>(this);
+				return S_OK;
 			}
-			return unheld;
+			ULONG STDMETHODCALLTYPE AddRef() override { return references.fetch_add(1, std::memory_order_relaxed) + 1; }
+			ULONG STDMETHODCALLTYPE Release() override
+			{
+				const ULONG left = references.fetch_sub(1, std::memory_order_acq_rel) - 1;
+				if (!left)
+					delete this;
+				return left;
+			}
+		};
+
+		void Tag(ID3D11DeviceChild* a_object, const MirrorPtr& a_mirror, bool a_keep)
+		{
+			auto* const tag = new MirrorTag(a_mirror, a_keep);
+			a_object->SetPrivateDataInterface(kMirrorTag, tag);
+			tag->Release();
 		}
 
 		/** @brief Lists still using a mirror hold it, and a plugin's next bind mirrors its texture again. */
@@ -82,14 +105,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			std::unordered_map<const void*, MirrorPtr> textures;
 			std::unordered_map<const void*, View> handles;
 			std::unordered_map<const void*, winrt::com_ptr<ID3D11Texture2D>> refused;
-			std::vector<View> unheld;
 			{
 				auto& cache = GetCache();
 				std::scoped_lock lock(cache.lock);
 				textures.swap(cache.byTexture);
 				handles.swap(cache.byHandle);
 				refused.swap(cache.refused);
-				unheld = TakeUnheld(cache);
 			}
 		}
 
@@ -102,17 +123,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 						 },
 				.holds = "an engine texture or view reference and its side-device mirror, or a refused texture's reference",
 				.end = &EndWorld });
-			H::Register({ .name = "ForeignDraws.PluginViews", .bound = H::Bound::Process, .side = H::Side::Any, .count = [] {
-							 auto& cache = GetCache();
-							 std::scoped_lock lock(cache.lock);
-							 return H::Count{ .items = cache.made.size() };
-						 },
-				.limit = "the views plugins still hold: one only the cache holds goes at the next present",
-				.holds = "a view a plugin made on an engine texture's mirror, and the mirror" });
 			return true;
 		}();
-
-		std::atomic<bool> g_anyMade{ false };
 
 		/** @brief A new image of the same shape (a new version, a move) keeps the mirror. */
 		bool SameShape(const Mirror& a_mirror, const D3D11_TEXTURE2D_DESC& a_desc)
@@ -167,6 +179,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			mirror->layers = made.ArraySize;
 			logger::info("[ORG] foreign draws: {} ({}x{}, format {}) mirrored on the side device; native copies it at each present whose lists read it",
 				name, made.Width, made.Height, static_cast<int>(made.Format));
+			Tag(mirror->texture->texture.get(), mirror, false);
 			a_cache.byTexture[a_texture] = mirror;
 			return mirror;
 		}
@@ -181,22 +194,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		template <class ViewT, class DescT>
 		using CreateView = HRESULT (STDMETHODCALLTYPE ID3D11Device::*)(ID3D11Resource*, const DescT*, ViewT**);
 
-		/**
-		 * @brief The engine texture whose mirror a view handle gets. While the render thread draws the world, Terrain Blending puts its blended
-		 * depth, which has memory only inside the frame, in the engine's main depth view field. A plugin that takes that view means the main depth.
-		 */
-		winrt::com_ptr<ID3D11Texture2D> SourceOf(ID3D11View* a_view)
-		{
-			auto texture = TextureOf(a_view);
-			if (texture && Describe(texture.get()).name == TerrainBlendingPasses::kBlendedDepthId) {
-				static std::once_flag s_logged;
-				std::call_once(s_logged, [] { logger::info("[ORG] foreign draws: a plugin took the main depth's view while it was the blended depth's; it gets the main depth"); });
-				auto* const renderer = CS_ENGINE_READ(Renderer, CapturePoint, RE::BSGraphics::Renderer::GetSingleton());
-				texture.copy_from(REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].texture));
-			}
-			return texture;
-		}
-
 		/** @brief The view on a mirror for an engine view handle. Null when the view's texture cannot be mirrored. */
 		template <class ViewT, class DescT>
 		ViewT* ViewFor(SideDevice::Backend& a_side, ViewT* a_handle, MirrorPtr& a_used, CreateView<ViewT, DescT> a_create)
@@ -205,7 +202,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			const SideDevice::ContextLock context(a_side);
 			std::lock_guard guard(cache.lock);
 			const auto known = cache.byHandle.find(a_handle);
-			const auto texture = known != cache.byHandle.end() ? known->second.source : SourceOf(a_handle);
+			const auto texture = known != cache.byHandle.end() ? known->second.source : TextureOf(a_handle);
 			auto mirror = MirrorOfLocked(cache, a_side, texture.get());
 			if (!mirror)
 				return nullptr;
@@ -214,9 +211,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			if (view.mirror != mirror || !view.side) {
 				DescT desc{};
 				a_handle->GetDesc(&desc);
-				if constexpr (std::is_same_v<DescT, D3D11_SHADER_RESOURCE_VIEW_DESC>)
-					if (const auto depth = RenderGraph::DxgiFormats::DepthFormatsOf(mirror->shape.Format).srv; depth != DXGI_FORMAT_UNKNOWN && desc.Format == DXGI_FORMAT_R32_FLOAT)
-						desc.Format = depth;  // the blended depth's view, or already the depth's own format
 				winrt::com_ptr<ViewT> made;
 				if (FAILED((a_side.device.get()->*a_create)(mirror->texture->texture.get(), &desc, made.put())) || !made) {
 					static std::once_flag s_logged;
@@ -229,9 +223,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 				view.side.copy_from(static_cast<IUnknown*>(made.get()));
 				view.mirror = mirror;
 				// A plugin's getter returns this view, and may bind it again.
+				Tag(made.get(), mirror, true);
 				SideObjects::Adopt(a_side.device.get(), made.get());
 				SideObjects::Adopt(a_side.device.get(), mirror->texture->texture.get());
-				g_anyMade.store(true, std::memory_order_release);
 			}
 			a_used = mirror;
 			return static_cast<ViewT*>(view.side.get());
@@ -249,17 +243,14 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			auto& cache = GetCache();
 			const SideDevice::ContextLock context(a_side);
 			std::lock_guard guard(cache.lock);
-			auto mirror = MirrorOfLocked(cache, a_side, texture.get());
+			const auto mirror = MirrorOfLocked(cache, a_side, texture.get());
 			if (!mirror)
 				return (device->*a_create)(nullptr, a_desc, a_out);
 			const HRESULT result = (device->*a_create)(mirror->texture->texture.get(), a_desc, a_out);
 			if (SUCCEEDED(result) && a_out && *a_out) {
-				auto& view = cache.made[*a_out];
-				view.key.copy_from(static_cast<IUnknown*>(*a_out));
+				Tag(*a_out, mirror, true);
 				// The view's GetResource gives the plugin the mirror.
 				SideObjects::Adopt(a_side.device.get(), mirror->texture->texture.get());
-				view.mirror = std::move(mirror);
-				g_anyMade.store(true, std::memory_order_release);
 			}
 			return result;
 		}
@@ -299,20 +290,13 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		return a_used ? a_used->texture->texture.get() : nullptr;
 	}
 
-	MirrorPtr OfTexture(const ID3D11Resource* a_sideTexture)
+	MirrorPtr Of(ID3D11DeviceChild* a_sideObject)
 	{
-		if (!a_sideTexture || !g_anyMade.load(std::memory_order_acquire))
+		winrt::com_ptr<IUnknown> stored;
+		UINT size = sizeof(IUnknown*);
+		if (!a_sideObject || FAILED(a_sideObject->GetPrivateData(kMirrorTag, &size, stored.put_void())) || size != sizeof(IUnknown*) || !stored)
 			return nullptr;
-		auto& cache = GetCache();
-		std::lock_guard guard(cache.lock);
-		const auto is = [&](const MirrorPtr& a_mirror) { return a_mirror && static_cast<const ID3D11Resource*>(a_mirror->texture->texture.get()) == a_sideTexture; };
-		for (const auto& [handle, mirror] : cache.byTexture)
-			if (is(mirror))
-				return mirror;
-		for (const auto& [handle, view] : cache.made)
-			if (is(view.mirror))
-				return view.mirror;
-		return nullptr;
+		return static_cast<MirrorTag*>(stored.get())->mirror.lock();
 	}
 
 	void Want(const MirrorPtr& a_mirror)
@@ -321,17 +305,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			Frame::MemoryDemand::Want(*a_mirror->demand);
 	}
 
-	MirrorPtr UsedBy(const void* a_sideView)
+	winrt::com_ptr<ID3D11Texture2D> EngineTextureOf(ID3D11ShaderResourceView* a_sideView)
 	{
-		if (!a_sideView || !g_anyMade.load(std::memory_order_acquire))
-			return nullptr;
-		auto& cache = GetCache();
-		std::lock_guard guard(cache.lock);
-		if (const auto found = cache.made.find(a_sideView); found != cache.made.end())
-			return found->second.mirror;
-		// A view a getter returned, bound again.
-		const auto handed = std::ranges::find_if(cache.byHandle, [&](const auto& a_entry) { return a_entry.second.side.get() == a_sideView; });
-		return handed != cache.byHandle.end() ? handed->second.mirror : nullptr;
+		const auto mirror = Of(a_sideView);
+		return mirror ? mirror->source : nullptr;
 	}
 
 	void Refresh(std::span<const MirrorPtr> a_mirrors)
@@ -404,16 +381,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			return;
 		// The side device submits straight to the queue, so the copy must have left the submission thread.
 		RenderGraphRuntime::Get().DrainSubmissions("foreign draws' engine texture mirrors", true);
-	}
-
-	void DropUnheldViews()
-	{
-		if (!g_anyMade.load(std::memory_order_acquire))
-			return;
-		std::vector<View> unheld;  // released after the lock
-		auto& cache = GetCache();
-		std::scoped_lock lock(cache.lock);
-		unheld = TakeUnheld(cache);
 	}
 
 	void BeginUse(SideDevice::Backend& a_side, std::span<const MirrorPtr> a_mirrors)

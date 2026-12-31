@@ -1,6 +1,6 @@
 #pragma once
 
-// The pipeline lane's part of each draw family's slot, below the render layer, whose FamilySlots.h has the rest.
+// The pipeline lane's fixed slot per draw family.
 
 #include "SceneRenderer/Api/DrawFamilies.h"
 
@@ -17,12 +17,10 @@ namespace SceneRenderer
 		Api::DrawFamily family;
 		std::uint32_t forwardFlags;  // 0 for no faces
 		std::uint64_t stageKeyBit;   // free of the other fields of a stage key (StageKeyOf checks)
-		bool pulled;
-		std::uint64_t forwardProgramId;  // ~0 - family
 	};
 	inline constexpr std::array<DrawFamilyLaneSlot, kDrawFamilyLanes> kDrawFamilyLaneSlots = { {
-		{ Api::DrawFamily::TreeInstances, 2u, 1ull << 36, true, ~0ull - 0 },
-		{ Api::DrawFamily::Grass, 0u, 1ull << 38, true, ~0ull - 1 },
+		{ Api::DrawFamily::TreeInstances, 2u, 1ull << 36 },
+		{ Api::DrawFamily::Grass, 0u, 1ull << 38 },
 	} };
 	static_assert(kDrawFamilyLaneSlots[static_cast<std::size_t>(Api::DrawFamily::TreeInstances)].family == Api::DrawFamily::TreeInstances &&
 					  kDrawFamilyLaneSlots[static_cast<std::size_t>(Api::DrawFamily::Grass)].family == Api::DrawFamily::Grass,

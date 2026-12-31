@@ -49,7 +49,7 @@ struct NoiseLayer
 	X(UAV, RWTexture2D<float4>, OutputModeling, 1) \
 	X(UAV, RWTexture2D<float4>, OutputPreview, 2)  \
 	X(SAMPLER, SamplerState, NoiseSampler, 0)      \
-	X(LATCH, NdfGenerateConstants, CB, 1)
+	X(EXTERN_LATCH, NdfGenerateConstants, CB, 1)
 ORG_PUSH_BLOCK(NDF_GENERATE_RESOURCES(ORG_HANDLE))
 
 ORG_GLOBAL_LATCH_BEGIN(NdfGenerateConstants, CB, 1)
@@ -59,17 +59,7 @@ ORG_GLOBAL_LATCH_END(NdfGenerateConstants, CB, 1)
 NDF_GENERATE_FIELDS(ORG_GLOBAL_STATIC, ORG_GLOBAL_STATIC_ARRAY)
 #undef ORG_GLOBAL_LATCH
 
-ORG_RESOURCE(SRV, Texture2D<float4>, Noise0, 0)
-ORG_RESOURCE(SRV, Texture2D<float4>, Noise1, 1)
-ORG_RESOURCE(SRV, Texture2D<float4>, Noise2, 2)
-ORG_RESOURCE(SRV, Texture2D<float4>, Noise3, 3)
-ORG_RESOURCE(SRV, Texture2D<float4>, LocalModeling, 4)
-ORG_RESOURCE(SRV, Texture2D<float2>, LocalHeight, 5)
-ORG_RESOURCE(SRV, Texture2D<float>, LocalMask, 6)
-ORG_RESOURCE(SAMPLER, SamplerState, NoiseSampler, 0)
-ORG_RESOURCE(UAV, RWTexture2D<float4>, OutputHeight, 0)
-ORG_RESOURCE(UAV, RWTexture2D<float4>, OutputModeling, 1)
-ORG_RESOURCE(UAV, RWTexture2D<float4>, OutputPreview, 2)
+NDF_GENERATE_RESOURCES(ORG_RESOURCE)
 
 float NoiseMip(Texture2D<float4> source, float frequency, uint2 outputSize)
 {

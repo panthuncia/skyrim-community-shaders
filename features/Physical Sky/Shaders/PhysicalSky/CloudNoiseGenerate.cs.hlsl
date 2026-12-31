@@ -29,7 +29,7 @@ struct NoiseBand
 	X(SRV, Texture3D<float4>, PreviousShape, 2)            \
 	X(UAV, RWTexture3D<unorm float4>, ShapeOutput, 0)      \
 	X(UAV, RWTexture2D<unorm float4>, AdjustmentOutput, 1) \
-	X(LATCH, CloudNoiseConstants, Parameters, 1)
+	X(EXTERN_LATCH, CloudNoiseConstants, Parameters, 1)
 ORG_PUSH_BLOCK(CLOUD_NOISE_RESOURCES(ORG_HANDLE))
 
 ORG_GLOBAL_LATCH_BEGIN(CloudNoiseConstants, Parameters, 1)
@@ -39,11 +39,7 @@ ORG_GLOBAL_LATCH_END(CloudNoiseConstants, Parameters, 1)
 CLOUD_NOISE_FIELDS(ORG_GLOBAL_STATIC, ORG_GLOBAL_STATIC_ARRAY)
 #undef ORG_GLOBAL_LATCH
 
-ORG_RESOURCE(SRV, Texture2D<float4>, SourceAdjustment, 0)
-ORG_RESOURCE(SRV, Texture2D<float4>, PreviousAdjustment, 1)
-ORG_RESOURCE(SRV, Texture3D<float4>, PreviousShape, 2)
-ORG_RESOURCE(UAV, RWTexture3D<unorm float4>, ShapeOutput, 0)
-ORG_RESOURCE(UAV, RWTexture2D<unorm float4>, AdjustmentOutput, 1)
+CLOUD_NOISE_RESOURCES(ORG_RESOURCE)
 
 float3 CellHash(int3 cell, uint period, uint salt)
 {

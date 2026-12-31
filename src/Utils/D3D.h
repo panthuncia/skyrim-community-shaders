@@ -9,11 +9,6 @@
 #include <optional>
 #include <winrt/base.h>
 
-namespace DirectX
-{
-	class ScratchImage;
-}
-
 namespace Util
 {
 	/** @brief A format in words for logs: "BC1_UNORM_SRGB", or "format <n>" for one without a name. */
@@ -27,9 +22,6 @@ namespace Util
 	 * @param Format A printf-style format string for the name.
 	 */
 	void SetResourceName(ID3D11DeviceChild* Resource, const char* Format, ...);
-
-	/** @brief Names a D3D11 object unless it already has a name; null does nothing. Callers serialise writes to one object themselves. */
-	void SetResourceNameIfUnnamed(ID3D11DeviceChild* a_resource, std::string_view a_name);
 
 	/** @brief a_value / a_divisor rounded up: the groups a dispatch needs to cover a_value threads. */
 	template <class T, class U>
@@ -49,14 +41,6 @@ namespace Util
 	}
 
 	/**
-	 * @brief Save a CPU image to a DDS file on disk.
-	 * @param path Destination file path (parent directories are created if needed).
-	 * @param image The image to save, with all its mips and array slices.
-	 * @return S_OK on success, or an error HRESULT.
-	 */
-	HRESULT SaveImageToFile(const std::filesystem::path& path, const DirectX::ScratchImage& image);
-
-	/**
 	 * @brief Load a DDS texture from disk and create a texture with its SRV.
 	 * @param device The D3D11 device.
 	 * @param path Path to the DDS file.
@@ -65,19 +49,4 @@ namespace Util
 	 * @return S_OK on success, or an error HRESULT.
 	 */
 	HRESULT LoadTextureFromFile(ID3D11Device* device, const std::filesystem::path& path, ID3D11Texture2D** outTex, ID3D11ShaderResourceView** outSRV);
-
-	/**
-	 * @brief Get the current scene depth SRV, preferring terrain-blended depth when active.
-	 *
-	 * The caller does NOT own the returned pointer.
-	 *
-	 * Returns prepass depth until Deferred::DeferredPasses copies the finished opaque
-	 * depth, and that final depth (R24_UNORM_X8) for the rest of the frame.
-	 *
-	 * @param prefer16bit Before the final depth is available: when false (default) returns
-	 *        R32_FLOAT for compute shaders doing arithmetic on depth; when true returns
-	 *        R16_UNORM for pixel shaders via slot 17 / SharedData::GetDepth. Ignored after.
-	 * @return The depth SRV, or nullptr if unavailable.
-	 */
-	ID3D11ShaderResourceView* GetCurrentSceneDepthSRV(bool prefer16bit = false);
 }  // namespace Util

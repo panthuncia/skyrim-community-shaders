@@ -6,12 +6,13 @@
 #include "RenderGraph/BufferRefs.h"
 
 #include "EnginePorts/Buffers/BufferBacking.h"
-#include "EnginePorts/Buffers/GeometryHistory.h"
 #include "EnginePorts/Buffers/PluginGeometry.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Globals.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "State.h"
 #include "Utils/Align.h"
 #include "Utils/Logging.h"
 
@@ -27,6 +28,9 @@
 #include <cstring>
 #include <exception>
 #include <string_view>
+
+#define XXH_INLINE_ALL
+#include <xxhash.h>
 
 namespace RenderGraph::Engine::Buffers
 {
@@ -115,8 +119,9 @@ namespace RenderGraph::Engine::Buffers
 				if (!uploads)
 					RenderGraph::Fatal("engine buffers", "the graph has no upload service");
 				const char* const kind = KindName(a_creator, vertex);
-				item = WithMemory(kind, MemoryNeed::Must, [&] { return pool->Create(a_contents, a_desc.ByteWidth, kind, *uploads); });
-				GeometryHistory::Created(item, a_contents, a_maker);
+				const auto* state = globals::state;
+				const auto origin = std::make_shared<const Origin>(Origin{ .checksum = Checksum(a_contents, a_desc.ByteWidth), .bytes = a_desc.ByteWidth, .frame = state ? static_cast<std::uint32_t>(state->frameCountAtomic.load(std::memory_order_relaxed)) : 0u, .maker = a_maker });
+				item = WithMemory(kind, MemoryNeed::Must, [&] { return pool->Create(a_contents, a_desc.ByteWidth, kind, *uploads, origin); });
 			} catch (const std::exception& e) {
 				RenderGraph::Fatal("engine buffers", fmt::format("a static buffer of {} bytes could not be made ({})", a_desc.ByteWidth, e.what()));
 			}
@@ -217,7 +222,13 @@ namespace RenderGraph::Engine::Buffers
 		stl::detour_vfunc<3, Device_CreateBuffer>(a_device);
 	}
 
-	void EndFrame() { GeometryHistory::EndFrame(); }
+	std::uint64_t Checksum(const void* a_data, std::size_t a_bytes) { return XXH3_64bits(a_data, a_bytes); }
+
+	const Origin* OriginOf(const org::Range* a_range)
+	{
+		const auto* origin = a_range ? a_range->Origin() : nullptr;
+		return origin ? static_cast<const Origin*>(origin->note.get()) : nullptr;
+	}
 
 	bool WriteGeometry(ID3D11Buffer* a_buffer, std::uint64_t a_offset, const void* a_data, std::uint64_t a_size)
 	{

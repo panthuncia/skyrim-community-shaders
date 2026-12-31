@@ -29,21 +29,6 @@ namespace SceneRenderer::Draws
 
 namespace SceneRenderer::Api
 {
-	// The fade roots a depth commit asks the judge about. Answers are Put back by the same index. Roots without a node get noProgram
-	// unasked.
-	class RootProgramsJudge
-	{
-	public:
-		std::size_t Count() const { return asked.size(); }
-		const void* Root(std::size_t a_index) const { return nodes[roots[asked[a_index]]]; }
-		void Put(std::size_t a_index, std::uint32_t a_program) const { programs[asked[a_index]] = a_program; }
-
-		std::span<const void* const> nodes;    // by root slot
-		std::span<const std::uint32_t> roots;  // in Core's order
-		std::span<const std::uint32_t> asked;  // per question, its place in roots
-		std::span<std::uint32_t> programs;     // per place in roots, the answers
-	};
-
 	// What select gets on the render thread. It answers with one of Versioned, Buffer or Index, or leaves the slot unbound.
 	class CullBindingSelect
 	{
@@ -75,11 +60,7 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-
-	// Null without an input.
-	const Api::MainCullInputContribution* MainCullInput();
-
-	// Main thread, from a feature's early hooks: the main walk's hook is in, which the entry ownership's install requires.
+	// Main thread, from a feature's early hooks: the main walk's hook is in, which InstallUpdateEntry requires.
 	void NoteMainWalkInstalled();
 	bool MainWalkInstalled();
 

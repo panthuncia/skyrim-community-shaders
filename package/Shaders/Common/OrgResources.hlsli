@@ -18,8 +18,7 @@
 #	define ORG_HANDLE_SHARED(T, N, R) \
 		uint OrgHandle_FrameBuffer;    \
 		uint OrgHandle_SharedData;     \
-		uint OrgHandle_FeatureData;    \
-		uint OrgHandle_Permutation;
+		uint OrgHandle_FeatureData;
 #endif
 #define ORG_RESOURCE_SHARED(T, N, R)
 

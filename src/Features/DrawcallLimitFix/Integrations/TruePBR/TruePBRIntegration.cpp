@@ -10,7 +10,6 @@
 #include "TruePBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
-#include "TruePBR/GlintsNoise.h"
 
 namespace DCLF::Integrations::TruePBR
 {
@@ -23,6 +22,16 @@ namespace DCLF::Integrations::TruePBR
 
 		// CS's pixel split keeps bits 3-5, TruePbr and Deferred. Only the shadow light count in bits 6-8 is dropped.
 		constexpr std::uint32_t kPixelKeep = 0x38u;
+		static_assert((kPixelKeep & ~Extensions::kLightingPixelSplitBits) == 0);
+
+		// The GetPixelTechnique split and SetupGeometry's raw technique. GetPixelTechnique moves the hybrid bit, because its place in a
+		// pixel descriptor is Deferred's.
+		constexpr Api::LightingPassRules kPassRules{ .pixelKeep = kPixelKeep,
+			.pixelMoveFrom = ::TruePBR::PassPbrMato,
+			.pixelMoveTo = Bit(LightingFlag::PbrMato),
+			.rawWhen = Bit(LightingFlag::TruePbr),
+			.rawSet = Bit(LightingFlag::AmbientSpecular),
+			.rawFlip = Bit(LightingFlag::AnisoLighting) };
 
 		// A projected property also glints by its material object, such as snow that glints on a surface that does not.
 		std::uint16_t CaptureMaterial(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material)
@@ -40,7 +49,7 @@ namespace DCLF::Integrations::TruePBR
 			return 0;
 		}
 
-		// As TruePBR.cpp's PBRMaterialMatchesTechnique. The engine picks the technique from the property's flags.
+		// The engine picks the technique from the property's flags.
 		bool MatchesTechnique(std::uint32_t a_pass, bool a_landscape)
 		{
 			using enum SIE::ShaderCache::LightingShaderTechniques;
@@ -52,51 +61,18 @@ namespace DCLF::Integrations::TruePBR
 			return true;
 		}
 
-		// PBR swaps Specular for TruePbr, and glint adds AnisoLighting.
-		std::uint32_t DerivePass(std::uint32_t a_pass, const Api::LightingJoinView& a_view)
-		{
-			if (a_view.contributorBits & (kPbrObject | kPbrLandscape)) {
-				if (!MatchesTechnique(a_pass, (a_view.contributorBits & kPbrLandscape) != 0))
-					return a_pass;
-				const auto pass = (a_pass | Bit(LightingFlag::TruePbr)) & ~Bit(LightingFlag::Specular);
-				return a_view.contributorBits & kGlints ? pass | Bit(LightingFlag::AnisoLighting) : pass;
-			}
-			if (!(a_pass & Bit(LightingFlag::ProjectedUV)) || MaterialObjectOf(a_view) < 0)
-				return a_pass;
-			// A non-PBR mesh under a PBR material object. Parallax and multilayer techniques use the projection's texture slots themselves.
-			using enum SIE::ShaderCache::LightingShaderTechniques;
-			const auto technique = SIE::ShaderCache::GetLightingTechnique(a_pass);
-			const bool projects = technique == None || technique == Glowmap || technique == Envmap || technique == TreeAnim || technique == LODObjects || technique == LODObjectHD;
-			return projects ? a_pass | ::TruePBR::PassPbrMato : a_pass;
-		}
-
-		std::string_view GlintsNoiseId()
-		{
-			return globals::features::truePBR.loaded && GlintsNoise::Get().Filled() ? GlintsNoise::kNoiseId : std::string_view{};
-		}
-
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterMaterialContributor({ .name = "TruePBR",
 				.stage = Api::MaterialStage::Replace,
 				.order = 0,
 				.textureRegisters = kTextureRegisters,
-				.signatureBits = Bit(LightingFlag::TruePbr),
 				.materialClass = { .owns = &OwnClass, .bytes = &PBRMaterialBytes, .textureFields = &PBRTextureFields, .vanillaAsBase = true },
 				.sample = &SampleFrame,
 				.takesPass = &PBRTakesPass,
 				.evaluate = &EvaluatePBR });
 			a_context.RegisterPropertyBits({ .name = "true pbr", .bits = kGlints | kPbrObject | kPbrLandscape, .capture = &CaptureMaterial });
-			a_context.RegisterFrameTexture({ .name = "true pbr glints noise", .textureRegister = 20, .graphResources = { GlintsNoise::kNoiseId }, .facesGraphResources = { GlintsNoise::kNoiseId }, .graphId = &GlintsNoiseId });
-			// The GetRenderPasses swap, the GetPixelTechnique split and SetupGeometry's raw technique. GetPixelTechnique moves the hybrid bit,
-			// because its place in a pixel descriptor is Deferred's.
-			a_context.RegisterLightingPassRules({ .pixelKeep = kPixelKeep,
-				.pixelMoveFrom = ::TruePBR::PassPbrMato,
-				.pixelMoveTo = Bit(LightingFlag::PbrMato),
-				.rawWhen = Bit(LightingFlag::TruePbr),
-				.rawSet = Bit(LightingFlag::AmbientSpecular),
-				.rawFlip = Bit(LightingFlag::AnisoLighting),
-				.derivePass = &DerivePass });
+			a_context.RegisterFrameTexture({ .name = "true pbr glints noise", .textureRegister = 20, .graphResources = { ::TruePBR::kGlintsNoiseId }, .facesGraphResources = { ::TruePBR::kGlintsNoiseId } });
 			InstallMaterialObjects(a_context);
 		}
 	}
@@ -104,5 +80,29 @@ namespace DCLF::Integrations::TruePBR
 	Api::Feature Integration()
 	{
 		return { .name = "true pbr", .install = &Install, .status = [] { return FeatureStatus(globals::features::truePBR); } };
+	}
+}
+
+namespace SceneRenderer::Api
+{
+	const LightingPassRules& LightingPassRule() { return DCLF::Integrations::TruePBR::kPassRules; }
+
+	// PBR swaps Specular for TruePbr, and glint adds AnisoLighting.
+	std::uint32_t DeriveLightingPass(std::uint32_t a_pass, const LightingJoinView& a_view)
+	{
+		using namespace DCLF::Integrations::TruePBR;
+		if (a_view.contributorBits & (kPbrObject | kPbrLandscape)) {
+			if (!MatchesTechnique(a_pass, (a_view.contributorBits & kPbrLandscape) != 0))
+				return a_pass;
+			const auto pass = (a_pass | Bit(LightingFlag::TruePbr)) & ~Bit(LightingFlag::Specular);
+			return a_view.contributorBits & kGlints ? pass | Bit(LightingFlag::AnisoLighting) : pass;
+		}
+		if (!(a_pass & Bit(LightingFlag::ProjectedUV)) || MaterialObjectOf(a_view) < 0)
+			return a_pass;
+		// A non-PBR mesh under a PBR material object. Parallax and multilayer techniques use the projection's texture slots themselves.
+		using enum SIE::ShaderCache::LightingShaderTechniques;
+		const auto technique = SIE::ShaderCache::GetLightingTechnique(a_pass);
+		const bool projects = technique == None || technique == Glowmap || technique == Envmap || technique == TreeAnim || technique == LODObjects || technique == LODObjectHD;
+		return projects ? a_pass | ::TruePBR::PassPbrMato : a_pass;
 	}
 }

@@ -3,7 +3,6 @@
 import csv
 import fnmatch
 import functools
-import io
 import json
 import pathlib
 import re
@@ -120,10 +119,13 @@ class Capture:
             return []
         return [json.loads(line) for line in self.bytes(name).decode("utf-8").splitlines() if line.strip()]
 
-    def csv(self, name):
+    def table(self, name):
+        """The rows of a .csv or .tsv file by their column names. None of a file the capture does not have."""
         if name not in self.names:
             return []
-        return list(csv.DictReader(io.StringIO(self.bytes(name).decode("utf-8"))))
+        lines = [line for line in self.bytes(name).decode("utf-8", "replace").splitlines() if not line.startswith("#")]
+        tabs = name.endswith(".tsv")
+        return list(csv.DictReader(lines, delimiter="\t" if tabs else ",", quoting=csv.QUOTE_NONE if tabs else csv.QUOTE_MINIMAL))
 
     def section(self, name, unknown):
         """What the manifest says of a part, or unknown when it says nothing."""
@@ -133,7 +135,7 @@ class Capture:
         """frame/contents.jsonl's rows, or a failure with the manifest's reason."""
         rows = self.lines("frame/contents.jsonl")
         if not rows:
-            why = self.section("frame/contents", "the capture is from a version without them, or CS_CAPTURE_CONTENTS turned them off")
+            why = self.section("frame/contents", "the capture is from a version without them, or CS_CAPTURE_BUDGET_MB=0 turned them off")
             raise CaptureError(f"{self.path} has no frame/contents ({why})")
         return rows
 
@@ -188,7 +190,7 @@ class Frame:
 
     @functools.cached_property
     def descriptors(self):
-        return self.capture.csv(self.root + "descriptors.csv")
+        return self.capture.table(self.root + "descriptors.csv")
 
     @functools.cached_property
     def tickets(self):

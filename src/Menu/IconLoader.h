@@ -4,8 +4,6 @@
 #include <d3d11.h>
 #include <imgui.h>
 
-#include "RenderGraph/ImGuiBasicRHI.h"
-
 struct ID3D11Device;
 class Menu;
 
@@ -69,12 +67,6 @@ namespace Util
 		 * @param drawSize The size, in screen pixels, the icon is about to be drawn at.
 		 */
 		[[nodiscard]] ID3D11ShaderResourceView* ViewForSize(ID3D11ShaderResourceView* texture, const ImVec2& drawSize);
-
-		/**
-		 * @brief The descriptor of the icon's ORG copy, made on first use. texture is the icon's full view or one ViewForSize returned.
-		 * kNoIndex for any other view, or before the graph is up. Render thread, inside the overlay's epoch.
-		 */
-		[[nodiscard]] ImGuiBasicRHI::Binding GraphBinding(ID3D11ShaderResourceView* texture);
 
 		/** @brief Rounds a screen position or size to whole pixels, so an icon's edges land on pixel boundaries. */
 		[[nodiscard]] inline ImVec2 SnapToPixel(const ImVec2& value)

@@ -1,7 +1,8 @@
 #include "RenderGraph/UndeclaredAccess.h"
 
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/Frame/TapErrors.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/Native.h"
 #include "Utils/D3D.h"
@@ -157,7 +158,10 @@ namespace RenderGraph::UndeclaredAccess
 			// A streaming window is filled before its shell shows it.
 			if (facts.streamed && !facts.written)
 				return Outcome::Exempt;
-			if (facts.initialData && !facts.written && ShapeExempt(facts.bindFlags, facts.dimension))
+			// The context moves a texture that only shaders read back to shader-read after each write, ahead of the frame's own work. Geometry
+			// has no such rule.
+			const bool settled = facts.dimension != D3D11_RESOURCE_DIMENSION_BUFFER || (facts.initialData && !facts.written);
+			if (settled && ShapeExempt(facts.bindFlags, facts.dimension))
 				return Outcome::Exempt;
 			a_out.detail = fmt::format("bind {:#x}, usage {}, dimension {}, {}{}", facts.bindFlags, facts.usage, facts.dimension,
 				facts.initialData ? "made with data" : "made without data", facts.written ? ", written since" : "");
@@ -167,19 +171,19 @@ namespace RenderGraph::UndeclaredAccess
 			return Outcome::Report;
 		}
 
-		/** @brief Warns once per site and resource. Not fatal, as menu and loading-screen textures reach passes this way. */
+		/** @brief Stops the game where mismatches do (Frame::Driver::MismatchFatal). Other builds warn once per site and resource. */
 		void Raise(const std::source_location& a_where, std::string_view a_what, const Subject& a_subject)
 		{
+			const auto site = SiteOf(a_where);
+			const auto text = fmt::format("{} at {} reads \"{}\" ({}: {}) {}; no pass declared it", a_what, site, a_subject.name, a_subject.type,
+				a_subject.detail, ContextOf());
+			if (Frame::Driver::MismatchFatal())
+				Fatal("undeclared access", text);
 			static std::mutex s_mutex;
 			static std::set<std::string> s_logged;
-			const auto site = SiteOf(a_where);
-			{
-				std::scoped_lock lock(s_mutex);
-				if (!s_logged.insert(fmt::format("{}|{}", site, a_subject.name)).second)
-					return;
-			}
-			logger::warn("[ORG] undeclared access: {} at {} reads \"{}\" ({}: {}) {}; no pass declared it (logged once per site and resource)", a_what, site,
-				a_subject.name, a_subject.type, a_subject.detail, ContextOf());
+			std::scoped_lock lock(s_mutex);
+			if (s_logged.insert(fmt::format("{}|{}", site, a_subject.name)).second)
+				logger::warn("[ORG] undeclared access: {} (logged once per site and resource)", text);
 		}
 
 		void Check(ID3D11Resource* a_resource, const void* a_object, std::string_view a_what, const std::source_location& a_where)

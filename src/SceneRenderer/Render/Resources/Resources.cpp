@@ -1,23 +1,28 @@
 // Made on the render thread, except the display-sized parts (FollowDisplaySize), which the build executor makes.
+#include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "Snapshot/EngineReads.h"
 
+#include "SceneRenderer/Api/LatePoses.h"
+#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Extensions/DepthPyramid.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
-#include "SceneRenderer/Extensions/VertexStreams.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
+#include "SceneRenderer/Render/Readback/CountReadback.h"
 #include "SceneRenderer/Render/Resources/DepthPyramids.h"
 
 #include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/FrameValueStaging.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Render/Dropped.h"
@@ -51,8 +56,8 @@ namespace SceneRenderer::Draws
 		const SetupPrograms::Compute kShadowCasterRows{ "DCLF shadow caster rows", [] { return BuildDrawsDesc(L"ShadowCasterRows"); } };
 		const SetupPrograms::Compute kViewFaces{ "DCLF view faces", [] { return BuildDrawsDesc(L"ViewFaces"); } };
 		const SetupPrograms::Compute kShadowViews{ "DCLF shadow views", [] { return BuildDrawsDesc(L"ShadowViews"); } };
-		const SetupPrograms::Compute kForwardSort{ "DCLF forward sort",
-			[] { return ComputeProgram::Desc{ .source = kForwardSortShader, .constantWords = kForwardSortConstantWords, .defines = SequenceDefines() }; } };
+		const SetupPrograms::Compute kDecalSort{ "DCLF decal sort",
+			[] { return ComputeProgram::Desc{ .source = kDecalSortShader, .constantWords = kDecalSortConstantWords, .defines = SequenceDefines() }; } };
 		const SetupPrograms::Compute kVisibilityEvents{ "DCLF visibility events",
 			[] { return ComputeProgram::Desc{ .source = kVisibilityEventsShader, .constantWords = kVisibilityEventsConstantWords }; } };
 
@@ -155,28 +160,6 @@ namespace SceneRenderer::Draws
 		return { kInitialShadowViewSlots, kInitialShadowKeySlots, kInitialShadowRasterStates, kInitialSunProcesses };
 	}
 
-	MainLayout InitialMainLayout()
-	{
-		MainLayout layout;
-		layout.sequenceDraws = kInitialSequenceDraws;
-		layout.sequenceDecals = kInitialDecalDraws;
-		return layout;
-	}
-
-	bool GrowableRows::Create(std::uint32_t a_stride, std::uint32_t a_rows, const char* a_name, org::services::GrowthPolicy a_policy, org::services::GrowableContents a_contents,
-		org::services::GrowableCapture a_capture)
-	{
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host)
-			return false;
-		stride = a_stride;
-		name = a_name;
-		buffer = MakeVersioned(DeviceBuffer(std::uint64_t(std::max(a_rows, 1u)) * stride, a_name),
-			{ .extent = { 0, a_stride, 0 }, .policy = a_policy, .contents = a_contents, .capture = std::move(a_capture) });
-		// Readers take the address from the sealed set.
-		return PooledBackings::DeviceAddressOf(*buffer->Get()) != 0;
-	}
-
 	namespace
 	{
 		/** @brief The slot's share of the scene draw bound, and the pipeline whose Z-prepass bucket it counts toward (none for decals). */
@@ -256,68 +239,13 @@ namespace SceneRenderer::Draws
 			}
 		}
 
-		/** @brief For diagnostic captures (PassStatsCapture::Read). */
-		std::mutex g_capturePassStatsMutex;
-		std::weak_ptr<PassStats> g_capturePassStats;
-
-		/** @brief Made in every session, so a diagnostic capture can turn the statistics on. Passes record them only while PassStats::Active. */
-		void CreatePassStats(Resources& a_state, rhi::Device a_device)
-		{
-			auto passStats = std::make_shared<PassStats>();
-			const std::uint32_t slots = PassStats::kRanges;
-			rhi::QueryPoolDesc desc{};
-			desc.type = rhi::QueryType::PipelineStatistics;
-			desc.count = slots * PassStats::kKinds;
-			desc.statsMask = rhi::PipelineStatBits::PS_IAVertices | rhi::PipelineStatBits::PS_IAPrimitives | rhi::PipelineStatBits::PS_VSInvocations |
-			                 rhi::PipelineStatBits::PS_PSInvocations;
-			desc.requireAllStats = true;
-			if (a_device.CreateQueryPool(desc, passStats->pool) != rhi::Result::Ok || !passStats->pool) {
-				if (PassStats::Enabled())
-					logger::warn("[DCLF] pass statistics: no pipeline statistics query pool");
-				else
-					logger::info("[DCLF] pass statistics: no pipeline statistics query pool; diagnostic captures go without them");
-			} else {
-				// Each counter's place in a result follows the backend's layout.
-				constexpr std::array<rhi::PipelineStatTypes, PassStats::kFields> kFieldTypes{ rhi::PipelineStatTypes::IAVertices,
-					rhi::PipelineStatTypes::IAPrimitives, rhi::PipelineStatTypes::VSInvocations, rhi::PipelineStatTypes::PSInvocations };
-				std::array<rhi::PipelineStatsFieldDesc, PassStats::kFields> fields{};
-				for (std::uint32_t f = 0; f < PassStats::kFields; ++f)
-					fields[f].field = kFieldTypes[f];
-				const auto layout = passStats->pool->GetPipelineStatsLayout(fields.data(), PassStats::kFields);
-				for (std::uint32_t i = 0; i < layout.fields.size; ++i)
-					for (std::uint32_t f = 0; f < PassStats::kFields; ++f)
-						if (layout.fields.data[i].field == kFieldTypes[f] && layout.fields.data[i].supported)
-							passStats->offsets[f] = layout.fields.data[i].byteOffset;
-				if (const auto elementSize = passStats->pool->GetQueryResultInfo().elementSize)
-					passStats->stride = elementSize;
-				const std::uint64_t bytes = passStats->RangeAt(slots, PassStats::kDepth);
-				passStats->readback = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, bytes);
-				passStats->readback->SetName("cs.dclf.pass-stats-readback");
-				// The sentinel until the GPU first resolves into a range (PassStats::ReadLatest).
-				auto resource = passStats->readback->GetAPIResource();
-				void* mapped = nullptr;
-				resource.Map(&mapped);
-				if (mapped) {
-					std::memset(mapped, 0xFF, static_cast<std::size_t>(bytes));
-					resource.Unmap(0, 0);
-				}
-				passStats->written.resize(slots);
-				{
-					std::lock_guard lock(g_capturePassStatsMutex);
-					g_capturePassStats = passStats;
-				}
-				a_state.passStats = std::move(passStats);
-				logger::info("[DCLF] pass statistics {}: {} run ranges", PassStats::Enabled() ? "on" : "ready for diagnostic captures", slots);
-			}
-		}
-
 		/** @brief kREFRACTION_NORMALS, bound as RT0 for group 5 by AE 106599. Without them DCLF draws no refraction. */
 		void ImportRefractionNormals(Resources& a_state)
 		{
-			if (auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)) {
+			if (auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer)) {
 				const auto& normals = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kREFRACTION_NORMALS];
 				NativeResourceInfo normalsInfo{};
-				if (normals.texture && normals.RTV && RenderGraphRuntime::Get().DescribeResource(REX::W32::AsReal(normals.texture), normalsInfo) && normalsInfo.kind == NativeResourceKind::Image) {
+				if (normals.texture && normals.RTV && ::RenderGraph::Engine::Native::DescribeResource(REX::W32::AsReal(normals.texture), normalsInfo) && normalsInfo.kind == NativeResourceKind::Image) {
 					D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
 					REX::W32::AsReal(normals.RTV)->GetDesc(&rtvDesc);
 					D3D11_TEXTURE2D_DESC textureDesc{};
@@ -327,7 +255,12 @@ namespace SceneRenderer::Draws
 					a_state.refractionNormals = FrameAnchors::ShareImage(REX::W32::AsReal(normals.texture), normalsInfo.image, normalsDesc, "DCLF refraction normals");
 					a_state.refractionFormat = a_state.refractionNormals ? rtvDesc.Format : DXGI_FORMAT_UNKNOWN;
 				}
-				if (!a_state.refractionNormals)
+				if (a_state.refractionNormals) {
+					// The engine's write mask for write mode 2 with blending off (AE 106599). Refraction is outside the deferred pass.
+					D3D11_BLEND_DESC blend{};
+					::RenderGraph::Engine::Pipeline::EngineBlendState(0, 0, 2, 0)->GetDesc(&blend);
+					DrawPipelines::Get().SetRefractionInputs(a_state.refractionFormat, static_cast<std::uint8_t>(blend.RenderTarget[0].RenderTargetWriteMask & 0xF));
+				} else
 					logger::warn("[DCLF] the refraction normals (kREFRACTION_NORMALS) could not be imported; DCLF draws no refraction");
 			}
 		}
@@ -335,7 +268,7 @@ namespace SceneRenderer::Draws
 		/** @brief kSHADOW_MASK, which the colour draws read as t14. */
 		void ImportShadowMask(Resources& a_state)
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			if (!renderer)
 				return;
 			const auto& mask = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kSHADOW_MASK];
@@ -343,7 +276,7 @@ namespace SceneRenderer::Draws
 			D3D11_TEXTURE2D_DESC textureDesc{};
 			if (mask.texture)
 				REX::W32::AsReal(mask.texture)->GetDesc(&textureDesc);
-			if (!mask.texture || textureDesc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || !RenderGraphRuntime::Get().DescribeResource(REX::W32::AsReal(mask.texture), info) ||
+			if (!mask.texture || textureDesc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || !::RenderGraph::Engine::Native::DescribeResource(REX::W32::AsReal(mask.texture), info) ||
 				info.kind != NativeResourceKind::Image) {
 				logger::warn("[DCLF] the shadow mask (kSHADOW_MASK) is not an RGBA8 image (format {}); the colour pass does not declare it", static_cast<int>(textureDesc.Format));
 				return;
@@ -359,14 +292,11 @@ namespace SceneRenderer::Draws
 			a_state.shadowMask = FrameAnchors::ShareImage(REX::W32::AsReal(mask.texture), info.image, maskDesc, "DCLF shadow mask");
 		}
 
-		/** @brief The main HZB. Without its producer, culling stays frustum-only with no phase 2 passes. */
-		void SetUpHzb(Resources& a_state, rhi::Device a_device)
+		/** @brief The main HZB. */
+		void SetUpHzb(Resources& a_state)
 		{
-			a_state.hzbState = Extensions::SetUpDepthPyramid(a_device, a_state.width, a_state.height);
-			const auto* producer = Extensions::DepthPyramidOf();
-			if (!producer)
-				return;
-			a_state.hzbPyramid = MakeDepthPyramid(producer->resource, org::services::PlanHzbLayout(a_state.width, a_state.height));
+			a_state.hzbState = Api::SetUpDepthPyramid();
+			a_state.hzbPyramid = MakeDepthPyramid(Extensions::kDepthPyramid, org::services::PlanHzbLayout(a_state.width, a_state.height));
 			if (!a_state.hzbPyramid)
 				return;
 			const auto& layout = a_state.hzbPyramid->layout;
@@ -413,13 +343,7 @@ namespace SceneRenderer
 		D3D11_TEXTURE2D_DESC target{};
 		a_capture.targets[0]->GetDesc(&target);
 		const auto& targets = DrawPipelines::Get().Targets();
-		std::uint32_t graphBuffers = 0;
-		for (std::size_t b = 0; b < Extensions::RegisteredFrameGraphBuffers().size(); ++b) {
-			std::array<std::uint32_t, Extensions::kFrameGraphBufferRegisters> indices;
-			if (Extensions::FrameGraphBufferIndices(b, indices))
-				graphBuffers |= 1u << b;
-		}
-		const bool sameShape = resources && targets == formats && resources->graphBuffers == graphBuffers;
+		const bool sameShape = resources && targets == formats;
 		if (sameShape && target.Width == width && target.Height == height)
 			return true;
 		// Resources for the new display size are on their way (FollowDisplaySize). The frame runs these until it adopts a scene made for them.
@@ -434,8 +358,6 @@ namespace SceneRenderer
 				what += "the target formats, ";
 			if (target.Width != width || target.Height != height)
 				what += fmt::format("the size {}x{} -> {}x{}, ", width, height, target.Width, target.Height);
-			if (resources->graphBuffers != graphBuffers)
-				what += fmt::format("the frame graph buffers with indices {:#x} -> {:#x}, ", resources->graphBuffers, graphBuffers);
 			IndirectDraws::NoteInputChanged(fmt::format("the main-pass graph resources would be made again after DCLF drew; changed: {}", what.substr(0, what.size() - 2)));
 			return false;
 		}
@@ -447,10 +369,7 @@ namespace SceneRenderer
 		// First, so a setup retried each frame until they import does not make the rest again.
 		if (!ImportMainTargets(*state, a_capture, target, targets))
 			return false;
-		if (!EnsureSceneBuffers(device)) {
-			logger::error("[DCLF] The face positions buffer has no device address");
-			return false;
-		}
+		EnsureSceneBuffers(device);
 		state->scene = scene;
 		if (!CreateMainBuffers(*state, device))
 			return false;
@@ -462,9 +381,8 @@ namespace SceneRenderer
 		ImportShadowMask(*state);
 		state->shadow = shadowEngine->shadow;
 
-		SetUpHzb(*state, device);
+		SetUpHzb(*state);
 
-		state->graphBuffers = graphBuffers;
 		state->frameBuffers = FrameBuffersOf();
 		for (auto& frameBuffer : state->frameBuffers) {
 			frameBuffer.copy = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, frameBuffer.elements, frameBuffer.stride, false);
@@ -483,11 +401,11 @@ namespace SceneRenderer
 		formats = targets;
 		width = target.Width;
 		height = target.Height;
-		// A depth target's view gets its graph again at its next import.
+		// A main view's set gets its graph again at its next import.
 		for (const auto& slot : ViewSlots())
 			if (const auto& view = View(slot.view).resources) {
 				view->main = state;
-				view->rebuildPending = Extensions::ViewEntryOf(slot.view).targetImport == Api::ViewTargetImport::DepthTarget;
+				view->rebuildPending = Extensions::ViewEntryOf(slot.view).shape.OverMainView();
 				MatchViewFrameBuffers(*view, state->frameBuffers);
 				state->views[ViewIndex(slot.view)] = view;
 			}
@@ -518,17 +436,12 @@ namespace SceneRenderer
 			job->width = display.width;
 			job->height = display.height;
 			sizing = job;
-			const auto device = host->Device();
-			const auto buildDraws = resources->buildDraws;
-			const auto preparePortalQueries = resources->preparePortalQueries;
-			auto task = [job, device, buildDraws, preparePortalQueries] {
+			auto task = [job] {
 				auto next = std::make_shared<Resources>();
 				next->width = job->width;
 				next->height = job->height;
-				SetUpHzb(*next, device);
-				next->dispatchSignature = CreateDispatchSignature(device, buildDraws->layout->GetHandle());
-				next->portalQuerySignature = CreateDispatchSignature(device, preparePortalQueries->layout->GetHandle());
-				job->failed = !next->dispatchSignature || !next->portalQuerySignature || (Extensions::DepthPyramidOf() && !next->hzbPyramid);
+				SetUpHzb(*next);
+				job->failed = !next->hzbPyramid;
 				job->made = std::move(next);
 				job->done.store(true, std::memory_order_release);
 			};
@@ -553,7 +466,6 @@ namespace SceneRenderer
 		// The frame takes them with the first scene made for them.
 		PostRevisionInputs();
 		AskMainBuilds(*host);
-		PostResourcesAhead();
 		logger::info("[DCLF] main resources for {}x{}: handed to the builds (HZB {}x{}, {} mips); the frame takes them with a scene made for them",
 			pendingResources->width, pendingResources->height, pendingResources->hzbWidth, pendingResources->hzbHeight, pendingResources->hzbMips);
 	}
@@ -580,13 +492,14 @@ namespace SceneRenderer
 		a_state.buildDraws = kBuildDraws.Get();
 		a_state.clearPortalQueries = kClearPortalQueries.Get();
 		a_state.preparePortalQueries = kPreparePortalQueries.Get();
-		a_state.forwardSort = kForwardSort.Get();
+		a_state.decalSort = kDecalSort.Get();
 		// RequireMain grows them to the scene's draw bound.
-		const MainLayout firstLayout = InitialMainLayout();
+		const MainLayout firstLayout{};
 		a_state.sequences = MakeVersioned(CreateWords(SequenceSlots(firstLayout.sequenceDraws, firstLayout.sequenceDecals, firstLayout.decalRanges) * sizeof(DrawSequence) / 4,
 											  true, "cs.dclf.sequences"),
 			{ .extent = { 0, sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Headroom(0) });
 		a_state.count = CreateWords(kCountWords, true, "cs.dclf.draw-count");
+		a_state.countReadback = std::make_shared<CountReadback>();
 		a_state.plainCounts = MakeVersioned(CreateWords(64, true, "cs.dclf.plain-counts"), { .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Doubling(64) });
 		// The depth segment's verdict per object, so colour draws exactly the same set.
 		const std::uint32_t objects = kInitialObjects;
@@ -594,17 +507,10 @@ namespace SceneRenderer
 		a_state.frustum = MakeVersioned(CreateWords(objects, true, "cs.dclf.frustum"), { .extent = { 0, 4, 4 } });
 		a_state.retests = MakeVersioned(CreateWords(objects, true, "cs.dclf.retests"), { .extent = { 0, 4, 4 } });
 		a_state.retestDispatch = CreateWords(4, true, "cs.dclf.retest-dispatch");
-		CreatePassStats(a_state, a_device);
-		a_state.portalQuerySignature = CreateDispatchSignature(a_device, a_state.preparePortalQueries->layout->GetHandle());
-		if (!a_state.portalQuerySignature)
-			return NotReady(7, "the main member portal query signature could not be created");
-		a_state.dispatchSignature = CreateDispatchSignature(a_device, a_state.buildDraws->layout->GetHandle());
-		if (!a_state.dispatchSignature)
-			return NotReady(7, "the BuildDraws dispatch signature could not be created");
 		const GrowableSpec bucketWords{ .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Doubling(64) };
 		a_state.zBucketCounts[0] = MakeVersioned(CreateWords(64, true, "cs.dclf.z.bucket-counts"), bucketWords);
 		a_state.zBucketCounts[1] = MakeVersioned(CreateWords(64, true, "cs.dclf.z.bucket-counts2"), bucketWords);
-		a_state.pool = EnsureIndexPool(*scene, a_device);
+		a_state.pool = EnsureIndexPool(*scene);
 		a_state.frameConstants = FrameDeviceBuffer(kFrameConstantBytes, "cs.dclf.frame-constants");
 		a_state.frameConstantsAddress = AddressOf(a_device, *a_state.frameConstants);
 		a_state.frameConstantsRef = RenderGraph::DeclaredRefOf(a_device, *a_state.frameConstants);
@@ -623,7 +529,7 @@ namespace SceneRenderer
 		a_state.targetCount = a_targets.colorCount;
 		for (std::uint32_t i = 0; i < a_targets.colorCount; ++i) {
 			NativeResourceInfo info{};
-			if (!a_capture.targets[i] || !RenderGraphRuntime::Get().DescribeResource(a_capture.targets[i].get(), info) || info.kind != NativeResourceKind::Image)
+			if (!a_capture.targets[i] || !::RenderGraph::Engine::Native::DescribeResource(a_capture.targets[i].get(), info) || info.kind != NativeResourceKind::Image)
 				return NotReady(5, "a main-pass target cannot be described");
 			a_state.native[i] = FrameAnchors::ShareImage(a_capture.targets[i].get(), info.image, ColourTarget(a_targets.colors[i]), "DCLF native target");
 			if (!a_state.native[i])
@@ -633,7 +539,7 @@ namespace SceneRenderer
 		if (!a_state.taaMask)
 			return NotReady(12, "the TAA mask could not be imported");
 		NativeResourceInfo info{};
-		if (!a_capture.depth || !RenderGraphRuntime::Get().DescribeResource(a_capture.depth.get(), info) || info.kind != NativeResourceKind::Image)
+		if (!a_capture.depth || !::RenderGraph::Engine::Native::DescribeResource(a_capture.depth.get(), info) || info.kind != NativeResourceKind::Image)
 			return NotReady(10, "the main-pass depth cannot be described");
 		// One import, both attachable and readable: with two the graph would put no barrier between the depth draws and the HZB read.
 		auto depthDesc = DepthTarget(a_targets.depth);
@@ -644,33 +550,14 @@ namespace SceneRenderer
 		if (!a_state.nativeDepth)
 			return NotReady(11, "the main-pass depth could not be imported");
 		// Terrain Blending's terrain depth, declared so its clear and the blend are ordered with these draws.
-		if (const auto& nearTwin = Extensions::NearTwin(); nearTwin.graph)
-			if (auto owned = nearTwin.graph())
-				a_state.terrainDepth = std::move(owned);
+		if (auto owned = Api::NearTwinDepth())
+			a_state.terrainDepth = std::move(owned);
 		return true;
 	}
 
-	ScannedDrawBound Draws::ScanDrawBound(const SceneTables& a_tables)
+	void Draws::UpdateDrawBound(DrawBoundStore& a_store, const SceneTables& a_tables, std::uint32_t a_generation)
 	{
-		ScannedDrawBound out;
-		std::uint64_t draws = 0;
-		const std::size_t objects = a_tables.objects.size();
-		const bool ranged = a_tables.drawnRanges.size() >= objects;
-		out.perPipeline.assign(a_tables.pipelines.size(), 0u);
-		for (std::size_t o = 0; o < objects; ++o) {
-			const auto [produced, pipeline] = DrawShareOf(a_tables, o, ranged);
-			draws += produced;
-			if (pipeline < out.perPipeline.size())
-				out.perPipeline[pipeline] += produced;
-			CountShadowShare(out.modeKeys, ShadowShareOf(a_tables, o, produced), true);
-		}
-		out.draws = static_cast<std::uint32_t>(std::min<std::uint64_t>(draws, UINT32_MAX));
-		return out;
-	}
-
-	void ImplProducer::UpdateDrawBound(const SceneTables& a_tables, std::uint32_t a_generation)
-	{
-		auto& s = producer.drawBound;
+		auto& s = a_store;
 		const std::size_t count = a_tables.objects.size();
 		const bool ranged = a_tables.drawnRanges.size() >= count;
 		constexpr auto kNoPipeline = DrawBoundStore::kNoPipeline;
@@ -696,7 +583,6 @@ namespace SceneRenderer
 				s.perPipeline[pipeline] += produced;
 			}
 		};
-		++s.updates;
 		// The ranges column coming or going is not logged.
 		if (!s.cursor.Continues(a_tables.changeLog, a_generation) || s.produced.size() > count || s.ranged != ranged) {
 			s.produced.assign(count, 0u);
@@ -711,7 +597,6 @@ namespace SceneRenderer
 			for (std::size_t o = 0; o < count; ++o)
 				set(o);
 			s.cursor.Restart(a_generation);
-			++s.resyncs;
 			++s.shadowVersion;
 		} else {
 			if (const std::size_t first = s.produced.size(); first < count) {
@@ -722,20 +607,17 @@ namespace SceneRenderer
 					set(o);
 			}
 			for (const auto& change : s.cursor.Unread(a_tables.changeLog)) {
-				if (change.slot >= count)
-					continue;
-				set(change.slot);
-				++s.changes;
+				if (change.slot < count)
+					set(change.slot);
 			}
 		}
 		s.cursor.Advance(a_tables.changeLog);
-		DCLF::Diagnostics::Notify(DCLF::Diagnostics::StoreUpdated<DrawBoundStore>{ s, a_tables, producer.frame });
 	}
 
-	bool IndirectDraws::Impl::EnsureSceneBuffers(rhi::Device a_device)
+	void IndirectDraws::Impl::EnsureSceneBuffers(rhi::Device a_device)
 	{
 		if (scene)
-			return true;
+			return;
 		auto buffers = std::make_shared<SceneBuffers>();
 		using org::services::GrowableContents;
 		const std::uint32_t objects = kInitialObjects;
@@ -743,9 +625,7 @@ namespace SceneRenderer
 		buffers->foliage = MakeFoliageBuffers(objects);
 		// The vertex stream comes first, since the sealed set owns its address and capacity.
 		buffers->sceneResources = Extensions::SetUpSceneResources(a_device);
-		buffers->vertexStream = Extensions::SelectVertexStream(buffers->sceneResources);
-		if (Extensions::VertexStream() && !buffers->vertexStream)
-			return false;
+		buffers->vertexStream = Api::VertexStreamOf(*buffers);
 		// The visibility readback reads the root states' rows.
 		if (Extensions::CullBindingBuffer(Api::CullBindingSlot::RootRows, *buffers)) {
 			const std::uint32_t roots = kInitialVisibilityRoots;
@@ -754,9 +634,9 @@ namespace SceneRenderer
 				const std::uint32_t events = kInitialVisibilityEvents;
 				buffers->visibilityEvents = MakeVersioned(CreateWords(VisibilityEventBytes(events) / 4, true, "cs.dclf.visibility-events"),
 					{ .extent = { kVisibilityEventHeaderWords * 4, 16, 4 } });
-				// Per root: its listing's generation, and the reset epoch and bits last reported.
-				buffers->visibilityRootReported = MakeVersioned(StructuredBuffer(roots, 2 * sizeof(std::uint32_t), "cs.dclf.visibility-root-reported", true),
-					{ .extent = { 0, 8, 8 }, .contents = GrowableContents::Zero });
+				// Per root: its listing's generation, the visibility bits, the fade track's word and the reset epoch last reported.
+				buffers->visibilityRootReported = MakeVersioned(StructuredBuffer(roots, 4 * sizeof(std::uint32_t), "cs.dclf.visibility-root-reported", true),
+					{ .extent = { 0, 16, 16 }, .contents = GrowableContents::Zero });
 				buffers->visibilityObjectReported = MakeVersioned(StructuredBuffer(objects, sizeof(std::uint32_t), "cs.dclf.visibility-object-reported", true),
 					{ .extent = { 0, 4, 4 }, .contents = GrowableContents::Zero });
 				auto readback = std::make_shared<VisibilityReadback>();
@@ -777,13 +657,18 @@ namespace SceneRenderer
 			fv[std::size_t(FrameValueBuffer::Placements)] = make(objects, sizeof(BindlessPlacement), "cs.dclf.frame-values.placements");
 			fv[std::size_t(FrameValueBuffer::Palettes)] = make(paletteRows, sizeof(FrameValues::PaletteRow), "cs.dclf.frame-values.palettes");
 			fv[std::size_t(FrameValueBuffer::Shading)] = make(objects, sizeof(BindlessShading), "cs.dclf.frame-values.shading");
-			fv[std::size_t(FrameValueBuffer::PlacementsLate)] = make(objects, sizeof(BindlessPlacement), "cs.dclf.frame-values.placements.late");
-			fv[std::size_t(FrameValueBuffer::PalettesLate)] = make(paletteRows, sizeof(FrameValues::PaletteRow), "cs.dclf.frame-values.palettes.late");
+			if (Api::UsesLatePoses()) {
+				fv[std::size_t(FrameValueBuffer::PlacementsLate)] = make(objects, sizeof(BindlessPlacement), "cs.dclf.frame-values.placements.late");
+				fv[std::size_t(FrameValueBuffer::PalettesLate)] = make(paletteRows, sizeof(FrameValues::PaletteRow), "cs.dclf.frame-values.palettes.late");
+			}
 			// Sized at the first seal.
 			const auto pools = Extensions::RegisteredRowSets();
 			buffers->framePools.clear();
 			for (const auto& pool : pools)
 				buffers->framePools.push_back(make(64u, pool.stride, fmt::format("cs.dclf.frame-values.{}", pool.name).c_str()));
+			// Sized at the first seal, too, for the row buffers' own sizes. Those have the headroom.
+			buffers->frameStaging = MakeVersioned(FrameValueStaging::MakeFirst(256, "cs.dclf.frame-values.staging"),
+				{ .extent = FrameValueStaging::kExtent, .policy = org::services::GrowthPolicy::Headroom(0, 256) });
 			FrameValueBuffers set(fv.begin(), fv.end());
 			set.insert(set.end(), buffers->framePools.begin(), buffers->framePools.end());
 			FrameValues::Get().SetBuffers(std::move(set));
@@ -791,32 +676,21 @@ namespace SceneRenderer
 		// After every table, since a pass may take its feature's scene resources.
 		buffers->passStates = Draws::SetUpPassStates(a_device, *buffers);
 		scene = std::move(buffers);
-		return true;
 	}
 
 	void IndirectDraws::Impl::ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets, std::uint32_t a_plainMapWords)
 	{
-		auto& latches = producer.latches;
-		auto& layout = latches.main;
-		if (!latches.mainLaidOut)
-			return;
-		const auto grow = [](std::uint32_t& a_held, std::uint32_t a_wanted, std::uint32_t a_least, const char* a_what) {
-			if (a_wanted <= a_held)
-				return;
-			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(a_least).NextAs(a_held, a_wanted);
-			logger::info("[DCLF] {}: {} grown to {}", a_what, a_held, grown);
-			a_held = grown;
-		};
-		grow(layout.plainMapWords, a_plainMapWords, 256, "words in the main latch's bucket map");
-		grow(layout.buckets, a_buckets, 64, "Z-prepass buckets in the main latch");
-		grow(layout.cascades, a_cascades, 1, "sun cascades in the main latch");
-		grow(layout.shadowVolumes, a_shadowVolumes, 1, "local shadow light volumes in the main latch");
+		auto& layout = producer.latches.main;
+		GrowTo(layout.plainMapWords, a_plainMapWords, "words in the main latch's bucket map", 256);
+		GrowTo(layout.buckets, a_buckets, "Z-prepass buckets in the main latch", 64);
+		GrowTo(layout.cascades, a_cascades, "sun cascades in the main latch");
+		GrowTo(layout.shadowVolumes, a_shadowVolumes, "local shadow light volumes in the main latch");
 	}
 
 	void ShareDrawArgs(ShadowResources& a_state, std::span<const ShadowViewLayout> a_placements)
 	{
 		// A light's map slice holds one light a frame, so its views can share draw arguments, except for a pair of paraboloid halves, which
-		// draws together. So do cascades, their volumetric copies and the occlusion maps, which keep their own.
+		// draws together. So do cascades and the occlusion maps, which keep their own.
 		std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>, std::uint32_t> owners;
 		for (const auto& placement : a_placements) {
 			if (a_state.drawArgsOwner.size() <= placement.slot) {
@@ -854,28 +728,21 @@ namespace SceneRenderer
 		state->constants = FrameDeviceBuffer(kShadowConstantBytes, "cs.dclf.shadow.constants");
 		// Known before any graph declares the pass.
 		state->latchedTargets.store(std::make_shared<const std::vector<const void*>>(1, state->constants.get()), std::memory_order_release);
-		auto scene = shadowHost.ShadowSceneBuffers(device);
-		if (!scene)
-			return fail(ShadowWait::Addresses, "no device address for the face positions");
-		state->scene = std::move(scene);
+		state->scene = shadowHost.ShadowSceneBuffers(device);
 		const auto firstLayout = InitialShadowLatchLayout();
 		AddShadowViewSlots(*state, firstLayout.viewSlots, 64u, 64u);
-		if (!state->viewBlocks.Create(static_cast<std::uint32_t>(kShadowViewSlotBytes), firstLayout.viewSlots, "cs.dclf.shadow.view-blocks",
-				org::services::GrowthPolicy::Headroom(0)))
+		constexpr auto viewBlockStride = static_cast<std::uint32_t>(kShadowViewSlotBytes);
+		state->viewBlocks.buffer = MakeVersioned(DeviceBuffer(std::uint64_t(firstLayout.viewSlots) * viewBlockStride, "cs.dclf.shadow.view-blocks"),
+			{ .extent = { 0, viewBlockStride, 0 }, .policy = org::services::GrowthPolicy::Headroom(0) });
+		// Readers take the address from the sealed set.
+		if (!PooledBackings::DeviceAddressOf(*state->viewBlocks.buffer->Get()))
 			return fail(ShadowWait::Addresses, "no device address for the shadow view blocks");
 		const std::uint32_t objects = kInitialObjects;
-		state->visibility = MakeVersioned(CreateWords(objects, true, "cs.dclf.shadow.visibility"), { .extent = { 0, 4, 4 } });
 		state->casterRows = MakeVersioned(CreateWords(64u * sizeof(DrawSequence) / 4, true, "cs.dclf.shadow.caster-rows"),
 			{ .extent = { 0, sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Headroom(25, 64) });
 		state->casterFirsts = MakeVersioned(CreateWords(objects, true, "cs.dclf.shadow.caster-firsts"), { .extent = { 0, 4, 4 } });
 		state->casterRowsUsed = CreateWords(4u, true, "cs.dclf.shadow.caster-rows-used");
-		state->rowsDispatchSignature = CreateDispatchSignature(device, state->assignCasterRows->layout->GetHandle());
-		if (!state->rowsDispatchSignature)
-			return fail(ShadowWait::Signatures, "the caster rows' dispatch signature could not be created");
-		state->dispatchSignature = CreateDispatchSignature(device, state->buildDraws->layout->GetHandle());
-		if (!state->dispatchSignature)
-			return fail(ShadowWait::Signatures, "the BuildDraws dispatch signature could not be created");
-		state->pool = EnsureIndexPool(*state->scene, device);
+		state->pool = EnsureIndexPool(*state->scene);
 		state->constantsAddress = AddressOf(device, *state->constants);
 		state->constantsRef = RenderGraph::DeclaredRefOf(device, *state->constants);
 		if (!state->constantsAddress || !state->constantsRef)
@@ -937,9 +804,6 @@ namespace SceneRenderer
 		state->traits = &traits;
 		state->main = resources;
 		state->buildDraws = kViewFaces.Get();
-		state->dispatchSignature = CreateDispatchSignature(device, state->buildDraws->layout->GetHandle());
-		if (!state->dispatchSignature)
-			return fail("BuildDraws dispatch signature could not be created");
 		state->count = CreateWords(kCountWords, true, name("draw-count").c_str());
 		// RequireView grows them.
 		const std::uint32_t buckets = org::services::GrowthPolicy::Doubling(16).NextAs(0u, ViewLatchLayout::Initial(traits).buckets);
@@ -952,18 +816,18 @@ namespace SceneRenderer
 			if (!Extensions::DrawFamilyHasFaces(family))
 				continue;
 			const auto& entry = Extensions::DrawFamilyOf(family);
-			const auto& faces = entry.contribution.faces;
+			const auto& faces = entry.faces;
 			const std::uint32_t headerWords = faces.headerBytes / 4;
 			for (std::uint32_t f = 0; f < traits.faces; ++f) {
-				state->faceRows[d][f] = CreateWords(faces.rowBytes / 4, false, name(fmt::format("{}{}", entry.rowName, f)).c_str());
+				state->faceRows[d][f] = CreateWords(faces.rowBytes / 4, false, name(fmt::format("{}{}", faces.rowName, f)).c_str());
 				state->faceRowsRef[d][f] = RenderGraph::DeclaredRefOf(device, *state->faceRows[d][f]);
 				if (!state->faceRowsRef[d][f])
-					return fail(fmt::format("{} rows have no buffer view ref", entry.label).c_str());
+					return fail(fmt::format("{} rows have no buffer view ref", entry.program.label).c_str());
 				if (faces.lists && FamilySetUp(*scene, family)) {
 					Api::DrawFamilyLists lists{ *scene };
 					faces.lists(lists);
 					const std::uint32_t words = headerWords + lists.current * faces.unitWords;
-					state->faceLists[d][f] = MakeVersioned(CreateWords(words, true, name(fmt::format("{}{}", entry.listName, f)).c_str()),
+					state->faceLists[d][f] = MakeVersioned(CreateWords(words, true, name(fmt::format("{}{}", faces.listName, f)).c_str()),
 						{ .extent = { faces.headerBytes, faces.unitWords * 4, 4 } });
 				}
 			}
@@ -1003,7 +867,7 @@ namespace SceneRenderer
 		if (r.target && r.targetTexture == a_texture)
 			return true;
 		NativeResourceInfo info{};
-		if (!RenderGraphRuntime::Get().DescribeResource(a_texture, info) || info.kind != NativeResourceKind::Image)
+		if (!::RenderGraph::Engine::Native::DescribeResource(a_texture, info) || info.kind != NativeResourceKind::Image)
 			return false;
 		auto cube = FrameAnchors::ShareImage(a_texture, info.image, ColourTarget(view.targets.colour), fmt::format("DCLF {} {}", traits.name, traits.target));
 		if (!cube) {
@@ -1073,7 +937,7 @@ namespace SceneRenderer
 			if (!slot) {
 				static std::uint32_t logged = 0;
 				if (logged++ < 4)
-					logger::warn("[DCLF] kPOST_ZPREPASS_COPY has no declared slot; {} {}", KeyGroupName(ViewSlotOf(a_kind).keyGroup), LeftOutPhrase(false));
+					logger::warn("[DCLF] kPOST_ZPREPASS_COPY has no declared slot; {} {}", TraitsOf(a_kind).name, LeftOutPhrase(false));
 				return false;
 			}
 			r.target = std::move(slot);
@@ -1089,7 +953,7 @@ namespace SceneRenderer
 
 	bool ShadowEngine::ImportShadowDepth(std::uint32_t a_index, std::uint32_t a_target)
 	{
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+		auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 		if (!renderer)
 			return false;
 		const auto& data = renderer->GetDepthStencilData().depthStencils[a_target];
@@ -1102,10 +966,8 @@ namespace SceneRenderer
 		a_dsv = nullptr;
 		constexpr auto target = static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kPRECIPITATION_OCCLUSION_MAP);
 		const auto& map = Extensions::OcclusionMapOf(a_view);
-		if (map.target == Api::OcclusionTarget::ImportedTexture) {
+		if (map.importTarget) {
 			// Native lends the feature's own texture no slot of the engine's depth table, so target 10 holds the engine's mask there.
-			if (!map.importTarget)
-				return false;
 			Api::OcclusionTargetImport request;
 			map.importTarget(request);
 			if (!request.supplied)
@@ -1114,7 +976,7 @@ namespace SceneRenderer
 			a_dsv = request.view;
 			return ImportDepthTexture(OcclusionDepthTarget(a_view), request.texture, request.view, target, std::move(request.graph));
 		}
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+		auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 		if (!renderer)
 			return false;
 		const auto& data = renderer->GetDepthStencilData().depthStencils[target];
@@ -1124,7 +986,7 @@ namespace SceneRenderer
 	}
 
 	bool ShadowEngine::ImportDepthTexture(std::uint32_t a_index, ID3D11Texture2D* a_texture, ID3D11DepthStencilView* a_view, std::uint32_t a_label,
-		std::shared_ptr<org::ExternalTextureResource> a_graph)
+		std::shared_ptr<org::Resource> a_graph)
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host || !shadow || a_index >= kShadowDepthTargets)
@@ -1146,7 +1008,7 @@ namespace SceneRenderer
 			return true;
 		}
 		NativeResourceInfo info{};
-		if (!RenderGraphRuntime::Get().DescribeResource(a_texture, info) || info.kind != NativeResourceKind::Image)
+		if (!::RenderGraph::Engine::Native::DescribeResource(a_texture, info) || info.kind != NativeResourceKind::Image)
 			return ShadowNotReady(ShadowWait::MapDescription, "the shadow map cannot be described");
 		D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
 		a_view->GetDesc(&dsvDesc);
@@ -1154,8 +1016,8 @@ namespace SceneRenderer
 		// An occlusion map's readers sample it.
 		desc.hasSRV = true;
 		desc.srvFormat = rhi::helpers::DepthReadFormat(desc.format);
-		static constexpr const char* kNames[kFirstOcclusionTarget] = { "DCLF shadow maps (ESRAM)", "DCLF shadow maps", "DCLF volumetric shadow maps (ESRAM)" };
-		const char* name = IsOcclusionTarget(a_index) ? Extensions::OcclusionMapOf(a_index - kFirstOcclusionTarget).targetName.c_str() : kNames[a_index];
+		static constexpr const char* kNames[kFirstOcclusionTarget] = { "DCLF shadow maps (ESRAM)", "DCLF shadow maps" };
+		const char* name = IsOcclusionTarget(a_index) ? Extensions::OcclusionMapOf(a_index - kFirstOcclusionTarget).name.c_str() : kNames[a_index];
 		auto imported = FrameAnchors::ShareImage(a_texture, info.image, desc, name);
 		if (!imported)
 			return ShadowNotReady(ShadowWait::MapImport, "the shadow map could not be imported (not in the general layout?)");
@@ -1164,14 +1026,4 @@ namespace SceneRenderer
 			info.image.arrayLayers, static_cast<int>(dsvDesc.Format));
 		return true;
 	}
-}
-
-SceneRenderer::PassStatsCapture::Sample SceneRenderer::PassStatsCapture::Read()
-{
-	std::shared_ptr<Draws::PassStats> stats;
-	{
-		std::lock_guard lock(Draws::g_capturePassStatsMutex);
-		stats = Draws::g_capturePassStats.lock();
-	}
-	return stats ? stats->ReadLatest() : Sample{};
 }

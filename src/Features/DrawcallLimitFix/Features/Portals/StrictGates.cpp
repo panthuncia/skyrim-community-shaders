@@ -1,8 +1,8 @@
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
 
-#include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
+#include "Features/DrawcallLimitFix/Features/Portals/StrictGateWords.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
@@ -14,8 +14,6 @@ namespace DCLF::Portals
 {
 	namespace
 	{
-		constexpr std::size_t kContextEntryWords = sizeof(ContextEntry) / 4;
-
 		/** @brief Process1's compound test on a strict light's room program (no view planes). */
 		bool StrictProgramPass(std::span<const std::uint32_t> a_words, std::size_t a_base, std::uint32_t a_program, const float a_centre[3], float a_radius)
 		{
@@ -42,30 +40,27 @@ namespace DCLF::Portals
 		/** @brief Whether a strict light culls object a_object of the bound. Any thread. */
 		bool StrictGateRejectsCpu(const Direct::StrictGates& a_gates, std::uint32_t a_context, std::uint32_t a_object, const float a_centre[3], float a_radius)
 		{
-			const CheckedWords gates{ a_gates.gates }, atlas{ a_gates.atlas };
-			if (a_gates.gates.size() < kGateHeaderWords || a_gates.atlas.size() < 4 || a_gates.objectGates.empty())
+			if (a_gates.gates.size() < kGateHeaderWords || a_gates.objectGates.empty())
 				return false;
-			// A publication of another atlas, or a context it does not hold, gates nothing.
+			const CheckedWords gates{ a_gates.gates };
 			const std::uint32_t gateCount = gates[0], contexts = gates[1];
-			if (gates[2] != atlas[2] || gates[3] != atlas[3] || a_context >= contexts || a_context >= atlas[0] || gateCount == 0u)
+			// A context the words do not hold gates nothing.
+			if (a_context >= contexts)
 				return false;
 			std::uint32_t gate = a_object < a_gates.objectGates.size() ? a_gates.objectGates[a_object] : 0u;
 			gate = gate < gateCount ? gate : 0u;
-			const std::uint32_t verdict = gates[kGateHeaderWords + std::size_t(gate) * contexts + a_context];
+			const std::uint32_t verdict = gates[GateVerdictWord(contexts, gate, a_context)];
 			if (verdict == kGateClosed)
 				return true;
 			if (verdict == kPortalNoProgram)
 				return false;
-			// ContextEntry::programsBase: absolute bytes into the atlas.
-			const std::uint32_t baseBytes = atlas[4 + std::size_t(a_context) * kContextEntryWords + 6];
-			return !StrictProgramPass(a_gates.atlas, baseBytes / 4, verdict, a_centre, a_radius);
+			return !StrictProgramPass(a_gates.gates, gates[GateProgramsWord(a_context)] / 4, verdict, a_centre, a_radius);
 		}
 	}
 
 	bool GateFactsOf(const void* a_object, ScenePublish::GateFacts& a_out)
 	{
 		using ScenePublish::ChainState;
-		a_out.chain.clear();
 		a_out.gates.clear();
 		if (!a_object)
 			return false;
@@ -96,8 +91,6 @@ namespace DCLF::Portals
 			case GateNode::Kind::MultiBound:
 				if (gate.cullingMode == static_cast<std::uint8_t>(RE::BSCullingProcess::BSCPCullingType::kAllPass))
 					a_out.push_back({ GateLink::kAllPass, gate.node });
-				else if (gate.shape)
-					a_out.push_back({ GateLink::kShape, gate.node });
 				break;
 			}
 		std::reverse(a_out.begin(), a_out.end());
@@ -105,8 +98,6 @@ namespace DCLF::Portals
 
 	std::uint32_t GateWord(std::span<const GateLink> a_chain, const Context& a_context)
 	{
-		if (a_context.kind != Context::Kind::PointLight || !a_context.strict)
-			return kPortalNoProgram;
 		// Process1 from the request's mode 4, the node types' OnVisible on the way down.
 		std::uint32_t mode = 4, program = kPortalNoProgram;
 		for (const auto& link : a_chain) {
@@ -114,8 +105,6 @@ namespace DCLF::Portals
 			case GateLink::kAllPass:
 				if (mode != 3)
 					mode = 1;
-				break;
-			case GateLink::kShape:
 				break;
 			case GateLink::kRoom:
 				{
@@ -149,9 +138,8 @@ namespace DCLF::Portals
 		return entry && entry[1] != 0 ? program : kPortalNoProgram;
 	}
 
-	Direct::StrictGates StrictGatesOf(std::span<const std::uint32_t> a_gates, std::span<const std::uint32_t> a_atlas, std::span<const std::uint32_t> a_objectGates,
-		std::shared_ptr<const void> a_hold)
+	Direct::StrictGates StrictGatesOf(std::span<const std::uint32_t> a_gates, std::span<const std::uint32_t> a_objectGates, std::shared_ptr<const void> a_hold)
 	{
-		return { a_gates, a_atlas, a_objectGates, &StrictGateRejectsCpu, std::move(a_hold) };
+		return { a_gates, a_objectGates, &StrictGateRejectsCpu, std::move(a_hold) };
 	}
 }

@@ -1,5 +1,6 @@
-// The game half runs Main::RenderWorld's light flare setup (AE 106979) and copies its block and the splatter root's geometries. The render
-// half draws them as the engine's GetRenderPasses (AE 106964), SetupTechnique (AE 106975) and SetupGeometry (AE 106976) would.
+// The game half finds the flare's light and copies the splatter root's geometries. The render half aims the flare with the drawn camera, as
+// Main::RenderWorld's setup (AE 106979), and draws as the engine's GetRenderPasses (AE 106964), SetupTechnique (AE 106975) and SetupGeometry
+// (AE 106976) would.
 
 #include "Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatter.h"
 #include "Snapshot/EngineReads.h"
@@ -19,7 +20,6 @@
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "State.h"
 #include "Utils/Logging.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <rhi_helpers.h>
@@ -82,14 +82,11 @@ namespace DCLF::Features::BloodSplatter
 				draw.triangles = static_cast<RE::BSTriShape*>(geometry)->GetTrishapeRuntimeData().triangleCount;
 				const auto* world = reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(geometry) + kWorld);
 				Family::MultiplyTranspose(Family::MatrixOf(world, camera.eye.data()).data(), camera.viewProj.data(), &draw.worldViewProj[0][0]);
-				std::memcpy(draw.lightLoc, a_block.lightLoc.data(), sizeof(draw.lightLoc));
-				draw.ctrl = a_block.ctrl;
 				float propertyAlpha = 0.0f;
 				std::memcpy(&propertyAlpha, reinterpret_cast<const std::byte*>(property) + kPropertyAlpha, sizeof(float));
 				draw.alpha = (property->alphaSource ? *property->alphaSource : 0.0f) * propertyAlpha * a_block.alphaScale;
 				if (draw.flare) {
-					draw.alphaBeforeFlare = draw.alpha * a_block.flareAlphaScale;
-					draw.alpha = draw.alphaBeforeFlare * a_block.flareScale;
+					draw.alpha *= a_block.flareAlphaScale;
 					draw.views[2] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor].get());
 					out.push_back(draw);
 				} else {
@@ -118,15 +115,10 @@ namespace DCLF::Features::BloodSplatter
 			a_builder.Set(Block{});
 			return;
 		}
-		auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::Main::WorldRootCamera());
+		auto* camera = CS_ENGINE_READ(Camera, RE::Main::WorldRootCamera());
 		if (!camera)
 			return;
-		// It only does arithmetic on the camera and the sun, and writes globals that only the blood shader reads.
-		using FlareSetup = void (*)(RE::NiCamera*);
-		static const REL::Relocation<FlareSetup> flareSetup{ REL::Offset(Address::kFlareSetup) };
-		flareSetup(camera);
 		Block block;
-		// The point the setup aimed at, which the render half projects with its own camera.
 		{
 			// It reads the sun light (+0x200) and the active lights (+0x130).
 			using FlarePoint = bool (*)(RE::ShadowSceneNode*, const RE::NiPoint3*, const RE::NiPoint3*, RE::NiPoint3*);
@@ -138,8 +130,6 @@ namespace DCLF::Features::BloodSplatter
 			block.hasFlarePoint = node && flarePoint(node, &camera->world.translate, &forward, &point);
 			block.flarePoint = { point.x, point.y, point.z };
 		}
-		block.lightLoc = Engine::Global<std::array<float, 4>>(Address::kLightLoc);
-		block.flareScale = Engine::Global<float>(Address::kFlareScale);
 		block.ctrl = Engine::Global<float>(Address::kCtrl);
 		block.alphaScale = Engine::Global<float>(Address::kAlphaScale);
 		block.flareAlphaScale = Engine::Global<float>(Address::kFlareAlphaScale);
@@ -150,47 +140,49 @@ namespace DCLF::Features::BloodSplatter
 		a_builder.Set(std::move(block));
 	}
 
-	bool CollectDraws(std::vector<DrawInputs>& a_out, std::string& a_why)
+	namespace
 	{
-		a_out.clear();
-		const Block* block = Snapshot::CurrentBlock<Block>();
-		if (!block) {
-			// The main menu's frames run the point too.
-			const auto snapshot = Snapshot::Current();
-			if (snapshot && !ShowsBlood(snapshot->kind))
-				return true;
-			a_why = "no screen blood block in the adopted snapshot";
-			return false;
-		}
-		if (!block->refused.empty()) {
+		/** @brief The adopted snapshot's draws. Null with a_why when the capture could not take them, null without it for a frame that shows none. */
+		const Block* DrawnBlock(std::string& a_why)
+		{
+			const Block* block = Snapshot::CurrentBlock<Block>();
+			if (!block) {
+				// The main menu's frames run the point too.
+				if (const auto snapshot = Snapshot::Current(); !snapshot || ShowsBlood(snapshot->kind))
+					a_why = "no screen blood block in the adopted snapshot";
+				return nullptr;
+			}
 			a_why = block->refused;
-			return false;
+			return a_why.empty() ? block : nullptr;
 		}
-		a_out = block->draws;
-		// AE 106979 after its point, with the drawn camera: the scale is how much the camera faces the point, and LightLoc the point in the port,
-		// -1..1, or the setup's default when it does not project.
-		const auto& drawn = Snapshot::FrameCamera::View();
-		if (!block->hasFlarePoint || !drawn.valid)
-			return true;
-		const auto unit = [](float a_x, float a_y, float a_z) {
-			const float length = std::sqrt(a_x * a_x + a_y * a_y + a_z * a_z);
-			return length > 1e-6f ? std::array<float, 3>{ a_x / length, a_y / length, a_z / length } : std::array<float, 3>{};
+
+		/** @brief What the engine's setup (AE 106979) leaves for the blood shader. These are its values without a light. */
+		struct Flare
+		{
+			std::array<float, 4> lightLoc{ 0.0f, 0.0f, 0.0f, 0.1f };  // the light's place in the port, -1..1
+			float scale = 0.0f;                                       // how much the camera faces the light
 		};
-		const auto& r = drawn.rotation.entry;
-		const auto& eye = drawn.position;
-		const RE::NiPoint3 point{ block->flarePoint[0], block->flarePoint[1], block->flarePoint[2] };
-		const auto forward = unit(r[0][0], r[1][0], r[2][0]);
-		const auto toPoint = unit(point.x - eye.x, point.y - eye.y, point.z - eye.z);
-		const float flareScale = forward[0] * toPoint[0] + forward[1] * toPoint[1] + forward[2] * toPoint[2];
-		std::array<float, 4> lightLoc{ 0.0f, 0.0f, 0.0f, 0.1f };
-		if (RE::NiPoint3 screen; Snapshot::FrameCamera::WorldToScreen(drawn, point, screen, 1e-5f))
-			lightLoc = { std::clamp(screen.x, 0.0f, 1.0f) * 2.0f - 1.0f, std::clamp(screen.y, 0.0f, 1.0f) * 2.0f - 1.0f, screen.z, 0.1f };
-		for (auto& draw : a_out) {
-			std::memcpy(draw.lightLoc, lightLoc.data(), sizeof(draw.lightLoc));
-			if (draw.flare)
-				draw.alpha = draw.alphaBeforeFlare * flareScale;
+
+		Flare FlareOf(const Block& a_block)
+		{
+			Flare flare;
+			const auto& drawn = Snapshot::FrameCamera::View();
+			if (!a_block.hasFlarePoint || !drawn.valid)
+				return flare;
+			const auto unit = [](float a_x, float a_y, float a_z) {
+				const float length = std::sqrt(a_x * a_x + a_y * a_y + a_z * a_z);
+				return length > 1e-6f ? std::array<float, 3>{ a_x / length, a_y / length, a_z / length } : std::array<float, 3>{};
+			};
+			const auto& r = drawn.rotation.entry;
+			const auto& eye = drawn.position;
+			const RE::NiPoint3 point{ a_block.flarePoint[0], a_block.flarePoint[1], a_block.flarePoint[2] };
+			const auto forward = unit(r[0][0], r[1][0], r[2][0]);
+			const auto toPoint = unit(point.x - eye.x, point.y - eye.y, point.z - eye.z);
+			flare.scale = forward[0] * toPoint[0] + forward[1] * toPoint[1] + forward[2] * toPoint[2];
+			if (RE::NiPoint3 screen; Snapshot::FrameCamera::WorldToScreen(drawn, point, screen, 1e-5f))
+				flare.lightLoc = { std::clamp(screen.x, 0.0f, 1.0f) * 2.0f - 1.0f, std::clamp(screen.y, 0.0f, 1.0f) * 2.0f - 1.0f, screen.z, 0.1f };
+			return flare;
 		}
-		return true;
 	}
 
 	namespace
@@ -212,14 +204,17 @@ namespace DCLF::Features::BloodSplatter
 		/** @brief Null when there is nothing to draw. A draw that cannot be made is left out, logged once. */
 		std::shared_ptr<Run> BuildRun()
 		{
-			thread_local std::vector<DrawInputs> inputs;
 			std::string why;
-			if (!CollectDraws(inputs, why)) {
-				Refusals().Report(why);
+			const Block* block = DrawnBlock(why);
+			if (!block) {
+				if (!why.empty())
+					Refusals().Report(why);
 				return nullptr;
 			}
+			const auto& inputs = block->draws;
 			if (inputs.empty())
 				return nullptr;
+			const Flare flare = FlareOf(*block);
 			auto* shader = Engine::Global<RE::BSShader*>(Address::kShader);  // engine-read: set once at start-up by the shader's constructor
 			if (!shader) {
 				Refusals().Report("no BSBloodSplatterShader");
@@ -266,7 +261,7 @@ namespace DCLF::Features::BloodSplatter
 			// The flare's t3, the adapted luminance the post chain wrote last.
 			const auto luminanceId = ::RenderGraph::Engine::ImageSpace::AdaptedLuminanceId();
 			std::uint32_t luminanceIndex = GpuTextures::kInvalid;
-			const auto luminanceResult = BloodSplatterDraws::ReadPublished(luminanceId, luminanceIndex);
+			const auto luminanceResult = BloodSplatterDraws::Clients().ReadPublished(luminanceId, luminanceIndex);
 			for (const auto& input : inputs) {
 				const std::uint32_t technique = input.flare ? 1u : 0u;
 				auto& prepared = techniques[technique];
@@ -282,7 +277,7 @@ namespace DCLF::Features::BloodSplatter
 					} else {
 						prepared.key.colourFormats[0] = format;
 						bool building = false;
-						prepared.program = BloodSplatterDraws::Program(prepared.key, &building);
+						prepared.program = BloodSplatterDraws::Programs().Get(prepared.key, &building);
 						if (!prepared.program)
 							Refusals().Report(building ? Family::PassResult::LeftOut : Family::PassResult::Failed, std::format("descriptor {:#x}", pixelDescriptor),
 								building ? Family::kProgramBuilding : "its program cannot be built");
@@ -300,9 +295,9 @@ namespace DCLF::Features::BloodSplatter
 				}
 				auto& c = draw.constants;
 				std::memcpy(c.worldViewProj, input.worldViewProj, sizeof(c.worldViewProj));
-				std::memcpy(c.lightLoc, input.lightLoc, sizeof(c.lightLoc));
-				c.ctrl[0] = input.ctrl;
-				c.alpha[0] = input.alpha;
+				std::memcpy(c.lightLoc, flare.lightLoc.data(), sizeof(c.lightLoc));
+				c.ctrl[0] = block->ctrl;
+				c.alpha[0] = input.flare ? input.alpha * flare.scale : input.alpha;
 				bool texturesOk = true;
 				for (std::uint32_t t = 0; t < 4 && texturesOk; ++t) {
 					c.samplers[t] = sampler;
@@ -335,18 +330,16 @@ namespace DCLF::Features::BloodSplatter
 		{
 			static void thunk()
 			{
-				NativeHooks::Fired<RenderScreenSplatter>();
-				if (!BloodSplatterDraws::CanTake())
+				if (!BloodSplatterDraws::Clients().CanTake())
 					return;
-				Family::BeginBatch();
 				auto run = BuildRun();
 				if (!run)
 					return;
 				if (run->draws.empty()) {
-					BloodSplatterDraws::Keep(std::move(run->owners));
+					BloodSplatterDraws::Clients().Keep(std::move(run->owners));
 					return;
 				}
-				BloodSplatterDraws::Submit(std::move(run));
+				BloodSplatterDraws::Clients().Submit(std::move(run));
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -367,7 +360,6 @@ namespace DCLF::Features::BloodSplatter
 	{
 		Snapshot::RegisterCapture(&CaptureBlock);
 		stl::write_thunk_call<RenderScreenSplatter>(ScreenSplatterSite());
-		NativeHooks::Reached<RenderScreenSplatter>("blood on the screen");
 		// On the main thread once the graph runs, before any blood is drawn.
 		Family::AddSetup("blood splatter", &BloodSplatterDraws::Setup);
 		logger::info("[DCLF] blood splatter: drawn from ScreenSplatter's root at Main::Draw's RenderScreenSplatter call");

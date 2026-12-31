@@ -2,7 +2,7 @@
 #include "Simulation/Publication.h"
 
 #include "Diagnostics/Capture/Helpers.h"
-#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include <ORGModuleServices/Async/PublishedValue.h>
 
@@ -25,7 +25,7 @@ namespace Simulation::Publication
 		std::int64_t g_sealAt = 0;
 		std::shared_ptr<const Step> g_current;
 		org::async::PublishedValue<const Step> g_newest;
-		std::atomic<std::uint64_t> g_seals{ 0 }, g_takes{ 0 }, g_made{ 0 }, g_sealNs{ 0 }, g_takeNs{ 0 };
+		std::atomic<std::uint64_t> g_takes{ 0 }, g_made{ 0 }, g_sealNs{ 0 }, g_takeNs{ 0 };
 
 		/** @brief A new step, or g_current when no table changed. */
 		std::shared_ptr<const Step> Make(bool a_seal)
@@ -60,7 +60,7 @@ namespace Simulation::Publication
 
 		std::string StatsLine()
 		{
-			const auto seals = g_seals.load(std::memory_order_relaxed);
+			const auto seals = SealedStep();
 			const auto takes = g_takes.load(std::memory_order_relaxed);
 			std::string out = fmt::format("[SimPub] {} steps sealed (seal {:.1f} us mean), {} takes ({:.1f} us mean), {} steps made", seals,
 				seals ? g_sealNs.load(std::memory_order_relaxed) / 1000.0 / seals : 0.0, takes, takes ? g_takeNs.load(std::memory_order_relaxed) / 1000.0 / takes : 0.0,
@@ -76,25 +76,24 @@ namespace Simulation::Publication
 
 	void Seal(float a_game, float a_real)
 	{
-		const auto start = Util::SteadyNowNs();
+		const auto start = Util::ClockNs();
 		g_laneTime += a_real;
 		g_laneSeconds = a_game;
-		g_sealAt = static_cast<std::int64_t>(start);
+		g_sealAt = start;
 		for (std::size_t f = 0; f < kFamilies; ++f)
 			if (g_hooks[f].beforeSeal)
 				g_hooks[f].beforeSeal();
 		g_sealed.fetch_add(1, std::memory_order_release);
 		Store(Make(true));
-		g_seals.fetch_add(1, std::memory_order_relaxed);
-		g_sealNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
+		g_sealNs.fetch_add(Util::ClockNs() - start, std::memory_order_relaxed);
 	}
 
 	std::shared_ptr<const Step> Take()
 	{
-		const auto start = Util::SteadyNowNs();
+		const auto start = Util::ClockNs();
 		g_takes.fetch_add(1, std::memory_order_relaxed);
 		Store(Make(false));
-		g_takeNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
+		g_takeNs.fetch_add(Util::ClockNs() - start, std::memory_order_relaxed);
 		return g_current;
 	}
 

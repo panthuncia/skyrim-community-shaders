@@ -31,14 +31,11 @@ namespace SceneRenderer::Draws
 		return out;
 	}
 
-	class MainOpaqueExtension final : public org::IRenderGraphExtension
+	std::unique_ptr<org::IRenderGraphExtension> MakeMainOpaqueExtension(std::shared_ptr<const BuildState> a_build)
 	{
-	public:
-		explicit MainOpaqueExtension(std::shared_ptr<const BuildState> a_build) :
-			build(std::move(a_build)), resources(build->main) {}
-
-		void PrepareForBuild(org::RenderGraph& a_graph) override
-		{
+		if (!a_build || !a_build->main)
+			return nullptr;
+		auto registers = [resources = a_build->main](org::RenderGraph& a_graph) {
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.sequences"), resources->sequences);
 			RegisterSceneBuffers(a_graph, *resources->scene);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.draw-count"), resources->count);
@@ -58,34 +55,15 @@ namespace SceneRenderer::Draws
 				Register(a_graph, org::ResourceIdentifier(fmt::format("cs.dclf.native-target{}", i)), resources->native[i]);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.native-depth"), resources->nativeDepth);
 			if (resources->terrainDepth)
-				Register(a_graph, org::ResourceIdentifier(Extensions::NearTwin().resource), resources->terrainDepth);
+				Register(a_graph, org::ResourceIdentifier(Extensions::kNearTwinDepth), resources->terrainDepth);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.taa-mask"), resources->taaMask);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.refraction-normals"), resources->refractionNormals);
 			if (resources->hzb) {
-				const auto& pyramid = *Extensions::DepthPyramidOf();
-				Register(a_graph, org::ResourceIdentifier(pyramid.resource), resources->hzb);
+				Register(a_graph, org::ResourceIdentifier(Extensions::kDepthPyramid), resources->hzb);
 				if (resources->hzbScratch)
-					Register(a_graph, org::ResourceIdentifier(pyramid.scratchResource), resources->hzbScratch);
+					Register(a_graph, org::ResourceIdentifier(Extensions::kDepthPyramidCounter), resources->hzbScratch);
 			}
-		}
-
-		void GatherStructuralPasses(org::RenderGraph& a_graph, std::vector<org::ExternalPassDesc>& a_out) override
-		{
-			Api::PassContext context{};
-			context.main = &build->main;
-			context.build = build.get();
-			GatherScheduled(Api::EpochShape::Main, {}, context, a_graph.PassEpochFilter(), a_out);
-		}
-
-	private:
-		std::shared_ptr<const BuildState> build;  // held for the build
-		std::shared_ptr<Resources> resources;
-	};
-
-	std::unique_ptr<org::IRenderGraphExtension> MakeMainOpaqueExtension(std::shared_ptr<const BuildState> a_build)
-	{
-		if (!a_build || !a_build->main)
-			return nullptr;
-		return std::make_unique<MainOpaqueExtension>(std::move(a_build));
+		};
+		return MakeEpochExtension(std::move(a_build), Api::EpochShape::Main, {}, std::move(registers));
 	}
 }

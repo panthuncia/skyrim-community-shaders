@@ -13,13 +13,13 @@ each pull request that changes shaders (`.github/workflows/_shared-build.yaml`).
 
 All are edited by hand:
 
-- **A new variant of an engine shader**: add its entry under the file's stage. Run the game with `CS_DCLF_STAGE_DUMP=<folder>`: its
-  `stages.jsonl` lists each stage built, with its descriptor and defines.
+- **A new variant of an engine shader**: add its entry under the file's stage. Take a diagnostic capture in the
+  game: its `stages.csv` lists each stage built, with its source file and defines.
 - **A new define in a feature shader**: add a variant with it to `variants` in the JSON file.
 - **A new define in every engine shader**: add it to the `common_defines` of the file's stage.
 
 Check with `python tools/validate-shaders.py --from-source --filter MyShader`.
 
-Most objects draw with a form of Lighting and Effect whose source the game rewrites when it reads the file
+Most objects draw with a form of Lighting, Effect and Water whose source the game rewrites when it reads the file
 (`src/SceneRenderer/Gpu/Pipelines/PulledSource.cpp`). The script compiles that form too when `tools/pulled-source` is built: its
 `CMakeLists.txt` has the two commands. Without it, the script says that this form was not checked.

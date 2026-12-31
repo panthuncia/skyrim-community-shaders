@@ -59,15 +59,12 @@ public:
 	enum class Segment : std::uint32_t
 	{
 		// The scene renderer's slots. Features/DrawcallLimitFix/Schedule/Frame.cpp lists the passes of each.
-		ZPrepass,          // the main view's depth, after the shadow maps and the depth clear. The first-person depth goes in after it
-		MainOpaque,        // the opaque world's G-buffer, after the Prepass clients and the sky
-		ShadowView,        // every shadow view's casters, before the main depth
-		SkyOcclusion,      // Skylighting's occlusion map
-		Reflection,        // the water reflection's faces
-		Forward,           // the blended objects, over the lit world and the water
-		FirstPersonDepth,  // the first-person view's depth
-		FirstPerson,       // the first-person view's colour, after the sun query
-		TerrainBake,       // land for Extended Materials' terrain virtual texture, after the main depth, in frames that bake pages
+		ZPrepass,     // the main view's depth, after the shadow maps and the depth clear. The first-person depth goes in after it
+		MainOpaque,   // the opaque world's G-buffer, after the Prepass clients and the sky
+		ShadowView,   // every shadow view's casters, before the main depth
+		Forward,      // the blended objects, over the lit world and the water
+		FirstPerson,  // the first-person view's colour, after the sun query
+		TerrainBake,  // land for Extended Materials' terrain virtual texture, after the main depth, in frames that bake pages
 		// The CS stages' epochs, one per RenderGraph::Frame::SegmentId in that order.
 		Declared,
 		Count = Declared + RenderGraph::Frame::kSegments
@@ -88,21 +85,8 @@ public:
 	/** @brief The ORG epoch a segment's passes declare (ExternalPassDesc::Epoch). */
 	static constexpr std::uint32_t EpochOf(Segment a_segment) { return static_cast<std::uint32_t>(a_segment); }
 
-	/** @brief Hooks into every epoch's submission. starting runs before any commit; commit runs first inside the epoch's commit. */
-	struct EpochHooks
-	{
-		void (*starting)(Segment) = nullptr;
-		void (*commit)(Segment) = nullptr;
-	};
-	static void SetEpochHooks(EpochHooks a_hooks);
-
-	/** @brief The frame's epochs as Segment values: in frame order, and those that are revision-driven. */
-	struct FrameConfig
-	{
-		std::vector<std::uint32_t> epochOrder, revisionEpochs;
-	};
-	/** @brief From DCLF's schedule, once before Initialize, which stops the game without it. */
-	static void ConfigureFrame(FrameConfig a_config);
+	/** @brief At setup, before the first epoch. a_hook runs first inside every epoch's commit. */
+	void SetEpochCommitHook(void (*a_hook)(Segment)) { epochCommitHook = a_hook; }
 
 	/** @brief Safe to call repeatedly. A failure stops the game. */
 	void Initialize();
@@ -133,18 +117,11 @@ public:
 	/** @brief Keeps the BasicRHI device alive for external bindings. */
 	std::shared_ptr<const void> DeviceOwner() const;
 
-	/** @brief Runs one epoch now. Queue the frame's uploads in a_beforePrepare. False when inactive or skipped. A failure stops the game. */
+	/**
+	 * @brief Runs one epoch now. Queue the frame's uploads in a_beforePrepare. A failure stops the game. False before setup, or when a
+	 * revision-driven epoch ran more often since Present than it has copies.
+	 */
 	bool ExecuteEpoch(Segment a_segment, const std::function<void(org::RenderGraph&)>& a_beforePrepare = {},
-		std::shared_ptr<const void> a_resourceOwner = {});
-
-	enum class EpochResult : std::uint8_t
-	{
-		Submitted,
-		Skipped,  // a revision-driven epoch ran more often since Present than it has copies
-		Stopped,  // inactive
-	};
-
-	EpochResult TryExecuteEpoch(Segment a_segment, const std::function<void(org::RenderGraph&)>& a_beforePrepare = {},
 		std::shared_ptr<const void> a_resourceOwner = {});
 
 	/** @brief Render owner, inside the frame's adoption point only. An epoch whose graph failed since the last call is fatal. */
@@ -153,29 +130,26 @@ public:
 	/** @brief Owner thread, at a frame boundary: attaches finished builds and starts requested ones. Use this, not the host's BuildIfRequested. */
 	bool BuildIfRequested(std::string_view a_caller = "build point");
 
-	/** @brief Owner thread. Whether no DCLF epoch is requested or building, and each has a graph once builds have an input. True while inactive. */
-	bool BuildsSettled() const;
-
-	/** @brief Owner thread. Whether a requested rebuild leaves frames without the graph until built. */
-	bool RebuildRequestedUnstaged() const;
-
 	/** @brief Owner thread. Before the first present, builds every requested graph now; later it is a build point. */
 	bool BuildSetupGraphs(std::string_view a_caller);
 
-	/** @brief The render thread's ExecuteEpoch time since startup. */
-	struct EpochCpuTotals
-	{
-		double inputsUs = 0.0;    // the feature's a_beforePrepare
-		double submitUs = 0.0;    // the ticket, any wait for it, and the queue submission
-		double overheadUs = 0.0;  // the rest
-		std::uint64_t epochs = 0;
-	};
-	const EpochCpuTotals& RenderThreadEpochTotals() const { return epochTotals; }
-
-	/** @brief Render thread, before the present. Serves shader hot reload and frees finished releases. */
+	/** @brief Render thread, before the present. Serves shader hot reload. */
 	void ServiceFrameEnd();
 	/** @brief In Renderer::Begin's detour, before Frame::Driver::OnBegin: moves the frame clock on. Any thread that begins a frame. */
 	static void OnRendererBegin();
+	/**
+	 * @brief Render owner, before frame a_frame begins: waits until the GPU has finished the last frame that used its slot. Presents
+	 * don't bound the frames in flight: a present may show nothing, and the game or a plugin sets the frame latency. A failed wait is fatal,
+	 * which reports a lost device.
+	 */
+	void WaitFrameSlot(std::uint64_t a_frame);
+	/** @brief The slot waits that blocked since the last call. */
+	struct SlotWaits
+	{
+		std::uint32_t count = 0;
+		std::int64_t ns = 0;
+	};
+	SlotWaits TakeSlotWaits();
 	/** @brief Render thread, after a successful present. Seals what was submitted so far, which a mid-frame producer may wait for. */
 	void SealPresented();
 	/** @brief Makes the calling thread the owner of the graph's frame upload instance. */
@@ -184,13 +158,10 @@ public:
 	/** @brief Blocks until every epoch handed to the submission thread is on its queue. Call before own queue work that must follow them. */
 	void DrainSubmissions(const char* a_why, bool a_anyThread = false);
 
-	/** @brief Whether the render owner's present is queued on the submission thread, so that it needs no drain. */
-	bool QueuesPresent() const { return QueuesSubmissions(); }
-
-	/** @brief Whether the caller owns rendering and a submission thread runs, so its queue work can follow the queued epochs. */
+	/** @brief Whether the caller owns rendering, so its queue work can follow the epochs queued on the submission thread. */
 	bool QueuesSubmissions() const;
 
-	/** @brief Render owner. Runs a_closure after the epochs queued so far, or at once without a submission thread. */
+	/** @brief Render owner. Runs a_closure after the epochs queued so far, or at once before setup. */
 	void QueueOnSubmitThread(std::function<void()> a_closure);
 
 	/** @brief Render owner. Runs just before the next present, which can block on GPU work that needs this wait to go first. */
@@ -200,13 +171,6 @@ public:
 
 	/** @brief Render thread: the segments submitted since the last call, a bit each. */
 	std::uint64_t TakeSubmittedSegments();
-
-	/** @brief Fails for mappable buffers. Keep the D3D11 object referenced while using it. */
-	bool DescribeResource(IUnknown* a_object, NativeResourceInfo& a_info);
-
-	/** @brief Render thread. Submits commands outside the epochs, after those so far and between full barriers. Epoch work belongs in a pass. */
-	bool EmitCommands(void (*a_record)(void* a_user, rhi::CommandList& a_commands), void* a_user, const rhi::TimelinePoint* a_waits,
-		std::uint32_t a_waitCount, const rhi::TimelinePoint* a_signals, std::uint32_t a_signalCount, const char* a_label);
 
 	/** @brief Null without DXC in CS's runtime folder. */
 	org::services::ShaderCompiler* ShaderCompiler();
@@ -219,64 +183,14 @@ public:
 	static org::services::PipelineRegistry* PipelineRegistry();
 	/** @brief Any thread. Rebuilds the live pipelines that use a_changedFile, or all, off the render thread (RenderGraph/PipelineVersions.h). */
 	static void RequestShaderReload(std::string_view a_changedFile = {}, bool a_force = false);
-	/** @brief DEFAULT usage, no CPU access. */
-	winrt::com_ptr<ID3D11Buffer> WrapBuffer(org::Resource& a_buffer, const D3D11_BUFFER_DESC& a_desc);
-
-	/** @brief The caller owns the image, and a_info.image.layout is its layout between uses. Any thread. Null when inactive or rejected. */
-	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_info,
-		const char* a_name, const D3D11_SUBRESOURCE_DATA* a_initialData = nullptr,
-		RenderGraph::Engine::Native::WrapFlags a_flags = RenderGraph::Engine::Native::WrapFlags::None);
+	/** @brief Any thread. No shader reload is pending or running, and frames bind the newest pipeline versions. */
+	static bool DefinesReloadSettled();
 
 	/** @brief Render thread. Holds a_owner until the GPU finishes every submission made so far, on every queue. */
 	void ReleaseAfterGpu(std::shared_ptr<const void> a_owner);
 
 	/** @brief Any thread. ReleaseAfterGpu at the frame's end. Freed at once when inactive. */
 	void ReleaseAtFrameEnd(std::shared_ptr<const void> a_owner);
-
-	/** @brief Totals each segment's GPU time from ORG's pass timestamps over a_frames frames. Render thread. */
-	void ReportGpuTimings(std::uint32_t a_frames, bool a_log);
-
-	/** @brief One line per segment, for the menu; empty before the first ReportGpuTimings. */
-	const std::string& GpuTimingSummary() const { return gpuTimingSummary; }
-
-	/** @brief One timed range of a captured epoch. */
-	struct CapturedPass
-	{
-		enum class Kind : std::uint8_t
-		{
-			Pass,        // on the graphics queue
-			Sub,         // a range inside its pass (BeginRecordingSubRange)
-			Barrier,     // around a pass
-			OtherQueue,  // on the compute or copy queue, with that queue's ticks
-		};
-		std::string name;
-		double inclusiveMs = 0.0;
-		double exclusiveMs = 0.0;  // Pass only: from the previous pass's end, so overlapping passes are not counted twice
-		Kind kind = Kind::Pass;
-		double beginMs = 0.0;  // on its queue's clock, the same for every epoch
-	};
-	struct CapturedEpoch
-	{
-		std::uint64_t renderFrame = 0;  // State::frameCount at the submission
-		Segment segment = Segment::Count;
-		double spanMs = 0.0;  // the graphics queue's first pass begin to last pass end
-		bool timed = false;
-		std::vector<CapturedPass> passes;
-	};
-
-	/** @brief Render thread. Times every pass from now on, which rebuilds the graphs, and collects epochs until EndCaptureTiming. */
-	void BeginCaptureTiming();
-
-	/** @brief Render thread. */
-	void EndCaptureTiming();
-
-	/** @brief Render thread. Whether an epoch (of a_segment) submitted since then has completed with pass timestamps. */
-	bool CaptureTimingReady(Segment a_segment) const;
-
-	bool CaptureTimingReady() const;
-
-	/** @brief Render thread. The epochs completed since the last call, in order. */
-	std::vector<CapturedEpoch> TakeCapturedEpochs();
 
 	/** @brief The feature that a pass or resource name belongs to ("cs.ssgi.blur"). Null for the engine's and CS's own. Any thread. */
 	static const char* FeatureOf(std::string_view a_name);
@@ -293,27 +207,23 @@ public:
 		std::uint64_t driverVersion = 0;  // Vulkan's 32 bits, or D3D12's four 16-bit parts
 		std::string driver;               // decoded
 		std::uint32_t apiVersion = 0;
-		float timestampPeriodNs = 0.0f;          // 0 on D3D12
-		std::uint64_t dedicatedVideoMemory = 0;  // 0 on Vulkan
+		float timestampPeriodNs = 0.0f;  // 0 on D3D12
+		std::uint64_t dedicatedVideoMemory = 0;
 	};
 	/** @brief Any thread. */
 	static DeviceDescription Describe();
 
-	/** @brief From the last completed epoch, 0 before one. Any thread. */
+	/** @brief The graphics queue's timestamp period, 0 without a graph. Any thread. */
 	double GpuMillisecondsPerTick() const;
 
 	~RenderGraphRuntime();
 
 private:
-	/** @brief Render thread. Rebuilds the live pipelines that read a define changed between two of State's defines revisions. */
-	static void RequestDefinesReload(std::uint64_t a_from, std::uint64_t a_to);
 	RenderGraphRuntime() = default;
 	/** @brief Render thread, every frame: serves the reload, raises ShaderGeneration for new versions and releases unpinned ones. */
 	void ServicePipelineReload();
-	/** @brief Render owner, at Renderer::Begin. Logs every 600 frames how far the frame runs ahead of the GPU. */
-	void NoteFrameBegin(std::uint64_t a_frame);
-	/** @brief Render thread, every frame: drops ReleaseAfterGpu owners whose GPU work completed. */
-	void ServiceReleases();
+	/** @brief Render owner, at Renderer::Begin. */
+	void NoteFrameBegin();
 	[[noreturn]] void OnEpochFailed(std::uint32_t a_epoch, const std::string& a_error);
 	/** @brief A throw is fatal. */
 	bool GuardedBuild(const std::function<bool()>& a_build);
@@ -330,12 +240,9 @@ private:
 	void StartShaderCompiler();
 
 	std::unique_ptr<Impl> impl;
-	std::string gpuTimingSummary;
-	EpochCpuTotals epochTotals;
+	void (*epochCommitHook)(Segment) = nullptr;
 	std::uint64_t pipelineGenerationPublished = 0;  // the newest generation the registry's Service published
 	std::uint64_t pipelineGenerationRaised = 0;     // the last ShaderGeneration written
 	double reloadProgressLoggedAt = 0.0;            // the running reload's age then
 	std::uint64_t definesRevisionSeen = 0;          // State's, at the last ServicePipelineReload
-	FrameConfig frameConfig;
-	bool frameConfigured = false;
 };

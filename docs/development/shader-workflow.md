@@ -16,7 +16,7 @@ python tools/verify-shader-refactor.py package/Shaders/Foo.hlsl
 python tools/validate-shaders.py --from-source --filter DiffuseIBLCS
 
 # Build a shader to SPIR-V and DXIL, and check its push block (see "Dual-target shaders")
-python tools/check-dual-target-shaders.py features/IBL/Shaders/IBL/DiffuseIBLCS.hlsl
+python tools/validate-shaders.py features/IBL/Shaders/IBL/DiffuseIBLCS.hlsl
 ```
 
 ## Verifying refactors
@@ -63,10 +63,10 @@ The shader body does not change. Each entry is `X(kind, type, name, register num
 | `LATCH`        | `static T name = ((ByteAddressBuffer)ResourceDescriptorHeap[handle]).Load<T>(offset)`                       |
 | `PUSH`         | the struct itself, inside the push block                                                                    |
 | `EXTERN`       | its handle; the header reads `OrgHandle_<name>`                                                             |
-| `EXTERN_LATCH` | its handle and offset; the header declares the `LATCH`                                                      |
+| `EXTERN_LATCH` | its handle and offset; the header, or the shader's `ORG_GLOBAL_LATCH_BEGIN` block, declares the `LATCH`     |
 | `UNREAD`       | nothing in the push block: `OrgHandle_<name>` is a constant 0, for a header resource the shader never reads |
 | `UNREAD_LATCH` | as `UNREAD`, with `OrgOffset_<name>` also 0, for a header's `LATCH` the shader never reads                  |
-| `SHARED`       | four handles, in that order: `FrameBuffer`, `SharedData`, `FeatureData` and `Permutation`                   |
+| `SHARED`       | three handles, in that order: `FrameBuffer`, `SharedData` and `FeatureData`                                 |
 
 `SRV` and `UAV` cover `Texture2D`, `Texture3D`, `TextureCube` and their arrays, the `RW` textures, `(RW)StructuredBuffer`,
 `(RW)ByteAddressBuffer` and typed buffers. `SAMPLER` covers `SamplerState` and `SamplerComparisonState`. `CBUFFER`, `LATCH` and
@@ -92,7 +92,7 @@ boundary. Put `PUSH` entries last.
   latched block that a hot shader reads many times, through the latch region's own constant view (below).
 - **The limit.** The whole push block is at most 32 words (128 bytes), Vulkan's guaranteed push-constant size. D3D12's root
   signature holds 64 words. Handles take one word each, so a pass with 12 resources has 20 words left for `PUSH` data.
-  `ShaderBindings::Words<Block>()` fails to compile above the limit, and `tools/check-dual-target-shaders.py` checks the
+  `ShaderBindings::Words<Block>()` fails to compile above the limit, and `tools/validate-shaders.py <file>` checks the
   shader side.
 
 **Which build a scene shader is.** `Water.hlsl`, `Effect.hlsl`, `Particle.hlsl` and `Utility.hlsl` hold several `main` functions. These defines
@@ -102,7 +102,6 @@ choose. All but the first are the scene renderer's (`src/SceneRenderer/Gpu/Pipel
 | ---------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `CS_ORG_BINDLESS`      | every graph program (`ProgramService.cpp`)                    | Resources come from handles in the push block. The engine draw families use these.       |
 | `DCLF_BINDLESS`        | every scene pipeline                                          | Per-object values come from the scene's rows, by the draw's object index.                |
-| `DCLF_BINDLESS_DRAW`   | with `DCLF_BINDLESS`                                          | Room index, alpha reference and such come from the object's record, not from b3 and b11. |
 | `DCLF_PULLED`          | plain indirect draws                                          | The vertex stage fetches the draw's words, indices and vertices itself.                  |
 | `DCLF_PULLED_ROWS`     | pulled Lighting and the feature families                      | The material and pipeline constants are read from the draw's rows.                       |
 | `DCLF_PULLED_VERTICES` | unpulled vertex stages (the CPU pipeline's pushed draws)      | The vertex stage fetches its vertices through the draw's push data.                      |
@@ -124,6 +123,8 @@ and keep `LATCH` for small blocks, indexed tables and data over 64 KB:
   New constant blocks use this.
 - A single number that both sides need, such as an offset, a flag or a size, gets a comment on the shader's line that names
   the C++ side: `// Mirrors kName` or `// Mirrors offsetof(Struct, field)`. `tools/check-shader-constants.py` compares the two. It reads scalars only.
+- Many values and structs that both sides need go in one file that both include, as `package/Shaders/SceneRenderer/BuildDrawsLayout.hlsli`
+  does for the scene's culling and `GrassLayout.hlsli` for grass, with the member types of `SharedLayout.hlsli`. Place each member at a multiple of its size, up to 16 bytes, so that no compiler moves it.
 
 The latch owns the views: one per offset, made on first use and released with the memory after the GPU has finished with it.
 `features/Screen Space GI/Shaders/ScreenSpaceGI/Constants.hlsli` is an example.
@@ -175,14 +176,14 @@ resource missing from the list is a DXC error (`use of undeclared identifier 'Or
 game, so check the shader with the defines its program really gets: its own, plus every loaded feature's define
 (`State::GetCommonDefines`). With all of them, ShadowSampling also includes Volumetric Shadows (t18) and IBL (t76, t77).
 
-**The shared constant buffers.** `FrameBuffer` (b12), `SharedData` (b5), `FeatureData` (b6) and `Permutation` (b4) are
+**The shared constant buffers.** `FrameBuffer` (b12), `SharedData` (b5) and `FeatureData` (b6) are
 declared with the `ORG_SHARED_*` macros (`Common/NamespacedCBuffer.hlsli`). A graph shader that defines `ORG_SHARED_CONSTANTS` before including
 `Common/OrgResources.hlsli`, and puts `X(SHARED, ConstantBuffer, Shared, 0)` first in its list, reads them from the heap:
 each becomes a struct read as a `ConstantBuffer` through its handle, and aliases give the members back their names.
 Shader bodies read `SharedData::BufferDim` and the rest unchanged. A `bool` member is declared
 `ORG_SHARED_BOOL`: a `uint` in the struct, since DXC emits invalid SPIR-V for a `bool` read from a `ConstantBuffer<T>`.
 The C++ side is `src/RenderGraph/SharedConstants.h`: a frame anchor client sets `ClientDesc::sharedConstants`, its passes
-declare the buffers with `SharedConstants::Declare` and fill the four handles with `SharedConstants::Index`.
+declare the buffers with `SharedConstants::Declare` and fill the three handles with `SharedConstants::Index`.
 
 ```hlsl
 #define ORG_SHARED_CONSTANTS
@@ -221,11 +222,11 @@ A `LATCH` entry is a `ShaderBindings::Latch` member (two words) in list order. A
 after the handles. Raster passes give `ShaderBindings::Data(block)` as
 `RasterProgram::DrawDesc::constants`.
 
-**Validating.** `tools/check-dual-target-shaders.py` (see Quick Reference) builds SPIR-V and DXIL with `CS_ORG_BINDLESS`, runs `spirv-val`
-and checks the push block's size. Without arguments it checks `tests/Shaders/OrgResourcesSampleCS.hlsl`, which uses every kind and resource type,
-`tests/Shaders/OrgSharedConstantsSampleCS.hlsl` (the shared constant buffers and an `EXTERN` entry), and `DiffuseIBLCS`.
-`-D NAME[=VALUE]` adds a define to every build, for a shader's permutations (the composite:
-`-D INTERIOR -D SSGI`). It includes `package/Shaders` and every `features/*/Shaders`, as `Data/Shaders` merges
+**Validating.** `tools/validate-shaders.py <file>` (see Quick Reference) builds one shader to SPIR-V and DXIL with `CS_ORG_BINDLESS` and
+checks the push block's size. `-D NAME[=VALUE]` adds a define, for a shader's permutations (the composite:
+`-D INTERIOR -D SSGI`). The `features` set also builds `tests/Shaders/OrgResourcesSampleCS.hlsl`, which uses every kind and resource type,
+`tests/Shaders/OrgSharedConstantsSampleCS.hlsl` (the shared constant buffers and an `EXTERN` entry), and the feature template's shader.
+For a file it includes `package/Shaders` and every `features/*/Shaders`, as `Data/Shaders` merges
 them. It finds `dxc.exe` in the Vulkan SDK (`VULKAN_SDK` or `C:\VulkanSDK\*`).
 
 ## Overview

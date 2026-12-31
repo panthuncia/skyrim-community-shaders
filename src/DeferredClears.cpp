@@ -124,10 +124,8 @@ void DeferredClears::Setup()
 	if (!Gate())
 		Gate() = RenderGraph::RunGate::Create(kClientId, 1);
 	auto next = std::make_unique<Impl>();
-	// The client never changes, so its key is constant.
-	next->client = RenderGraph::Frame::DeclareClient<bool>(
-		std::string(kClientId), {}, [](const RenderGraph::Frame::Inputs&) -> std::optional<bool> { return true; },
-		[](const bool&, FrameAnchors::ClientDesc& a_out) {
+	next->client = RenderGraph::Frame::DeclareClient(
+		std::string(kClientId), [](FrameAnchors::ClientDesc& a_out) {
 			a_out.passes.push_back({ .name = std::string(kClientId) + ".gbuffer",
 				.anchor = FrameAnchors::Anchor::Prepass,
 				.order = kOrder,
@@ -143,7 +141,6 @@ void DeferredClears::Setup()
 					return std::make_shared<ClearPass>(std::move(targets));
 				},
 				.atExecution = true });
-			a_out.gates = { Gate() };
 			a_out.commit = [](const FrameAnchors::Point&) { Gate()->OpenDispatch(0, 1); };
 			return true;
 		});

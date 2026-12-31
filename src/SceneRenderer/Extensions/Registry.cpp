@@ -1,39 +1,28 @@
 #include "SceneRenderer/Extensions/Registry.h"
-#include "SceneRenderer/Extensions/AncestorValues.h"
+#include "SceneRenderer/Api/MaterialWrites.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
-#include "SceneRenderer/Extensions/DepthPyramid.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
-#include "SceneRenderer/Extensions/LatePoses.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Extensions/Materials.h"
-#include "SceneRenderer/Extensions/NodeCaptures.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
-#include "SceneRenderer/Extensions/PrimaryView.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/Refuse.h"
-#include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
-#include "SceneRenderer/Extensions/ShadowEpochs.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
-#include "SceneRenderer/Extensions/SunVolume.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
-#include "SceneRenderer/Extensions/VertexStreams.h"
 #include "SceneRenderer/Extensions/ViewCommon.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
 #include <Render/Runtime/NullViews.h>
@@ -41,17 +30,12 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <functional>
 #include <vector>
 
 namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// What the show veto stubs load when no veto is registered.
-		const std::atomic<std::uint32_t> kShowVetoClosed{ 0 };
-		bool NoShowVeto(const void*) { return false; }
-
 		// Written only during InstallFeatures.
 		struct Lists
 		{
@@ -64,31 +48,15 @@ namespace SceneRenderer::Extensions
 			std::vector<Api::ReportLines> reportLines;
 			std::vector<Api::OwnedRootsObserver> ownedRootsObservers;
 			std::vector<Api::EngineChannel> engineChannels;
-			std::vector<std::string> engineChannelNeeds;
-			// Its address stays fixed for the session.
-			Api::ShowVeto showVeto{ &kShowVetoClosed, &NoShowVeto };
-			bool showVetoRegistered = false;
-			std::uint32_t reservedHiddenSites = 0;
 			std::vector<Api::TableFamily> tableFamilies;
 			std::vector<Api::CoordinatorComponent> coordinatorComponents;
-			// Per entry class, whether the component that follows it takes it.
-			std::array<bool, static_cast<std::size_t>(Api::EntryClass::Count)> entryClassesTaken{};
 			TechniqueEntries techniques{};
-			GeometryTypesPorted geometryTypes{};
 			// geometryType 0xFF means none.
 			GeometryTypeContributions geometryTypeContributions{};
 			EntryClassRules entryClassRules{};
-			OwnerClasses ownerClasses{};
-			std::array<bool, static_cast<std::size_t>(Api::EntryClass::Count)> ownerClassRegistered{};
-			std::string ownedLabel = "owned", ownedWithoutRecordLabel = "owned without a record";
-			ParentsTaken parents{};
-			ObjectClassesTaken objectClasses{};
-			CategoryRoots categoryRoots{};
-			CategoryRootGathers categoryRootGathers{};
+			std::vector<Api::CategoryRootsContribution> categoryRoots;
 			Api::UnheldRootsContribution unheldRoots{};
-			std::vector<std::pair<const void*, Api::GeometryRootContribution>> geometryRoots;  // by class
 			std::vector<Api::GeometryClaimContribution> geometryClaims;
-			std::vector<Api::ShadingContribution> shadingContributions;
 			std::vector<FrameGlobalsEntry> frameGlobals;
 			std::uint32_t frameGlobalsFloats = 0;
 			// A set's id is its index.
@@ -98,40 +66,23 @@ namespace SceneRenderer::Extensions
 			std::vector<Api::CullHiddenSource> cullHiddenSources;
 			// Here and below, a slot whose enum is Count or whose name is empty has no contribution.
 			std::array<Api::OcclusionMapContribution, kOcclusionMaps> occlusionMaps{};
-			std::array<Api::ShadowSourceContribution, kShadowSources> shadowSources{};
 			std::array<Api::DrawFamilyContribution, kDrawFamilies> drawFamilies{};
 			// Including the held groups' ranges.
 			std::array<Api::MainRangeContribution, kMainRangeSlots> mainRanges{};
 			std::vector<HeldGroupEntry> heldGroups;
-			Api::NearTwinContribution nearTwin{};
 			std::array<Api::DeferredRangeContribution, kDeferredRanges> deferredRanges{};
-			std::vector<Api::ClassifyInputContribution> classifyInputs;
-			std::vector<std::string> classifyInputNeeds;
-			std::vector<FrameGraphBuffersEntry> frameGraphBuffers;
+			ClassifyInputSamplers classifyInputs{};
 			std::vector<Api::FrameData> frameData;
-			Api::LightVolumesContribution lightVolumes{};
-			Api::SunVolumeContribution sunVolume{};
-			Api::AncestorValueContribution ancestorValue{};
-			std::vector<Api::LatePoseContribution> latePoses;
-			Api::VertexStreamContribution vertexStream{};
-			Api::MainCullInputContribution mainCullInput{};
 			std::array<Api::CullBinding, kCullBindingSlots> cullBindings{};
-			Api::DepthPyramidContribution depthPyramid{};
-			Api::PrimaryViewContribution primaryView{};
-			std::string primaryViewFeature;
-			Api::ShadowEpochsContribution shadowEpochs{};
-			std::string shadowEpochsFeature;
-			Api::RootStatesContribution rootStates{};
 			// By palette rows class minus 1.
 			std::array<Api::PaletteRowsContribution, Api::kPaletteRowsClasses> paletteRows{};
 			std::vector<Api::ShadingFieldContribution> shadingFields;
 			std::array<bool, kShadingRowFields> shadingFieldTaken{};
-			// Lighting is kind 0, and the features' ports follow in registration order.
+			// By kind.
 			std::array<Api::MaterialPortContribution, kMaterialKinds> materialPorts{};
-			std::size_t materialPortCount = 0;
 			std::array<Api::ProgramFamilyContribution, kProgramFamilies> programFamilies{};
 			// Sorted by row at the end.
-			std::vector<Api::FrameConstantRow> frameConstantRows;
+			std::vector<FrameConstantRowEntry> frameConstantRows;
 			std::vector<Api::FrameTexture> frameTextures;
 			std::array<std::uint8_t, kTextureRegisters> frameTextureIndices = [] {
 				std::array<std::uint8_t, kTextureRegisters> indices{};
@@ -160,12 +111,9 @@ namespace SceneRenderer::Extensions
 			return nullptr;
 		}
 
-		// A held group's range passes no object class.
-		void AddMainRange(Lists& a_lists, std::string_view a_who, const Api::MainRangeContribution& a_range, bool a_heldGroup)
+		void AddMainRange(Lists& a_lists, std::string_view a_who, const Api::MainRangeContribution& a_range)
 		{
-			const bool classValid = a_heldGroup ? a_range.objectClass == Api::ObjectClass::Count :
-			                                      a_range.objectClass < Api::ObjectClass::Count && a_lists.objectClasses[static_cast<std::size_t>(a_range.objectClass)];
-			if (a_range.slot >= Api::MainRangeSlot::Count || a_range.name.empty() || !classValid ||
+			if (a_range.slot >= Api::MainRangeSlot::Count || a_range.name.empty() ||
 				(a_range.depthPrepass && a_range.slot >= Api::MainRangeSlot::Appended0))
 				Refuse("{} registered an incomplete main range", a_who);
 			for (const auto& other : a_lists.mainRanges)
@@ -207,14 +155,6 @@ namespace SceneRenderer::Extensions
 			return callbacks == 0 ? data == 0 : callbacks == 5 && data == 7;
 		}
 
-		const FrameGraphBuffersEntry* GraphBuffersAt(const Lists& a_lists, std::uint32_t a_register)
-		{
-			for (const auto& buffers : a_lists.frameGraphBuffers)
-				if (a_register >= buffers.firstRegister && a_register - buffers.firstRegister < buffers.count)
-					return &buffers;
-			return nullptr;
-		}
-
 		// Fatal when anything else has a_register, which a_what of a_who asks for.
 		void RequireFreeRegister(const Lists& a_lists, std::string_view a_who, std::string_view a_what, std::uint32_t a_register)
 		{
@@ -226,8 +166,6 @@ namespace SceneRenderer::Extensions
 					holder = binding.name;
 			if (const auto texture = a_lists.frameTextureIndices[a_register]; texture != kNoFrameTexture)
 				holder = a_lists.frameTextures[texture].name;
-			if (const auto* buffers = GraphBuffersAt(a_lists, a_register))
-				holder = buffers->name;
 			for (const auto& data : a_lists.frameData)
 				if (data.textureRegister == a_register)
 					holder = data.name;
@@ -240,9 +178,7 @@ namespace SceneRenderer::Extensions
 		// Its registers must ascend, within t16-t127.
 		bool MaterialContributorComplete(const Api::MaterialContributor& a_contributor)
 		{
-			const bool stageValid = a_contributor.stage == Api::MaterialStage::Replace ? a_contributor.takesPass && !a_contributor.covers :
-			                        a_contributor.stage == Api::MaterialStage::After   ? a_contributor.covers && !a_contributor.takesPass :
-			                                                                             false;
+			const bool stageValid = (a_contributor.stage == Api::MaterialStage::Replace) == (a_contributor.takesPass != nullptr);
 			const auto& materialClass = a_contributor.materialClass;
 			const int classCallbacks = (materialClass.owns ? 1 : 0) + (materialClass.bytes ? 1 : 0) + (materialClass.textureFields ? 1 : 0);
 			const auto registers = a_contributor.textureRegisters;
@@ -276,12 +212,16 @@ namespace SceneRenderer::Extensions
 				// A GPU-written row set has no sample or send.
 				if (a_pool.name.empty() || !a_pool.stride || !a_pool.kick || !a_pool.require || (!a_pool.gpuWritten && (!a_pool.sample || !a_pool.send)))
 					Refuse("{} registered an incomplete frame row set", feature);
+				if (a_pool.stride % Api::kFrameRowAlignment)
+					Refuse("{}'s frame row set {} has a stride of {} bytes, not a multiple of {}", feature, a_pool.name, a_pool.stride, Api::kFrameRowAlignment);
 				lists.pools.push_back(a_pool);
-				return { static_cast<std::uint32_t>(lists.pools.size() - 1) };
+				const Api::FrameRowSetId id{ static_cast<std::uint32_t>(lists.pools.size() - 1) };
+				if (a_pool.textureRegister != ~0u)
+					AddFrameBinding({ .name = a_pool.name, .textureRegister = a_pool.textureRegister, .rowSet = id });
+				return id;
 			}
 
 			void RegisterPass(const Api::PassDef& a_pass) override { Draws::RegisterPassDef(a_pass, feature); }
-			Api::TriggerId FindTrigger(std::string_view a_id) override { return Draws::FindTrigger(*schedule, a_id, feature); }
 
 			void RegisterPayloadProduct(const Api::PayloadProduct& a_product) override
 			{
@@ -310,7 +250,14 @@ namespace SceneRenderer::Extensions
 
 			void RegisterFrameBinding(const Api::FrameBinding& a_binding) override
 			{
-				if (a_binding.name.empty() || !a_binding.select || a_binding.textureRegister >= kTextureRegisters)
+				if (!a_binding.select)
+					Refuse("{} registered an incomplete frame binding", feature);
+				AddFrameBinding(a_binding);
+			}
+
+			void AddFrameBinding(const Api::FrameBinding& a_binding)
+			{
+				if (a_binding.name.empty() || a_binding.textureRegister >= kTextureRegisters)
 					Refuse("{} registered an incomplete frame binding", feature);
 				RequireFreeRegister(lists, feature, fmt::format("frame binding {}", a_binding.name), a_binding.textureRegister);
 				if (lists.frameBindings.size() >= kFrameBindingSlots)
@@ -319,54 +266,14 @@ namespace SceneRenderer::Extensions
 				lists.frameBindings.push_back(a_binding);
 			}
 
-			Api::SwitchId RegisterSwitch(const Api::FeatureSwitch& a_switch) override
+			void RegisterClassifyInput(const Api::ClassifyInputContribution& a_input) override
 			{
-				return SceneRenderer::RegisterSwitch(a_switch, feature);
-			}
-
-			Api::ClassifyInputId RegisterClassifyInput(const Api::ClassifyInputContribution& a_input) override
-			{
-				if (a_input.name.empty() || !a_input.sample)
+				if (a_input.input >= Api::ClassifyInput::Count || !a_input.sample)
 					Refuse("{} registered an incomplete classify input", feature);
-				if (lists.classifyInputs.size() >= kClassifyInputSlots)
-					Refuse("{}'s classify input {} is one past kClassifyInputSlots: grow it first", feature, a_input.name);
-				for (const auto& input : lists.classifyInputs)
-					if (input.name == a_input.name)
-						Refuse("{}'s classify input {} has a name another input has", feature, a_input.name);
-				lists.classifyInputs.push_back(a_input);
-				return { static_cast<std::uint32_t>(lists.classifyInputs.size() - 1) };
-			}
-
-			Api::ClassifyInputId NeedClassifyInput(std::string_view a_name) override
-			{
-				return { kClassifyInputNeedBit | NeedSlot(lists.classifyInputNeeds, a_name, "classify input", kClassifyInputNeedSlots, "kClassifyInputNeedSlots") };
-			}
-
-			void RegisterFrameGraphBuffers(const Api::FrameGraphBuffers& a_buffers) override
-			{
-				std::uint32_t count = 0;
-				while (count < a_buffers.resources.size() && !a_buffers.resources[count].empty())
-					++count;
-				bool gap = false;
-				for (std::size_t r = count; r < a_buffers.resources.size(); ++r)
-					gap = gap || !a_buffers.resources[r].empty();
-				const auto first = a_buffers.firstRegister;
-				if (a_buffers.name.empty() || !a_buffers.indices || !count || gap || first < kPixelTextureSlots || first >= kTextureRegisters ||
-					count > kTextureRegisters - first)
-					Refuse("{} registered incomplete frame graph buffers", feature);
-				for (std::uint32_t r = first; r < first + count; ++r) {
-					RequireFreeRegister(lists, feature, fmt::format("frame graph buffers {}", a_buffers.name), r);
-					lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
-				}
-				if (lists.frameGraphBuffers.size() >= kFrameGraphBufferSlots)
-					Refuse("{}'s frame graph buffers {} are one past kFrameGraphBufferSlots: grow it first", feature, a_buffers.name);
-				auto& entry = lists.frameGraphBuffers.emplace_back();
-				entry.name = std::string(a_buffers.name);
-				entry.firstRegister = first;
-				entry.count = count;
-				for (std::uint32_t r = 0; r < count; ++r)
-					entry.resources[r] = std::string(a_buffers.resources[r]);
-				entry.indices = a_buffers.indices;
+				auto& sample = lists.classifyInputs[static_cast<std::size_t>(a_input.input)];
+				if (sample)
+					Refuse("{} registered classify input {}, which another registration has", feature, fmt::underlying(a_input.input));
+				sample = a_input.sample;
 			}
 
 			void RegisterFrameData(const Api::FrameData& a_data) override
@@ -379,67 +286,21 @@ namespace SceneRenderer::Extensions
 				lists.frameData.push_back(a_data);
 			}
 
-			void RegisterLightVolumes(const Api::LightVolumesContribution& a_volumes) override
-			{
-				if (a_volumes.name.empty() || !a_volumes.sample)
-					Refuse("{} registered an incomplete light volumes contribution", feature);
-				if (!lists.lightVolumes.name.empty())
-					Refuse("{} contributes light volumes {}, which {} has", feature, a_volumes.name, lists.lightVolumes.name);
-				if (!a_volumes.pointLightsActive != !a_volumes.pointLights)
-					Refuse("{}'s point lights need both pointLightsActive and pointLights", a_volumes.name);
-				lists.lightVolumes = a_volumes;
-			}
-
-			void RegisterSunVolume(const Api::SunVolumeContribution& a_volume) override
-			{
-				if (a_volume.name.empty() || !a_volume.cascades || !a_volume.entryPlanes)
-					Refuse("{} registered an incomplete sun volume contribution", feature);
-				if (!lists.sunVolume.name.empty())
-					Refuse("{} contributes sun volume {}, which {} has", feature, a_volume.name, lists.sunVolume.name);
-				lists.sunVolume = a_volume;
-			}
-
-			void RegisterAncestorValue(const Api::AncestorValueContribution& a_value) override
-			{
-				// Its input must be registered first, so an integration registers its own input before this.
-				if (a_value.name.empty() || (!a_value.ancestorRtti[0] && !a_value.ancestorRtti[1]) || !a_value.generation || !a_value.fill ||
-					a_value.whileOn.index >= lists.classifyInputs.size())
-					Refuse("{} registered an incomplete ancestor value", feature);
-				if (!lists.ancestorValue.name.empty())
-					Refuse("{} contributes ancestor value {}, which {} has", feature, a_value.name, lists.ancestorValue.name);
-				lists.ancestorValue = a_value;
-			}
-
-			void RegisterLatePose(const Api::LatePoseContribution& a_pose) override
-			{
-				if (a_pose.name.empty() || !a_pose.root)
-					Refuse("{} registered an incomplete late pose", feature);
-				for (const auto& other : lists.latePoses)
-					if (other.name == a_pose.name)
-						Refuse("{} registered late pose {} twice", feature, a_pose.name);
-				lists.latePoses.push_back(a_pose);
-			}
-
 			void RegisterReportLines(const Api::ReportLines& a_lines) override
 			{
-				// Points that compose text take text lines, and the others logged lines.
-				const auto point = a_lines.point;
-				const bool text = Api::ReportPointComposesText(point);
-				// A component's lines replace text or lines at a coordinator point, and the component must be registered first.
-				const bool component = Api::ReportPointTakesComponents(point) && a_lines.componentText;
+				// On the scene lane the lines read a component's state, so the component must be registered first.
+				const bool component = a_lines.point != Api::ReportPoint::Frame;
 				if (component && (!a_lines.component || a_lines.component.index >= lists.coordinatorComponents.size()))
 					Refuse("{}'s report lines {} name no registered component", feature, a_lines.name);
-				if (a_lines.name.empty() || (component ? a_lines.text || a_lines.lines :
-												text   ? !a_lines.text || a_lines.lines || a_lines.componentText :
-														 !a_lines.lines || a_lines.text || a_lines.componentText))
+				if (a_lines.name.empty() || component != !a_lines.text || component != bool(a_lines.componentText))
 					Refuse("{} registered incomplete report lines", feature);
 				lists.reportLines.push_back(a_lines);
 			}
 
 			bool RegisterOwnedRootsObserver(const Api::OwnedRootsObserver& a_observer) override
 			{
-				// Without the entry ownership no root is owned, so nothing would call the observer.
-				if (!EntryOwnershipInstalled())
+				// Nothing would call the observer.
+				if (!UpdateEntryInstalled())
 					return false;
 				lists.ownedRootsObservers.push_back(a_observer);
 				return true;
@@ -447,9 +308,8 @@ namespace SceneRenderer::Extensions
 
 			Api::EngineChannelId RegisterEngineChannel(const Api::EngineChannel& a_channel) override
 			{
-				// A SceneStack channel's events live on the scene's stack, so there is no queue to drain.
-				if (a_channel.name.empty() || (a_channel.kind != Api::ChannelKind::SceneStack && !a_channel.drain))
-					Refuse("{} registered an incomplete engine channel", feature);
+				if (a_channel.name.empty())
+					Refuse("{} registered an engine channel without a name", feature);
 				if (std::ranges::find(lists.engineChannels, a_channel.name, &Api::EngineChannel::name) != lists.engineChannels.end())
 					Refuse("{}'s engine channel {} has a name another channel has", feature, a_channel.name);
 				if (lists.engineChannels.size() >= kEngineChannelSlots)
@@ -458,29 +318,9 @@ namespace SceneRenderer::Extensions
 				return { static_cast<std::uint32_t>(lists.engineChannels.size() - 1) };
 			}
 
-			Api::EngineChannelId NeedEngineChannel(std::string_view a_name) override
-			{
-				return { kEngineChannelNeedBit | NeedSlot(lists.engineChannelNeeds, a_name, "engine channel", kEngineChannelNeedSlots, "kEngineChannelNeedSlots") };
-			}
-
-			void RegisterShowVeto(const Api::ShowVeto& a_veto) override
-			{
-				if (!a_veto.open || !a_veto.vetoes)
-					Refuse("{} registered an incomplete show veto", feature);
-				// The stubs load only one veto's cells.
-				if (std::exchange(lists.showVetoRegistered, true))
-					Refuse("{} registered a show veto, which another registration has", feature);
-				lists.showVeto = { a_veto.open, a_veto.vetoes };
-			}
-
-			std::uint32_t ReserveHiddenSite() override { return HiddenSourceSites() + lists.reservedHiddenSites++; }
-			void RegisterNodeCapture(const Api::NodeCaptureContribution& a_capture) override { AddNodeCapture(feature, a_capture); }
-			Api::MoveWriterId ReserveMoveWriter(std::string_view a_name) override { return Extensions::ReserveMoveWriter(a_name); }
-			void RegisterFrameVSVariablePatch() override { NoteFrameVSVariablePatch(); }
-
 			Api::TableFamilyId RegisterTableFamily(const Api::TableFamily& a_family) override
 			{
-				if (a_family.name.empty() || !a_family.make || !a_family.assign || !a_family.clear || !a_family.recycle)
+				if (a_family.name.empty() || !a_family.make || !a_family.assign || !a_family.clear)
 					Refuse("{} registered an incomplete table family", feature);
 				if (lists.tableFamilies.size() >= kTableFamilySlots)
 					Refuse("{}'s table family {} is one past kTableFamilySlots: grow it first", feature, a_family.name);
@@ -501,8 +341,6 @@ namespace SceneRenderer::Extensions
 						if (component.entryClass.follows == followed.follows)
 							Refuse("{}'s component {} follows entry class {}, which {} follows", feature, a_component.name, fmt::underlying(followed.follows), component.name);
 				lists.coordinatorComponents.push_back(a_component);
-				if (followed.follows != Api::EntryClass::None)
-					lists.entryClassesTaken[static_cast<std::size_t>(followed.follows)] = followed.takes;
 				return { static_cast<std::uint32_t>(lists.coordinatorComponents.size() - 1) };
 			}
 
@@ -518,24 +356,21 @@ namespace SceneRenderer::Extensions
 
 			void RegisterGeometryType(const Api::GeometryTypeContribution& a_type) override
 			{
-				// A type is ported unless the contribution only names an entry class, which needs its parent kinds.
+				// An entry class needs its parent kinds.
 				const auto& entry = a_type.entry;
 				const bool entryValid = entry.entryClass < Api::EntryClass::Count &&
 				                        (entry.entryClass == Api::EntryClass::None ? !entry.parentKind && !entry.perFrame && !entry.holdsParent : entry.parentKind != 0);
-				const bool classValid = a_type.ported ||
-				                        (!a_type.propertyFlags && a_type.itemClass == Api::FrameValueItemClass::None && !a_type.moves && !a_type.ranges && !a_type.copy &&
-											entry.entryClass != Api::EntryClass::None);
-				if (a_type.geometryType >= kGeometryTypeSlots || a_type.itemClass >= Api::FrameValueItemClass::Count || !entryValid || !classValid)
+				if (a_type.geometryType >= kGeometryTypeSlots || a_type.itemClass >= Api::FrameValueItemClass::Count || !entryValid ||
+					(a_type.categoryRoot && (a_type.categoryRoot.index >= lists.categoryRoots.size() || !lists.categoryRoots[a_type.categoryRoot.index].root)))
 					Refuse("{} registered an incomplete geometry type contribution", feature);
 				auto& contribution = lists.geometryTypeContributions[a_type.geometryType];
 				if (contribution.geometryType != 0xFF)
 					Refuse("{} contributes geometry type {}, which another feature has", feature, a_type.geometryType);
 				contribution = a_type;
-				lists.geometryTypes[a_type.geometryType] = a_type.ported;
 				// One rule per entry class. A second type naming it must name it the same way.
 				if (entry.entryClass != Api::EntryClass::None) {
-					if (lists.ownerClassRegistered[static_cast<std::size_t>(entry.entryClass)])
-						Refuse("{}'s geometry type {} names entry class {}, an owner class", feature, a_type.geometryType, fmt::underlying(entry.entryClass));
+					if (entry.entryClass == Api::EntryClass::ActorOwned)
+						Refuse("{}'s geometry type {} names entry class {}, which an entry's owner decides", feature, a_type.geometryType, fmt::underlying(entry.entryClass));
 					auto& rule = lists.entryClassRules[static_cast<std::size_t>(entry.entryClass)];
 					if (rule.entryClass != Api::EntryClass::None && (rule.perFrame != entry.perFrame || rule.holdsParent != entry.holdsParent))
 						Refuse("{}'s geometry type {} names entry class {} unlike another contribution", feature, a_type.geometryType, fmt::underlying(entry.entryClass));
@@ -543,26 +378,12 @@ namespace SceneRenderer::Extensions
 				}
 			}
 
-			void RegisterParent(const Api::ParentContribution& a_parent) override
+			Api::CategoryRootId RegisterCategoryRoots(const Api::CategoryRootsContribution& a_roots) override
 			{
-				if (a_parent.parent >= Api::EngineParent::Count || a_parent.leaves >= Api::ParentLeaves::Count)
-					Refuse("{} registered an incomplete parent contribution", feature);
-				auto& taken = lists.parents[static_cast<std::size_t>(a_parent.parent)][static_cast<std::size_t>(a_parent.leaves)];
-				if (taken)
-					Refuse("{} contributes parent {} leaves {}, which another feature has", feature, fmt::underlying(a_parent.parent), fmt::underlying(a_parent.leaves));
-				taken = true;
-			}
-
-			void RegisterObjectClass(const Api::ObjectClassContribution& a_class) override
-			{
-				if (a_class.objectClass >= Api::ObjectClass::Count)
-					Refuse("{} registered an incomplete object class contribution", feature);
-				auto& taken = lists.objectClasses[static_cast<std::size_t>(a_class.objectClass)];
-				if (taken)
-					Refuse("{} contributes object class {}, which another feature has", feature, fmt::underlying(a_class.objectClass));
-				taken = true;
-				lists.categoryRoots[static_cast<std::size_t>(a_class.objectClass)] = a_class.categoryRoot;
-				lists.categoryRootGathers[static_cast<std::size_t>(a_class.objectClass)] = a_class.categoryRoots;
+				if (!a_roots.root == !a_roots.gather)
+					Refuse("{} registered an incomplete category roots contribution", feature);
+				lists.categoryRoots.push_back(a_roots);
+				return { static_cast<std::uint32_t>(lists.categoryRoots.size() - 1) };
 			}
 
 			void RegisterUnheldRoots(const Api::UnheldRootsContribution& a_roots) override
@@ -574,61 +395,11 @@ namespace SceneRenderer::Extensions
 				lists.unheldRoots = a_roots;
 			}
 
-			void RegisterGeometryRoot(const Api::GeometryRootContribution& a_root) override
-			{
-				const void* rtti = a_root.rtti ? a_root.rtti() : nullptr;
-				if (!rtti || !a_root.rootOf)
-					Refuse("{} registered an incomplete geometry root contribution", feature);
-				if (std::ranges::contains(lists.geometryRoots, rtti, &std::pair<const void*, Api::GeometryRootContribution>::first))
-					Refuse("{} contributes a geometry root of a class another has", feature);
-				lists.geometryRoots.emplace_back(rtti, a_root);
-			}
-
 			void RegisterGeometryClaim(const Api::GeometryClaimContribution& a_claim) override
 			{
 				if (a_claim.family.empty() || !a_claim.claims)
 					Refuse("{} registered an incomplete geometry claim", feature);
 				lists.geometryClaims.push_back(a_claim);
-			}
-
-			void RegisterEntryClass(const Api::EntryClassContribution& a_class) override
-			{
-				// ownMotion means no events, so it requires everyFrame.
-				if (a_class.entryClass == Api::EntryClass::None || a_class.entryClass >= Api::EntryClass::Count || a_class.name.empty() || !a_class.ownerFormType ||
-					(a_class.ownMotion && !a_class.everyFrame))
-					Refuse("{} registered an incomplete entry class contribution", feature);
-				const auto index = static_cast<std::size_t>(a_class.entryClass);
-				auto& owner = lists.ownerClasses[a_class.ownerFormType];
-				if (lists.ownerClassRegistered[index] || owner.ownerClass != Api::EntryClass::None ||
-					lists.entryClassRules[index].entryClass != Api::EntryClass::None)
-					Refuse("{} contributes entry class {} (form type {}), which another contribution has", feature, fmt::underlying(a_class.entryClass), a_class.ownerFormType);
-				const bool first = std::ranges::none_of(lists.ownerClassRegistered, std::identity{});
-				lists.ownerClassRegistered[index] = true;
-				owner = { a_class.entryClass, a_class.everyFrame, a_class.ownMotion, a_class.published };
-				lists.ownedLabel = first ? std::string(a_class.name) : lists.ownedLabel + "/" + std::string(a_class.name);
-				lists.ownedWithoutRecordLabel = lists.ownedLabel + " without a record";
-			}
-
-			void RegisterShading(const Api::ShadingContribution& a_shading) override
-			{
-				// Each variable must lie in the block, and there may be at most one per block word, so each has a bit in the VS mask.
-				const auto blockValid = [&] {
-					if (a_shading.blockWords > Api::kShadingBlockWords || (a_shading.blockWords && !a_shading.objectFlags) ||
-						a_shading.vsVariables.size() > a_shading.blockWords)
-						return false;
-					for (const auto& variable : a_shading.vsVariables)
-						if (variable.variable >= 64 || !variable.floats ||
-							std::uint32_t(variable.firstWord) + variable.floats > a_shading.blockWords)
-							return false;
-					return true;
-				};
-				if (a_shading.name.empty() || !a_shading.propertyFlags || !a_shading.derive || !blockValid())
-					Refuse("{} registered an incomplete shading contribution", feature);
-				if (a_shading.blockWords)
-					for (const auto& other : lists.shadingContributions)
-						if (other.blockWords)
-							Refuse("{}'s shading contribution {} claims the feature block, which {} has", feature, a_shading.name, other.name);
-				lists.shadingContributions.push_back(a_shading);
 			}
 
 			Api::FrameGlobalsSlot RegisterFrameGlobals(const Api::FrameGlobalsContribution& a_globals) override
@@ -654,17 +425,8 @@ namespace SceneRenderer::Extensions
 				// A set without a phase takes nothing from the engine: it only queries existing view bits, and draws unordered buckets, so
 				// the ordered families' bits (decals, forward, refraction, water), which need ordinal slots or sorted ranges, are refused.
 				constexpr std::uint32_t ordered = Draws::kViewDecal | Draws::kViewForward | Draws::kViewRefraction | Draws::kViewWater;
-				using Pipeline = Api::ViewPipeline;
-				const auto& pipeline = view.shape.pipeline;
-				if (!owns && ((view.shape.viewBits & ordered) || view.membership == Api::ViewMembership::CategoryRoot || view.forwardDecals ||
-								 view.cpuPipeline || view.shape.forwardPart || pipeline.depth == Pipeline::Depth::Main))
+				if (!owns && ((view.shape.viewBits & ordered) || view.membership == Api::ViewMembership::CategoryRoot || view.cpuPipeline || view.shape.OverMainView()))
 					Refuse("{} registers view set {} without a phase, but with ordered view bits or engine ownership", feature, view.shape.name);
-				// depth Main is the main depth's target, and only it.
-				const bool mainDepth = view.targetImport == Api::ViewTargetImport::DepthTarget;
-				const bool pipelineValid = pipeline.cull <= Pipeline::Cull::Frustum && pipeline.depth <= Pipeline::Depth::Main && mainDepth == (pipeline.depth == Pipeline::Depth::Main);
-				if (!pipelineValid)
-					Refuse("{} registers view set {} with a pipeline its target cannot take (cull {}, depth {})", feature, view.shape.name,
-						fmt::underlying(pipeline.cull), fmt::underlying(pipeline.depth));
 				for (const auto& other : lists.views)
 					if (other.shape.name == view.shape.name || other.shape.prefix == view.shape.prefix)
 						Refuse("{} registers view set {}, whose name or prefix another set has", feature, view.shape.name);
@@ -700,26 +462,12 @@ namespace SceneRenderer::Extensions
 
 			void RegisterOcclusionMap(const Api::OcclusionMapContribution& a_map) override
 			{
-				// The bits are checked against Core's and other views' once all are registered.
-				if (a_map.map >= Api::OcclusionMap::Count || !a_map.available || !a_map.bits.phase || !a_map.bits.viewBit ||
-					!a_map.technique || !a_map.camera || (a_map.target == Api::OcclusionTarget::ImportedTexture && !a_map.importTarget))
+				if (a_map.map >= Api::OcclusionMap::Count || !a_map.technique || !a_map.camera)
 					Refuse("{} registered an incomplete occlusion map contribution", feature);
 				auto& entry = lists.occlusionMaps[static_cast<std::size_t>(a_map.map)];
 				if (entry.map != Api::OcclusionMap::Count)
 					Refuse("{} contributes occlusion map {}, which another feature has", feature, fmt::underlying(a_map.map));
 				entry = a_map;
-			}
-
-			void RegisterShadowSource(const Api::ShadowSourceContribution& a_source) override
-			{
-				// Local light sources hear about each kept light.
-				const bool local = a_source.source == Api::ShadowSource::Spot || a_source.source == Api::ShadowSource::Point;
-				if (a_source.source >= Api::ShadowSource::Count || !a_source.camera || (local && !a_source.lightKept))
-					Refuse("{} registered an incomplete shadow source contribution", feature);
-				auto& entry = lists.shadowSources[static_cast<std::size_t>(a_source.source)];
-				if (entry.source != Api::ShadowSource::Count)
-					Refuse("{} contributes shadow source {}, which another feature has", feature, fmt::underlying(a_source.source));
-				entry = a_source;
 			}
 
 			void RegisterDrawFamily(const Api::DrawFamilyContribution& a_family) override
@@ -731,8 +479,7 @@ namespace SceneRenderer::Extensions
 				                          !program.label.empty() && !program.keyName.empty() && !program.sourcePath.empty() &&
 				                          (program.colours == 1 || (program.colours == 2 && program.descriptors.colour2)) && program.writeMode < 13 &&
 				                          (a_family.faces.face || !program.descriptors.forward);
-				if (a_family.family >= Api::DrawFamily::Count || a_family.objectClass >= Api::ObjectClass::Count ||
-					!lists.objectClasses[static_cast<std::size_t>(a_family.objectClass)] || a_family.resources.index >= lists.sceneResources.size() ||
+				if (a_family.family >= Api::DrawFamily::Count || a_family.resources.index >= lists.sceneResources.size() ||
 					!a_family.frame.decide || !a_family.frame.programSource || !main.declare || !main.revision || !main.record || !programValid ||
 					!DrawFamilyFacesComplete(a_family.faces) || (program.build == Api::DrawFamilyBuild::VisibilityThenResolve) != (main.target != nullptr))
 					Refuse("{} registered an incomplete draw family contribution", feature);
@@ -747,49 +494,27 @@ namespace SceneRenderer::Extensions
 				entry = a_family;
 			}
 
-			void RegisterMainRange(const Api::MainRangeContribution& a_range) override { AddMainRange(lists, feature, a_range, false); }
+			void RegisterMainRange(const Api::MainRangeContribution& a_range) override { AddMainRange(lists, feature, a_range); }
 
 			void RegisterHeldGroup(const Api::HeldGroupContribution& a_group) override
 			{
 				if (a_group.slot < Api::MainRangeSlot::Appended0 || a_group.slot >= Api::MainRangeSlot::Count || a_group.name.empty() || !a_group.propertyFlags ||
-					a_group.heldWhile.index >= lists.classifyInputs.size())
+					a_group.heldWhile >= Api::ClassifyInput::Count)
 					Refuse("{} registered an incomplete held group", feature);
-				AddMainRange(lists, feature, { .slot = a_group.slot, .name = a_group.name, .order = a_group.order }, true);
+				AddMainRange(lists, feature, { .slot = a_group.slot, .name = a_group.name, .order = a_group.order });
 				const auto group = static_cast<std::uint32_t>(a_group.slot) - static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 1;
 				lists.heldGroups.push_back({ a_group.heldWhile, group, a_group.propertyFlags });
 			}
 
-			void RegisterNearTwin(const Api::NearTwinContribution& a_twin) override
-			{
-				if (a_twin.name.empty() || a_twin.resource.empty() || !a_twin.nearTest || !a_twin.graph)
-					Refuse("{} registered an incomplete near twin", feature);
-				if (lists.nearTwin.graph)
-					Refuse("{} registered near twin {}, which {} has", feature, a_twin.name, lists.nearTwin.name);
-				lists.nearTwin = a_twin;
-			}
-
 			void RegisterDeferredRange(const Api::DeferredRangeContribution& a_range) override
 			{
-				if (a_range.slot >= Api::DeferredRangeSlot::Count || a_range.name.empty() || a_range.family >= Api::ProgramFamily::Count || !a_range.draws ||
+				if (a_range.slot >= Api::DeferredRangeSlot::Count || a_range.name.empty() || a_range.timing.empty() || a_range.family >= Api::ProgramFamily::Count || !a_range.draws ||
 					!a_range.target || !a_range.state)
 					Refuse("{} registered an incomplete deferred range", feature);
 				auto& entry = lists.deferredRanges[static_cast<std::size_t>(a_range.slot)];
 				if (entry.slot != Api::DeferredRangeSlot::Count)
 					Refuse("{} contributes deferred range slot {}, which {} has", feature, fmt::underlying(a_range.slot), entry.name);
 				entry = a_range;
-			}
-
-			void RegisterVertexStream(const Api::VertexStreamContribution& a_stream) override
-			{
-				// Its scene resources and the component following its entry class must be registered first.
-				bool followed = false;
-				for (const auto& component : lists.coordinatorComponents)
-					followed = followed || (a_stream.entryClass != Api::EntryClass::None && component.entryClass.follows == a_stream.entryClass);
-				if (a_stream.name.empty() || !a_stream.select || !a_stream.upload || a_stream.resources.index >= lists.sceneResources.size() || !followed)
-					Refuse("{} registered an incomplete vertex stream", feature);
-				if (lists.vertexStream.entryClass != Api::EntryClass::Count)
-					Refuse("{} contributes vertex stream {}, which {} has: Core's draws have one second stream", feature, a_stream.name, lists.vertexStream.name);
-				lists.vertexStream = a_stream;
 			}
 
 			void RegisterPaletteRows(const Api::PaletteRowsContribution& a_rows) override
@@ -806,14 +531,13 @@ namespace SceneRenderer::Extensions
 				entry = a_rows;
 			}
 
-			// Returns the port's material kind.
-			std::uint8_t RegisterMaterialPort(const Api::MaterialPortContribution& a_port) override
+			void RegisterMaterialPort(const Api::MaterialPortContribution& a_port) override
 			{
 				const auto spaceValid = [](const Api::MaterialStageSpace& a_stage) {
-					return a_stage.variables <= kMaxStageVariables && (a_stage.names.empty() || a_stage.names.size() == a_stage.variables);
+					return a_stage.variables <= kMaxStageVariables && (a_stage.names.empty() || a_stage.names.size() == a_stage.variables) &&
+					       a_stage.places.size() == a_stage.names.size();
 				};
-				const bool classValid = a_port.objectClass < Api::ObjectClass::Count && lists.objectClasses[static_cast<std::size_t>(a_port.objectClass)];
-				if (a_port.shaderType == RE::BSShader::Type::Lighting || a_port.shaderType >= RE::BSShader::Type::Total || !classValid || a_port.name.empty() || !a_port.propertyRtti ||
+				if (!a_port.kind || a_port.kind >= kMaterialKinds || a_port.shaderType == RE::BSShader::Type::Lighting || a_port.shaderType >= RE::BSShader::Type::Total || a_port.name.empty() || !a_port.propertyRtti ||
 					!a_port.materialVtable || !a_port.capture || !a_port.derive || !a_port.evaluate || !a_port.shading || !spaceValid(a_port.vs) || !spaceValid(a_port.ps))
 					Refuse("{} registered an incomplete material port", feature);
 				// Each frame variable must name a variable of its stage and read only bytes its material has.
@@ -829,13 +553,10 @@ namespace SceneRenderer::Extensions
 					if (variable.variable >= (variable.pixel ? a_port.ps.variables : a_port.vs.variables) || variable.first >= variable.end ||
 						variable.end > a_port.materialBytes || !readable(variable.components) || !readable(variable.alternate))
 						Refuse("{}'s material port declares a frame variable outside its space or material", feature);
-				for (std::size_t kind = 1; kind < lists.materialPortCount; ++kind)
-					if (lists.materialPorts[kind].shaderType == a_port.shaderType)
-						Refuse("{}'s material port takes shader type {}, which another port has", feature, a_port.shaderType);
-				if (lists.materialPortCount >= kMaterialKinds)
-					Refuse("{}'s material port is one past kMaterialKinds: grow it first", feature);
-				lists.materialPorts[lists.materialPortCount] = a_port;
-				return static_cast<std::uint8_t>(lists.materialPortCount++);
+				for (const auto& port : lists.materialPorts)
+					if (!port.name.empty() && (port.kind == a_port.kind || port.shaderType == a_port.shaderType))
+						Refuse("{}'s material port takes kind {} and shader type {}, one of which {} has", feature, a_port.kind, a_port.shaderType, port.name);
+				lists.materialPorts[a_port.kind] = a_port;
 			}
 
 			void RegisterProgramFamily(const Api::ProgramFamilyContribution& a_family) override
@@ -853,19 +574,19 @@ namespace SceneRenderer::Extensions
 
 			void RegisterFrameConstantRow(const Api::FrameConstantRow& a_row) override
 			{
-				if (a_row.name.empty() || !a_row.sample || a_row.row < kFrameConstantRowFirst || a_row.row >= kFrameConstantRowsEnd)
+				if (a_row.name.empty() || !a_row.sample == !a_row.capture || a_row.row < kFrameConstantRowFirst || a_row.row >= kFrameConstantRowsEnd)
 					Refuse("{} registered an incomplete frame constant row", feature);
 				for (const auto& row : lists.frameConstantRows)
 					if (row.row == a_row.row)
 						Refuse("{}'s frame constant row {} takes c{}, which {} has", feature, a_row.name, a_row.row, row.name);
-				lists.frameConstantRows.push_back(a_row);
+				lists.frameConstantRows.push_back({ a_row, a_row.capture ? RegisterFrameGlobals({ a_row.name, 4, a_row.capture }).first : 0u });
 			}
 
 			void RegisterFrameTexture(const Api::FrameTexture& a_texture) override
 			{
 				const auto r = a_texture.textureRegister;
 				const bool graphIds = std::ranges::any_of(a_texture.graphResources, [](std::string_view a_id) { return !a_id.empty(); });
-				if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId && !a_texture.faces) || (a_texture.graphId && !graphIds) || (a_texture.standingGraphId && !a_texture.graphId) ||
+				if (a_texture.name.empty() || (a_texture.graphId && !graphIds) || (a_texture.standingGraphId && !a_texture.graphId) ||
 					r < kPixelTextureSlots || r >= kTextureRegisters)
 					Refuse("{} registered an incomplete frame texture", feature);
 				RequireFreeRegister(lists, feature, fmt::format("frame texture {}", a_texture.name), r);
@@ -874,27 +595,17 @@ namespace SceneRenderer::Extensions
 				lists.frameTextureIndices[r] = static_cast<std::uint8_t>(lists.frameTextures.size());
 				lists.frameNullKinds[r] = a_texture.declared;
 				lists.frameTextures.push_back(a_texture);
-				lists.frameTextures.back().faces |= a_texture.view != nullptr;
 			}
 
 			void RegisterShadingField(const Api::ShadingFieldContribution& a_field) override
 			{
 				if (a_field.field >= Api::ShadingRowField::Count || a_field.name.empty() || !a_field.capture ||
 					(a_field.members != Api::EntryClass::None && !a_field.membership) || a_field.members >= Api::EntryClass::Count ||
-					a_field.rowWord >= Api::kShadingFieldValueFloats || (a_field.rowsOf && a_field.rowsOf.index >= lists.pools.size()))
+					(a_field.rowsOf && (a_field.rowsOf.index >= lists.pools.size() || !lists.pools[a_field.rowsOf.index].postRows)))
 					Refuse("{} registered an incomplete shading field", feature);
 				if (std::exchange(lists.shadingFieldTaken[static_cast<std::size_t>(a_field.field)], true))
 					Refuse("{} contributes shading field {} ({}), which another registration has", feature, a_field.name, fmt::underlying(a_field.field));
 				lists.shadingFields.push_back(a_field);
-			}
-
-			void RegisterMainCullInput(const Api::MainCullInputContribution& a_input) override
-			{
-				if (a_input.name.empty() || !a_input.programsVersion || !a_input.judge || !a_input.test)
-					Refuse("{} registered an incomplete main cull input", feature);
-				if (!lists.mainCullInput.name.empty())
-					Refuse("{} contributes main cull input {}, which {} has", feature, a_input.name, lists.mainCullInput.name);
-				lists.mainCullInput = a_input;
 			}
 
 			void RegisterCullBinding(const Api::CullBinding& a_binding) override
@@ -905,45 +616,6 @@ namespace SceneRenderer::Extensions
 				if (taken.select)
 					Refuse("{}'s cull binding {} takes slot {}, which {} has", feature, a_binding.name, fmt::underlying(a_binding.slot), taken.name);
 				taken = a_binding;
-			}
-
-			void RegisterDepthPyramid(const Api::DepthPyramidContribution& a_pyramid) override
-			{
-				if (a_pyramid.resource.empty() || a_pyramid.scratchResource.empty() || !a_pyramid.setup)
-					Refuse("{} registered an incomplete depth pyramid", feature);
-				if (lists.depthPyramid.setup)
-					Refuse("{} contributes depth pyramid {}, which another feature has", feature, a_pyramid.resource);
-				lists.depthPyramid = a_pyramid;
-			}
-
-			void RegisterPrimaryView(const Api::PrimaryViewContribution& a_view) override
-			{
-				if (!a_view.beforeOpaque || !a_view.afterOpaque)
-					Refuse("{} registered an incomplete primary view", feature);
-				if (lists.primaryView.beforeOpaque)
-					Refuse("{} contributes a primary view, which {} has", feature, lists.primaryViewFeature);
-				lists.primaryView = a_view;
-				lists.primaryViewFeature = std::string(feature);
-			}
-
-			void RegisterShadowEpochs(const Api::ShadowEpochsContribution& a_epochs) override
-			{
-				if (!a_epochs.beforeViewCoverage || !a_epochs.beforeShadowMaps || !a_epochs.afterShadowMaps || !a_epochs.occlusionReady)
-					Refuse("{} registered incomplete shadow epochs", feature);
-				if (lists.shadowEpochs.afterShadowMaps)
-					Refuse("{} contributes the shadow epochs, which {} has", feature, lists.shadowEpochsFeature);
-				lists.shadowEpochs = a_epochs;
-				lists.shadowEpochsFeature = std::string(feature);
-			}
-
-			void RegisterRootStates(const Api::RootStatesContribution& a_states) override
-			{
-				// Its table family must be registered first, because its objects' references are the roots Core reads.
-				if (a_states.name.empty() || !a_states.family || a_states.family.index >= lists.tableFamilies.size() || !a_states.view || !a_states.test)
-					Refuse("{} registered incomplete root states", feature);
-				if (!lists.rootStates.name.empty())
-					Refuse("{} contributes root states {}, which {} has", feature, a_states.name, lists.rootStates.name);
-				lists.rootStates = a_states;
 			}
 
 			// Each contributor's registers take consecutive feature texture slots.
@@ -1008,14 +680,6 @@ namespace SceneRenderer::Extensions
 				return { rules.geometryExtraCount++ };
 			}
 
-			void RegisterProjectedValue(float (*a_value)(const Api::LightingJoinView& a_view)) override
-			{
-				auto& value = lists.lightingJoinRules.projectedValue;
-				if (!a_value || value)
-					Refuse("{} registered a second projected value, or none", feature);
-				value = a_value;
-			}
-
 			void RegisterPropertyBits(const Api::PropertyBits& a_bits) override
 			{
 				auto& rules = lists.lightingJoinRules;
@@ -1027,19 +691,6 @@ namespace SceneRenderer::Extensions
 					Refuse("{}'s property bits {} are one past kPropertyBitsSlots: grow it first", feature, a_bits.name);
 				rules.propertyBits[rules.propertyBitsCount++] = a_bits;
 				rules.propertyBitsTaken = static_cast<std::uint16_t>(rules.propertyBitsTaken | a_bits.bits);
-			}
-
-			void RegisterLightingObjectFlag(const Api::LightingObjectFlag& a_flag) override
-			{
-				auto& rules = lists.lightingJoinRules;
-				if (!std::has_single_bit(a_flag.objectFlag) || !std::has_single_bit(a_flag.recordFlag) || !a_flag.applies)
-					Refuse("{} registered an incomplete Lighting object flag", feature);
-				for (std::uint32_t i = 0; i < rules.objectFlagCount; ++i)
-					if (rules.objectFlags[i].objectFlag == a_flag.objectFlag || rules.objectFlags[i].recordFlag == a_flag.recordFlag)
-						Refuse("{}'s Lighting object flag {:#x} (record flag {:#x}) is another registration's", feature, a_flag.objectFlag, a_flag.recordFlag);
-				if (rules.objectFlagCount >= kLightingObjectFlagSlots)
-					Refuse("{}'s Lighting object flag {:#x} is one past kLightingObjectFlagSlots: grow it first", feature, a_flag.objectFlag);
-				rules.objectFlags[rules.objectFlagCount++] = a_flag;
 			}
 
 			void RegisterFeatureObjectBit(const Api::FeatureObjectBit& a_bit) override
@@ -1067,39 +718,6 @@ namespace SceneRenderer::Extensions
 				}
 			}
 
-			void RegisterLightingKeyBits(const Api::LightingKeyBits& a_bits) override
-			{
-				auto& keyBits = lists.lightingJoinRules.keyBits;
-				if (!a_bits.keyBits || !a_bits.permutation || keyBits.keyBits)
-					Refuse("{} registered incomplete Lighting key bits, or a second claim to them", feature);
-				keyBits = a_bits;
-			}
-
-			void RegisterLightingPassRules(const Api::LightingPassRules& a_rules) override
-			{
-				auto& rules = lists.lightingJoinRules;
-				auto& masks = rules.passMasks;
-				const bool empty = !a_rules.pixelKeep && !a_rules.pixelMoveFrom && !a_rules.rawWhen && !a_rules.rawSet && !a_rules.rawFlip && !a_rules.derivePass;
-				if (empty || (a_rules.pixelKeep & ~kLightingPixelSplitBits) || (a_rules.pixelMoveTo && !a_rules.pixelMoveFrom) || ((a_rules.rawSet || a_rules.rawFlip) && !a_rules.rawWhen))
-					Refuse("{} registered incomplete Lighting pass rules", feature);
-				// SetupGeometry's raw technique takes only one rule.
-				if (a_rules.rawWhen && masks.rawWhen)
-					Refuse("{}'s Lighting pass rules give a raw technique rule, which another registration has", feature);
-				if (a_rules.derivePass && rules.deriveCount >= kLightingPassDeriveSlots)
-					Refuse("{}'s Lighting pass rules' derivePass is one past kLightingPassDeriveSlots: grow it first", feature);
-				masks.pixelKeep |= a_rules.pixelKeep;
-				if (a_rules.rawWhen)
-					masks.rawWhen = a_rules.rawWhen, masks.rawSet = a_rules.rawSet, masks.rawFlip = a_rules.rawFlip;
-				if (a_rules.pixelMoveFrom) {
-					if (masks.pixelMoveFrom || !std::has_single_bit(a_rules.pixelMoveFrom) || !std::has_single_bit(a_rules.pixelMoveTo))
-						Refuse("{}'s Lighting pass rules move a pixel bit twice, or not one bit to one bit", feature);
-					masks.pixelMoveFrom = a_rules.pixelMoveFrom;
-					masks.pixelMoveTo = a_rules.pixelMoveTo;
-				}
-				if (a_rules.derivePass)
-					rules.derives[rules.deriveCount++] = a_rules.derivePass;
-			}
-
 			void DeclarePerDrawBuffer(const Api::PerDrawBuffer& a_buffer) override
 			{
 				const auto stage = static_cast<std::size_t>(a_buffer.stage);
@@ -1114,24 +732,8 @@ namespace SceneRenderer::Extensions
 			}
 
 			std::string_view feature;
-			const Api::FrameSchedule* schedule = nullptr;
 
 		private:
-			// The slot of a_name in a_needs. A name needed twice has one slot.
-			std::uint32_t NeedSlot(std::vector<std::string>& a_needs, std::string_view a_name, std::string_view a_what, std::size_t a_slots, std::string_view a_limit)
-			{
-				if (a_name.empty())
-					Refuse("{} needs an unnamed {}", feature, a_what);
-				const auto at = std::ranges::find(a_needs, a_name);
-				const auto slot = static_cast<std::uint32_t>(at - a_needs.begin());
-				if (at == a_needs.end()) {
-					if (slot >= a_slots)
-						Refuse("{}'s need of {} {} is one past {}: grow it first", feature, a_what, a_name, a_limit);
-					a_needs.emplace_back(a_name);
-				}
-				return slot;
-			}
-
 			Lists& lists;
 		};
 	}
@@ -1153,16 +755,15 @@ namespace SceneRenderer::Extensions
 				feature.earlyHooks();
 	}
 
-	void InstallFeatures(std::span<const Api::Feature> a_features, std::span<const Api::Feature> a_integrations, const Api::FrameSchedule& a_schedule)
+	void InstallFeatures(std::span<const Api::Feature> a_features, std::span<const Api::Feature> a_integrations, std::span<const Api::EpochDef> a_schedule)
 	{
 		auto& lists = Registered();
 		if (std::exchange(lists.installed, true))
 			Refuse("the features were installed twice");
 		// Core's passes register first, so a feature reusing a Core key fails its install.
 		Draws::RegisterCorePasses();
-		lists.materialPorts[lists.materialPortCount++] = CoreLightingPort();
+		lists.materialPorts[kMaterialKindLighting] = CoreLightingPort();
 		Context context(lists);
-		context.schedule = &a_schedule;
 		for (const auto& feature : a_features) {
 			context.feature = feature.name;
 			if (feature.install)
@@ -1176,23 +777,16 @@ namespace SceneRenderer::Extensions
 			if (integration.install)
 				integration.install(context);
 		}
-		NoteFeatureSwitchesRegistered();
-		// Classify inputs needed by name may come from a later feature or an integration.
-		BindClassifyInputNeeds(lists.classifyInputNeeds);
-		BindEngineChannelNeeds(lists.engineChannelNeeds);
-		ResolveAncestorValue(lists.ancestorValue);
 		ResolveViews(lists.views, lists.viewWork, lists.viewRoots, lists.cullHiddenSources);
-		ResolveShadowViews(lists.occlusionMaps, lists.shadowSources);
+		ResolveShadowViews(lists.occlusionMaps);
 		ResolveViewBits();
 		ResolveDrawFamilies(lists.drawFamilies);
 		ResolveMainRanges(lists.mainRanges);
-		ResolveSceneResourcesOrder();
-		ResolvePublishedEntryClasses();
-		ResolveMaterialPorts(lists.materialPorts, lists.materialPortCount);
+		ResolveMaterialPorts(lists.materialPorts);
 		ResolveMaterialContributors(lists.materialContributors);
 		ResolveProgramFamilies(lists.programFamilies);
 		ResolveDeferredRanges(lists.deferredRanges);
-		std::ranges::sort(lists.frameConstantRows, {}, &Api::FrameConstantRow::row);
+		std::ranges::sort(lists.frameConstantRows, {}, &FrameConstantRowEntry::row);
 		// A schedule key that nobody registered fails the install.
 		Draws::ResolveSchedule(a_schedule);
 	}
@@ -1202,36 +796,21 @@ namespace SceneRenderer::Extensions
 	std::span<const SceneResourcesEntry> RegisteredSceneResources() { return Registered().sceneResources; }
 	std::span<const Api::CommitHook> RegisteredCommitHooks() { return Registered().commitHooks; }
 	std::span<const Api::FrameBinding> RegisteredFrameBindings() { return Registered().frameBindings; }
-	std::span<const Api::FrameConstantRow> RegisteredFrameConstantRows() { return Registered().frameConstantRows; }
+	std::span<const FrameConstantRowEntry> RegisteredFrameConstantRows() { return Registered().frameConstantRows; }
 	std::span<const Api::FrameTexture> RegisteredFrameTextures() { return Registered().frameTextures; }
-	std::span<const FrameGraphBuffersEntry> RegisteredFrameGraphBuffers() { return Registered().frameGraphBuffers; }
 	std::span<const Api::FrameData> RegisteredFrameData() { return Registered().frameData; }
 	std::span<const std::uint8_t> FrameTextureIndices() { return Registered().frameTextureIndices; }
 	org::runtime::NullViewKind FrameNullKind(std::uint32_t a_register) { return Registered().frameNullKinds[a_register]; }
 	std::span<const Api::ReportLines> RegisteredReportLines() { return Registered().reportLines; }
 	std::span<const Api::OwnedRootsObserver> RegisteredOwnedRootsObservers() { return Registered().ownedRootsObservers; }
 	std::span<const Api::EngineChannel> RegisteredEngineChannels() { return Registered().engineChannels; }
-	const Api::ShowVeto& RegisteredShowVeto() { return Registered().showVeto; }
 	std::span<const Api::TableFamily> RegisteredTableFamilies() { return Registered().tableFamilies; }
 	std::span<const Api::CoordinatorComponent> RegisteredCoordinatorComponents() { return Registered().coordinatorComponents; }
 	const TechniqueEntries& RegisteredTechniques() { return Registered().techniques; }
-	const GeometryTypesPorted& RegisteredGeometryTypes() { return Registered().geometryTypes; }
 	const GeometryTypeContributions& RegisteredGeometryTypeContributions() { return Registered().geometryTypeContributions; }
 	const EntryClassRules& RegisteredEntryClassRules() { return Registered().entryClassRules; }
-	const OwnerClasses& RegisteredOwnerClasses() { return Registered().ownerClasses; }
-	std::string_view OwnedEntriesLabel(bool a_withoutRecord) { return a_withoutRecord ? Registered().ownedWithoutRecordLabel : Registered().ownedLabel; }
-	const CategoryRoots& RegisteredCategoryRoots() { return Registered().categoryRoots; }
-	const CategoryRootGathers& RegisteredCategoryRootGathers() { return Registered().categoryRootGathers; }
+	std::span<const Api::CategoryRootsContribution> RegisteredCategoryRoots() { return Registered().categoryRoots; }
 	const Api::UnheldRootsContribution& RegisteredUnheldRoots() { return Registered().unheldRoots; }
-	const Api::GeometryRootContribution* GeometryRootOf(const void* a_rtti)
-	{
-		for (const auto& [rtti, contribution] : Registered().geometryRoots)
-			if (rtti == a_rtti)
-				return &contribution;
-		return nullptr;
-	}
-	bool GeometryRootsRegistered() { return !Registered().geometryRoots.empty(); }
-
 	std::string_view ClaimedBy(const Api::GeometryClaimFacts& a_facts)
 	{
 		for (const auto& claim : Registered().geometryClaims)
@@ -1239,23 +818,10 @@ namespace SceneRenderer::Extensions
 				return claim.family;
 		return {};
 	}
-	const ParentsTaken& RegisteredParents() { return Registered().parents; }
-	const ObjectClassesTaken& RegisteredObjectClasses() { return Registered().objectClasses; }
-	std::span<const Api::ShadingContribution> RegisteredShadingContributions() { return Registered().shadingContributions; }
 	std::span<const FrameGlobalsEntry> RegisteredFrameGlobals() { return Registered().frameGlobals; }
-	std::span<const Api::ClassifyInputContribution> RegisteredClassifyInputs() { return Registered().classifyInputs; }
+	const ClassifyInputSamplers& RegisteredClassifyInputs() { return Registered().classifyInputs; }
 	std::span<const HeldGroupEntry> HeldGroups() { return Registered().heldGroups; }
-	const Api::NearTwinContribution& NearTwin() { return Registered().nearTwin; }
-	const Api::LightVolumesContribution& LightVolumes() { return Registered().lightVolumes; }
-	const Api::SunVolumeContribution& SunVolume() { return Registered().sunVolume; }
-	std::span<const Api::LatePoseContribution> LatePoses() { return Registered().latePoses; }
 	std::span<const Api::ShadingFieldContribution> ShadingFields() { return Registered().shadingFields; }
-	const Api::VertexStreamContribution* VertexStream() { return OrNull(Registered().vertexStream, Registered().vertexStream.entryClass != Api::EntryClass::Count); }
-	const Api::MainCullInputContribution* MainCullInput() { return OrNull(Registered().mainCullInput, !Registered().mainCullInput.name.empty()); }
-	const Api::DepthPyramidContribution* DepthPyramidOf() { return OrNull(Registered().depthPyramid, Registered().depthPyramid.setup); }
-	const Api::PrimaryViewContribution* PrimaryView() { return OrNull(Registered().primaryView, Registered().primaryView.beforeOpaque); }
-	const Api::ShadowEpochsContribution* ShadowEpochs() { return OrNull(Registered().shadowEpochs, Registered().shadowEpochs.afterShadowMaps); }
-	const Api::RootStatesContribution* RootStates() { return OrNull(Registered().rootStates, !Registered().rootStates.name.empty()); }
 	const Api::CullBinding* CullBindingOf(Api::CullBindingSlot a_slot)
 	{
 		const auto& binding = Registered().cullBindings[static_cast<std::size_t>(a_slot)];
@@ -1270,9 +836,4 @@ namespace SceneRenderer::Extensions
 		return OrNull(rows, rows.itemClass != Api::FrameValueItemClass::Count);
 	}
 	const LightingJoinRules& RegisteredLightingJoinRules() { return Registered().lightingJoinRules; }
-
-	bool EntryClassTaken(Api::EntryClass a_class)
-	{
-		return a_class < Api::EntryClass::Count && Registered().entryClassesTaken[static_cast<std::size_t>(a_class)];
-	}
 }

@@ -5,7 +5,6 @@
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 
 #include "Features/PhysicalSky/CloudInputs.h"
-#include "Features/PhysicalSky/CloudMaps.h"
 #include "RenderGraph/FrameClock.h"
 
 #include "Buffer.h"
@@ -17,11 +16,9 @@
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/DepthViewSource.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
-#include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -39,7 +36,7 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <map>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -54,7 +51,7 @@ namespace VolumetricCloudsPassesDetail
 	{
 		enum Value : std::uint32_t
 		{
-#define PHYSSKY_CLOUD_SLOT(N) N,
+#define PHYSSKY_CLOUD_SLOT(D, N) N,
 			PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_SLOT)
 #undef PHYSSKY_CLOUD_SLOT
 			Count
@@ -74,8 +71,7 @@ namespace VolumetricCloudsPassesDetail
 	inline constexpr std::uint32_t kZeroRectOffset = kVoxelRectOffset + 16;
 	inline constexpr std::uint32_t kAmbientOffset = kZeroRectOffset + 16;
 	inline constexpr std::uint32_t kVoxelUpdateOffset = kAmbientOffset + sizeof(PhysicalSky::CloudAmbientVolumeCB);
-	inline constexpr std::uint32_t kStampOffset = kVoxelUpdateOffset + 16;
-	inline constexpr std::uint32_t kShadowLightOffset = kStampOffset + sizeof(org::RunReadback::Stamp);
+	inline constexpr std::uint32_t kShadowLightOffset = kVoxelUpdateOffset + 16;
 	inline constexpr std::uint32_t kBoundaryOffset = kShadowLightOffset + sizeof(PhysicalSkyPasses::ShadowLatch);
 	inline constexpr std::uint32_t kSingleStormOffset = kBoundaryOffset + sizeof(PhysicalSky::CloudBoundaryCB);
 	inline constexpr std::uint32_t kStormsOffset = kSingleStormOffset + sizeof(CloudStormData);
@@ -163,7 +159,6 @@ namespace VolumetricCloudsPassesDetail
 	// The run gate's entries, one for each dispatch, draw, copy group or clear group a frame may take.
 	enum CloudEntry : std::uint32_t
 	{
-		kNeutral,  // the neutral clears of a fresh start or of RequestNeutral
 		kShadowVoxel,
 		kShadowColumns,
 		kShadowWeather,
@@ -246,45 +241,23 @@ namespace VolumetricCloudsPassesDetail
 		bool lightning = false;  // exists around strikes only, so its versions say nothing about the clouds
 	};
 
-	// The cloud textures by name, kept for the session, as the feature's members point at them. Render thread.
+	// The cloud textures, made once at setup and kept for the session, as the feature's members point at them. Render thread.
 	struct CloudTwins
 	{
-		std::map<std::string, RenderGraph::Frame::DeclaredTexture2D> textures2D;
-		std::map<std::string, RenderGraph::Frame::DeclaredTexture3D> textures3D;
-		std::map<std::string, CloudScreenTarget> screens;
-		std::map<std::string, RenderGraph::Frame::DeclaredTexture2D> traces;  // sized by TraceExtent, and their tiles
-		std::uint64_t generation = 0;                                         // counts new twins, which register the client again
+		std::vector<RenderGraph::Frame::DeclaredTexture2D> textures2D;
+		std::vector<RenderGraph::Frame::DeclaredTexture3D> textures3D;
+		std::vector<CloudScreenTarget> screens;
 	};
 
 	CloudTwins& Twins();
 
-	// What a registration is made from. A change registers the client again.
+	// What the last Stage found for the registration.
 	struct CloudRegistrationKey
 	{
 		CloudInputs::Inputs inputs;
-		FrameAnchors::Texture shadowMap;  // null when the frame has no directional shadow map
-		std::string terrain;              // Terrain Shadows' published heights, or empty
-		std::string cloudLayer;           // Cloud Shadows' last published layer, or empty
-		std::uint64_t twins = 0;
 		CloudMapSets mapSets;  // the placements the maps are for (CloudPlacement)
 
 		bool operator==(const CloudRegistrationKey&) const = default;
-	};
-
-	// What the last Stage found. The client's key imports the shadow map from it.
-	struct CloudSeen
-	{
-		CloudRegistrationKey key;  // shadowMap left empty
-		RenderGraph::DepthViewSource shadowMap;
-
-		bool operator==(const CloudSeen&) const = default;
-
-		CloudRegistrationKey Resolved() const
-		{
-			auto resolved = key;
-			resolved.shadowMap = shadowMap.Resolve("cs.physical-sky.clouds.directional-shadow-map");
-			return resolved;
-		}
 	};
 
 	// What the raw shadow volume was marched from. A change means it is for another place or direction.
@@ -314,59 +287,21 @@ namespace VolumetricCloudsPassesDetail
 	struct CloudClientKey
 	{
 		CloudRegistrationKey observed;
+		bool cascades = false;  // the engine made its cascade shadow map
 		std::array<std::uint32_t, 2> screen{};
 
 		bool operator==(const CloudClientKey&) const = default;
 	};
 
-	// The dimension each texture slot's ORG_HEADER_SRV line declares.
-	constexpr org::runtime::NullViewKind NullKindOf(Slot a_slot)
-	{
+	// The dimension each slot is declared with. A slot without one is set wherever it is read, so its null does not matter.
+	inline constexpr std::array kNullKinds = [] {
 		using enum org::runtime::NullViewKind;
-		if ((a_slot >= Slot::TexVoxelModeling0 && a_slot <= Slot::TexVoxelModeling7) || (a_slot >= Slot::TexVoxelDistance0 && a_slot <= Slot::TexVoxelDistance7))
-			return Texture2DArray;
-		switch (a_slot) {
-		case Slot::TexDirectShadows:
-		case Slot::TexLocalNdfHeight:
-		case Slot::TexLocalNdfModeling:
-		case Slot::TexLocalNdfMaximum:
-		case Slot::TexStormHeight:
-		case Slot::TexStormModeling:
-		case Slot::TexVoxelLighting:
-			return Texture2DArray;
-		case Slot::TexShadowVolume:
-		case Slot::TexShadowVolumeHistory:
-		case Slot::TexAerialPerspective:
-		case Slot::TexCloudShapeNoise:
-		case Slot::NoiseVoxel:
-		case Slot::TexCloudAmbientDensity:
-		case Slot::TexCloudAmbientSweep:
-		case Slot::TexCloudAmbientSource0:
-		case Slot::TexCloudAmbientSource1:
-		case Slot::TexCloudAmbientSource2:
-		case Slot::TexCloudAmbientSource3:
-		case Slot::TexCloudAmbientView0:
-		case Slot::TexCloudAmbientView1:
-		case Slot::TexCloudAmbientView2:
-		case Slot::TexCloudAmbientView3:
-			return Texture3D;
-		case Slot::CloudShadowsTexture:
-		case Slot::TexCloudGroundReflection:
-		case Slot::TexLightningCubeTrace:
-		case Slot::TexLightningCubeHistory:
-		case Slot::LightningResolvedCubeMask:
-		case Slot::TexCubeStormMotion:
-		case Slot::TexCubeHistoryTr:
-		case Slot::TexCubeHistoryLum:
-		case Slot::TexCubeHistoryAux:
-		case Slot::TexCubeTraceTr:
-		case Slot::TexCubeTraceLum:
-		case Slot::TexCubeTraceAux:
-			return TextureCube;
-		default:
-			return Texture2D;
-		}
-	}
+		constexpr auto Other = Texture2D;
+#define PHYSSKY_CLOUD_SLOT(D, N) D,
+		return std::array{ PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_SLOT) };
+#undef PHYSSKY_CLOUD_SLOT
+	}();
+	static_assert(kNullKinds.size() == Slot::Count);
 
 	// Heap indices by NullViewKind.
 	using CloudNulls = std::array<std::uint32_t, static_cast<std::size_t>(org::runtime::NullViewKind::TextureCube) + 1>;
@@ -415,7 +350,7 @@ namespace VolumetricCloudsPassesDetail
 		}
 
 	private:
-		Bind NullOf(Slot a_slot) const { return Bind::Handle(nulls[static_cast<std::size_t>(NullKindOf(a_slot))]); }
+		Bind NullOf(Slot a_slot) const { return Bind::Handle(nulls[static_cast<std::size_t>(kNullKinds[a_slot])]); }
 
 		CloudNulls nulls;
 		std::array<Bind, Slot::Count> entries;
@@ -436,15 +371,9 @@ struct VolumetricCloudsPasses::Impl
 	std::unique_ptr<GraphResources::StructuredBuffer> candidates;
 	std::unique_ptr<GraphResources::StructuredBuffer> reflectionLower;  // the cube trace's low layer, read by the upper pass
 
-	// For what a pass does not have: they read zero.
-	std::optional<CloudNulls> nulls;
-	std::array<std::shared_ptr<const void>, std::tuple_size_v<CloudNulls>> nullOwners;
-	std::uint32_t samplerTr = PhysicalSkyPasses::kNoSampler, samplerSv = PhysicalSkyPasses::kNoSampler;
-	std::shared_ptr<const void> samplerTrOwner, samplerSvOwner;
-
 	// Clouds are drawn while the adopted revision holds a registration.
 	RenderGraph::Frame::DeclaredClientOf<const CloudClientKey> client;
-	RenderGraph::Frame::Observed<CloudSeen> observed{ "PhysicalSky.Clouds" };
+	RenderGraph::Frame::Observed<CloudRegistrationKey> observed{ "PhysicalSky.Clouds" };
 
 	// Staged by Stage, taken by the next commit.
 	struct Pending
@@ -453,18 +382,16 @@ struct VolumetricCloudsPasses::Impl
 		std::vector<std::pair<std::uint32_t, std::array<std::uint32_t, 3>>> dispatches;
 		bool boundary = false;
 		bool query = false;
-		bool middleBounds = false, heightBounds = false;
 		// Commit marches every other run, or when the key changed or the history restarted.
 		std::optional<std::pair<std::uint32_t, std::array<std::uint32_t, 3>>> shadowMarch;
 		ShadowVolumeKey shadowKey;
 		float3 shadowIncrement{};  // the march's step in voxels
 		bool shadowRebuild = false;
+		// What this run makes true for the next ones. Commit calls them: a staged run can be dropped.
+		std::vector<std::function<void()>> marks;
 	};
 	std::optional<Pending> pending;
 	std::uint64_t pendingFrame = UINT64_MAX;  // the FrameClock frame that staged pending
-	// The next commit clears the targets to neutral. New plain textures are zero, which is no neutral transmittance.
-	bool neutral = true;
-	bool neutralCommitted = false;  // committed, but not executed yet
 	// The screen histories are two sets: a run writes the current slot and reads the other.
 	std::uint32_t slot = 0;
 	bool slotCommitted = false;     // committed, but not executed yet
@@ -472,14 +399,9 @@ struct VolumetricCloudsPasses::Impl
 	// The screen targets' versions the last commit read, in Twins().screens' order. Executed marks them written.
 	std::vector<const void*> committedScreens;
 	std::optional<std::uint32_t> queryStamp;  // of the last lightning query
-	std::uint64_t middleCommits = 0;          // the middle weather map's commits when the bounds were last asked for
-	std::uint64_t ndfCommits = 0;             // the same for the NDF maps and the noise LUTs
-	RenderGraph::Frame::OneShot middleBoundsShot{ "the middle cloud bounds" };
-	RenderGraph::Frame::OneShot heightBoundsShot{ "the cloud height bounds" };
-	std::shared_ptr<const CloudClientKey> boundsRegistration;  // whose maps the bounds were last asked for
-	VoxelLightingMaps voxelLightingMaps;                       // what the last PlanLighting saw bound
-	ShadowVolumeKey shadowKey;                                 // what the raw shadow volume was last marched from
-	float3 shadowIncrement{};                                  // and its step, from which the resample takes its sub-voxel offsets
+	VoxelLightingMaps voxelLightingMaps;      // what the last PlanLighting saw bound
+	ShadowVolumeKey shadowKey;                // what the raw shadow volume was last marched from
+	float3 shadowIncrement{};                 // and its step, from which the resample takes its sub-voxel offsets
 	bool shadowMarchedLastRun = false;
 
 	void Open(Pending& a_pending, std::uint32_t a_entry, std::uint32_t a_x, std::uint32_t a_y = 1, std::uint32_t a_z = 1)
@@ -503,18 +425,13 @@ struct VolumetricCloudsPasses::Impl
 		}
 		auto& frame = *pending;
 		const auto run = RenderGraph::RunGate::Current();
-		const org::RunReadback::Stamp stamp{ .value = readback->Commit(run) };
-		Put(frame, kStampOffset, stamp);
+		const std::uint32_t stamp = readback->Commit(run);
 		latch->Write(run, 0, std::span<const std::byte>(frame.latch));
-		if (neutral) {
-			gate->OpenDispatch(kNeutral, 1);
-			neutralCommitted = true;
-		}
 		// Half-rate march. The resample blends the kept raw volume in slowly, so reusing it for one run is invisible.
 		if (frame.shadowMarch) {
 			const float3 drift = frame.shadowIncrement - shadowIncrement;
 			const float maxDrift = std::max({ std::abs(drift.x), std::abs(drift.y), std::abs(drift.z) }) * PhysicalSky::kShadowVolW;
-			const bool march = neutral || frame.shadowRebuild || frame.shadowKey != shadowKey || maxDrift > PhysicalSky::kShadowVolumeMaxDriftVoxels ||
+			const bool march = frame.shadowRebuild || frame.shadowKey != shadowKey || maxDrift > PhysicalSky::kShadowVolumeMaxDriftVoxels ||
 			                   !shadowMarchedLastRun;
 			shadowMarchedLastRun = march;
 			if (march) {
@@ -526,7 +443,7 @@ struct VolumetricCloudsPasses::Impl
 		}
 		const auto& adopted = RenderGraph::Frame::Revision::Adopted();
 		committedScreens.clear();
-		for (const auto& [_, screen] : Twins().screens)
+		for (const auto& screen : Twins().screens)
 			committedScreens.push_back(adopted.Version(screen.twin));
 		for (const auto& [entry, groups] : frame.dispatches)
 			gate->OpenDispatch(entry + (FollowsHistory(entry) ? slot : 0u), groups[0], groups[1], groups[2]);
@@ -535,23 +452,19 @@ struct VolumetricCloudsPasses::Impl
 		if (frame.boundary)
 			gate->OpenDraw(kBoundary, PhysicalSky::kCloudBoundaryCells * PhysicalSky::kCloudBoundaryCells * 6u, 2);
 		if (frame.query)
-			queryStamp = stamp.value;
-		if (frame.middleBounds)
-			middleBoundsShot.Take();
-		if (frame.heightBounds)
-			heightBoundsShot.Take();
+			queryStamp = stamp;
+		for (const auto& mark : frame.marks)
+			mark();
 		pending.reset();
 	}
 
 	void Executed()
 	{
 		readback->Executed();
-		if (std::exchange(neutralCommitted, false))
-			neutral = false;
 		if (std::exchange(slotCommitted, false))
 			slot ^= 1u;
 		std::size_t i = 0;
-		for (const auto& [_, screen] : Twins().screens) {
+		for (const auto& screen : Twins().screens) {
 			if (i < committedScreens.size() && committedScreens[i])
 				RenderGraph::Frame::NoteWritten(screen.twin, committedScreens[i]);
 			++i;
@@ -559,30 +472,5 @@ struct VolumetricCloudsPasses::Impl
 		committedScreens.clear();
 	}
 
-	// False, logged, when a sampler is missing.
-	bool MakeHandles()
-	{
-		if (!nulls) {
-			CloudNulls made{};
-			for (std::size_t i = 0; i < made.size(); ++i) {
-				auto binding = DCLF::GpuTextures::Get().NullBinding(static_cast<org::runtime::NullViewKind>(i));
-				if (!binding)
-					Fatal("a null descriptor could not be made");
-				made[i] = binding.index;
-				nullOwners[i] = std::move(binding.owner);
-			}
-			nulls = made;
-		}
-		auto& sky = PhysicalSkyPasses::Get();
-		samplerTr = sky.SamplerIndex(PhysicalSkyPasses::Sampler::Transmittance, &samplerTrOwner);
-		samplerSv = sky.SamplerIndex(PhysicalSkyPasses::Sampler::SkyView, &samplerSvOwner);
-		if (samplerTr == PhysicalSkyPasses::kNoSampler || samplerSv == PhysicalSkyPasses::kNoSampler) {
-			logger::error("[ORG] Physical Sky clouds: the LUTs are not on the render graph (no samplers)");
-			return false;
-		}
-		return true;
-	}
-
-	// False, logged, when it cannot be made (fatal).
-	bool Make(const PhysicalSky& a_feature, const CloudClientKey& a_key, const std::shared_ptr<Impl>& a_self, FrameAnchors::ClientDesc& a_client);
+	void Make(const PhysicalSky& a_feature, const CloudClientKey& a_key, const std::shared_ptr<Impl>& a_self, FrameAnchors::ClientDesc& a_client);
 };

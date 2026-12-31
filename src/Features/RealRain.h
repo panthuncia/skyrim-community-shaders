@@ -23,7 +23,7 @@ struct RealRain : Feature
 	virtual inline std::string_view GetShaderDefineName() override { return "REAL_RAIN"; }
 	virtual std::string_view GetCategory() const override { return FeatureCategories::kSky; }
 	static constexpr UINT kRaindropTextureSlot = 80;  ///< Mirrors TexRaindropNormals in Particle.hlsl
-	virtual bool HasShaderDefine(RE::BSShader::Type a_type) override;
+	virtual bool HasShaderDefine(RE::BSShader::Type a_type) override { return a_type == RE::BSShader::Type::Particle; }
 
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override
 	{
@@ -289,7 +289,10 @@ struct RealRain : Feature
 	const PerFrame& GetFrame() const { return perFrameCache; }
 	/** @brief Real seconds the last drawn frame's rain moved by; 0 while the game stands still. Render thread. */
 	float GetFrameSeconds() const { return frameSeconds; }
-	/** @brief The shells' drift table for this frame, valid until the next call. Render thread. */
+	/**
+	 * @brief The shells' drift table for this frame, valid until the next call. Render thread. The shells read each drop's path and
+	 * lean from it at the drop's fall time, one interpolated lookup instead of three history walks.
+	 */
 	std::span<const float4> BuildDriftTable();
 	/** @brief How many times the near rain volume is drawn for DropDensity at the rain rate, the engine's own included. */
 	std::uint32_t GetDropCopies() const;
@@ -304,13 +307,6 @@ struct RealRain : Feature
 	 * preset's texture stays until GetCommonBufferData takes the new one.
 	 */
 	void LoadPresetRaindrops(const std::filesystem::path& a_presetPath);
-
-	/**
-	 * @brief Fills driftTableUpload from the motion history and a_data's drop and camera velocities. The shells read
-	 * each drop's path and lean from it at the drop's fall time, one interpolated lookup instead of three history walks.
-	 */
-	void UpdateDriftTable(const PerFrame& a_data);
-	virtual void ClearShaderCache() override;
 
 private:
 	/** @brief This frame's inputs from the snapshot and the presentation clock; also steps the drops' fall. */
@@ -360,7 +356,6 @@ private:
 	/// (zw). Entry 0 is kSlopeWindow ahead of now; from entry 1, a window before the newest sample, entries are half a
 	/// sample apart
 	std::array<float4, kDriftTableSize> driftTableUpload{};
-	std::atomic_bool layerRecompileRequested{ false };
 
 	// Cached: the feature buffer is rebuilt several times per frame
 	PerFrame perFrameCache{};

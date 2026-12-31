@@ -22,35 +22,38 @@ Start with `summary`. It lists what is wrong and what is missing.
 
 ```
 python tools/capture/capture.py summary <zip>          what is wrong or missing
+python tools/capture/capture.py timing <zip>           frame times, waits, and the GPU's time per epoch and pass
 python tools/capture/capture.py passes <zip>           every pass, with its work and the sizes it was given
 python tools/capture/capture.py pass <zip> <name>      one pass: commands, inputs and outputs
 python tools/capture/capture.py resource <zip> <name>  one resource: memory, views and users
 python tools/capture/capture.py contents <zip> [name]  what passes wrote (--pictures DIR: as images too)
 python tools/capture/capture.py pixel <zip> <x> <y>    the object at a pixel of the screenshot, and the trace of its colour
+python tools/capture/capture.py screen <zip>           which pass or buffer kept an earlier render size (--pictures DIR: images of the screen's buffers)
+python tools/capture/capture.py mesh <zip>             the meshes whose data is wrong (--mesh N: one of them in full)
 python tools/capture/capture.py trace <zip> <name> <x> <y>
                                                        the passes that wrote a texel, back to what they read
 python tools/capture/capture.py diff <zip> [zip]       what two frames do not share (one zip: its own two frames)
 python tools/capture/capture.py memory <zip>           who holds the system memory, and how it grew over the session
+python tools/capture/capture.py poses <zip>            the characters' skins, rebuilt at each pose and render
 ```
 
-| Problem                            | Look at                                                                                                                                                                                                                                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Slow frames                        | `gpu-summary.txt` first: with no render thread wait, the CPU limits the frame. `telemetry/capture.threads.csv` then has the time per thread and zone, `telemetry/capture.stalls.csv` the long zones. A growing `scene_lag_frames` in `frames.csv` means that scene work falls behind |
-| Slow GPU passes                    | `gpu-summary.txt` per epoch and pass, `pass-stats.csv` for geometry and pixels. Timing every pass costs time, so compare frame rates outside the captures                                                                                                                            |
-| Late game updates, uneven input    | `motion/`, `late-look/`                                                                                                                                                                                                                                        |
-| Memory                             | `end/memory.json`, `summary`: `vramMB` at the budget with a large `sharedGpuMB` means the driver moved video memory to system memory, and passes that read it are slow. `vram.json` says who holds it. A large `privateMB` is [system memory](#system-memory): `capture.py memory`      |
-| A straight edge in the lighting    | `screen/summary.txt` names the pass or buffer that kept an earlier render size                                                                                                                                                                                                       |
-| A wrong pixel                      | `capture.py pixel`. It follows a NaN to the pass it starts in. A wrong value has no mark: compare the listed values with what each pass should give                                                                                                                                  |
-| Water still or missing             | `water/summary.txt` and `water/shapes.txt`, the findings first                                                                                                                                                                                                                       |
-| See-through actors                 | `end/fades.json`: roots whose fade is below 1, or whose node, mirror and row disagree, with the last writer                                                                                                                                                                          |
-| A line across the ground           | `end/landscape-seams.json`: per land quad its textures, whether it draws its blend, and how far its weights are from each neighbour's                                                                                                                                                |
-| Stretched or wrong meshes          | [`mesh/`](#the-captures-mesh-folder) for one mesh, [`poses/`](#the-captures-poses-folder) for skins                                                                                                                                                                                  |
-| Something flashed before the click | [`history/`](#the-captures-history-folder)                                                                                                                                                                                                                                           |
+| Problem                            | Look at                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Slow frames                        | `capture.py timing` first: with no render thread wait, the CPU limits the frame. `telemetry/capture.threads.csv` then has the time per thread and zone, `telemetry/capture.stalls.csv` the long zones. A growing `scene_lag_frames` in `frames.csv` means that scene work falls behind                                                                     |
+| Slow GPU passes                    | `capture.py timing`, per epoch and pass. Timing every pass costs time, so compare frame rates outside the captures                                                                                                                                                                                                                                         |
+| Late game updates, uneven input    | `engine/summary.txt`, `motion/`, `late-look/`                                                                                                                                                                                                                                                                                                              |
+| Memory                             | `end/memory.json`, `summary`: `vramMB` at the budget with a large `sharedGpuMB` means the driver moved video memory to system memory, and passes that read it are slow. `vram.json` says who holds it; its `driverObjects` has what the driver keeps for itself in both heaps. A large `privateMB` is [system memory](#system-memory): `capture.py memory` |
+| A straight edge in the lighting    | `capture.py screen` names the pass or buffer that kept an earlier render size                                                                                                                                                                                                                                                                              |
+| A wrong pixel                      | `capture.py pixel`. It follows a NaN to the pass it starts in. A wrong value has no mark: compare the listed values with what each pass should give                                                                                                                                                                                                        |
+| Water still or missing             | `water/summary.txt` and `water/shapes.txt`, the findings first                                                                                                                                                                                                                                                                                             |
+| A line across the ground           | `end/landscape-seams.json`: per land quad its textures, whether it draws its blend, and how far its weights are from each neighbour's                                                                                                                                                                                                                      |
+| Stretched or wrong meshes          | [`mesh/`](#the-captures-mesh-folder) for one mesh, [`poses/`](#the-captures-poses-folder) for skins                                                                                                                                                                                                                                                        |
+| Something flashed before the click | [`history/`](#the-captures-history-folder)                                                                                                                                                                                                                                                                                                                 |
 
 ## The window
 
-Before the window starts, the capture takes one frame as the game played it. Then it turns on the timing of every pass and the main passes' pipeline
-statistics, which records the kept recordings again. The window starts once an epoch timed that way has completed, or after 10 s; the manifest's
+Before the window starts, the capture takes one frame as the game played it. Then it turns on the timing of every pass,
+which records the kept recordings again. The window starts once an epoch timed that way has completed, or after 10 s; the manifest's
 `gpu timing` says which.
 
 A second frame, the **anchor**, is recorded with copies of what its passes wrote. The screenshot, object picture, camera and poses belong to it, so
@@ -64,44 +67,43 @@ covers the capture.
 Text files have the profile path replaced with `%USERPROFILE%`, and a Documents folder outside it with `%DOCUMENTS%`. A folder that explains itself has a `README.txt`. Sections that need DCLF's scene say
 "skipped" without it.
 
-| File                                                  | What it answers                                                                                                                                                                                                                                                                                                                    |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `manifest.json`                                       | The window, and each section's state: ok, skipped or failed, and why                                                                                                                                                                                                                                                               |
-| `environment.json`, `features.json`, `settings.json`  | Build, game version, GPU, API, switches; every feature's state; the CS settings                                                                                                                                                                                                                                                    |
-| `loadorder.txt`, `modules.txt`, `location.json`       | Plugins, loaded DLLs with versions, the player's place                                                                                                                                                                                                                                                                             |
-| `<feature>.json`                                      | In `start/` and `end/`: what a feature decided and why                                                                                                                                                                                                                                                                             |
-| `history/`                                            | What happened before the click                                                                                                                                                                                                                                                                                                     |
-| `frame/`                                              | A whole frame as the GPU got it, and in `frame/b/` the anchor frame                                                                                                                                                                                                                                                                |
-| `ui/`                                                 | The draws of the first frames' menus, and what each texture resolved to                                                                                                                                                                                                                                                            |
-| `cull/`                                               | The main camera's cull counts per frame, from before the click                                                                                                                                                                                                                                                                     |
-| `portals.txt`, `portals/`                             | Interiors: one [portal dump](./dclf-validation.md#portal-dump-lines), and rows per frame of the walk, the lights and the rooms                                                                                                                                                                                                     |
-| `water/`                                              | What moved the water, and why a water shape was not drawn                                                                                                                                                                                                                                                                          |
-| `motion/`                                             | How even updates and renders are. Not in Release                                                                                                                                                                                                                                                                                   |
-| `late-look.txt`, `late-look/`                         | Late look: its settings, hooks and locks, then a row per event                                                                                                                                                                                                                                                                     |
-| `start/`, `end/`                                      | `snapshot.txt` (the statistics), `drawn-audit.txt` (bad placement rows, palettes and textures that are drawn), `fades.json`, `vram.json`, `memory.json`, `address-space.csv`, `texture-streaming.json` and `.tsv`; at the end also `actor-shapes.tsv`, `left-out.tsv`, `face-tints.tsv` and `slots.txt` (the object slots by name) |
-| `end/live-memory.csv`, `end/driver-memory.json`       | BasicRHI's live allocations and resources; its driver objects and the driver's own memory                                                                                                                                                                                                                                          |
-| `frames.csv`                                          | A row per Present: times, memory, clocks, threads, and the GPU time of its epochs                                                                                                                                                                                                                                                  |
-| `gpu-passes.csv`, `gpu-summary.txt`, `pass-stats.csv` | Every timed range; the time per frame; pipeline statistics                                                                                                                                                                                                                                                                         |
-| `telemetry/`, `capture.log`                           | CPU zones; every line logged during the capture                                                                                                                                                                                                                                                                                    |
-| `pipelines.csv`, `stages.csv`                         | Every pipeline DCLF made, named as in GPU profilers; the defines that compile each stage again                                                                                                                                                                                                                                     |
-| `compat.txt`                                          | The [compatibility monitor's](./dclf-validation.md#the-compatibility-monitor) report, when it is on                                                                                                                                                                                                                                |
-| `amd/`, `intel/`                                      | [GPU captures](#amd-and-intel-gpu-captures)                                                                                                                                                                                                                                                                                        |
-| `screenshot.png`, `logs/`                             | The anchor frame's picture; the logs, `CommunityShaders-DCLF.ini`, `CommunityShaders.env` and hang reports                                                                                                                                                                                                                         |
-| `shader-variants/`                                    | The [shaders and pipelines](./shader-cache.md#what-players-met-that-the-package-lacks) the player's game used                                                                                                                                                                                                                      |
+| File                                                 | What it answers                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifest.json`                                      | The window, and each section's state: ok, skipped or failed, and why                                                                                                                                                                                                            |
+| `environment.json`, `features.json`, `settings.json` | Build, game version, GPU, API, switches; every feature's state; the CS settings                                                                                                                                                                                                 |
+| `loadorder.txt`, `modules.txt`, `location.json`      | Plugins, loaded DLLs with versions, the player's place                                                                                                                                                                                                                          |
+| `<feature>.json`                                     | In `start/` and `end/`: what a feature decided and why                                                                                                                                                                                                                          |
+| `history/`                                           | What happened before the click                                                                                                                                                                                                                                                  |
+| `frame/`                                             | A whole frame as the GPU got it, and in `frame/b/` the anchor frame, with its cameras in `cameras.json`                                                                                                                                                                         |
+| `ui/`                                                | The draws of the first frames' menus and what became of each, and their textures. Start with `summary.txt`                                                                                                                                                                      |
+| `lights/`                                            | Rows per frame of the shadow lights: the selection, its rooms, the render side's picks and Light Limit Fix's shadow cache. `README.txt` there says what each holds                                                                                                              |
+| `portals/`                                           | Interiors: a frame's portal walk with every room's program (`walk.txt`), the drawn camera and its rooms per frame, and every object's program and culling (`roots.txt`)                                                                                                         |
+| `water/`                                             | What moved the water, and why a water shape was not drawn                                                                                                                                                                                                                       |
+| `motion/`                                            | Rows per game update and per render: how even they are                                                                                                                                                                                                                          |
+| `late-look.txt`, `late-look/`                        | Late look: its settings, mouse source and hooks, then rows per snapshot, player update and render                                                                                                                                                                               |
+| `start/`, `end/`                                     | `snapshot.txt` (the statistics), `vram.json`, `memory.json`, `texture-streaming.json` and `.tsv`; at the end also `drawn-audit.txt` (drawn values no engine transform has, exploded skins, textures that bind nothing), `actor-shapes.tsv`, `left-out.tsv` and `face-tints.tsv` |
+| `frames.csv`                                         | A row per Present: times, memory, clocks, threads                                                                                                                                                                                                                               |
+| `gpu-passes.csv`                                     | Every timed range. `capture.py timing` adds them up per frame                                                                                                                                                                                                                   |
+| `telemetry/`, `capture.log`                          | CPU zones; every line logged during the capture                                                                                                                                                                                                                                 |
+| `pipelines.csv`, `stages.csv`                        | Every pipeline DCLF made, named as in GPU profilers; the defines that compile each stage again                                                                                                                                                                                  |
+| `compat.txt`                                         | The [compatibility monitor's](./dclf-validation.md#the-compatibility-monitor) report, when it is on                                                                                                                                                                             |
+| `amd/`, `intel/`                                     | [GPU captures](#amd-and-intel-gpu-captures)                                                                                                                                                                                                                                     |
+| `screenshot.png`, `logs/`                            | The anchor frame's picture; the logs, `CommunityShaders-DCLF.ini`, `CommunityShaders.env` and hang reports                                                                                                                                                                      |
+| `shader-variants/`                                   | The [shaders and pipelines](./shader-cache.md#what-players-met-that-the-package-lacks) the player's game used                                                                                                                                                                   |
 
 ## AMD and Intel GPU captures
 
 Both are settings under the capture button and apply at the next launch. Leave them off otherwise.
 
 **"AMD GPU capture"** runs AMD's Radeon Developer Panel tool beside the game (`src/Diagnostics/Sections/RadeonPanel.h`). `CS_AMD_GPU_CAPTURE`
-overrides the setting. The tool's files are in `AmdGpuCapture\<date>-<time>\` beside the log, its output in `cli.log`, and the capture copies them to
-`amd/`. A file over 512 MB stays there, and the manifest names it.
+overrides the setting. The tool's files are in `AmdGpuCapture\<date>-<time>\` beside the log, its output in `cli.log`. The
+capture copies the profile and the output to `amd/`. A profile over 512 MB stays there, and the manifest names it. A dump belongs to the session that
+crashed: "Package its logs" at the next start puts it into `faults/`.
 
 | Mode                             | What it adds                                                                                                                                                                                                                    |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Profile (RGP)                    | One frame's GPU timings from the middle of the window, with pass names on Vulkan. D3D12 has none: RGP reads AMD's marker extension, not D3D12 events. The log gets each pipeline's register use and spills                      |
 | Profile with instruction tracing | The same, with the time per shader instruction. The file is several times larger                                                                                                                                                |
-| Memory trace (RMV)               | Every GPU allocation since the start. It grows with the session                                                                                                                                                                 |
 | Crash dump (RGD)                 | A dump when the GPU crashes or hangs. Don't ask for it lightly: the tool has frozen games at start, and on D3D12 it once locked a machine, so its detailed analysis is off there. The tool outlives the game to finish the dump |
 
 **"Intel GPU capture"** (Vulkan only, `CS_INTEL_GPU_CAPTURE`) adds the driver's own counters. The first start with it compiles every pipeline again.
@@ -109,39 +111,38 @@ The counters are measured after the window, so the player must stay in the game 
 
 - `passes.csv`: a row per pass, with the average of one run. The counters are read in groups, each in frames of its own, so compare rates and not last
   digits. `counters.csv` lists every counter this GPU has.
-- `isa/`: a few pipelines' machine code, those that most objects use, listed in `isa/index.csv`. Each `.bin` file is the data of a Vulkan pipeline
-  cache that holds only that pipeline. Intel's driver stores the code there in a layout it doesn't document. `python tools/intel-isa.py <zip>` finds
-  each stage by the instruction count in the log's `PipelineStats` lines, and writes its assembly on any PC with an Intel graphics driver.
 
 ## The capture's frame folder
 
 `src/Diagnostics/Sections/FrameCapture.cpp` takes it. Kept recordings are not made again for it: each has a compact log of its commands from when it
 was made, in every build.
 
-| File                                                    | What it holds                                                                                           |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `frame.json`, `sizes.json`                              | The backend, the frame's keys, the counts and what is missing (`dropped`); the render and display sizes |
-| `submissions.jsonl`, `recordings.jsonl`                 | What went to the queues, in order; each list's commands by pass                                         |
-| `schedule/<epoch>.json`                                 | The epoch's passes, batches, barriers and waits, and the resource behind each entry                     |
-| `resources.jsonl`, `pipelines.jsonl`, `descriptors.csv` | The objects by handle, and what each descriptor slot views                                              |
-| `values.jsonl`, `values.bin`                            | What the CPU wrote for the runs: latches, gates, indirect counts                                        |
-| `contents.jsonl`, `contents.bin`                        | In the anchor frame: what the passes wrote                                                              |
+| File                                                    | What it holds                                                                                  |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `frame.json`, `sizes.json`                              | The backend, the frame's keys, the counts and what is missing (`dropped`); the session's sizes |
+| `submissions.jsonl`, `recordings.jsonl`                 | What went to the queues, in order; each list's commands by pass                                |
+| `schedule/<epoch>.json`                                 | The epoch's passes, batches, barriers and waits, and the resource behind each entry            |
+| `resources.jsonl`, `pipelines.jsonl`, `descriptors.csv` | The objects by handle, and what each descriptor slot views                                     |
+| `values.jsonl`, `values.bin`                            | What the CPU wrote for the runs: latches, gates, indirect counts                               |
+| `contents.jsonl`, `contents.bin`                        | In the anchor frame: what the passes wrote                                                     |
 
 Code that hands a command list or a queue to a vendor library must name that work (`rhi::notes::Opaque`, `org::capture::NoteOpaque`). Otherwise the
 frame has a gap nobody can see.
 
 **The contents.** The capture records each epoch once more, with a copy after each pass, before the barriers that follow it. An aliased transient
 still owns its memory there. The schedule and the memory are those of the normal frame, and a recording that differs in backings or batches is not
-used. `CS_CAPTURE_BUDGET_MB` limits the host memory, and `contents.overBudget` in the manifest lists what had no room. A pass may declare a write it
-doesn't make: its copy then shows what the memory held before, often another texture's bytes.
+used. `CS_CAPTURE_BUDGET_MB` limits the host memory (0: no anchor frame), and `contents.overBudget` in the manifest lists what had no room. A pass may
+declare a write it doesn't make: its copy then shows what the memory held before, often another texture's bytes.
 
 ## The capture's mesh folder
 
 For stretched triangles or pieces of another mesh. Give the reader a pixel inside a bad triangle, as it is in `mesh/screenshot.png`:
 
 ```
-python tools/capture/capture.py mesh <capture.zip> <x> <y>
+python tools/capture/capture.py pixel <capture.zip> <x> <y>    (--no-trace: without the trace of its colour)
 ```
+
+`capture.py mesh` lists the meshes with bad data, and `--mesh N` prints one of them.
 
 The depth epoch draws the Z-prepass once more into an object picture, and the bytes of every mesh in it are compared with what the engine gave. `step`
 in `meshes.tsv` says what broke:
@@ -163,11 +164,11 @@ Grass, tree LOD, first person, decals, water and blended draws are not in the pi
 ## The capture's poses folder
 
 For stretched fingers, or gaps between body and armour. `poses/poses.bin` has what is needed to skin up to 16 actors near the player again, for every
-update and render of the window (`Diagnostics/Capture/PoseCapture.cpp`). The reader needs numpy:
+update and render of the window (`Diagnostics/Capture/PoseCapture.cpp`). This command needs numpy:
 
 ```
-python tools/dclf-capture-poses.py <capture> [--list] [--actor <id>]
-python tools/dclf-capture-poses.py <capture> --obj out.obj --actor <id> --update <n> [--stage player-3d] [--render <seq>]
+python tools/capture/capture.py poses <capture> [--list] [--actor <id>]
+python tools/capture/capture.py poses <capture> --obj out.obj --actor <id> --update <n> [--stage player-3d] [--render <seq>]
 ```
 
 It reports `stretch` (a pose with edges much longer than before), `blend` (the presentation blend stretched them), `seam` (two skins put a shared bone
@@ -208,26 +209,24 @@ Skin relative to a point near the actor, as the shader does. Half-precision weig
   must be able to move it out of the card, but it takes no RAM while it is there.
 - **Since when?** `history/memory.csv` has the whole session: a row every few seconds and at each load, at most 720 rows, thinned out as the session
   grows. The log has a `[Memory]` line at each load's end and every ten minutes, so a crash's zip tells it too.
-- **Who?** `end/memory-owners.json`, from a walk of the address space after the window. `address-space.csv` lists the allocations.
+- **Who?** `end/memory-owners.json`, from a walk of the address space after the window. `address-space.csv` lists the 400 largest
+  allocations with their module or file.
   `countedBySystems` is what systems of CS count themselves, a part of the owners' figures. A system that keeps much memory adds itself with a
   static `Util::HeldBytes` (`src/Utils/HeldBytes.h`).
 
-| Owner                                           | What it is                                                                                                                            |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `video memory`                                  | Write-combined memory of the driver: the commit behind video memory, and upload buffers. `vram.json` and `live-memory.csv` split it  |
-| `TBB allocator`                                 | The game's own allocations, when Engine Fixes replaces its allocator. It keeps freed memory                                           |
-| `process heap`                                  | `malloc` and `new` of CS and of nearly every plugin and driver. `heaps` says how much of it is freed blocks                           |
-| `arenas of <module>`                            | What an allocator inside that module took from Windows, such as a graphics driver's                                                  |
-| `large heap blocks`, `other Windows heaps`      | Blocks of half a megabyte and more, and heaps that a module made for itself                                                           |
-| `modules`, `mapped files`, `shared memory`, `thread stacks` | Little of a module or a file is private. Windows drops the rest from RAM when it needs to                                 |
-| `unknown`                                       | What no rule names. It is never left out, and always the last row                                                                     |
+| Owner                                                       | What it is                                                                                                     |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `video memory`                                              | Write-combined memory of the driver: the commit behind video memory, and upload buffers. `vram.json` splits it |
+| `TBB allocator`                                             | The game's own allocations, when Engine Fixes replaces its allocator. It keeps freed memory                    |
+| `process heap`                                              | `malloc` and `new` of CS and of nearly every plugin and driver. `heaps` says how much of it is freed blocks    |
+| `arenas of <module>`                                        | What an allocator inside that module took from Windows, such as a graphics driver's                            |
+| `large heap blocks`, `other Windows heaps`                  | Blocks of half a megabyte and more, and heaps that a module made for itself                                    |
+| `modules`, `mapped files`, `shared memory`, `thread stacks` | Little of a module or a file is private. Windows drops the rest from RAM when it needs to                      |
+| `unknown`                                                   | What no rule names. It is never left out, and always the last row                                              |
 
-**The process heap can't be split afterwards**, since nothing marks whose a block is. For that, set `CS_MEMORY_PROFILE=1` in `CommunityShaders.env`
-beside the log and start the game again. About one allocation in 256 KB is then kept with its call stack (`src/Diagnostics/Memory/HeapProfile.h`), and
-the capture gets `end/memory-profile.tsv`. The game is slower with it, and nothing is hooked without it.
+**The process heap can't be split**, since nothing marks whose a block is.
 
 ```
-python tools/capture/memory.py profile <tsv> [tsv] --symbols <build folder>    functions by what they hold, or what the second file has more of
 python tools/capture/memory.py owners <json> [json]...                        owners side by side
 ```
 
@@ -236,12 +235,12 @@ A test run writes the same files with a `memory-json` step, and developer mode h
 ## The capture's history folder
 
 Rings of a fixed size, always on (`src/Diagnostics/History/`), with times in seconds from the window's start: `events.tsv` (the last 1,024 of each kind: graph
-builds, size and upscaler changes, skipped epochs, long frames), `frames.csv` (the last 8,192 presents, with the render thread's wait), `submissions.csv` and `memory.csv` (the whole session, [system memory](#system-memory)).
+builds, size and upscaler changes, skipped epochs, long frames, menus that opened or closed), `cull.csv` (the main camera's cull counts in the last 2,048 frames that the GPU culled), `frames.csv` (the last 8,192 presents, with the render thread's wait and the kind of frame), `submissions.csv` and `memory.csv` (the whole session, [system memory](#system-memory)).
 
 ## After a crash, a hang or a lost device
 
 Nothing new runs in a crash handler. Each session leaves the note `CommunityShaders.session` beside the log and deletes it when it closes. A start
-that finds one looks for what that session left (`src/Diagnostics/Sections/Recovery.h`), and the menu offers "Package its logs". That zip has `logs/`, `shader-variants/`,
+that finds one moves that session's logs to `CommunityShaders-LastSession\`, looks for what else it left (`src/Diagnostics/Sections/Recovery.h`), and the menu offers "Package its logs". That zip has `logs/`, `shader-variants/`,
 `faults/` (dumps, hang reports, GPU files) and `cut-off/` (unfinished captures); `recovered` in its manifest says how the session ended. A dump is
 memory, so the profile path in it is not replaced. The kept logs and the unfinished captures are copied, and deleted only once the zip is whole:
 after a cancel or a failed zip the menu offers them again.
@@ -253,7 +252,7 @@ Register once, at load (`src/Diagnostics/Capture/Helpers.h`; `Section.h` has the
 | To add                                                                 | Call                                                   |
 | ---------------------------------------------------------------------- | ------------------------------------------------------ |
 | A text about the present state, at the end or at the start and the end | `RegisterSnapshot`, as in `docs/new-feature-template/` |
-| Something with a start and a stop                                      | `RegisterRecorder`                                     |
+| A text table that code adds rows to over the window                    | a static `Rows` (`Rows.h`), which registers itself     |
 | Something that is always recorded                                      | `RegisterRing`                                         |
 | Columns of `frames.csv`                                                | `RegisterFrameColumns`                                 |
 | An event in `history/events.tsv`                                       | `Diagnostics::History::Note`                           |

@@ -4,10 +4,10 @@
 
 #include "Buffer.h"
 #include "RE/B/BSShadowDirectionalLight.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <array>
+#include <cstdint>
 
 #define ALBEDO RE::RENDER_TARGETS::kINDIRECT
 #define SPECULAR RE::RENDER_TARGETS::kINDIRECT_DOWNSCALED
@@ -54,28 +54,19 @@ public:
 
 	void ReflectionsPrepasses();
 
-	/** @brief The reflection prepasses and the IsReflections bit. DCLF's faces read the prepasses once a frame, so a_prepasses is false after the first. */
-	void BeginReflectionFace(bool a_prepasses);
-	void EndReflectionFace();
-
 	/** @brief Runs early feature prepasses and keeps the sun shadow record after shadow map rendering. */
 	void EarlyPrepasses();
 
-	/** @brief Begins deferred rendering: keeps the forward targets, runs the prepasses and overrides the blend states. */
-	void StartDeferred();
-
-	/** @brief Replaces engine blend states with deferred-compatible variants for GBuffer output. */
-	void OverrideBlendStates();
-
-	/** @brief Restores original forward blend states after deferred pass completes. */
-	void ResetBlendStates();
+	/**
+	 * @brief Pipeline::EngineBlendState for the deferred pass, whose normals and motion vectors blend by alpha whatever the state says. Any
+	 * thread, once the engine has made its own.
+	 */
+	static ID3D11BlendState* BlendState(std::uint32_t a_mode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra);
 
 	/** @brief Runs the deferred composite and the post-deferred feature passes. */
 	void DeferredPasses();
 
-	void EndDeferred();
-
-	/** @brief Runs feature prepasses between StartDeferred and geometry rendering. */
+	/** @brief Runs the feature prepasses before geometry rendering. */
 	void PrepassPasses();
 
 	/** @brief The main pass's first opaque batch starts (the engine's pre-resolve: its first RenderBatches, SE 99938 +0x8E, AE 106583 +0x84). */
@@ -84,52 +75,24 @@ public:
 	/** @brief The opaque batches end (the pre-resolve's RenderOpaqueDecals, SE 99938 +0x319, AE 106583 +0x308). */
 	void WorldOpaqueEnd();
 
-	/** @brief The defines of DeferredCompositeCS.hlsl besides the common ones: INTERIOR, and the loaded features it reads. */
-	static std::vector<std::pair<const char*, const char*>> CompositeDefines(bool a_interior, bool a_ssgiSpecular);
-
-	/** @brief Keeps the sun's cascade splits and projections (LastDirectionalShadowLightData), once the shadow maps are rendered. */
-	void CopyShadowLightData();
-
-	/** @brief Retains the engine's directional shadow array (the shadow mask's t4) for later medium passes. */
-	void CaptureDirectionalShadowMap(ID3D11ShaderResourceView* a_shadowMap);
-
-	/** @brief Returns the directional shadow array only with current-frame cascade data; in a sunlit interior without a shadow mask pass, the cascade depth itself. */
-	ID3D11ShaderResourceView* GetDirectionalShadowMap() const;
-
-	/** @brief The directional shadow parameters as of now. False, a_out untouched, without a sun shadow light. */
-	bool GetDirectionalShadowLightData(DirectionalShadowLightData& a_out);
-
-	/** @brief Render thread. What CopyShadowLightData kept last: a frame with no sun shadow light leaves the one before. Zero before the first. */
-	static const DirectionalShadowLightData& LastDirectionalShadowLightData();
-
-	struct DirectionalShadowLatch
+	/** @brief The frame's sun shadow, kept once the shadow maps are rendered. */
+	struct SunShadow
 	{
-		DirectionalShadowLightData light{};  // zero without a sun shadow light
-		bool lit = false;
-		ID3D11ShaderResourceView* map = nullptr;  // GetDirectionalShadowMap, null unless lit
+		DirectionalShadowLightData light{};  // without a sun shadow light, the last one's
+		bool lit = false;                    // the frame has a sun shadow light
+		bool map = false;                    // kSHADOWMAPS_ESRAM holds its cascades
 	};
 
-	/** @brief As of now, for passes that latch it. Empty before Deferred exists. */
-	static DirectionalShadowLatch LatchDirectionalShadow();
+	/** @brief Render thread, from EarlyPrepasses on. The map is known once the shadow mask is drawn. */
+	static const SunShadow& Sun();
 
-	// The engine's blend states as the deferred pass draws with them, null until OverrideBlendStates' first call, and the forward ones.
-	ID3D11BlendState* deferredBlendStates[7][2][13][2]{};
-	ID3D11BlendState* forwardBlendStates[7][2][13][2]{};
-
-	RE::RENDER_TARGET forwardRenderTargets[4];
-
-	bool deferredPass = false;
+	/** @brief The shadow mask drew the sun from its cascades. */
+	static void NoteSunMask();
 
 	/// Set once DeferredPasses copies the finished opaque depth, cleared at frame start.
-	/// Util::GetCurrentSceneDepthSRV returns that final depth while set.
+	/// SceneDepth::Id names that final depth while set.
 	bool sceneDepthFinal = false;
 
-private:
-	winrt::com_ptr<ID3D11ShaderResourceView> directionalShadowMap;
-	uint32_t directionalShadowMapFrame = UINT32_MAX;
-	uint32_t directionalShadowDataFrame = UINT32_MAX;
-
-public:
 	struct Hooks
 	{
 		struct Main_RenderShadowMaps
@@ -167,10 +130,8 @@ public:
 			stl::write_thunk_call<Main_RenderShadowMaps>(REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x2EC, 0x2EC, 0x30A));
 
 			stl::write_thunk_call<Main_RenderWorld>(REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x831, 0x841, 0x85E));
-			NativeHooks::Reached<Main_RenderShadowMaps, Main_RenderWorld>();
 
 			stl::write_thunk_call<Main_RenderFirstPersonView>(REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x944, 0x954, 0x971));
-			NativeHooks::Reached<Main_RenderFirstPersonView>("first person");
 
 			PlanTargets();
 

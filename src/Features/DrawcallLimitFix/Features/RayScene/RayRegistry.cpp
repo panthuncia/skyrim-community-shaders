@@ -104,10 +104,10 @@ namespace DCLF::Features::RayScene
 			std::uint64_t world = 0;  // the world it was started in
 			LogCursor changes, geometryChanges;
 			std::vector<SlotRow> rows;  // Scene::rows
-			std::vector<std::shared_ptr<const Geometry>> geometries;
-			std::vector<MeshRow> meshes;  // by geometry index, like the next
-			std::vector<std::shared_ptr<const Skin>> skins;
-			std::vector<std::uint32_t> users;
+			std::vector<std::shared_ptr<const Geometry>> geometries{ kFirstGeometry };
+			std::vector<MeshRow> meshes{ kFirstGeometry };  // by geometry index, like the next
+			std::vector<std::shared_ptr<const Skin>> skins{ kFirstGeometry };
+			std::vector<std::uint32_t> users = std::vector<std::uint32_t>(kFirstGeometry);
 			std::vector<std::uint32_t> freeIndices;
 			ankerl::unordered_dense::map<GeometryKey, std::uint32_t, GeometryKeyHash> indexOf;
 			RangeTable rangeTable{ kMaxRanges }, partTable{ kMaxParts };
@@ -301,7 +301,7 @@ namespace DCLF::Features::RayScene
 				const std::size_t slots = a_tables.objects.size();
 				const bool every = !changes.Continues(a_tables.changeLog, a_generation) || !geometryChanges.Continues(a_tables.geometryLog, a_generation) || rows.size() > slots;
 				Resize(slots);
-				const auto* roots = a_tables.families.Find(Extensions::RootStatesFamily());
+				const auto* roots = a_tables.families.Find(Api::RootStatesFamily());
 				const auto objectRoots = roots ? std::span<const std::uint32_t>(roots->objectRow) : std::span<const std::uint32_t>();
 				if (every) {
 					for (std::uint32_t slot = 0; slot < slots; ++slot)

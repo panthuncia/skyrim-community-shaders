@@ -16,11 +16,11 @@ There are two trees. `src/SceneRenderer/` is the core: the scene, its tables, th
 src/SceneRenderer/
   Api/            the contracts features build on. They include no other part of the renderer
   Extensions/     the core's side of the contracts: the registries, and typed access to the core's types
-  Runtime/        kept state, the scene's graph and scheduler
+  Runtime/        kept state, the scene's graph
   EngineAccess/   everything that touches the engine's memory layout
     Capture/        the hooks on the engine's writers, and what they record
     Family/         support for the engine's own draw families
-  Settings/       switches and toggles
+  Settings/       switches, the pipeline setting and the cull mode
   Scene/          the scene, without the GPU
     Coordinator/    tracked entries, slots, the scene pass, the DCLF set
     FrameView/      the render thread's view of the scene
@@ -67,6 +67,8 @@ An invalid registration stops the game at install with a message: an unknown pas
 `Features/Manifest.cpp` checks at compile time that the C++ constants that features, Core and the shaders share fit together. It reads no shader:
 `tools/check-shader-constants.py` compares the scalar constants that carry a `Mirrors` comment with the C++ ones, and refuses a shader constant with a C++
 constant's `k` name and no comment. It doesn't read struct layouts, vectors or arrays: a `Must match` comment there is for the reader.
+The culling's structs and constants have one declaration, `package/Shaders/SceneRenderer/BuildDrawsLayout.hlsli`, which `GpuLayouts.h` includes too.
+Grass's are in its `GrassLayout.hlsli`, which `GrassLayout.h` includes.
 
 The headers in `Api/` include no other part of the renderer. Engine types appear only in callbacks' arguments, declared and not included. The core defines the contexts that callbacks get in companion headers under `SceneRenderer/Extensions/`. Each
 contract's header documents its thread and lifetime.
@@ -75,17 +77,17 @@ contract's header documents its thread and lifetime.
 
 | Header in `Api/`                                                   | What a feature can add                                                                                                         |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `ObjectContributors.h`                                             | the objects DCLF takes: techniques, geometry types, object classes, roots, entry classes, and material ports for other shaders |
+| `ObjectContributors.h`                                             | the objects DCLF takes: techniques, geometry types, category roots, entry classes, and material ports for other shaders        |
 | `Materials.h`, `MaterialWrites.h`                                  | a CS feature's part of `SetupMaterial`, and notes that a material was written in place                                         |
-| `EngineEvents.h`                                                   | event channels for its engine hooks, move writers, node captures, vetoes on show writes                                        |
+| `EngineEvents.h`                                                   | event channels for its engine hooks, reports of moves, observers of the owned fade roots                                       |
 | `CoordinatorComponents.h`, `TableFamilies.h`                       | state on the scene lane that follows the members, and columns of its own in the tables                                         |
 | `EntryRanges.h`                                                    | parts of an index list that an entry draws, such as LOD segments                                                               |
 | `LightRecords.h`                                                   | nothing: it gives a CS feature the published values of the scene's lights                                                      |
 | `RayScene.h`                                                       | nothing: it gives a pass outside DCLF the ray scene ([ray-scene.md](./ray-scene.md))                                           |
 | `Epochs.h`                                                         | the frame's epochs and the engine points they are submitted at, which passes and views name                                    |
 | `ClassifyInputs.h`                                                 | a fact about the world that classification reads                                                                               |
-| `FrameValues.h`, `VertexStreams.h`                                 | rows sampled in every frame, palette rows, a second vertex stream                                                              |
-| `ShadingFields.h`, `AncestorValues.h`                              | per-object values that belong to an owner, or to a node above the object                                                       |
+| `FrameValues.h`                                                    | rows sampled in every frame, palette rows                                                                                      |
+| `ShadingFields.h`                                                  | per-object values that belong to an owner                                                                                      |
 | `FrameBindings.h`                                                  | what every draw reads at a fixed register: buffers, textures, data from the CPU                                                |
 | `Commits.h`                                                        | its part of a commit's frame data                                                                                              |
 | `SceneResources.h`, `Payload.h`                                    | GPU buffers held with the scene's tables, and data built with each payload                                                     |
@@ -93,11 +95,21 @@ contract's header documents its thread and lifetime.
 | `DrawFamilies.h`                                                   | an instanced draw family (tree LOD, grass), or the shader programs of a material port                                          |
 | `MainRanges.h`, `DeferredRanges.h`                                 | an ordered range after the opaque draws (decals), or objects that a CS stage draws later (water)                               |
 | `Views.h`, `ViewCommon.h`                                          | a view of the scene ([below](#the-view-contract))                                                                              |
-| `ShadowViews.h`, `ShadowEpochs.h`, `SunVolume.h`, `LightVolumes.h` | shadow views and light volumes ([below](#the-shadow-view-contract))                                                            |
-| `CullInputs.h`, `DepthPyramid.h`, `RootStates.h`                   | the inputs of the main cull: portal programs, the depth pyramid, fade states. One producer each                                |
-| `PrimaryView.h`                                                    | the handlers at the main pass's points                                                                                         |
-| `LatePoses.h`                                                      | a scene graph whose parts a plugin hides between the shadow maps and the later views                                           |
-| `Settings.h`, `Reports.h`                                          | switches, and lines in the periodic report                                                                                     |
+| `ShadowViews.h`                                                    | shadow views ([below](#the-shadow-view-contract))                                                                              |
+| `CullInputs.h`                                                     | the buffers of the main cull, such as the portal programs                                                                      |
+| `Reports.h`                                                        | lines in the periodic report                                                                                                   |
+
+What only one feature can answer is not registered. Core declares a function in `SceneRenderer/Api`, the feature defines it, and the linker
+connects them. The function itself answers for a feature that is switched off or not installed.
+
+- `RootStates.h`: the fade states (`Features/Fades`)
+- `LightVolumes.h` (`Features/LocalLights`), `SunVolume.h` (`Features/Shadows/Sun`) and `DepthPyramid.h` (`Features/GpuOcclusion`)
+- `VertexStreams.h`: the second vertex stream (`Features/Faces`)
+- `AncestorValues.h`: a value of a node above the object (`Integrations/LightLimitFix`)
+- `LatePoses.h` (`Integrations/ImprovedCamera`)
+- parts of `ObjectContributors.h`: a tree's shading (`Features/TreeWind`), the roots of mesh particles (`Features/Particles`), and what
+  Subsurface Scattering, Extended Translucency and TruePBR decide for a Lighting object
+- parts of `MainRanges.h` (the near twin, `Integrations/TerrainBlending`) and `EngineEvents.h` (ordered child lists, `Features/Decals`)
 
 A feature that needs an engine hook in place before DCLF's own hooks names it in `Api::Feature::earlyHooks`.
 
@@ -114,33 +126,33 @@ for a feature of your own.
 
 ## The shadow-view contract
 
-All shadow views are drawn by one engine: one epoch, one payload, one set of buffers (`SceneRenderer/Render/Shadow/ShadowEngine.h`). Features give it cameras
-(`Api/ShadowViews.h`):
+All shadow views are drawn by one engine: one epoch, one payload, one set of buffers (`SceneRenderer/Render/Shadow/ShadowEngine.h`). It draws:
 
-- **Sources** (`ShadowSourceContribution`): sun, spot, point and focus. Each answers with a camera for a view of its light. `Features/Shadows/Sun` has the sun,
-  `Features/Shadows/Local` the others.
-- **Occlusion maps** (`OcclusionMapContribution`): the sky map and the precipitation mask, with their camera, target and rule for what occludes.
-- **Volumes**: `SunVolumeContribution` gives the cascades the colour pass tests, and `LightVolumesContribution` the local lights' volumes.
+- **The shadow lights' views** (`Handoff/ShadowView.h`): the sun's cascades, spot and point lights and focus shadows. `Features/Shadows` makes them with their
+  cameras and hands each to `IndirectDraws::CaptureShadowView`.
+- **Occlusion maps** (`OcclusionMapContribution` in `Api/ShadowViews.h`): the sky map and the precipitation mask, with their camera, target and rule for what occludes.
 
-Casters are sorted by the engine's render mode and not by source, so a source has no phase or view bit of its own.
+For the colour pass, `Api::SampleSunCascades` gives the cascades it tests, and `Api::SampleLightVolumes` the local lights' volumes.
+
+Casters are sorted by the engine's render mode and not by light, so a light has no phase or view bit of its own.
 
 ## The schedule
 
 `Schedule/Frame.cpp` is the whole frame on one page. It lists:
 
-- **Triggers**: the points of the frame at which epochs are submitted, each with its owner. The owner marks the trigger active with `Extensions::TriggerScope`
-  while it submits. An epoch that is submitted elsewhere is counted and logged.
-- **Epochs** (`Api::EpochDef`): an id, a trigger, a graph segment, the shape its passes draw, and its pass keys in order.
+- **Epochs** (`Api::EpochDef`): an id, a graph segment, the shape its passes draw, and its pass keys in order.
     - `sharesWith`: the epoch draws the shape of an earlier epoch. `forward` draws `main.colour`'s.
     - `hostedBy`: another epoch runs this one's passes. The reflection and first person's depth sit in `main.depth`, with keys such as `reflection/view.faces`.
     - `claims`: a frame draws the scene only when this epoch has a recording.
-- **`frameOrder`**: the order in which a frame runs the epochs.
+
+The order in which a frame runs the epochs is the recipe table's (`src/RenderGraph/Frame/RecipeTable.h`), with CS's own stages.
 
 A pass is an `Api::PassDef`, registered with a key. Its key's prefix names the owner (`core.*`, `view.*`, `fades.*`). `make` returns the graph pass, or null when it
 is not needed. The `diag.*` keys are places where diagnostics can add passes.
 
-**To add a pass:** register the `PassDef`, and put its key in the epoch's list where it belongs. **To add an epoch:** add a `RenderGraphRuntime::Segment`, an epoch
-row with its place in `frameOrder`, and a trigger. A key that nobody registered, or a row that breaks the rules, fails the install with a message.
+**To add a pass:** register the `PassDef`, and put its key in the epoch's list where it belongs. **To add an epoch:** add a `RenderGraphRuntime::Segment` with its place
+in the recipe table, an epoch row, and a call that submits it at its point of the frame. A row that breaks the rules fails the build (`Valid` in `Frame.cpp`), and a key
+that nobody registered fails the install with a message.
 
 ## The rules
 
@@ -167,7 +179,7 @@ Some code names a feature's subject and still belongs to the core:
 
 - **The cull shader.** `package/Shaders/SceneRenderer/BuildDrawsCS.hlsl` holds every feature's cull logic: portals, fades, light masks, cascades, decal order. It is
   one dispatch per view and phase. A cull pass per feature would walk the scene list again.
-- **The slot enums** (`ObjectClass`, `DrawFamily`, `ProgramFamily`, `OcclusionMap`, `ShadowSource`): the core's vocabulary, which features fill. A new slot is a
+- **The slot enums** (`DrawFamily`, `ProgramFamily`, `OcclusionMap`): the core's vocabulary, which features fill. A new slot is a
   change of the core.
 - **Refraction's pipeline**, which the pipeline lane builds beside the others.
 - **Billboards' turn and skins as one mesh**: they are part of every row's sampling and of every skin's geometry slot.

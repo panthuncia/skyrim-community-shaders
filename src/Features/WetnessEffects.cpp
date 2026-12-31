@@ -925,14 +925,14 @@ void WetnessEffects::Capture(Snapshot::Builder& a_builder)
 	if (!wetness.loaded)
 		return;
 	Block block{};
-	const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
+	const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 	block.sky = sky != nullptr;
 	if (sky && sky->mode.get() == RE::Sky::Mode::kFull) {
 		block.fullSky = true;
-		block.gameRains = sky->currentWeather && sky->IsRaining();
+		block.gameRains = sky->IsRaining();
+		block.hasWeather = sky->currentWeather != nullptr;
 		block.weatherPct = sky->currentWeatherPct;
 		if (auto precip = sky->precip) {
-			block.precipitation = true;
 			// Extract rain intensities using helper function to avoid code duplication
 			float currentRaining = 0.0f;
 			float lastRaining = 0.0f;
@@ -969,7 +969,7 @@ void WetnessEffects::Capture(Snapshot::Builder& a_builder)
 		block.wetness = std::min(1.0f, currentWeatherResult.wetness + lastWeatherResult.wetness);
 		block.puddleWetness = std::min(1.0f, currentWeatherResult.puddleWetness + lastWeatherResult.puddleWetness);
 	}
-	if (const auto* tes = CS_ENGINE_READ(TES, CapturePoint, globals::game::tes); tes && !tes->interiorCell && tes->gridCells) {
+	if (const auto* tes = CS_ENGINE_READ(TES, globals::game::tes); tes && !tes->interiorCell && tes->gridCells) {
 		constexpr float kCell = 4096.0f;
 		const float length = static_cast<float>(tes->gridCells->length);
 		const float first = std::floor(length * 0.5f);
@@ -989,12 +989,10 @@ WetnessEffects::PerFrame WetnessEffects::GetCommonBufferData() const
 	const Block* frame = Snapshot::CurrentBlock<Block>();
 	if (settings.EnableWetnessEffects && frame && frame->sky) {
 		if (frame->fullSky) {
-			if (frame->precipitation) {
-				// The capture's mask from the drawn eye.
-				if (const auto* occlusion = Snapshot::PrecipitationOcclusion::Current(); occlusion && occlusion->rainEmitter && occlusion->mask.valid)
-					data.OcclusionViewProj = std::bit_cast<REX::W32::XMFLOAT4X4>(Snapshot::PrecipitationOcclusion::DrawnProjection(*occlusion));
-				data.Raining = frame->raining;
-			}
+			// The capture's mask from the drawn eye.
+			if (const auto* occlusion = Snapshot::PrecipitationOcclusion::Current(); occlusion && occlusion->mask.valid)
+				data.OcclusionViewProj = std::bit_cast<REX::W32::XMFLOAT4X4>(Snapshot::PrecipitationOcclusion::DrawnProjection(*occlusion));
+			data.Raining = frame->raining;
 			data.Wetness = frame->wetness;
 			data.PuddleWetness = frame->puddleWetness;
 			if (debugSettings.EnableWetnessOverride) {
@@ -1116,40 +1114,42 @@ void WetnessEffects::DrawWeatherAnalysis() const
 		}
 		ImGui::Spacing();
 		DrawWeatherAnalysisLabel(T(TKEY("rain_system_state"), "Rain System State"));
-		float gridSizeGameUnits = 1.0f / frameData.settings.RaindropGridSize;
-		float gridSizeMeters = Util::Units::GameUnitsToMeters(gridSizeGameUnits);
-		float intervalSeconds = 1.0f / frameData.settings.RaindropInterval;
-		float weatherBasedRainRate = CalculatePrecipitationRate(frameData.settings.RaindropChance, gridSizeGameUnits, intervalSeconds);
-		float actualRainRate = weatherBasedRainRate;
+		if (frame->hasWeather) {
+			float gridSizeGameUnits = 1.0f / frameData.settings.RaindropGridSize;
+			float gridSizeMeters = Util::Units::GameUnitsToMeters(gridSizeGameUnits);
+			float intervalSeconds = 1.0f / frameData.settings.RaindropInterval;
+			float weatherBasedRainRate = CalculatePrecipitationRate(frameData.settings.RaindropChance, gridSizeGameUnits, intervalSeconds);
+			float actualRainRate = weatherBasedRainRate;
 
-		// Theoretical max using preset values and intensity = 1.0
-		const auto& presetSettings = GetClimateSettings(climatePreset);
-		float theoreticalMaxRainRate = CalculatePrecipitationRate(
-			presetSettings.raindropChance, presetSettings.raindropGridSize, presetSettings.raindropInterval);
+			// Theoretical max using preset values and intensity = 1.0
+			const auto& presetSettings = GetClimateSettings(climatePreset);
+			float theoreticalMaxRainRate = CalculatePrecipitationRate(
+				presetSettings.raindropChance, presetSettings.raindropGridSize, presetSettings.raindropInterval);
 
-		if (ImGui::BeginTable("RainAnalysis", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_Borders)) {
-			ImGui::TableSetupColumn(T(TKEY("column_current_shader_state"), "Current Shader State"), ImGuiTableColumnFlags_WidthStretch, 0.5f);
-			ImGui::TableSetupColumn(T(TKEY("column_precipitation_analysis"), "Precipitation Analysis"), ImGuiTableColumnFlags_WidthStretch, 0.5f);
-			ImGui::TableHeadersRow();
+			if (ImGui::BeginTable("RainAnalysis", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_Borders)) {
+				ImGui::TableSetupColumn(T(TKEY("column_current_shader_state"), "Current Shader State"), ImGuiTableColumnFlags_WidthStretch, 0.5f);
+				ImGui::TableSetupColumn(T(TKEY("column_precipitation_analysis"), "Precipitation Analysis"), ImGuiTableColumnFlags_WidthStretch, 0.5f);
+				ImGui::TableHeadersRow();
 
-			ImGui::TableNextRow();
-			ImGui::TableNextColumn();
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
 
-			Util::DrawColorCodedValue(T(TKEY("rain_intensity"), "Rain Intensity"), frameData.Raining * 100.0f, std::format("{:.1f}%", frameData.Raining * 100.0f), Util::ColorCodedValueConfig::HighIsGood(10.0f, 50.0f, 80.0f));
-			Util::DrawColorCodedValue(T(TKEY("wetness"), "Wetness"), frameData.Wetness * 100.0f, std::format("{:.1f}%", frameData.Wetness * 100.0f), Util::ColorCodedValueConfig::HighIsGood(25.0f, 60.0f, 85.0f));
-			Util::DrawColorCodedValue(T(TKEY("puddle_wetness"), "Puddle Wetness"), frameData.PuddleWetness * 100.0f, std::format("{:.1f}%", frameData.PuddleWetness * 100.0f), Util::ColorCodedValueConfig::HighIsGood(15.0f, 40.0f, 70.0f));
-			ImGui::Text(T(TKEY("puddle_formation"), "Puddle Formation: %.1f%% min wetness"), frameData.settings.PuddleMinWetness * 100.0f);
-			ImGui::Text(T(TKEY("weather_transition"), "Weather Transition: %.1f%%"), frame->weatherPct * 100.0f);
-			ImGui::Text(T(TKEY("raindrop_chance"), "Raindrop Chance: %.1f%%"), frameData.settings.RaindropChance * 100.0f);
-			ImGui::Text(T(TKEY("grid_size_readout"), "Grid Size: %.2f m (%.1f units)"), gridSizeMeters, gridSizeGameUnits);
-			ImGui::Text(T(TKEY("interval_readout"), "Interval: %.1f sec"), intervalSeconds);
+				Util::DrawColorCodedValue(T(TKEY("rain_intensity"), "Rain Intensity"), frameData.Raining * 100.0f, std::format("{:.1f}%", frameData.Raining * 100.0f), Util::ColorCodedValueConfig::HighIsGood(10.0f, 50.0f, 80.0f));
+				Util::DrawColorCodedValue(T(TKEY("wetness"), "Wetness"), frameData.Wetness * 100.0f, std::format("{:.1f}%", frameData.Wetness * 100.0f), Util::ColorCodedValueConfig::HighIsGood(25.0f, 60.0f, 85.0f));
+				Util::DrawColorCodedValue(T(TKEY("puddle_wetness"), "Puddle Wetness"), frameData.PuddleWetness * 100.0f, std::format("{:.1f}%", frameData.PuddleWetness * 100.0f), Util::ColorCodedValueConfig::HighIsGood(15.0f, 40.0f, 70.0f));
+				ImGui::Text(T(TKEY("puddle_formation"), "Puddle Formation: %.1f%% min wetness"), frameData.settings.PuddleMinWetness * 100.0f);
+				ImGui::Text(T(TKEY("weather_transition"), "Weather Transition: %.1f%%"), frame->weatherPct * 100.0f);
+				ImGui::Text(T(TKEY("raindrop_chance"), "Raindrop Chance: %.1f%%"), frameData.settings.RaindropChance * 100.0f);
+				ImGui::Text(T(TKEY("grid_size_readout"), "Grid Size: %.2f m (%.1f units)"), gridSizeMeters, gridSizeGameUnits);
+				ImGui::Text(T(TKEY("interval_readout"), "Interval: %.1f sec"), intervalSeconds);
 
-			ImGui::TableNextColumn();
-			// Live (Current):
-			DrawRainTypeLabel(T(TKEY("rain_label_current"), "Current"), actualRainRate);
-			// Max (in Heavy Rain):
-			DrawRainTypeLabel(T(TKEY("rain_label_max"), "Max (in Heavy Rain)"), theoreticalMaxRainRate);
-			ImGui::EndTable();
+				ImGui::TableNextColumn();
+				// Live (Current):
+				DrawRainTypeLabel(T(TKEY("rain_label_current"), "Current"), actualRainRate);
+				// Max (in Heavy Rain):
+				DrawRainTypeLabel(T(TKEY("rain_label_max"), "Max (in Heavy Rain)"), theoreticalMaxRainRate);
+				ImGui::EndTable();
+			}
 		}
 	}
 }

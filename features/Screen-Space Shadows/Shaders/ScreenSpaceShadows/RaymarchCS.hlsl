@@ -67,6 +67,8 @@ RAYMARCH_RESOURCES(ORG_RESOURCE)
 	parameters.BilinearThreshold = ORG_CB(PerFrame).BilinearThreshold;
 	parameters.ShadowContrast = ORG_CB(PerFrame).ShadowContrast;
 
+	parameters.DynamicRes = 1;
+
 	parameters.UsePrecisionOffset = true;
 
 	WriteScreenSpaceShadow(parameters, groupID, groupThreadID);

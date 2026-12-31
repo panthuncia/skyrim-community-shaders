@@ -1,6 +1,6 @@
 // Screenshot Feature
-// Non-blocking screenshot tool. GPU copy and readback run on the
-// render thread; encoding and disk I/O run on the screenshot lane (background tasks) so
+// Non-blocking screenshot tool. The GPU copy is submitted on the
+// render thread; readback, encoding and disk I/O run on the screenshot lane (background tasks) so
 // capture does not stall the frame.
 
 #include "Features/ScreenshotFeature.h"
@@ -11,13 +11,13 @@
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/UiTargets.h"
 #include "Features/HDRDisplay.h"
-#include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Features/Screenshot/Avif.h"
 #include "Features/Screenshot/ScreenshotPasses.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/TextureViewer.h"
+#include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Clipboard.h"
 #include "Utils/ComScope.h"
@@ -32,6 +32,7 @@
 #include <sk_hdr_png.hpp>
 #pragma warning(pop)
 
+#include <cstring>
 #include <format>
 #include <fstream>
 #include <functional>
@@ -111,6 +112,12 @@ namespace
 		       globals::features::hdrDisplay.IsHDREnabledForFrame();
 	}
 
+	/** @brief Whether the user's shot leaves the interface out. With HDR on it does so only for CS's menu, so the HUD shows while that is closed. */
+	bool ShootsCleanScene()
+	{
+		return !IsFlatHdrScreenshotCapture() || Menu::GetSingleton()->IsOpen();
+	}
+
 	/**
 	* @brief The requested engine target. Without one, the scene without the interface when this frame made it for the user's capture, or
 	* else the back buffer.
@@ -118,29 +125,17 @@ namespace
 	ScreenshotPasses::Source SelectCaptureSource(std::int32_t a_engineTarget)
 	{
 		namespace Targets = RenderGraph::Engine::Targets;
-		const char* backBuffer = "the back buffer";
-		if (a_engineTarget >= 0 && a_engineTarget < RE::RENDER_TARGETS::kTOTAL && a_engineTarget != RE::RENDER_TARGETS::kFRAMEBUFFER) {
+		if (a_engineTarget >= 0 && a_engineTarget != RE::RENDER_TARGETS::kFRAMEBUFFER) {
 			const auto target = Targets::Colour(static_cast<std::uint32_t>(a_engineTarget));
-			// The use of a target with no memory is fatal, so it is not asked for.
-			if (!Targets::Unbacked(target))
-				if (auto texture = FrameAnchors::EngineTexture(target))
-					return { .texture = std::move(texture), .format = Targets::ViewFormat(target), .description = "an engine target (the request's)", .frame = false };
-			static std::atomic_flag logged;
-			if (!logged.test_and_set())
-				logger::warn("[Screenshot] engine target {} has no texture to read; the capture takes the frame's source instead (logged once)", a_engineTarget);
-			backBuffer = "the frame's source: the requested engine target has no texture";
+			return { .texture = FrameAnchors::EngineTexture(target), .format = Targets::ViewFormat(target), .description = "an engine target (the request's)", .frame = false };
 		}
 
 		// Everything below has the back buffer's format.
 		const auto format = Targets::FramebufferFormat();
-		if (IsFlatHdrScreenshotCapture()) {
-			if (auto clean = HDRDisplayPasses::Get().CleanOutputThisFrame())
-				return { .texture = std::move(clean), .format = format, .description = "HDR's composite without the interface" };
-		} else if (ScreenshotPasses::Get().HasFreshCleanScene()) {
+		if (ScreenshotPasses::Get().HasFreshCleanScene())
 			return { .texture = ScreenshotPasses::Get().CleanSceneTexture(), .format = format, .description = "the scene before the interface" };
-		}
 		// The present copies kFRAMEBUFFER's slot into the swap chain, HDR's composite included.
-		return { .texture = RenderGraph::Engine::UiTargets::Current().backBuffer, .format = format, .description = backBuffer };
+		return { .texture = RenderGraph::Engine::UiTargets::Current().backBuffer, .format = format, .description = "the back buffer" };
 	}
 
 	// True when our hotkey is the single PrintScreen key vanilla binds. Anything
@@ -352,8 +347,8 @@ void ScreenshotFeature::SetupResources()
 void ScreenshotFeature::ApplyVanillaScreenshotSetting()
 {
 	// Toggles the in-memory value only; Skyrim.ini on disk is never rewritten.
-	GameThread::Write(GameWrite::kScreenshotIni, [this, disable = disableVanillaScreenshot] {
-		auto* setting = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bAllowScreenShot:Display"));
+	GameThread::Write("Screenshot: bAllowScreenShot", [this, disable = disableVanillaScreenshot] {
+		auto* setting = CS_ENGINE_READ(Ini, RE::GetINISetting("bAllowScreenShot:Display"));
 		if (!setting || setting->GetType() != RE::Setting::Type::kBool)
 			return;
 		if (!vanillaScreenshotDefault)
@@ -371,7 +366,7 @@ void ScreenshotFeature::SuppressVanillaMultiScreenshot() const
 	// The engine's Multi-Screenshot toggle ignores bAllowScreenShot, so the queued request is cleared directly.
 	if (!disableVanillaScreenshot)
 		return;
-	if (auto* controls = CS_ENGINE_READ(UI, RecordTime, RE::MenuControls::GetSingleton()); controls && controls->screenshotHandler)
+	if (auto* controls = CS_ENGINE_READ(UI, RE::MenuControls::GetSingleton()); controls && controls->screenshotHandler)
 		controls->screenshotHandler->multiScreenshotQueued = false;
 }
 
@@ -530,10 +525,7 @@ void ScreenshotFeature::DrawSettings()
 
 	previewVisible = true;
 	auto& passes = ScreenshotPasses::Get();
-	const bool hdr = IsFlatHdrScreenshotCapture();
-	const auto preview = hdr                         ? HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Output) :
-	                     passes.HasFreshCleanScene() ? passes.CleanSceneTexture() :
-	                                                   FrameAnchors::Texture{};
+	const auto preview = passes.HasFreshCleanScene() ? passes.CleanSceneTexture() : FrameAnchors::Texture{};
 	const auto width = preview.Width(), height = preview.Height();
 	if (!width || !height) {
 		subrect.DrawEditor({}, 1.0f);
@@ -544,68 +536,62 @@ void ScreenshotFeature::DrawSettings()
 
 bool ScreenshotFeature::UserCapturePending() const
 {
-	return loaded && (captureRequested || ((captureDeferred || captureWaiting) && captureOutputPath.empty()));
+	return loaded && (captureRequested || captureDeferred);
 }
 
 void ScreenshotFeature::SnapshotCleanSceneOnGraph()
 {
 	const bool preview = std::exchange(previewVisible, false);
-	if (loaded && (preview || UserCapturePending()) && !IsFlatHdrScreenshotCapture())
+	if (loaded && (preview || (UserCapturePending() && ShootsCleanScene())))
 		ScreenshotPasses::Get().SnapshotCleanScene();
 }
 
 void ScreenshotFeature::ProcessCaptureRequest()
 {
-	// A deferred or waiting capture comes first, then the user's, then the scripted ones.
-	bool take = captureDeferred || captureWaiting;
-	if (!take) {
-		captureOutputPath.clear();
-		captureKeep.reset();
-		captureEngineTarget = -1;
-		take = captureRequested.exchange(false);
-	}
-	if (!take) {
+	// The user's capture comes first, then the scripted ones in order.
+	std::optional<RequestedCapture> request;
+	if (captureDeferred || captureRequested.exchange(false)) {
+		request.emplace();
+	} else {
 		std::lock_guard lock(requestedPathsMutex);
-		if (!requestedPaths.empty()) {
-			captureOutputPath = std::move(requestedPaths.front().path);
-			captureKeep = std::move(requestedPaths.front().keep);
-			captureEngineTarget = requestedPaths.front().engineTarget;
+		// A request waits for a frame that renders the snapshot it names.
+		if (!requestedPaths.empty() &&
+			Snapshot::CurrentId() >= requestedPaths.front().minSnapshot) {
+			request = std::move(requestedPaths.front());
 			requestedPaths.pop();
-			take = true;
 		}
 	}
-	if (take) {
-		// The user's capture is asked for after the UI drew, so the scene without it comes with a later frame: in SDR once the revision that
-		// makes its texture is adopted, with HDR at the next composite. A frame that then has none, such as the main menu's, is shot as it is.
-		auto& passes = ScreenshotPasses::Get();
-		bool defer = false;
-		if (captureOutputPath.empty() && !captureWaiting && passes.IsActive()) {
-			if (IsFlatHdrScreenshotCapture())
-				defer = Menu::GetSingleton()->IsOpen() && !captureDeferred && !HDRDisplayPasses::Get().CleanOutputThisFrame();
-			else
-				defer = !passes.HasFreshCleanScene() && (!captureDeferred || !passes.CleanSceneReady());
-		}
-		if (defer) {
-			captureDeferred = true;
-		} else {
-			captureDeferred = false;
-			captureWaiting = false;
-			Capture();
-			// The capture holds it from here on, or was lost.
-			if (!captureWaiting)
-				captureKeep.reset();
-		}
+	auto& passes = ScreenshotPasses::Get();
+	if (request) {
+		// The user's capture is asked for after the UI drew, so the scene without it comes with a later frame, once the revision that makes its
+		// texture is adopted. A frame that then has none, such as the main menu's, is shot as it is.
+		captureDeferred = request->path.empty() && passes.IsActive() && ShootsCleanScene() && !passes.HasFreshCleanScene() &&
+		                  (!captureDeferred || !passes.CleanSceneReady());
+		if (!captureDeferred)
+			Capture(std::move(*request));
 	}
-	ScreenshotPasses::Get().Poll();
-	ScreenshotPasses::Get().WantCleanScene(previewVisible || UserCapturePending());
+	// The copies finish in the order they were submitted.
+	while (!copying.empty() && copying.front().copy->Done()) {
+		EnqueueScreenshot(std::move(copying.front()));
+		copying.pop_front();
+	}
+	passes.WantCleanScene(previewVisible || (UserCapturePending() && ShootsCleanScene()));
 }
 
 bool ScreenshotFeature::PendingScreenshot::CropReadback()
 {
-	const bool copied = ScreenshotPasses::Crop(readback, cropX, cropY, width, height, format, image);
-	readback.data = {};
-	readback.hold.reset();
-	return copied;
+	const auto source = std::exchange(copy, nullptr);
+	const std::size_t texelBytes = DirectX::BitsPerPixel(format) / 8;
+	const std::size_t rowBytes = width * texelBytes;
+	const std::size_t start = static_cast<std::size_t>(cropY) * source->RowPitch() + cropX * texelBytes;
+	const auto bytes = source->Bytes(0);
+	if (!rowBytes || !height || start + static_cast<std::size_t>(height - 1) * source->RowPitch() + rowBytes > bytes.size() ||
+		FAILED(image.Initialize2D(format, width, height, 1, 1)))
+		return false;
+	const auto* target = image.GetImage(0, 0, 0);
+	for (std::size_t row = 0; row < height; ++row)
+		std::memcpy(target->pixels + row * target->rowPitch, bytes.data() + start + row * source->RowPitch(), rowBytes);
+	return true;
 }
 
 bool ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
@@ -631,19 +617,9 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& screenshot)
 	// Let go once the file is written, whichever way this returns.
 	const auto keep = std::move(screenshot.keep);
 
-	// A resize adopted between the request and its copy gives a smaller frame.
-	const auto& readback = screenshot.readback;
-	if (screenshot.cropX < readback.width && screenshot.cropY < readback.height) {
-		const auto width = (std::min)(screenshot.width, readback.width - screenshot.cropX);
-		const auto height = (std::min)(screenshot.height, readback.height - screenshot.cropY);
-		if (width != screenshot.width || height != screenshot.height)
-			logger::info("Screenshot: the frame was resized before its copy; the {}x{} capture is saved at {}x{}", screenshot.width, screenshot.height, width, height);
-		screenshot.width = width;
-		screenshot.height = height;
-	}
 	if (!screenshot.CropReadback()) {
-		logger::error("Screenshot failed: the render graph's readback ({}x{}) does not hold the {}x{} capture at {},{}.",
-			readback.width, readback.height, screenshot.width, screenshot.height, screenshot.cropX, screenshot.cropY);
+		logger::error("Screenshot failed: the readback does not hold the {}x{} capture at {},{}.", screenshot.width, screenshot.height, screenshot.cropX,
+			screenshot.cropY);
 		NotifyFailed();
 		return;
 	}
@@ -696,30 +672,38 @@ void ScreenshotFeature::NotifyFailed()
 	ShowInGameNotification("Screenshot failed - see CommunityShaders.log");
 }
 
-void ScreenshotFeature::Capture()
+void ScreenshotFeature::Capture(RequestedCapture&& a_request)
 {
 	std::string why;
 	try {
-		if (TakeCapture(why) || captureWaiting)
-			return;
+		const auto source = SelectCaptureSource(a_request.engineTarget);
+		PendingScreenshot shot;
+		if (Prepare(shot, source, a_request.path, why)) {
+			shot.keep = std::move(a_request.keep);
+			shot.copy = RenderGraph::HostCopy::SubmitTexture("cs.screenshot", source.texture);
+			copying.push_back(std::move(shot));
+			logger::debug("Screenshot copied from {}", source.description);
+		}
 	} catch (const std::exception& e) {
 		why = e.what();
-	} catch (...) {
-		why = "an unknown exception";
 	}
-	if (captureOutputPath.empty()) {
-		logger::error("Screenshot failed: {}.", why);
-		NotifyFailed();
-	} else {
-		logger::error("[Screenshot] {} was lost ({}); it has no file", Util::PathHelpers::ToUtf8(captureOutputPath.filename()), why);
+	if (a_request.path.empty()) {
+		if (!why.empty()) {
+			logger::error("Screenshot failed: {}.", why);
+			NotifyFailed();
+		}
+		return;
 	}
+	if (!why.empty())
+		logger::error("[Screenshot] {} was lost ({}); it has no file", Util::PathHelpers::ToUtf8(a_request.path.filename()), why);
 }
 
 bool ScreenshotFeature::Prepare(PendingScreenshot& a_screenshot, const ScreenshotPasses::Source& a_source, const std::filesystem::path& a_outputPath, std::string& a_why)
 {
 	a_screenshot.width = a_source.texture.Width();
 	a_screenshot.height = a_source.texture.Height();
-	if (!a_screenshot.width || !a_screenshot.height) {
+	// One texel stands for a texture that does not exist now.
+	if (a_screenshot.width <= 1 && a_screenshot.height <= 1) {
 		a_why = fmt::format("no source: {}", a_source.description);
 		return false;
 	}
@@ -754,47 +738,18 @@ bool ScreenshotFeature::Prepare(PendingScreenshot& a_screenshot, const Screensho
 	return true;
 }
 
-bool ScreenshotFeature::TakeCapture(std::string& a_why)
+std::shared_ptr<const void> ScreenshotFeature::CountInFlight(std::shared_ptr<const void> a_keep)
 {
-	const auto src = SelectCaptureSource(captureEngineTarget);
-	auto shared = std::make_shared<PendingScreenshot>();
-	if (!Prepare(*shared, src, captureOutputPath, a_why))
-		return false;
-	shared->keep = captureKeep;
-	auto onPixels = [this, shared](ScreenshotPasses::Pixels&& a_pixels) {
-		// A lost capture has no file.
-		if (a_pixels.data.empty()) {
-			if (shared->notify)
-				NotifyFailed();
-			else
-				logger::error("[Screenshot] {} was lost on the render graph; it has no file", Util::PathHelpers::ToUtf8(shared->outputPath.filename()));
-			return;
-		}
-		shared->readback = std::move(a_pixels);
-		EnqueueScreenshot(std::move(*shared));
-	};
-	const auto taken = ScreenshotPasses::Get().Capture(src, std::move(onPixels));
-	if (taken == ScreenshotPasses::Taken::Yes) {
-		logger::debug("Screenshot copied on the render graph from {}", src.description);
-		return true;
-	}
-	if (taken == ScreenshotPasses::Taken::Busy) {
-		captureWaiting = true;
-		a_why = "render graph busy";
-		return false;
-	}
-	a_why = fmt::format("the render graph cannot copy {}", src.description);
-	return false;
+	scriptedInFlight.fetch_add(1, std::memory_order_acq_rel);
+	return std::shared_ptr<const void>(&scriptedInFlight,
+		[keep = std::move(a_keep)](std::atomic<std::uint32_t>* a_inFlight) { a_inFlight->fetch_sub(1, std::memory_order_acq_rel); });
 }
 
-void ScreenshotFeature::RequestCapture(std::filesystem::path a_outputPath, std::int32_t a_engineTarget, std::shared_ptr<const void> a_keep)
+void ScreenshotFeature::RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot, std::int32_t a_engineTarget, std::shared_ptr<const void> a_keep)
 {
-	// Whatever ends the capture, a loss too, lets go of this.
-	scriptedInFlight.fetch_add(1, std::memory_order_acq_rel);
-	std::shared_ptr<const void> counted(&scriptedInFlight,
-		[keep = std::move(a_keep)](std::atomic<std::uint32_t>* a_inFlight) { a_inFlight->fetch_sub(1, std::memory_order_acq_rel); });
+	auto counted = CountInFlight(std::move(a_keep));
 	std::lock_guard lock(requestedPathsMutex);
-	requestedPaths.push({ .path = std::move(a_outputPath), .engineTarget = a_engineTarget, .keep = std::move(counted) });
+	requestedPaths.push({ .path = std::move(a_outputPath), .minSnapshot = a_minSnapshot, .engineTarget = a_engineTarget, .keep = std::move(counted) });
 }
 
 #undef I18N_KEY_PREFIX

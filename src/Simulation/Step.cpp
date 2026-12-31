@@ -20,7 +20,6 @@ namespace Simulation
 		Variant g_running = Variant::Lane;  // set once, by Install
 		std::atomic<float> g_frameSeconds{ 0.0f };
 		std::atomic<std::uint64_t> g_textureFlips{ 1 };
-		std::uint64_t g_steps = 0;                                       // main thread
 		std::vector<SimulationInterface::StepCallback> g_stepCallbacks;  // main thread
 
 		Variant Choose()
@@ -46,9 +45,8 @@ namespace Simulation
 
 		void SyncPoint(float a_game, float a_real)
 		{
-			++g_steps;
 			Publication::Seal(a_game, a_real);
-			const SimulationStep step{ .step = g_steps, .seconds = a_game, .realSeconds = a_real };
+			const SimulationStep step{ .step = Publication::SealedStep(), .seconds = a_game, .realSeconds = a_real };
 			for (const auto callback : g_stepCallbacks)
 				callback(&step);
 		}
@@ -70,7 +68,7 @@ namespace Simulation
 			[](std::string_view) {
 				if (g_running == Variant::Lane)
 					return Lane::DescribeState();
-				return json{ { "variant", "engine update" }, { "stepping", detail::UpdateStepping() }, { "seconds", FrameSeconds() }, { "steps", g_steps } }.dump(1);
+				return json{ { "variant", "engine update" }, { "stepping", detail::UpdateStepping() }, { "seconds", FrameSeconds() }, { "steps", Publication::SealedStep() } }.dump(1);
 			});
 		// The menu can't be reached from a stop at load, so the message names the setting in the file.
 		const RenderGraph::FatalHint hint(fmt::format("To play {} the simulation lane, set \"Mode\" of \"Simulation Lane\" to \"{}\" under \"Advanced\" in Community Shaders' settings file.",
@@ -107,5 +105,5 @@ namespace Simulation
 
 	std::uint64_t TextureFlips() noexcept { return g_textureFlips.load(std::memory_order_acquire); }
 
-	Snapshot::LaneStep NpcGeneration() noexcept { return { g_steps + 1 }; }
+	Snapshot::LaneStep NpcGeneration() noexcept { return { Publication::SealedStep() + 1 }; }
 }

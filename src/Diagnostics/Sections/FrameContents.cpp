@@ -4,6 +4,7 @@
 #include "ContentsFile.h"
 #include "FrameRecords.h"
 
+#include "Globals.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -11,13 +12,14 @@
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "Snapshot/FrameCamera.h"
+#include "State.h"
 #include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 
 #include <Render/RenderGraph/ScheduleTrace.h>
 
 #include <algorithm>
-#include <array>
 #include <charconv>
 #include <cmath>
 #include <set>
@@ -44,7 +46,6 @@ namespace Diagnostics::Sections
 {
 	namespace
 	{
-		using Segment = RenderGraphRuntime::Segment;
 		using Clock = std::chrono::steady_clock;
 		namespace Contents = org::capture;
 
@@ -62,46 +63,7 @@ namespace Diagnostics::Sections
 		// The frame's depth, motion and final image after their last writes. The composite's inputs have the rest that is wanted whole.
 		constexpr std::array<std::string_view, 4> kNamedTextures{ "Engine::Depth::kMAIN", "Engine::kMOTION_VECTOR", "HDR::OutputTexture", "Engine::kFRAMEBUFFER" };
 
-		struct Chosen
-		{
-			std::vector<std::uint32_t> epochs;  // empty: every one
-			std::vector<std::string> full;
-			bool fullAliased = false;
-			std::string unknown;
-		};
-
-		/** @brief CS_CAPTURE_CONTENTS, split at ";": epoch names, and full:<part of a texture's name> or full:* for textures copied whole. */
-		Chosen Choose(std::string_view a_text)
-		{
-			Chosen chosen;
-			while (!a_text.empty()) {
-				const auto end = (std::min)(a_text.find(';'), a_text.size());
-				const std::string entry(a_text.substr(0, end));
-				a_text.remove_prefix((std::min)(end + 1, a_text.size()));
-				if (entry.empty())
-					continue;
-				if (entry == "full:*")
-					chosen.fullAliased = true;
-				else if (entry.starts_with("full:"))
-					chosen.full.push_back(entry.substr(5));
-				else {
-					bool found = false;
-					for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(Segment::Count) && !found; ++i)
-						if (found = RenderGraphRuntime::SegmentName(static_cast<Segment>(i)) == entry; found)
-							chosen.epochs.push_back(RenderGraphRuntime::EpochOf(static_cast<Segment>(i)));
-					if (!found)
-						chosen.unknown += (chosen.unknown.empty() ? "" : ", ") + entry;
-				}
-			}
-			return chosen;
-		}
-
-		const std::string& Setting()
-		{
-			static const std::string text = Switches::Value("CS_CAPTURE_CONTENTS");
-			return text;
-		}
-
+		/** @brief In bytes. 0: no anchor frame is taken. */
 		std::uint64_t Budget()
 		{
 			const auto text = Switches::Value("CS_CAPTURE_BUDGET_MB");
@@ -157,7 +119,6 @@ namespace Diagnostics::Sections
 		/** @brief What to take of each write. The render graph's host thread. */
 		struct Policy
 		{
-			Chosen chosen;
 			std::set<std::string, std::less<>> feeds;
 			std::uint32_t displayWidth = 0, displayHeight = 0;
 			// With more room than the default: whole textures around the composite, not only their middle.
@@ -193,11 +154,11 @@ namespace Diagnostics::Sections
 					choice.full = !a_info.input && a_info.bytes <= kWholeBuffer ? kBuffers : 0;
 					return choice;
 				}
-				if ((chosen.fullAliased && a_info.aliased && !a_info.input) ||
-					std::ranges::any_of(chosen.full, [&](const std::string& a_part) { return !a_info.input && a_info.name.find(a_part) != std::string_view::npos; })) {
-					choice.full = kFirst;
-				} else if (a_info.pass == Anchor::kComposite) {
-					take(kInputs);
+				if (a_info.pass == Anchor::kComposite) {
+					if (a_info.input && std::ranges::find(Anchor::kSurface, a_info.name) != Anchor::kSurface.end())
+						choice.full = kFirst;
+					else
+						take(kInputs);
 				} else if (!a_info.input && a_info.last && std::ranges::find(kNamedTextures, a_info.name) != kNamedTextures.end()) {
 					take(kNamed);
 				} else if (!a_info.input && a_info.last && feeds.contains(a_info.name) &&
@@ -242,6 +203,30 @@ namespace Diagnostics::Sections
 			return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "frame contents", std::move(a_job));
 		}
 
+		Anchor::CameraNote CameraNow()
+		{
+			const auto& camera = Snapshot::FrameCamera::Main();
+			const auto& eye = camera.GetCameraPosAdjust();
+			const auto rows = [](const DirectX::SimpleMath::Matrix& a_matrix) {
+				std::array<float, 16> out;
+				std::memcpy(out.data(), &a_matrix, sizeof(out));
+				return out;
+			};
+			return { .frame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0,
+				.ns = static_cast<std::uint64_t>(Util::ClockNs()),
+				.eye = { eye.x, eye.y, eye.z },
+				.view = rows(camera.GetCameraView()),
+				.viewProjection = rows(camera.GetCameraViewProj()) };
+		}
+
+		std::string Cameras(const std::vector<Anchor::CameraNote>& a_cameras)
+		{
+			nlohmann::json cameras = nlohmann::json::array();
+			for (const auto& camera : a_cameras)
+				cameras.push_back({ { "frame", camera.frame }, { "ns", camera.ns }, { "eye", camera.eye }, { "view", camera.view }, { "viewProjection", camera.viewProjection } });
+			return Capture::JsonText({ { "cameras", std::move(cameras) } });
+		}
+
 		class AnchorFrame final : public Capture::Contributor
 		{
 		public:
@@ -250,17 +235,17 @@ namespace Diagnostics::Sections
 				return RenderGraphRuntime::Get().Host() ? std::string{} : "the render graph is not running";
 			}
 
-			void Begin(Capture::Context&) override
+			void Begin(Capture::Context& a_context) override
 			{
 				result = std::make_shared<Anchor::Result>();
 				result->played = PlayedFrame();
+				result->firstFrame = a_context.Now().renderFrame;
 				began = lastPoll = Clock::now();
 				longest = {};
 				frames = 0;
-				copying = framing = false;
+				copying = false;
 				step = Step::Clients;
 				patience = began + kClientPatience;
-				unknown.clear();
 				const auto program = [](std::vector<std::pair<std::wstring, std::wstring>> a_defines) {
 					return RenderGraph::Programs::Queue("Capture",
 						ComputeProgram::Desc{ .source = "Capture/ContentsReduce.cs.hlsl", .constantWords = 4, .defines = std::move(a_defines) });
@@ -308,6 +293,7 @@ namespace Diagnostics::Sections
 				}
 				if (step == Step::Armed) {
 					result->anchorFrame = a_context.Now().renderFrame;
+					result->cameras.push_back(CameraNow());
 					for (const auto& client : Anchor::Clients())
 						client->Taken();
 					step = Step::Files;
@@ -325,22 +311,10 @@ namespace Diagnostics::Sections
 					}
 					copying = !result->contents && result->noContents.empty();
 				}
-				if (framing) {
-					const auto state = Contents::Poll(*host);
-					if (state == Contents::State::Ready)
-						result->frame = Contents::Take(*host);
-					else if (state == Contents::State::Failed)
-						result->noFrame = Contents::Failure();
-					else if (state == Contents::State::Idle)
-						result->noFrame = "it was dropped";
-					else if (last) {
-						result->noFrame = "the frame's files were not ready in time";
-						DropFrameCapture();
-					}
-					framing = !result->frame && result->noFrame.empty();
-				}
-				if (copying || framing)
+				if (!take.Poll(last) || copying)
 					return false;
+				result->frame = std::move(take.record);
+				result->noFrame = std::move(take.failure);
 				result->presents = frames;
 				result->milliseconds = Milliseconds(now - began);
 				step = Step::Done;
@@ -350,12 +324,9 @@ namespace Diagnostics::Sections
 
 			void Cancel() override
 			{
-				if (auto* host = RenderGraphRuntime::Get().Host()) {
-					if (std::exchange(copying, false))
-						Contents::CancelContents(*host);
-					if (std::exchange(framing, false))
-						DropFrameCapture();
-				}
+				if (auto* host = RenderGraphRuntime::Get().Host(); std::exchange(copying, false) && host)
+					Contents::CancelContents(*host);
+				take.Cancel();
 				if (result)
 					for (const auto& client : Anchor::Clients())
 						client->Cancel();
@@ -363,7 +334,7 @@ namespace Diagnostics::Sections
 				result.reset();
 			}
 
-			bool Armed() const override { return copying || framing || (result && step != Step::Done); }
+			bool Armed() const override { return copying || take.Running() || (result && step != Step::Done); }
 
 			void Write(Capture::Writer& a_writer) override
 			{
@@ -373,6 +344,7 @@ namespace Diagnostics::Sections
 				a_writer.Manifest("anchorRenderFrame", taken->anchorFrame);
 				if (taken->frame) {
 					WriteFiles(a_writer, taken->frame->files, "frame/b/", "frame/b/files");
+					a_writer.Text("frame/b/cameras.json", Cameras(taken->cameras), "frame/b/files");
 					a_writer.Note("frame/b/", FrameNote(*taken->frame));
 				} else
 					a_writer.Note("frame/b/", fmt::format("failed: {}", taken->noFrame.empty() ? "nothing was taken" : taken->noFrame));
@@ -384,7 +356,7 @@ namespace Diagnostics::Sections
 				const auto packed = PackContents(contents);
 				WriteFiles(a_writer, packed.files, "frame/", "frame/contents files");
 				a_writer.Manifest("contents", { { "budgetBytes", budget }, { "hostBytes", contents.hostBytes }, { "deviceBytes", contents.deviceBytes }, { "repeats", packed.repeats }, { "elsewhere", packed.elsewhere }, { "overBudget", contents.overBudget } });
-				std::string left = unknown.empty() ? "" : fmt::format("; no epoch {}", unknown);
+				std::string left;
 				if (!contents.overBudget.empty())
 					left += fmt::format("; {} copies over the budget of {} MB", contents.overBudget.size(), budget / kMegabyte);
 				for (const auto& each : contents.failed)
@@ -410,8 +382,6 @@ namespace Diagnostics::Sections
 			void AskForContents(org::GraphHost& a_host)
 			{
 				auto policy = std::make_shared<Policy>();
-				policy->chosen = Choose(Setting());
-				unknown = policy->chosen.unknown;
 				policy->feeds = CompositeFeeds();
 				const auto display = RenderGraph::Frame::SizeHistory::Display();
 				policy->displayWidth = display.width;
@@ -422,7 +392,6 @@ namespace Diagnostics::Sections
 					.worker = &OnWorker,
 					.epochName = &EpochName,
 					.deviceOwner = RenderGraphRuntime::Get().DeviceOwner(),
-					.epochs = policy->chosen.epochs,
 					.reduce = Reduce(programs[0].Get()),
 					.reduceInteger = Reduce(programs[1].Get()),
 					.reduceVolume = Reduce(programs[2].Get()),
@@ -439,8 +408,8 @@ namespace Diagnostics::Sections
 				// Without an epoch that can take copies the request ended already, and Files gets what it says.
 				if (copying && (a_state == Contents::State::Prepared || a_state == Contents::State::Taking))
 					(void)Contents::ArmContents(a_host);
-				const auto keys = a_context.Now();
-				framing = Contents::Begin(a_host, FrameRequest(keys, keys.renderFrame + 1), result->noFrame);
+				take.Begin(a_context.Now());
+				result->cameras.push_back(CameraNow());
 				for (const auto& client : Anchor::Clients())
 					client->Armed(a_context);
 				step = Step::Armed;
@@ -449,8 +418,8 @@ namespace Diagnostics::Sections
 			std::shared_ptr<Anchor::Result> result;
 			std::array<RenderGraph::Programs::Fixed<ComputeProgram>, 3> programs;
 			Step step = Step::Done;
-			bool copying = false, framing = false;
-			std::string unknown;
+			FrameTake take;
+			bool copying = false;
 			std::uint64_t budget = 0;
 			std::uint32_t frames = 0;
 			Clock::time_point began, patience, lastPoll;
@@ -460,9 +429,9 @@ namespace Diagnostics::Sections
 
 	void RegisterFrameContents()
 	{
-		if (Switches::Off("CS_CAPTURE_CONTENTS"))
+		if (!Budget())
 			return;
-		Capture::Register({ .name = "frame/contents", .stage = Capture::Stage::Contents, .perturbs = Capture::Perturbs::Yes, .maxBytes = 2ull << 30, .deadline = std::chrono::milliseconds(45000), .order = Capture::kOrderFrameContents },
+		Capture::Register({ .name = "frame/contents", .stage = Capture::Stage::Contents, .deadline = std::chrono::milliseconds(45000), .order = Capture::kOrderFrameContents },
 			std::make_unique<AnchorFrame>());
 	}
 }

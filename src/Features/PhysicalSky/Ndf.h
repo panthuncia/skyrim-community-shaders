@@ -14,13 +14,13 @@ struct TextureManager
 {
 	struct Loaded
 	{
-		winrt::com_ptr<ID3D11ShaderResourceView> view;
+		CloudFile file;
 		HRESULT result = E_FAIL;
 	};
 
 	std::string name;
 	uint64_t revision = 0;
-	ankerl::unordered_dense::map<std::string, winrt::com_ptr<ID3D11ShaderResourceView>> texList;
+	ankerl::unordered_dense::map<std::string, CloudFile> texList;
 	// S_FALSE: a missing optional file, or a texture the player removed.
 	ankerl::unordered_dense::map<std::string, HRESULT> loadResults;
 
@@ -36,12 +36,10 @@ struct TextureManager
 	bool Absent(const std::string& path) const;
 	static std::string Key(const std::filesystem::path& path);
 
-	inline ID3D11ShaderResourceView* Query(const std::string& path) const
+	CloudFile Query(const std::string& path) const
 	{
-		const auto key = Key(std::filesystem::u8path(path));
-		if (texList.contains(key))
-			return texList.at(key).get();
-		return nullptr;
+		const auto found = texList.find(Key(std::filesystem::u8path(path)));
+		return found != texList.end() ? found->second : nullptr;
 	}
 
 	inline std::vector<std::string> ListPaths()
@@ -101,42 +99,27 @@ struct NdfNoiseInput
 	std::string texturePath;
 
 	bool operator==(const NdfNoiseInput&) const = default;
+
+	/** @brief Whether only contrast, bias, persistence and response differ. */
+	bool SameShape(const NdfNoiseInput& a_other) const
+	{
+		const auto shape = [](const NdfNoiseInput& a_input) {
+			const auto& p = a_input.parameters;
+			return std::tie(p.type, p.seed, p.frequency, p.octaves, p.lacunarity, p.repetitions, a_input.texturePath);
+		};
+		return shape(*this) == shape(a_other);
+	}
 };
 
-// What gives the generated noise its shape. A change invalidates cloud history. Contrast, bias and response only regenerate it.
+// What gives the generated noise its shape. A change invalidates cloud history. The other parameters only regenerate the noise.
 struct NdfNoiseTopology
 {
-	struct Input
-	{
-		std::string texturePath;
-		uint32_t type = 0;
-		uint32_t seed = 0;
-		uint32_t frequency = 0;
-		uint32_t octaves = 0;
-		uint32_t lacunarity = 0;
-		uint32_t repetitions = 0;
-
-		explicit Input(const NdfNoiseInput& a_input) :
-			texturePath(a_input.texturePath), type(a_input.parameters.type), seed(a_input.parameters.seed),
-			frequency(a_input.parameters.frequency), octaves(a_input.parameters.octaves), lacunarity(a_input.parameters.lacunarity),
-			repetitions(a_input.parameters.repetitions) {}
-
-		bool operator==(const NdfNoiseInput& a_input) const
-		{
-			const auto& p = a_input.parameters;
-			return type == p.type && seed == p.seed && frequency == p.frequency && octaves == p.octaves &&
-			       lacunarity == p.lacunarity && repetitions == p.repetitions && texturePath == a_input.texturePath;
-		}
-	};
-	std::array<Input, 4> inputs;
+	std::array<NdfNoiseInput, 4> inputs;
 
 	explicit NdfNoiseTopology(const std::array<NdfNoiseInput, 4>& a_inputs) :
-		inputs{ Input(a_inputs[0]), Input(a_inputs[1]), Input(a_inputs[2]), Input(a_inputs[3]) } {}
+		inputs(a_inputs) {}
 
-	bool operator==(const std::array<NdfNoiseInput, 4>& a_inputs) const
-	{
-		return std::equal(inputs.begin(), inputs.end(), a_inputs.begin());
-	}
+	bool operator==(const std::array<NdfNoiseInput, 4>& a_inputs) const { return std::ranges::equal(inputs, a_inputs, &NdfNoiseInput::SameShape); }
 };
 
 struct NdfNoiseLayer
@@ -280,7 +263,7 @@ struct NdfManager
 	/// Channel picker plus a preview of the generated weather map.
 	void DrawPreview();
 
-	static bool IsTextureNdf(ID3D11ShaderResourceView* srv, uint32_t channels);
+	static bool IsTextureNdf(const CloudFile& file, uint32_t channels);
 	static bool IsLinearFormat(DXGI_FORMAT format, uint32_t channels);
 	static bool IsTexturePair(const NdfTextureSet& maps);
 

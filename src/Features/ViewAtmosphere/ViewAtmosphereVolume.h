@@ -1,15 +1,11 @@
 #pragma once
 
-#include "Features/ScreenSpaceShadows/PrepassDepth.h"
 #include "Features/ViewAtmosphere.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/FrameAnchors.h"
 
 #include <cstdint>
 #include <memory>
-#include <optional>
-#include <string>
-#include <vector>
 
 namespace org
 {
@@ -17,9 +13,9 @@ namespace org
 	class RenderGraph;
 }
 
-namespace RenderGraph::AnchorPasses
+namespace RenderGraph
 {
-	class Builder;
+	class RunGate;
 }
 
 /**
@@ -32,26 +28,15 @@ namespace RenderGraph::AnchorPasses
 class ViewAtmosphereVolume
 {
 public:
-	/** @brief What the inject pass reads: part of the medium client's key. Null or empty for what the frame does not have. */
-	struct Inputs
+	/** @brief Part of the medium client's key. The rest of what the inject pass reads is published for the session. */
+	struct Key
 	{
-		FrameAnchors::Texture shadowMap;
-		FrameAnchors::Texture engineShadows;
-		ScreenSpaceShadowsDetail::DepthSource depth;  // the farthest-depth pyramid's source
-		RenderGraph::Frame::DeclaredTransient2D::Extent depthPyramid{};
-		std::string terrain;        // Terrain Shadows' heights, by published id
-		std::string cloudLayer;     // Cloud Shadows' last layer, by published id
-		bool clouds = false;        // Physical Sky's cloud shadow volume and mean
-		bool localShadows = false;  // Light Limit Fix's data and cache
-		bool lights = false;
-		bool ibl = false;
-		bool probes = false;
-		bool environment = false;                                        // Dynamic Cubemaps' environment
+		// Whether the engine made the targets, which it does once.
+		bool cascades = false;
+		bool engineShadows = false;
+		RenderGraph::AnchorPasses::Bind depth;  // the farthest-depth pyramid's source
 
-		bool operator==(const Inputs&) const = default;
-
-		/** @brief The flags.z bits whose inputs this registration binds. */
-		std::uint32_t Bound() const;
+		bool operator==(const Key&) const = default;
 	};
 
 	struct AtlasDeclaration
@@ -67,28 +52,22 @@ public:
 	void Setup(const AtlasDeclaration& a_atlas);
 
 	/** @brief What KeyAt reads. */
-	RenderGraph::Frame::Dependencies Dependencies() const;
+	static RenderGraph::Frame::Dependencies Dependencies();
 
-	Inputs KeyAt(const RenderGraph::Frame::Inputs& a_in) const;
+	static Key KeyAt(const RenderGraph::Frame::Inputs& a_in);
 
-	/** @brief Returns the registration's depth pyramid, for RegisterResources. a_builder has this class's latch and gate. */
-	std::shared_ptr<GraphResources::Texture2D> AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
+	/** @brief a_builder has this class's latch and gate. */
+	void AddPasses(const Key& a_key, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
 		const GraphResources::Resource& a_transmittance, const GraphResources::Resource& a_parameters);
 
 	std::shared_ptr<const org::LatchBlock> Latch() const;
 
 	std::shared_ptr<RenderGraph::RunGate> Gate() const;
 
-	void RegisterResources(org::RenderGraph& a_graph, const GraphResources::Texture2D* a_depthPyramid) const;
+	void RegisterResources(org::RenderGraph& a_graph) const;
 
-	/** @brief At every Prepass. A change registers the client again with the next revision. */
-	void Observe();
-
-	/** @brief At the Prepass of a frame whose adopted revision runs the shared volume. */
-	ViewAtmosphere::Parameters Stage();
-
-	/** @brief In the medium client's commit. a_held is the executed registration's volume, or null. Without it or Stage, a_parameters become no medium. */
-	void Commit(const Inputs* a_held, ViewAtmosphere::Parameters& a_parameters);
+	/** @brief In the medium client's commit, on a run whose registration and adopted revision have the shared volume. Returns the run's parameters. */
+	ViewAtmosphere::Parameters Commit();
 
 	/** @brief After a submitted run: the source it wrote is the next frame's history. */
 	void Executed();

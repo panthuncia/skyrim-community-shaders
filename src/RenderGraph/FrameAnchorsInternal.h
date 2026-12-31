@@ -55,14 +55,12 @@ namespace FrameAnchors
 			"DeferredPasses",
 			"DeferredComposite",
 			"PostComposite",
-			"PostProcessing",
 			"Upscale",
 			"Tonemap",
 			"FrameGeneration",
 			"Present",
 			"Overlay",
 			"HDROutput",
-			"Capture",
 			"EngineShadowClear",
 			"EngineFrameClear",
 			"EngineDepthCopy",
@@ -97,7 +95,6 @@ namespace FrameAnchors
 			bool opensLast = false;
 			bool switchesEverySlot = false;
 			std::uint32_t worldSteps = 0;
-			Table::SegmentList commitBefore{};
 		};
 
 		constexpr std::array<DeclaredInfo, kDeclared> DeclaredFromTable()
@@ -106,7 +103,7 @@ namespace FrameAnchors
 			for (std::uint32_t d = 0; d < kDeclared; ++d) {
 				const auto& stage = Table::CsStage(d);
 				out[d] = { RenderGraphRuntime::StageSegment(d), stage.steps.data(), Table::StepCount(stage), stage.names, stage.opensLast, stage.switchesEverySlot,
-					Table::WorldSteps(stage), stage.commitBefore };
+					Table::WorldSteps(stage) };
 			}
 			return out;
 		}
@@ -236,6 +233,15 @@ namespace FrameAnchors
 			}
 		};
 
+		/** @brief One build of a stage's graph. The build fills it, and it does not change once the build is staged or attached. */
+		struct StageBuilt
+		{
+			std::shared_ptr<const Snapshot> snapshot;
+			std::shared_ptr<const BuildKey> key;  // null: every pass
+			// Recorded ahead, so their revisions go into the stage's description.
+			std::vector<std::weak_ptr<org::RenderPass>> passes;
+		};
+
 		/** @brief Render thread. */
 		struct Client
 		{
@@ -253,7 +259,6 @@ namespace FrameAnchors
 		/** @brief Render thread, except the snapshot and built serials, which builds also touch. */
 		struct State
 		{
-			bool frozen = false;  // AddToFrame ran: the stages are the frame's epochs
 			org::GraphHost* host = nullptr;
 			std::vector<Client> clients;
 			// Made at Publish: indices in clients, by id and by anchor.
@@ -265,18 +270,12 @@ namespace FrameAnchors
 			// These atomics have two readers, the build lane and the render owner, so they can't be a LatestSlot. They change with a build or
 			// a revision, not with a frame, so the short lock in MSVC's atomic shared_ptr does not matter.
 			std::atomic<std::shared_ptr<const Snapshot>> snapshot;
-			std::array<bool, kDeclared> declaredEpochs{};
-			std::array<std::atomic<std::shared_ptr<const Snapshot>>, kDeclared> declaredSnapshots{};
 			std::array<SegmentRecordings, kDeclared> declaredRecordings;
-			// Each segment graph's passes recorded ahead, whose revisions go into its description.
-			std::array<std::atomic<std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>>, kDeclared> declaredPasses{};
-			// A stage's staged build. BeginFrame records it for every slot and switches it in whole.
-			std::array<std::atomic<std::shared_ptr<const Snapshot>>, kDeclared> stagedSnapshots{};
-			std::array<std::atomic<std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>>, kDeclared> stagedPasses{};
-			// Absent-pass keys per stage. Null means every pass. Builds read nextKeys when they start; the rest is render owner.
+			// Each stage's attached build, and its staged one, which a frame revision records for every slot and switches in whole.
+			std::array<std::atomic<std::shared_ptr<const StageBuilt>>, kDeclared> attachedBuilds{};
+			std::array<std::atomic<std::shared_ptr<const StageBuilt>>, kDeclared> stagedBuilds{};
+			// The absent-pass key of each stage's next build, which reads it when it starts. Null means every pass.
 			std::array<std::atomic<std::shared_ptr<const BuildKey>>, kDeclared> nextKeys{};
-			std::array<std::atomic<std::shared_ptr<const BuildKey>>, kDeclared> declaredKeys{};
-			std::array<std::atomic<std::shared_ptr<const BuildKey>>, kDeclared> stagedKeys{};
 			std::array<KeyUse, kDeclared> keyUse;
 			std::uint64_t keySerial = 0;
 			bool describingKey = false;  // BeginFrame is describing a stage's key
@@ -334,14 +333,13 @@ namespace FrameAnchors
 		StageMask StagesHolding(const ClientDesc& a_client);
 		std::pair<std::uint32_t, std::uint32_t> StepInstances(const Step& a_step, const ClientDesc& a_client);
 		bool SameClient(const std::shared_ptr<const ClientDesc>& a_built, const std::shared_ptr<const ClientDesc>& a_desc);
-		bool PointEnded(std::uint32_t a_declared);
 		std::uint32_t EpochOfDeclared(std::uint32_t a_declared);
 		std::string DiffKeys(const BuildKey* a_before, const BuildKey* a_after, const std::vector<std::shared_ptr<const ClientDesc>>& a_clients);
 		State& Anchors();
 		std::unique_lock<std::recursive_mutex> Guard();
 		Client* FindClient(State& a_state, std::string_view a_id);
 		std::uint32_t DeclaredOfEpoch(std::uint32_t a_epoch);
-		std::uint32_t DeclaredOfAnchor(const State& a_state, std::uint32_t a_index);
+		std::uint32_t DeclaredOfAnchor(std::uint32_t a_index);
 		void Publish(State& a_state);
 		void Rebuild(State& a_state, StageMask a_stages, std::string_view a_reason, bool a_structural = false);
 		StageMask HeldStages(Client& a_client);
@@ -352,9 +350,8 @@ namespace FrameAnchors
 		bool StepUsesSharedConstants(const Snapshot& a_snapshot, std::uint32_t a_declared, std::uint32_t a_step);
 
 		// Defined in FrameAnchorsStages.cpp.
-		SegmentFields DescribeDeclaredFrom(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, const std::shared_ptr<const Snapshot>& a_built,
-			const std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>& a_passes, std::uint64_t a_graph, const BuildKey* a_key, bool a_keyed,
-			std::uint32_t a_parity);
+		SegmentFields DescribeDeclaredFrom(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, const StageBuilt* a_built, std::uint64_t a_graph,
+			bool a_keyed, std::uint32_t a_parity);
 		std::shared_ptr<SegmentRecording> RequestDeclared(State& a_state, std::uint32_t a_declared, const SegmentFields& a_fields, std::uint32_t a_slot,
 			std::uint64_t a_frame, std::string_view a_why, bool* a_asked = nullptr, const RecordVersions& a_versions = {});
 		void DropStaged(State& a_state, std::uint32_t a_declared);

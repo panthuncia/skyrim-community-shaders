@@ -1,7 +1,6 @@
 #include "ImportCallSites.h"
 
 #include <cstring>
-#include <vector>
 
 namespace Util
 {
@@ -30,36 +29,6 @@ namespace Util
 			}
 			return nullptr;
 		}
-
-		// rip-relative displacements are 32-bit, so the replacement slots must sit within 2 GiB of the code.
-		void** AllocateNearbySlot(std::byte* a_base, std::size_t a_imageSize)
-		{
-			static void** s_page = nullptr;
-			static std::size_t s_used = 0;
-			constexpr std::size_t kSlotsPerPage = 0x1000 / sizeof(void*);
-
-			if (!s_page || s_used == kSlotsPerPage) {
-				SYSTEM_INFO info{};
-				::GetSystemInfo(&info);
-				const auto granularity = static_cast<std::uintptr_t>(info.dwAllocationGranularity);
-				const auto base = reinterpret_cast<std::uintptr_t>(a_base);
-				const auto end = base + a_imageSize;
-				s_page = nullptr;
-				// Just below the image first, then just above: both stay in reach of every byte of it.
-				for (std::uintptr_t offset = granularity; offset < 0x70000000 && !s_page; offset += granularity) {
-					for (const std::uintptr_t candidate : { (base - offset) & ~(granularity - 1), (end + offset) & ~(granularity - 1) }) {
-						if (auto page = ::VirtualAlloc(reinterpret_cast<void*>(candidate), 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) {
-							s_page = static_cast<void**>(page);
-							break;
-						}
-					}
-				}
-				s_used = 0;
-				if (!s_page)
-					return nullptr;
-			}
-			return &s_page[s_used++];
-		}
 	}
 
 	std::size_t RedirectImportCallSites(HMODULE a_module, const char* a_dll, const char* a_function, void* a_replacement)
@@ -72,16 +41,8 @@ namespace Util
 		}
 
 		const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
-		void** const ourSlot = AllocateNearbySlot(base, nt->OptionalHeader.SizeOfImage);
-		if (!ourSlot) {
-			logger::warn("[Imports] no memory within 2 GiB of the module for {}!{}; call sites left on the IAT", a_dll, a_function);
-			return 0;
-		}
-		*ourSlot = a_replacement;
-
 		const auto target = reinterpret_cast<std::intptr_t>(iatSlot);
-		std::vector<std::byte*> callSites;
-		std::size_t otherReferences = 0;
+		std::size_t callSites = 0, otherReferences = 0;
 
 		auto section = IMAGE_FIRST_SECTION(nt);
 		for (WORD s = 0; s < nt->FileHeader.NumberOfSections; ++s, ++section) {
@@ -97,29 +58,24 @@ namespace Util
 					continue;
 				const auto op = std::to_integer<unsigned>(begin[i - 2]);
 				const auto modrm = std::to_integer<unsigned>(begin[i - 1]);
-				if (op == 0xFF && (modrm == 0x15 || modrm == 0x25))
-					callSites.push_back(begin + i);
-				else
+				const auto site = reinterpret_cast<std::uintptr_t>(begin + i - 2);
+				if (op == 0xFF && modrm == 0x15)
+					SKSE::GetTrampoline().write_call<6>(site, a_replacement);
+				else if (op == 0xFF && modrm == 0x25)
+					SKSE::GetTrampoline().write_branch<6>(site, a_replacement);
+				else {
 					++otherReferences;
+					continue;
+				}
+				++callSites;
 			}
 		}
 
-		for (std::byte* const dispAddress : callSites) {
-			const auto newDisp = reinterpret_cast<std::intptr_t>(ourSlot) - reinterpret_cast<std::intptr_t>(dispAddress + 4);
-			const auto disp = static_cast<std::int32_t>(newDisp);
-			DWORD oldProtect = 0;
-			::VirtualProtect(dispAddress, sizeof(disp), PAGE_EXECUTE_READWRITE, &oldProtect);
-			std::memcpy(dispAddress, &disp, sizeof(disp));
-			::VirtualProtect(dispAddress, sizeof(disp), oldProtect, &oldProtect);
-		}
-		if (!callSites.empty())
-			::FlushInstructionCache(::GetCurrentProcess(), nullptr, 0);
-
 		const auto current = *iatSlot;
 		logger::info("[Imports] {}!{}: {} call site(s) redirected off the IAT{}; the IAT holds {}{}",
-			a_dll, a_function, callSites.size(),
+			a_dll, a_function, callSites,
 			otherReferences ? std::format(", {} other reference(s) still read it", otherReferences) : std::string{},
 			static_cast<const void*>(current), current == a_replacement ? " (ours)" : "");
-		return callSites.size();
+		return callSites;
 	}
 }

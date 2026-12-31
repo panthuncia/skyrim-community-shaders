@@ -1,8 +1,6 @@
 #include "Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.h"
-#include "Snapshot/Holders.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/Async/TripleSlots.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
@@ -19,11 +17,15 @@
 #include <cstring>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <utility>
 
-namespace DCLF::Features::Particles
+namespace DCLF::Features::Particles::ParticleSnapshots
 {
 	using Engine::At;
+
+	QuadSnapshots quadSnapshots;
+	StripSnapshots stripSnapshots;
 
 	namespace
 	{
@@ -39,8 +41,6 @@ namespace DCLF::Features::Particles
 		constexpr float kColourScale = 255.0f;
 		// SetupGeometry's IndexedTexCoord block holds 0x80 rows, zero past the data's offsets.
 		constexpr std::uint32_t kSubtextureRows = 0x80;
-
-		Api::MoveWriterId moveWriter;
 
 		// a_distances: kParticlesFadeDistances.
 		float DistanceFade(const float (&a_distances)[4], const float (&a_eye)[3], const float (&a_position)[3])
@@ -92,55 +92,7 @@ namespace DCLF::Features::Particles
 				a_first = low + 1;
 			}
 		}
-	}
 
-	/** @brief A triple buffer with one writer at a time and the producer as reader. */
-	class ParticleSnapshots::Record
-	{
-	public:
-		struct Particle
-		{
-			float position[3];
-			float size;
-			float colour[4];    // white without a colour array
-			float angle;        // the rotation angle, with a rotation array
-			float rect[4];      // IndexedTexCoord[textureIndex], the identity without subtextures
-			float velocity[3];  // NiParticleInfo::velocity for aligned quads, else zero
-		};
-		struct Slot
-		{
-			std::vector<Particle> particles;
-			std::vector<float> strips;  // a strip system's points, as CopyStrips hands them out
-			RE::NiTransform world;
-			float worldBound[4]{};
-			float modelCentre[3]{};
-			float fadeDistances[4]{};
-			bool worldSpace = false;
-			bool rotations = false;
-			// The data's aspect flags (AE 77463, without rotations). +0x88 aligns the long axis with the projected velocity, and +0x89
-			// scales the aspect by that speed using +0x6c to +0x78.
-			bool alignVelocity = false, speedAspect = false;
-			float aspect[4]{};
-			std::uint64_t sequence = 0;  // 0: never written
-		};
-
-		std::array<Slot, 3> slots;
-		::RenderGraph::Frame::TripleSlots handover;
-		std::atomic<bool> writing{ false };
-		std::uint64_t written = 0;
-		// The engine passes a system twice a frame, so an update pass with no system update and no movement copies nothing.
-		float capturedTime = -1.0f;
-		RE::NiTransform capturedWorld;
-		bool captured = false;
-		// Runs in a row that held the same snapshot. A system the engine stopped updating draws from its last state.
-		std::uint64_t expandedSequence = 0;
-		std::uint32_t sameRuns = 0;
-		std::shared_ptr<const Slot> held;
-		bool heldBlends = false;  // Hold's a_blends for it
-	};
-
-	namespace
-	{
 		// Its octahedral map, two snorm16.
 		std::uint32_t PackDirection(const float (&a_direction)[3])
 		{
@@ -189,14 +141,14 @@ namespace DCLF::Features::Particles
 				const std::uint32_t points = strip.pointCount;
 				if (points < 2 || !strip.ptRingBuffer || strip.ptCapacity <= 0)
 					continue;
-				if (first + points > ParticleSnapshots::kMaxStripPoints)
+				if (first + points > kMaxStripPoints)
 					return false;
 				float rect[4];
 				RectOf(a_data, i, rect);
 				const float step = 1.0f / (static_cast<float>(strip.segmentCount) - 1.0f);
 				float u = 0.0f;
-				a_rows.resize(std::size_t(first + points) * ParticleSnapshots::kRowsPerStripPoint * 4);
-				auto* row = a_rows.data() + std::size_t(first) * ParticleSnapshots::kRowsPerStripPoint * 4;
+				a_rows.resize(std::size_t(first + points) * kRowsPerStripPoint * 4);
+				auto* row = a_rows.data() + std::size_t(first) * kRowsPerStripPoint * 4;
 				for (std::uint32_t k = 0; k < points; ++k) {
 					const auto& point = strip.ptRingBuffer[(static_cast<std::uint16_t>(strip.headIndex) + k) % static_cast<std::uint32_t>(strip.ptCapacity)];
 					for (int v = 0; v < 4; ++v) {
@@ -218,7 +170,7 @@ namespace DCLF::Features::Particles
 					row[18] = std::bit_cast<float>(first);
 					row[19] = std::bit_cast<float>(points);
 					u += step;
-					row += ParticleSnapshots::kRowsPerStripPoint * 4;
+					row += kRowsPerStripPoint * 4;
 				}
 				first += points;
 			}
@@ -231,20 +183,41 @@ namespace DCLF::Features::Particles
 			NoteDropped("particles", a_reason, a_system.name.c_str() ? a_system.name.c_str() : "");
 		}
 
-		void FillSlot(const RE::NiParticleSystem& a_system, ParticleSnapshots::Record::Slot& a_slot)
+		const RE::NiParticlesData* DataOf(const RE::NiParticleSystem& a_system)
 		{
-			const auto& system = static_cast<const RE::NiParticles&>(a_system);
-			const auto* data = static_cast<const RE::NiParticlesData*>(system.GetParticlesRuntimeData().particleData.get());
-			const bool strips = a_system.GetType().get() == RE::BSGeometry::Type::kStripParticles;
+			return static_cast<const RE::NiParticlesData*>(static_cast<const RE::NiParticles&>(a_system).GetParticlesRuntimeData().particleData.get());
+		}
+
+		void FillSystem(const RE::NiParticleSystem& a_system, const RE::NiPoint3& a_centre, System& a_out)
+		{
+			a_out.world = a_system.world;
+			a_out.worldSpace = a_system.GetParticleSystemRuntimeData().isWorldspace;
+			const auto& bound = a_system.worldBound;
+			a_out.worldBound[0] = bound.center.x;
+			a_out.worldBound[1] = bound.center.y;
+			a_out.worldBound[2] = bound.center.z;
+			a_out.worldBound[3] = bound.radius;
+			a_out.modelCentre[0] = a_centre.x;
+			a_out.modelCentre[1] = a_centre.y;
+			a_out.modelCentre[2] = a_centre.z;
+		}
+
+		void Fill(const RE::NiParticleSystem& a_system, Strips& a_slot)
+		{
+			a_slot.rows.clear();
+			if (const auto* data = DataOf(a_system); data && !FillStrips(*data, a_slot.rows))
+				NoteCut(a_system, "its strips have more points than a snapshot holds (kMaxStripPoints)");
+			// Strips keep their space: SetupGeometry (AE 107527) folds the bound's centre into the world for quads only.
+			FillSystem(a_system, {}, a_slot);
+		}
+
+		void Fill(const RE::NiParticleSystem& a_system, Quads& a_slot)
+		{
 			a_slot.particles.clear();
-			a_slot.strips.clear();
 			a_slot.rotations = a_slot.alignVelocity = a_slot.speedAspect = false;
-			if (data && strips) {
-				if (!FillStrips(*data, a_slot.strips))
-					NoteCut(a_system, "its strips have more points than a snapshot holds (kMaxStripPoints)");
-			} else if (data) {
+			if (const auto* data = DataOf(a_system)) {
 				const auto& p = data->GetParticlesRuntimeData();
-				const std::uint32_t count = std::min<std::uint32_t>(p.numVertices, ParticleSnapshots::kMaxQuads);
+				const std::uint32_t count = std::min<std::uint32_t>(p.numVertices, kMaxQuads);
 				if (count && !(p.positions && p.radii && p.sizes))
 					NoteCut(a_system, "its particle data has no positions, radii or sizes");
 				if (p.positions && p.radii && p.sizes) {
@@ -282,57 +255,57 @@ namespace DCLF::Features::Particles
 					}
 				}
 			}
-			a_slot.world = a_system.world;
-			a_slot.worldSpace = a_system.GetParticleSystemRuntimeData().isWorldspace;
-			const auto& bound = a_system.worldBound;
-			a_slot.worldBound[0] = bound.center.x;
-			a_slot.worldBound[1] = bound.center.y;
-			a_slot.worldBound[2] = bound.center.z;
-			a_slot.worldBound[3] = bound.radius;
-			// Strips keep their space: SetupGeometry (AE 107527) folds the bound's centre into the world for quads only.
-			const auto centre = strips ? RE::NiPoint3{} : a_system.GetModelData().modelBound.center;
-			a_slot.modelCentre[0] = centre.x;
-			a_slot.modelCentre[1] = centre.y;
-			a_slot.modelCentre[2] = centre.z;
+			FillSystem(a_system, a_system.GetModelData().modelBound.center, a_slot);
 			for (std::size_t d = 0; d < 4; ++d)
 				a_slot.fadeDistances[d] = static_cast<float>(At<std::uint16_t>(&a_system, kParticlesFadeDistances + 2 * d));
 		}
-	}
 
-	template <std::size_t kSlot, bool kStrips>
-	struct ParticleSnapshots::UpdateHook
-	{
-		static void thunk(RE::NiParticleSystem* a_system, RE::NiUpdateData* a_data, std::uint32_t a_arg)
+		/** @brief After the engine updated a_system. Any thread. */
+		template <class Snapshots>
+		void Capture(Snapshots& a_snapshots, const RE::NiParticleSystem& a_system)
 		{
-			func(a_system, a_data, a_arg);
-			if (a_system)
-				(kStrips ? Strips() : Get()).Capture(*a_system);
+			const bool followed = a_snapshots.Write(&a_system, [&](auto& a_slot, LastUpdate& a_last) -> std::optional<std::uint32_t> {
+				const float time = a_system.GetParticleSystemRuntimeData().lastUpdate;
+				if (a_last.captured && time == a_last.time && std::memcmp(&a_system.world, &a_last.world, sizeof(RE::NiTransform)) == 0)
+					return std::nullopt;
+				a_last.captured = true;
+				a_last.time = time;
+				a_last.world = a_system.world;
+				Fill(a_system, a_slot);
+				// The update moves the nearest BSOrderedNode's bound, by which the blended leaves beside it sort. Fires and waterfalls rely on this.
+				static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };
+				for (const auto* node = a_system.parent; node; node = node->parent)
+					if (node->GetRTTI() == orderedRtti.get()) {
+						Extensions::PushReservedMove(node, Api::MoveReach::Placements);
+						break;
+					}
+				ScenePublish::NoteParticleSystem(&a_system);
+				return 0u;
+			});
+			// It may not be drawn or in view yet, and the bound this update wrote decides whether it is.
+			if (!followed)
+				ScenePublish::NoteParticleSystem(&a_system);
 		}
-		static inline REL::Relocation<decltype(thunk)> func;
-		static constexpr std::size_t size = kSlot;
-	};
 
-	ParticleSnapshots::ParticleSnapshots() = default;
-	ParticleSnapshots::~ParticleSnapshots() = default;
-
-	ParticleSnapshots& ParticleSnapshots::Get()
-	{
-		static ParticleSnapshots snapshots;
-		return snapshots;
+		template <std::size_t kSlot, auto& kSnapshots>
+		struct UpdateHook
+		{
+			static void thunk(RE::NiParticleSystem* a_system, RE::NiUpdateData* a_data, std::uint32_t a_arg)
+			{
+				func(a_system, a_data, a_arg);
+				if (a_system)
+					Capture(kSnapshots, *a_system);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+			static constexpr std::size_t size = kSlot;
+		};
 	}
 
-	ParticleSnapshots& ParticleSnapshots::Strips()
-	{
-		static ParticleSnapshots snapshots;
-		return snapshots;
-	}
-
-	void ParticleSnapshots::Install(Api::InstallContext& a_context)
+	void Install()
 	{
 		static bool installed = false;
 		if (std::exchange(installed, true))
 			return;
-		moveWriter = a_context.ReserveMoveWriter("particle update");
 		const auto note = [](const char* a_class, const REL::VariantID& a_vtable) {
 			const auto* slots = reinterpret_cast<const std::uintptr_t*>(a_vtable.address());
 			if (slots[kUpdateDownwardSlot] != REL::Offset(kUpdateDownward).address())
@@ -341,62 +314,16 @@ namespace DCLF::Features::Particles
 				logger::info("[DCLF] particle snapshots: {}::UpdateSelectedDownwardPass is hooked by {}; DCLF's thunk chains onto it", a_class, HookSites::ModuleOf(slots[kUpdateSelectedSlot]));
 		};
 		note("NiParticleSystem", RE::VTABLE_NiParticleSystem[0]);
-		stl::write_vfunc<kUpdateDownwardSlot, UpdateHook<kUpdateDownwardSlot, false>>(RE::VTABLE_NiParticleSystem[0]);
-		stl::write_vfunc<kUpdateSelectedSlot, UpdateHook<kUpdateSelectedSlot, false>>(RE::VTABLE_NiParticleSystem[0]);
+		stl::write_vfunc<kUpdateDownwardSlot, UpdateHook<kUpdateDownwardSlot, quadSnapshots>>(RE::VTABLE_NiParticleSystem[0]);
+		stl::write_vfunc<kUpdateSelectedSlot, UpdateHook<kUpdateSelectedSlot, quadSnapshots>>(RE::VTABLE_NiParticleSystem[0]);
 		note("BSStripParticleSystem", RE::VTABLE_BSStripParticleSystem[0]);
-		stl::write_vfunc<kUpdateDownwardSlot, UpdateHook<kUpdateDownwardSlot, true>>(RE::VTABLE_BSStripParticleSystem[0]);
-		stl::write_vfunc<kUpdateSelectedSlot, UpdateHook<kUpdateSelectedSlot, true>>(RE::VTABLE_BSStripParticleSystem[0]);
+		stl::write_vfunc<kUpdateDownwardSlot, UpdateHook<kUpdateDownwardSlot, stripSnapshots>>(RE::VTABLE_BSStripParticleSystem[0]);
+		stl::write_vfunc<kUpdateSelectedSlot, UpdateHook<kUpdateSelectedSlot, stripSnapshots>>(RE::VTABLE_BSStripParticleSystem[0]);
 		logger::info("[DCLF] particle snapshots installed on NiParticleSystem's and BSStripParticleSystem's updates");
-	}
-
-	void ParticleSnapshots::Capture(const RE::NiParticleSystem& a_system)
-	{
-		const FollowedRecords<Record>::Lookup lookup(records, &a_system);
-		if (Record* record = lookup.record) {
-			if (record->writing.exchange(true, std::memory_order_acquire)) {
-				// The engine updated it twice at once. The other capture stands.
-				contended.fetch_add(1, std::memory_order_relaxed);
-			} else if (const float time = a_system.GetParticleSystemRuntimeData().lastUpdate;
-				record->captured && time == record->capturedTime && std::memcmp(&a_system.world, &record->capturedWorld, sizeof(RE::NiTransform)) == 0) {
-				record->writing.store(false, std::memory_order_release);
-				unchanged.fetch_add(1, std::memory_order_relaxed);
-				return;
-			} else {
-				record->captured = true;
-				record->capturedTime = time;
-				record->capturedWorld = a_system.world;
-				auto& slot = record->slots[record->handover.WriteSlot()];
-				FillSlot(a_system, slot);
-				slot.sequence = ++record->written;
-				record->handover.Publish();
-				record->writing.store(false, std::memory_order_release);
-				captures.fetch_add(1, std::memory_order_relaxed);
-				// So the scene pass's light path takes the system only when it moves.
-				if (Extensions::GeometryTypeOn(static_cast<std::uint8_t>(a_system.GetType().get())))
-					Extensions::PushReservedMove(moveWriter, &a_system, Api::MoveReach::ScenePass);
-				// The update moves the nearest BSOrderedNode's bound, by which the blended leaves beside it sort. Fires and waterfalls rely on this.
-				static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };
-				for (const auto* node = a_system.parent; node; node = node->parent)
-					if (node->GetRTTI() == orderedRtti.get()) {
-						Extensions::PushReservedMove(moveWriter, node, Api::MoveReach::Placements);
-						break;
-					}
-			}
-		}
-		// Also for one nobody follows: it may not be drawn or in view yet, and the bound this update wrote decides whether it is.
-		ScenePublish::NoteParticleSystem(&a_system);
-	}
-
-	ParticleSnapshots::Record* ParticleSnapshots::Follow(const void* a_geometry)
-	{
-		return records.Follow(a_geometry);
 	}
 
 	namespace
 	{
-		using Slot = ParticleSnapshots::Record::Slot;
-		using Particle = ParticleSnapshots::Record::Particle;
-
 		/** @brief For aligned quads the axes and aspect carry over from one particle to the next, in draw order. */
 		struct QuadFrame
 		{
@@ -406,7 +333,7 @@ namespace DCLF::Features::Particles
 			float aspect = 0.0f;
 		};
 
-		void FrameOf(const Slot& a_slot, const ParticleSnapshots::Camera& a_camera, QuadFrame& a_frame)
+		void FrameOf(const Quads& a_slot, const Camera& a_camera, QuadFrame& a_frame)
 		{
 			const auto& r = a_slot.world.rotate.entry;
 			auto& up = a_frame.up;
@@ -428,7 +355,7 @@ namespace DCLF::Features::Particles
 		}
 
 		// Back to front by distance along the camera's forward (AE 71489, then AE 71490).
-		void OrderBackToFront(std::vector<std::uint16_t>& order, std::vector<float>& depth, const Slot& a_slot, const ParticleSnapshots::Camera& a_camera,
+		void OrderBackToFront(std::vector<std::uint16_t>& order, std::vector<float>& depth, const Quads& a_slot, const Camera& a_camera,
 			std::uint32_t a_count)
 		{
 			order.resize(a_count);
@@ -443,7 +370,7 @@ namespace DCLF::Features::Particles
 			}
 		}
 
-		void AlignedAxes(const Slot& a_slot, const Particle& a_particle, QuadFrame& a_frame, float (&a_x)[3], float (&a_y)[3])
+		void AlignedAxes(const Quads& a_slot, const Particle& a_particle, QuadFrame& a_frame, float (&a_x)[3], float (&a_y)[3])
 		{
 			auto& axisA = a_frame.axisA;
 			auto& axisB = a_frame.axisB;
@@ -482,7 +409,7 @@ namespace DCLF::Features::Particles
 			}
 		}
 
-		void QuadAxes(const Slot& a_slot, const Particle& a_particle, float a_fade, bool a_alignedQuads, QuadFrame& a_frame, float (&a_x)[3], float (&a_y)[3])
+		void QuadAxes(const Quads& a_slot, const Particle& a_particle, float a_fade, bool a_alignedQuads, QuadFrame& a_frame, float (&a_x)[3], float (&a_y)[3])
 		{
 			if (a_slot.rotations) {
 				const float size = a_fade * a_particle.colour[3] <= kRotatedAlphaCut ? 0.0f : a_particle.size;
@@ -503,7 +430,7 @@ namespace DCLF::Features::Particles
 		}
 
 		// Corners are relative to the model bound's centre, which the placement carries.
-		void WriteQuad(const Slot& a_slot, const Particle& a_particle, const float (&a_x)[3], const float (&a_y)[3], float a_colour, float* a_out)
+		void WriteQuad(const Quads& a_slot, const Particle& a_particle, const float (&a_x)[3], const float (&a_y)[3], float a_colour, float* a_out)
 		{
 			const auto& p = a_particle.position;
 			const float centre[3]{ p[0] - a_slot.modelCentre[0], p[1] - a_slot.modelCentre[1], p[2] - a_slot.modelCentre[2] };
@@ -517,25 +444,27 @@ namespace DCLF::Features::Particles
 		}
 
 		// The bound's centre goes into the translation, as BSEffectShader::SetupGeometry does for particles (AE 107527).
-		void PlacementOf(const Slot& a_slot, ParticleSnapshots::Expanded& a_out)
+		void Place(const System& a_system, Api::PaletteRowsWrite& a_write)
 		{
-			const auto& r = a_slot.world.rotate.entry;
-			const float scale = a_slot.world.scale;
-			const float t[3]{ a_slot.world.translate.x, a_slot.world.translate.y, a_slot.world.translate.z };
-			const auto& c = a_slot.modelCentre;
+			const auto& r = a_system.world.rotate.entry;
+			const float scale = a_system.world.scale;
+			const float t[3]{ a_system.world.translate.x, a_system.world.translate.y, a_system.world.translate.z };
+			const auto& c = a_system.modelCentre;
 			for (int row = 0; row < 3; ++row) {
-				a_out.world[row * 4 + 0] = r[row][0] * scale;
-				a_out.world[row * 4 + 1] = r[row][1] * scale;
-				a_out.world[row * 4 + 2] = r[row][2] * scale;
-				a_out.world[row * 4 + 3] = (r[row][0] * c[0] + r[row][1] * c[1] + r[row][2] * c[2]) * scale + t[row];
+				a_write.world[row * 4 + 0] = r[row][0] * scale;
+				a_write.world[row * 4 + 1] = r[row][1] * scale;
+				a_write.world[row * 4 + 2] = r[row][2] * scale;
+				a_write.world[row * 4 + 3] = (r[row][0] * c[0] + r[row][1] * c[1] + r[row][2] * c[2]) * scale + t[row];
 			}
-			std::copy_n(a_slot.worldBound, 4, a_out.bound);
-			a_out.worldSpace = a_slot.worldSpace;
+			std::copy_n(a_system.worldBound, 4, a_write.bound);
+			a_write.placed = true;
+			// The bound's centre, which the quads are relative to, is no part of the system's motion.
+			a_write.blends = !a_system.worldSpace;
 		}
 
-		/** @brief True for aligned quads. */
-		bool ExpandSlot(const Slot& a_slot, std::vector<std::uint16_t>& a_order, std::vector<float>& a_depth, const ParticleSnapshots::Camera& a_camera,
-			std::uint32_t a_quads, float* a_rows, ParticleSnapshots::Expanded& a_out)
+		/** @brief The quads written. */
+		std::uint32_t ExpandSlot(const Quads& a_slot, std::vector<std::uint16_t>& a_order, std::vector<float>& a_depth, const Camera& a_camera,
+			std::uint32_t a_quads, float* a_rows)
 		{
 			const std::uint32_t count = std::min<std::uint32_t>(static_cast<std::uint32_t>(a_slot.particles.size()), a_quads);
 			const auto& r = a_slot.world.rotate.entry;
@@ -554,70 +483,48 @@ namespace DCLF::Features::Particles
 				const float colour = std::bit_cast<float>(PackColour(particle.colour, fade));
 				float x[3], y[3];
 				QuadAxes(a_slot, particle, fade, alignedQuads, frame, x, y);
-				WriteQuad(a_slot, particle, x, y, colour, a_rows + std::size_t(k) * ParticleSnapshots::kRowsPerParticle * 4);
+				WriteQuad(a_slot, particle, x, y, colour, a_rows + std::size_t(k) * kRowsPerParticle * 4);
 			}
-			std::fill(a_rows + std::size_t(count) * ParticleSnapshots::kRowsPerParticle * 4, a_rows + std::size_t(a_quads) * ParticleSnapshots::kRowsPerParticle * 4, 0.0f);
-			PlacementOf(a_slot, a_out);
-			a_out.particles = count;
-			a_out.snapshot = true;
-			return alignedQuads;
+			std::fill(a_rows + std::size_t(count) * kRowsPerParticle * 4, a_rows + std::size_t(a_quads) * kRowsPerParticle * 4, 0.0f);
+			return count;
 		}
 	}
 
-	void ParticleSnapshots::CopyStrips(Record& a_record, std::uint32_t a_points, float* a_rows, Expanded& a_out)
+	void CopyStrips(Api::PaletteRowsWrite& a_write)
 	{
-		a_out = {};
-		a_record.handover.Take();
-		const auto& slot = a_record.slots[a_record.handover.ReadSlot()];
-		const std::size_t floats = std::size_t(a_points) * kRowsPerStripPoint * 4;
+		const auto* strips = stripSnapshots.Take(*static_cast<StripSnapshots::Record*>(a_write.state));
+		const std::size_t floats = std::size_t(a_write.rows) * 4;
 		// A block smaller than the snapshot belongs to a record the walk is about to write again.
-		const std::size_t used = slot.sequence && slot.strips.size() <= floats ? slot.strips.size() : 0;
-		std::copy_n(slot.strips.data(), used, a_rows);
-		std::fill(a_rows + used, a_rows + floats, 0.0f);
-		if (!slot.sequence) {
-			withoutSnapshot.fetch_add(1, std::memory_order_relaxed);
-			return;
-		}
-		PlacementOf(slot, a_out);
-		a_out.particles = static_cast<std::uint32_t>(used / (kRowsPerStripPoint * 4));
-		a_out.snapshot = true;
-		expansions.fetch_add(1, std::memory_order_relaxed);
-		expandedParticles.fetch_add(a_out.particles, std::memory_order_relaxed);
+		const std::size_t used = strips && strips->rows.size() <= floats ? strips->rows.size() : 0;
+		if (used)
+			std::copy_n(strips->rows.data(), used, a_write.palette);
+		std::fill(a_write.palette + used, a_write.palette + floats, 0.0f);
+		if (strips)
+			Place(*strips, a_write);
 	}
 
-	std::shared_ptr<const void> ParticleSnapshots::Hold(Record& a_record, std::uint32_t a_quads, bool a_blends, Expanded& a_out)
+	void Hold(Api::PaletteRowsWrite& a_write)
 	{
-		a_out = {};
-		holds.fetch_add(1, std::memory_order_relaxed);
-		a_record.handover.Take();
-		const auto& slot = a_record.slots[a_record.handover.ReadSlot()];
-		if (!slot.sequence) {
-			withoutSnapshot.fetch_add(1, std::memory_order_relaxed);
-			return nullptr;
-		}
+		auto& record = *static_cast<QuadSnapshots::Record*>(a_write.state);
+		const auto* quads = quadSnapshots.Take(record);
+		if (!quads)
+			return;
 		// The writer reuses the slot once the reader gives it back, so the renders expand a copy of their own.
-		if (!a_record.held || a_record.held->sequence != slot.sequence || a_record.heldBlends != a_blends) {
-			auto copy = std::make_shared<Record::Slot>(slot);
-			if (a_blends && !slot.worldSpace)
+		auto& held = record.reader;
+		if (held.taken != record.taken || held.blends != a_write.firstPerson) {
+			auto copy = std::make_shared<Quads>(*quads);
+			if (a_write.firstPerson && !quads->worldSpace)
 				std::ranges::fill(copy->modelCentre, 0.0f);
-			a_record.held = std::move(copy);
-			a_record.heldBlends = a_blends;
-			copies.fetch_add(1, std::memory_order_relaxed);
+			held = { std::move(copy), record.taken, a_write.firstPerson };
 		}
-		PlacementOf(*a_record.held, a_out);
-		a_out.particles = std::min<std::uint32_t>(static_cast<std::uint32_t>(slot.particles.size()), a_quads);
-		a_out.snapshot = true;
-		a_record.sameRuns = slot.sequence == a_record.expandedSequence ? a_record.sameRuns + 1 : 0;
-		a_record.expandedSequence = slot.sequence;
-		if (a_record.sameRuns == kFrozenRuns)
-			frozen.fetch_add(1, std::memory_order_relaxed);
-		return a_record.held;
+		Place(*held.copy, a_write);
+		a_write.held = held.copy;
 	}
 
-	std::uint32_t ParticleSnapshots::ExpandHeld(const void* a_held, const Camera& a_camera, std::uint32_t a_quads, std::uint32_t a_liveQuads, float* a_rows)
+	std::uint32_t ExpandHeld(const void* a_held, const Camera& a_camera, std::uint32_t a_quads, std::uint32_t a_liveQuads, float* a_rows)
 	{
 		const std::uint32_t live = std::min(a_liveQuads, a_quads);
-		const auto* slot = static_cast<const Record::Slot*>(a_held);
+		const auto* slot = static_cast<const Quads*>(a_held);
 		if (!slot || !a_camera.valid) {
 			std::fill_n(a_rows, std::size_t(live) * kRowsPerParticle * 4, 0.0f);
 			return 0;
@@ -626,60 +533,29 @@ namespace DCLF::Features::Particles
 		thread_local std::vector<float> depth;
 		// Zeroes only the quads that held some before.
 		const std::uint32_t count = std::min<std::uint32_t>(static_cast<std::uint32_t>(slot->particles.size()), a_quads);
-		Expanded out;
-		const bool alignedQuads = ExpandSlot(*slot, order, depth, a_camera, std::max(count, live), a_rows, out);
-		expansions.fetch_add(1, std::memory_order_relaxed);
-		expandedParticles.fetch_add(out.particles, std::memory_order_relaxed);
-		if (alignedQuads)
-			aligned.fetch_add(1, std::memory_order_relaxed);
+		ExpandSlot(*slot, order, depth, a_camera, std::max(count, live), a_rows);
 		return count;
 	}
 
-	void ParticleSnapshots::ExpandNow(const RE::NiParticleSystem& a_system, const Camera& a_camera, std::uint32_t a_quads, float* a_rows, Expanded& a_out)
+	std::uint32_t ExpandNow(const RE::NiParticleSystem& a_system, const Camera& a_camera, std::uint32_t a_quads, float* a_rows)
 	{
-		a_out = {};
-		Record::Slot slot;
-		FillSlot(a_system, slot);
+		Quads slot;
+		Fill(a_system, slot);
 		std::vector<std::uint16_t> order;
 		std::vector<float> depth;
-		ExpandSlot(slot, order, depth, a_camera, a_quads, a_rows, a_out);
+		return ExpandSlot(slot, order, depth, a_camera, a_quads, a_rows);
 	}
 
-	std::vector<float> ParticleSnapshots::StripsNow(const RE::NiParticleSystem& a_system)
+	std::vector<float> StripsNow(const RE::NiParticleSystem& a_system)
 	{
-		Record::Slot slot;
-		FillSlot(a_system, slot);
-		return std::move(slot.strips);
-	}
-
-	void ParticleSnapshots::EndRun()
-	{
-		records.EndRun();
-	}
-
-	ParticleSnapshots::Counters ParticleSnapshots::Take()
-	{
-		Counters c;
-		c.captures = captures.exchange(0), c.expansions = expansions.exchange(0), c.expandedParticles = expandedParticles.exchange(0);
-		c.withoutSnapshot = withoutSnapshot.exchange(0), c.aligned = aligned.exchange(0), c.contended = contended.exchange(0);
-		c.published = records.published.exchange(0), c.pruned = records.pruned.exchange(0);
-		c.unchanged = unchanged.exchange(0), c.frozen = frozen.exchange(0);
-		c.holds = holds.exchange(0), c.copies = copies.exchange(0);
-		c.followed = records.followed.load(std::memory_order_relaxed);
-		return c;
-	}
-
-	bool ParticleSnapshots::RegisterHolders()
-	{
-		Snapshot::Holders::Register({ .name = "DCLF.Particles.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Get().records.followed.load(std::memory_order_relaxed) }; }, .limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed", .holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
-		Snapshot::Holders::Register({ .name = "DCLF.Particles.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Get().records.waiting.load(std::memory_order_relaxed) }; }, .holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
-		Snapshot::Holders::Register({ .name = "DCLF.Strips.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Strips().records.followed.load(std::memory_order_relaxed) }; }, .limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed", .holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
-		Snapshot::Holders::Register({ .name = "DCLF.Strips.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Strips().records.waiting.load(std::memory_order_relaxed) }; }, .holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
-		return true;
+		Strips slot;
+		Fill(a_system, slot);
+		return std::move(slot.rows);
 	}
 
 	namespace
 	{
-		[[maybe_unused]] const bool g_particlesHolders = ParticleSnapshots::RegisterHolders();
+		[[maybe_unused]] const bool g_particlesHolders = RegisterSnapshotHolders<quadSnapshots>("DCLF.Particles.Records", "DCLF.Particles.Retired") &&
+		                                                 RegisterSnapshotHolders<stripSnapshots>("DCLF.Strips.Records", "DCLF.Strips.Retired");
 	}
 }

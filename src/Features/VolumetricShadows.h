@@ -32,13 +32,10 @@ public:
 	 */
 	bool sharedShadowMapWritten = false;
 
-	/** @brief Draws the ImGui settings panel for volumetric shadows. */
-	virtual bool HasDebugSection() const override { return true; }
-	virtual void DrawDebugSection() override;
 	virtual void SetupResources() override;
 
-	/** @brief At the sun's shadow mask draw. a_shadowMap is the mask's cascades, or null. */
-	void OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap);
+	/** @brief At the sun's shadow mask draw. */
+	void OnShadowMaskDraw();
 
 	struct Settings
 	{

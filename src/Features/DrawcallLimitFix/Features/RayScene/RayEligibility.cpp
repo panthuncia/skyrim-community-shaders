@@ -127,8 +127,7 @@ namespace DCLF::Features::RayScene
 
 	bool FadesOnly(const Api::LightingJoinView& a_view)
 	{
-		return a_view.property.materialAlpha >= 1.0f && !a_view.leaf.AlphaBlending() && BlendFading(a_view.leaf, &a_view.property) &&
-		       Extensions::ObjectClassOn(Api::ObjectClass::Forward);
+		return a_view.property.materialAlpha >= 1.0f && !a_view.leaf.AlphaBlending() && BlendFading(a_view.leaf, &a_view.property);
 	}
 
 	bool DrawsAnyOf(const SceneTables& a_tables, std::uint32_t a_slot, const std::vector<std::uint8_t>& a_written)

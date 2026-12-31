@@ -35,6 +35,9 @@ namespace RenderGraph::Frame
 	/** @brief Any thread. Whether this thread runs a job of a_class. */
 	bool OnExecutorThread(org::async::TaskClass a_class);
 
+	/** @brief The scope of work that nothing cancels as a whole. A job's own stop source cancels it. */
+	const org::async::Scope& DetachedScope();
+
 	/**
 	 * @brief Runs a_job once, for work that nothing joins or cancels, such as a save or a cleanup. Blocking file or lock work goes to Streaming.
 	 * False when the executor refused it.

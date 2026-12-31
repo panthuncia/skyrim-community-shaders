@@ -27,7 +27,7 @@ namespace DCLF::Features::TreeWind
 	/** @brief The trees' GPU state. Render thread, made whole at setup. */
 	struct TreeWindScene
 	{
-		Draws::Versioned trees, treeClocks;
+		Draws::Versioned treeClocks;
 		std::shared_ptr<org::Buffer> treeFrameBuffer;  // TreeWindFrameRow
 		// One wind buffer per render parity (FrameView::RenderSerial): the Z-prepass writes this render's, and the draws read the other.
 		std::array<Draws::Versioned, 2> treeWindRows;
@@ -48,9 +48,6 @@ namespace DCLF::Features::TreeWind
 		// TreeWindCS takes each clock from it.
 		org::services::NamedEntry clocksStepped, clocksCarry;
 		std::uint64_t clocksCarryRender = ~0ull;
-		org::services::FilledContents<> treesFilled;  // the tree rows' content epoch (SceneTables::treesContentEpoch)
-		/** @brief ~0 when a_sealed's version holds none. */
-		std::uint64_t TreesContentEpoch(const Draws::NamedVersions& a_sealed) const { return treesFilled.Since(a_sealed.Of(trees)).value_or(~0ull); }
 		std::uint32_t treeCount = 0;
 		std::uint32_t treeFrame = 0;  // the scene frame of treeInputs
 		TreeWindFrame treeInputs{};
@@ -84,13 +81,21 @@ namespace DCLF::Features::TreeWind
 		const std::vector<std::uint32_t>* objects = nullptr;   // the tree slot, kNodelessTree or kNoTree by object slot
 		const std::vector<std::uint32_t>* listings = nullptr;  // the generation by tree slot
 		std::uint64_t changes = 0;                             // counts up whenever the rows are others than the last render's
-		std::uint64_t fades = 0;                               // likewise for the trees whose clocks stand (StillListings)
+		std::uint64_t fades = 0;                               // likewise for the trees whose clocks stand (ListedTree)
 		std::uint32_t newestListing = 0;                       // trees of later generations have no entry in the rows yet
 		std::array<float, 3> eye{};                            // that the rows' fades are measured from
 		float fadeStart = 0.0f;                                // up to there a tree sways in full
 	};
-	/** @brief By seed row (2 * tree + odd): the listing of a tree whose clock nothing advances, else 0. A listing never changes from one to the other. */
-	std::shared_ptr<const std::vector<std::uint32_t>> StillListings();
+	/** @brief What a listing says of its tree. It stays the same until the slot has another listing. */
+	struct ListedTree
+	{
+		std::uint32_t generation = 0;     // the listing, 0 for none yet
+		bool clockStands = false;         // nothing advances its clock
+		std::array<float, 3> position{};  // the node's, which the rows' fade is measured to
+		bool operator==(const ListedTree&) const = default;
+	};
+	/** @brief Any thread. By tree slot. Null before the first listing. */
+	std::shared_ptr<const std::vector<ListedTree>> ListedTrees();
 	/** @brief Render thread, in a commit after the scene's. */
 	Wind WindOf(const Api::CommitContext& a_commit);
 	/** @brief The tree clock inputs as the ticket being read took them (FrameGlobals::Current), zero before install. */

@@ -3,15 +3,22 @@
 #include "EnginePorts/CodeCheck.h"
 #include "Utils/VersionedRelocation.h"
 
+#include <atomic>
+
 namespace
 {
+	std::atomic<bool> g_droppedLogged{ false };
+
 	struct DisableTask
 	{
 		static void thunk(RE::Actor* a_actor)
 		{
 			// Without a process Disable makes no controller.
-			if (a_actor->GetFormID() == 0 && a_actor->GetActorRuntimeData().currentProcess)
+			if (a_actor->GetFormID() == 0 && a_actor->GetActorRuntimeData().currentProcess) {
+				if (!g_droppedLogged.exchange(true, std::memory_order_relaxed))
+					logger::info("[Engine Fixes] Late Disable: dropped a queued Disable of an actor that was already collected");
 				return;
+			}
 			func(a_actor);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;

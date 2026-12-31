@@ -54,27 +54,26 @@ namespace FormEditSources
 	/** @brief Whether a pack ships any form edit file. */
 	bool HasPackFormFiles(const std::filesystem::path& packRoot);
 
-	// The editor's files are read together on a worker. Everything below is the render side's.
+	// The editor's files are read together on a worker, and the last complete read stays until a newer one replaces it. A file changed by
+	// hand counts from the next read. Everything below is the render side's.
 
-	/** @brief Starts a read. The last files stay until TakeFiles finds the new ones. */
+	/** @brief Starts a read, for TakeFiles. */
 	void RequestFiles();
 	/** @brief Takes over a finished read, or asks for the first.
 	 *  @return Every form whose source may have changed, or nothing while there is no news. */
 	std::optional<FormKeySet> TakeFiles();
-	bool HoldsDocuments();
-	/** @brief For an editor that opens before a worker is done. */
-	void ReadFilesNow();
-	/** @brief Once the widgets have loaded them. The files' names stay. */
-	void DropDocuments();
+	/** @brief For an editor that opens before a worker is done: reads the files here if none were. */
+	void EnsureFiles();
 	void Reset();
 
-	/** @brief A form's effective edit: the user's file, else the active pack's. From the held documents, else the disk. */
+	/** @brief A form's effective edit: the user's file, else the active pack's. */
 	Document Read(const FormKey& key);
-	/** @brief From the held documents, else the disk. */
-	Document ReadEditorSettings();
-	/** @brief The user saved or deleted a form's file, or the editor's settings. */
-	void NoteUserFile(const FormKey& key, bool exists);
-	void NoteEditorSettingsSaved();
+	const Document& ReadEditorSettings();
+	/** @brief The user's file for a form was written with content. */
+	void NoteSaved(const FormKey& key, const nlohmann::json& content);
+	/** @brief The user's file for a form was deleted. The active pack's takes over, when it has one. */
+	void NoteDeleted(const FormKey& key);
+	void NoteEditorSettingsSaved(const nlohmann::json& content);
 
 	const FormKeySet& GetPackFormKeys();
 	bool HasUserFile(const FormKey& key);

@@ -4,7 +4,6 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -47,14 +46,11 @@ namespace DCLF::Features::Decals
 	/** @brief Scene lane. */
 	struct DecalOrder
 	{
-		// By group, which is (chain >> 60) - 1.
-		std::array<std::uint32_t, 3> candidates{};
-		// By object. The chain packs group, technique and sub-pass.
+		// By object. The chain packs group (from 1, in the top four bits), technique and sub-pass.
 		ankerl::unordered_dense::map<std::uint32_t, std::uint64_t> memberDecals;
 		std::vector<std::uint32_t> decalsChanged;
 		// The mirror did not hold their parents. They sort without a path until the next change keys them again.
 		std::vector<std::uint32_t> unplaced;
-		bool decalsRebuild = true;
 		// In draw order, so a change re-keys only the decals it names.
 		std::vector<OrderedDecal> kept;
 		std::vector<std::uint32_t> decalOrdered;

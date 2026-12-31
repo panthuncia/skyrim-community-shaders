@@ -3,10 +3,7 @@
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "State.h"
-#include "Utils/DebugSection.h"
 #include "Utils/GameThread.h"
-#include "Utils/GameWrites.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/UI.h"
 #include "VolumetricShadows/VolumetricShadowsPasses.h"
 
@@ -24,13 +21,6 @@ namespace
 		static REL::Relocation<std::uint32_t*> limit{ REL::RelocationID(527699, 414621) };
 		return *limit.get();
 	}
-
-	/** @brief The focus targets the loop added this frame (AE 414625, SE 527703). */
-	std::uint32_t FocusTargetCount()
-	{
-		static REL::Relocation<std::uint32_t*> count{ REL::RelocationID(527703, 414625) };
-		return std::atomic_ref<std::uint32_t>(*count.get()).load(std::memory_order_relaxed);
-	}
 }
 
 void VolumetricShadows::SetupResources()
@@ -38,18 +28,9 @@ void VolumetricShadows::SetupResources()
 	VolumetricShadowsPasses::Get().Setup();
 }
 
-void VolumetricShadows::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
+void VolumetricShadows::OnShadowMaskDraw()
 {
-	sharedShadowMapWritten = a_shadowMap && globals::state->HasDirectionalShadows();
-}
-
-void VolumetricShadows::DrawDebugSection()
-{
-	Util::DebugSection section;
-	if (!section)
-		return;
-
-	ImGui::Text(T(TKEY("focus_targets"), "Focus shadow targets: %u"), FocusTargetCount());
+	sharedShadowMapWritten = globals::state->HasDirectionalShadows();
 }
 
 void VolumetricShadows::DrawSettings()
@@ -95,14 +76,13 @@ void VolumetricShadows::ApplyFocusShadows() const
 	if (!engineFocusLimit)
 		return;
 	const std::uint32_t limit = settings.FocusShadows ? *engineFocusLimit : 0u;
-	GameThread::Write(GameWrite::kFocusShadowLimit, [limit] { FocusTargetLimit() = limit; });
+	GameThread::Write("Volumetric Shadows: the focus target limit", [limit] { FocusTargetLimit() = limit; });
 }
 
 struct CreateDepthStencil_VolumetricLighting
 {
 	static void thunk(RE::BSGraphics::Renderer* This, uint32_t a_target, RE::BSGraphics::DepthStencilTargetProperties* a_properties)
 	{
-		NativeHooks::Fired<CreateDepthStencil_VolumetricLighting>();
 		RE::BSGraphics::DepthStencilTargetProperties properties = *a_properties;
 		a_properties->height = 1024;
 		a_properties->width = 1024;
@@ -114,7 +94,6 @@ struct CreateDepthStencil_VolumetricLighting
 void VolumetricShadows::PostPostLoad()
 {
 	stl::write_thunk_call<CreateDepthStencil_VolumetricLighting>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x9DC, 0x9DC));
-	NativeHooks::Reached<CreateDepthStencil_VolumetricLighting>();
 }
 
 bool VolumetricShadows::HasShaderDefine(RE::BSShader::Type)

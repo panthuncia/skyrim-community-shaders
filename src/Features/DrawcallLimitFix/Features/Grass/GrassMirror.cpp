@@ -2,13 +2,12 @@
 #include "Snapshot/Holders.h"
 
 #include "Features/GrassLighting.h"
+#include "Features/GrassOptimizations.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Render/Dropped.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "GrassShared/GrassFrame.h"
-#include "GrassShared/GrassMeshLibrary.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/TapErrors.h"
 
 #include <algorithm>
 #include <bit>
@@ -44,18 +43,18 @@ namespace DCLF::Features::Grass
 			const float weight = std::sqrt(std::max(1.0f, static_cast<float>(a_source.triangleCount) / 8.0f));
 			a_row.distScale = 1.0f / weight;
 			a_row.minPixelScale = weight;
-			a_row.pbrFlags = a_source.pbrFlags;
+			a_row.pbrFlags = a_source.pbr.flags;
 			std::copy_n(a_key.windDirection.data(), 2, a_row.windDirection);
 			// As BSGrassShader::SetupGeometry sets ScaleMask: height only without kUniformScale.
 			const float uniform = a_key.uniformScale ? 1.0f : 0.0f;
 			a_row.scaleMask[0] = uniform;
 			a_row.scaleMask[1] = uniform;
 			a_row.scaleMask[2] = 1.0f;
-			std::copy_n(a_source.pbrParams1, 3, a_row.pbrParams1);
-			std::copy_n(a_source.pbrParams2, 4, a_row.pbrParams2);
-			std::copy_n(a_source.pbrParams3, 4, a_row.pbrParams3);
-			std::copy_n(a_source.pbrParams4, 4, a_row.pbrParams4);
-			a_row.fuzzRoughness = a_source.fuzzRoughness;
+			std::copy_n(a_source.pbr.params1, 3, a_row.pbrParams1);
+			std::copy_n(a_source.pbr.params2, 4, a_row.pbrParams2);
+			std::copy_n(a_source.pbr.params3, 4, a_row.pbrParams3);
+			std::copy_n(a_source.pbr.params4, 4, a_row.pbrParams4);
+			a_row.fuzzRoughness = a_source.pbr.params5[0];
 			const float canopy = GrassLighting::GetCanopyHeight(a_source.boundCenter[2], a_source.modelRadius);
 			std::fill_n(a_row.canopyHeight, kTiers, canopy);
 		}
@@ -84,8 +83,8 @@ namespace DCLF::Features::Grass
 			if (!a_bucket.key.pbr)
 				return;
 			// The constants stay the full mesh's, so its flags say which maps are read.
-			if (!a_material.HasMaps(a_bucket.source.pbrFlags)) {
-				a_bucket.row.Plain().flags |= GrassInstances::kBucketNoMaps << a_tier;
+			if (!a_material.HasMaps(a_bucket.source.pbr.flags)) {
+				a_bucket.row.flags |= GrassInstances::kBucketNoMaps << a_tier;
 				return;
 			}
 			tier.textures.normal = a_material.normal.get();
@@ -137,7 +136,7 @@ namespace DCLF::Features::Grass
 			}
 			return;
 		}
-		if (freeBuckets.empty() && buckets.size() >= GrassInstances::kMaxBuckets && !bucketIndex.contains(a_event.key)) {
+		if (!bucketSlots.HasFree() && buckets.size() >= GrassInstances::kMaxBuckets && !bucketIndex.contains(a_event.key)) {
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::DrawInputs, ::RenderGraph::Frame::SegmentId::Count,
 				fmt::format("a grass group needs a kind of grass past DCLF's {}; it is left out", GrassInstances::kMaxBuckets));
 			return;
@@ -146,8 +145,8 @@ namespace DCLF::Features::Grass
 		if (shape.contains(a_event.group))
 			RemoveGroup(shape, a_event.group);
 		++stats.adds;
-		const std::uint32_t slot = AcquireSlot();
-		slotShapes[slot] = a_event.shape;
+		const std::uint32_t slot = shapeSlots.Acquire();
+		groups.resize(shapeSlots.Size());
 		auto& group = groups[slot];
 		const auto count = static_cast<std::uint32_t>(a_event.instances.size());
 		shape[a_event.group] = slot;
@@ -162,7 +161,7 @@ namespace DCLF::Features::Grass
 		row.count = count;
 		row.spawnStart = fadeClock;
 		row.flags = 0;
-		MarkSlot(slot);
+		shapeSlots.Mark(slot);
 	}
 
 	void Mirror::RemoveShape(const void* a_shape)
@@ -184,9 +183,7 @@ namespace DCLF::Features::Grass
 		const std::uint32_t slot = it->second;
 		a_shape.erase(it);
 		ReleaseGroup(groups[slot]);
-		slotShapes[slot] = nullptr;
-		freeSlots.push_back(slot);
-		MarkSlot(slot);  // sends the row with count 0
+		shapeSlots.Release(slot);  // sends the row with count 0
 	}
 
 	void Mirror::ReleaseGroup(Group& a_group)
@@ -196,19 +193,6 @@ namespace DCLF::Features::Grass
 		RemoveBucketUser(a_group.bucket, count);
 		instanceCount -= count;
 		a_group = Group{};
-	}
-
-	std::uint32_t Mirror::AcquireSlot()
-	{
-		if (!freeSlots.empty()) {
-			const std::uint32_t slot = freeSlots.back();
-			freeSlots.pop_back();
-			return slot;
-		}
-		slotShapes.push_back(nullptr);
-		groups.emplace_back();
-		slotChanged.push_back(0);
-		return static_cast<std::uint32_t>(slotShapes.size() - 1);
 	}
 
 	std::uint32_t Mirror::AllocateRange(std::uint32_t a_count)
@@ -222,20 +206,7 @@ namespace DCLF::Features::Grass
 	{
 		if (!a_count)
 			return;
-		freedRanges.emplace_back(a_first, a_count);
 		org::buffers::ReturnRange(freeRanges, instanceSlots, a_first, a_count);
-	}
-
-	void Mirror::MarkSlot(std::uint32_t a_slot)
-	{
-		if (!std::exchange(slotChanged[a_slot], std::uint8_t(1)))
-			changedSlots.push_back(a_slot);
-	}
-
-	void Mirror::MarkBucket(std::uint32_t a_slot)
-	{
-		if (a_slot < bucketChanged.size() && !std::exchange(bucketChanged[a_slot], std::uint8_t(1)))
-			changedBuckets.push_back(a_slot);
 	}
 
 	Bucket& Mirror::AddBucketUser(Event& a_event)
@@ -244,24 +215,21 @@ namespace DCLF::Features::Grass
 		if (const auto it = bucketIndex.find(a_event.key); it != bucketIndex.end()) {
 			slot = it->second;
 		} else {
-			if (!freeBuckets.empty()) {
-				slot = freeBuckets.back();
-				freeBuckets.pop_back();
-			} else {
-				slot = static_cast<std::uint32_t>(buckets.size());
-				buckets.emplace_back();
-				bucketChanged.push_back(0);
-			}
+			slot = bucketSlots.Acquire();
+			buckets.resize(bucketSlots.Size());
 			bucketIndex.emplace(a_event.key, slot);
 			auto& bucket = buckets[slot];
 			bucket = Bucket{ .key = a_event.key, .source = std::move(a_event.source), .slot = slot, .live = true };
-			FillBucketRow(bucket.row.Plain(), bucket.key, bucket.source);
+			FillBucketRow(bucket.row, bucket.key, bucket.source);
 			bucket.tiers[0].textures = SourceTextures(bucket.source);
 			bucket.meshes[0] = AddMeshUser(std::move(a_event.mesh));
 		}
 		auto& bucket = buckets[slot];
-		if (!bucket.lodMesh && a_event.lodMesh)
-			AdoptLodMesh(bucket, a_event.lodMesh);
+		if (!bucket.lodMesh && a_event.lodMesh) {
+			bucket.lodMesh = a_event.lodMesh;
+			bucket.lodPending = true;
+			++lodPending;
+		}
 		++bucket.shapes;
 		bucket.total += static_cast<std::uint32_t>(a_event.instances.size());
 		totalsChanged = true;
@@ -279,45 +247,30 @@ namespace DCLF::Features::Grass
 			return;
 		for (const void* mesh : bucket.meshes)
 			RemoveMeshUser(mesh);
-		if (auto* record = static_cast<::GrassMeshLibrary::RegisteredMesh*>(bucket.lodMesh))
-			::GrassMeshLibrary::ReleaseMesh(*record);
 		if (bucket.lodPending)
 			--lodPending;
 		bucketIndex.erase(bucket.key);
 		bucket = Bucket{ .slot = a_slot };
-		freeBuckets.push_back(a_slot);
-	}
-
-	void Mirror::AdoptLodMesh(Bucket& a_bucket, void* a_lodMesh)
-	{
-		// The shared library evicts LOD meshes that no bucket holds.
-		++static_cast<::GrassMeshLibrary::RegisteredMesh*>(a_lodMesh)->activeBuckets;
-		a_bucket.lodMesh = a_lodMesh;
-		a_bucket.lodPending = true;
-		++lodPending;
+		bucketSlots.Release(a_slot);
 	}
 
 	void Mirror::ResolveLods()
 	{
-		// LOD meshes load off the render thread. The tiers resolve once both loads settle, and the far one falls back to the middle mesh.
-		if (!lodPending || !GrassShared::Settings().EnableMeshLOD)
+		// LOD meshes load off the render thread.
+		if (!lodPending)
 			return;
-		auto& library = GrassShared::MeshLibrary();
-		library.CommitLoadedLODMeshes();
-		using LoadState = ::GrassMeshLibrary::LoadState;
+		if (const auto settings = globals::features::grassOptimizations.published.Read(); !settings || !settings->EnableMeshLOD)
+			return;
 		using Tier = ::GrassMeshLibrary::LODTier;
 		for (auto& bucket : buckets) {
 			if (!bucket.live || !bucket.lodPending)
 				continue;
-			auto& record = *static_cast<::GrassMeshLibrary::RegisteredMesh*>(bucket.lodMesh);
-			library.EnsureLODMeshes(record);
-			const bool settled = std::ranges::all_of(record.lodMeshes, [](const ::GrassMeshLibrary::LODMesh& a_lod) {
-				return a_lod.state == LoadState::kReady || a_lod.state == LoadState::kUnavailable;
-			});
-			if (!settled)
+			if (!bucket.lods)
+				bucket.lods = ::GrassMeshLibrary::Get().Load(*bucket.lodMesh);
+			if (bucket.lods && !bucket.lods->ready.load(std::memory_order_acquire))
 				continue;
 			for (std::uint32_t tier = 1; tier < kTiers; ++tier) {
-				const auto* lod = ::GrassMeshLibrary::GetLODMesh(record, tier == 1 ? Tier::kMiddle : Tier::kFar);
+				const auto* lod = bucket.lods ? bucket.lods->Of(tier == 1 ? Tier::kMiddle : Tier::kFar) : nullptr;
 				if (!lod)
 					continue;
 				MeshSource source{ .key = lod,
@@ -340,41 +293,16 @@ namespace DCLF::Features::Grass
 
 	const void* Mirror::AddMeshUser(MeshSource&& a_source)
 	{
-		if (!a_source.key)
-			return nullptr;
-		auto [it, inserted] = meshes.try_emplace(a_source.key);
-		auto& mesh = it->second;
-		if (inserted) {
-			if (!freeMeshSlots.empty()) {
-				mesh.slot = freeMeshSlots.back();
-				freeMeshSlots.pop_back();
-				meshSlots[mesh.slot] = a_source.key;
-			} else {
-				mesh.slot = static_cast<std::uint32_t>(meshSlots.size());
-				meshSlots.push_back(a_source.key);
-			}
-			mesh.source = std::move(a_source);
-			changedMeshes.push_back(mesh.slot);
-		}
-		++mesh.users;
-		return it->first;
+		return meshes.Add(std::move(a_source), [&](Mesh& a_mesh) {
+			a_mesh.arenaIndices = GrassInstances::MeshArenaIndices(a_mesh.source.indexCount, a_mesh.source.vertexCount);
+			a_mesh.arenaFirst = org::buffers::AllocateRange(freeIndices, indexEnd, a_mesh.arenaIndices);
+		});
 	}
 
 	void Mirror::RemoveMeshUser(const void* a_key)
 	{
-		const auto it = a_key ? meshes.find(a_key) : meshes.end();
-		if (it == meshes.end() || --it->second.users)
-			return;
-		// The leases must outlive the frames in flight.
-		for (auto* owner : { &it->second.vertexOwner, &it->second.indexOwner })
-			if (*owner)
-				retired.push_back(std::move(*owner));
-		ReturnIndices(it->second);
-		// GrassIndicesCS copies from every row it covers, so the freed row must not keep naming the retired lease.
-		meshSlots[it->second.slot] = nullptr;
-		freeMeshSlots.push_back(it->second.slot);
-		changedMeshes.push_back(it->second.slot);
-		meshes.erase(it);
+		if (const auto removed = meshes.Remove(a_key))
+			org::buffers::ReturnRange(freeIndices, indexEnd, removed->arenaFirst, removed->arenaIndices);
 	}
 
 	void Mirror::LayOutVisible()
@@ -384,16 +312,16 @@ namespace DCLF::Features::Grass
 		for (auto& bucket : buckets) {
 			if (!bucket.live)
 				continue;
-			auto& row = bucket.row.Plain();
+			auto& row = bucket.row;
 			row.flags &= ~(GrassInstances::kBucketTierOne | GrassInstances::kBucketTierTwo | GrassInstances::kBucketPinBaseMask);
 			// As Grass Optimizations: about the canopy's middle, grown to cover every LOD mesh drawn.
 			const auto& center = row.boundCenter;
 			row.occlusionRadius = row.modelRadius + std::hypot(center[0], center[1], center[2] - 0.5f * std::abs(row.canopyHeight[0]));
 			bool lodRange = false;
 			for (std::uint32_t tier = 0; tier < kTiers; ++tier) {
-				const auto it = bucket.meshes[tier] ? meshes.find(bucket.meshes[tier]) : meshes.end();
-				const bool drawn = it != meshes.end() && it->second.resolved;
-				row.mesh[tier] = drawn ? it->second.slot : kNoMesh;
+				const auto* mesh = meshes.Find(bucket.meshes[tier]);
+				const bool drawn = mesh && mesh->resolved;
+				row.mesh[tier] = drawn ? mesh->slot : kNoMesh;
 				row.visibleBase[tier] = 0;
 				if (drawn) {
 					if (tier == 0) {
@@ -409,14 +337,14 @@ namespace DCLF::Features::Grass
 					row.flags |= tier == 1 ? GrassInstances::kBucketTierOne : tier == 2 ? GrassInstances::kBucketTierTwo :
 					                                                                      0u;
 				}
-				if (tier > 0 && drawn ? it->second.source.pinBase : bucket.key.pinBase)
+				if (tier > 0 && drawn ? mesh->source.pinBase : bucket.key.pinBase)
 					row.flags |= GrassInstances::kBucketPinBase << tier;
 				// sqrt(triangles / 8), or tier 0's cost without a mesh.
 				if (tier > 0) {
-					row.lodMeshCost[tier - 1] = drawn ? std::sqrt(std::max(1.0f, static_cast<float>(it->second.source.indexCount) / 24.0f)) : row.minPixelScale;
-					row.canopyHeight[tier] = drawn ? it->second.source.canopyHeight : row.canopyHeight[0];
+					row.lodMeshCost[tier - 1] = drawn ? std::sqrt(std::max(1.0f, static_cast<float>(mesh->source.indexCount) / 24.0f)) : row.minPixelScale;
+					row.canopyHeight[tier] = drawn ? mesh->source.canopyHeight : row.canopyHeight[0];
 					if (drawn)
-						row.occlusionRadius = std::max(row.occlusionRadius, it->second.source.occlusionRadius);
+						row.occlusionRadius = std::max(row.occlusionRadius, mesh->source.occlusionRadius);
 				}
 			}
 			row.instanceCount = row.mesh[0] != kNoMesh ? bucket.total : 0;
@@ -426,138 +354,48 @@ namespace DCLF::Features::Grass
 
 	void Mirror::MarkAllChanged()
 	{
-		for (std::uint32_t slot = 0; slot < slotShapes.size(); ++slot)
-			MarkSlot(slot);
-		for (std::uint32_t slot = 0; slot < buckets.size(); ++slot)
-			MarkBucket(slot);
-		changedMeshes.clear();
-		arenaWaiting.clear();
-		for (std::uint32_t slot = 0; slot < meshSlots.size(); ++slot)
-			changedMeshes.push_back(slot);
-		// A new owners backing starts empty.
-		for (const auto& [first, count] : freeRanges)
-			freedRanges.emplace_back(first, count);
+		shapeSlots.MarkAll();
+		bucketSlots.MarkAll();
+		meshes.MarkAll();
 	}
 
 	void Mirror::FollowMoves()
 	{
-		auto& gpu = GpuResources::Frame();
-		gpu.BeginFrame();
-		if (gpu.Enabled())
-			FollowMovedMeshes(gpu, moves, meshes, changedMeshes, retired);
+		if (GpuResources::Enabled())
+			meshes.FollowMoves(GpuResources{});
 	}
 
-	void Mirror::TakeChanges(Changes& a_changes, std::uint32_t a_arenaIndices)
+	void Mirror::TakeChanges(Changes& a_changes)
 	{
-		if (std::exchange(arenaIndices, a_arenaIndices) < a_arenaIndices)
-			RetryArenaWaiting();
-		std::vector<std::uint32_t> pending;
-		bool settled = false;
-		for (const std::uint32_t slot : changedMeshes) {
-			const auto* key = slot < meshSlots.size() ? meshSlots[slot] : nullptr;
-			const auto it = key ? meshes.find(key) : meshes.end();
-			if (it == meshes.end()) {
-				a_changes.meshes.push_back(slot);
-				continue;
-			}
-			auto& mesh = it->second;
-			if (!mesh.resolved && !mesh.failed)
-				settled |= ResolveMesh(slot, mesh, pending);
-			// Also while it waits, since the row on the GPU can be the slot's last mesh's.
-			a_changes.meshes.push_back(slot);
-		}
-		changedMeshes = std::move(pending);
+		const auto refused = [](const Mesh& a_mesh, const char* a_why) {
+			NoteDropped("grass", a_why, fmt::format("mesh of {} indices, vertex desc {:#x}", a_mesh.source.indexCount, a_mesh.source.vertexDesc));
+		};
+		const auto fill = [&](Mesh& a_mesh) {
+			const char* why = FillMesh(a_mesh);
+			a_mesh.failed = why != nullptr;
+			if (why)
+				refused(a_mesh, why);
+			return !why;
+		};
+		const bool settled = meshes.Settle(GpuResources{}, a_changes.meshes, fill, refused);
 		if (settled || totalsChanged) {
 			LayOutVisible();
 			totalsChanged = false;
 		}
-		for (const std::uint32_t slot : changedSlots) {
-			slotChanged[slot] = 0;
-			a_changes.shapes.push_back(slot);
-		}
-		changedSlots.clear();
-		for (const std::uint32_t slot : changedBuckets) {
-			bucketChanged[slot] = 0;
-			a_changes.buckets.push_back(slot);
-		}
-		changedBuckets.clear();
-		a_changes.freedRanges = std::exchange(freedRanges, {});
-		// The end can have dropped below a range since it was freed. Rows past the end are written before they are read, and may lie outside a buffer
-		// that has not grown to them.
-		std::erase_if(a_changes.freedRanges, [&](const auto& a_range) { return a_range.first >= instanceSlots; });
-		for (auto& [first, count] : a_changes.freedRanges)
-			count = std::min(count, instanceSlots - first);
+		shapeSlots.Take(a_changes.shapes);
+		bucketSlots.Take(a_changes.buckets);
 	}
 
-	const GrassInstances::ShapeRow& Mirror::SlotRow(std::uint32_t a_slot) const
+	const char* Mirror::FillMesh(Mesh& a_mesh)
 	{
-		static const GrassInstances::ShapeRow kFree{};
-		return a_slot < slotShapes.size() && slotShapes[a_slot] ? groups[a_slot].row : kFree;
-	}
-
-	const std::vector<GrassInstances::Instance>* Mirror::SlotInstances(std::uint32_t a_slot) const
-	{
-		return a_slot < slotShapes.size() && slotShapes[a_slot] ? &groups[a_slot].instances : nullptr;
-	}
-
-	bool Mirror::ResolveMesh(std::uint32_t a_slot, Mesh& a_mesh, std::vector<std::uint32_t>& a_pending)
-	{
-		const auto fail = [&](const char* a_why) {
-			a_mesh.failed = true;
-			NoteDropped("grass", a_why, fmt::format("mesh of {} indices, vertex desc {:#x}", a_mesh.source.indexCount, a_mesh.source.vertexDesc));
-			return true;
-		};
-		const std::uint32_t triangles = a_mesh.source.indexCount / 3;
-		if (!triangles || !a_mesh.source.vertexCount)
-			return fail("it has no triangles or no vertices");
-		if (triangles + a_mesh.source.vertexCount > GrassInstances::kMaxMeshLeads)
-			return fail("it has more vertices and triangles than R16 indices can tell apart");
-		const std::uint32_t size = GrassInstances::MeshArenaIndices(a_mesh.source.indexCount, a_mesh.source.vertexCount);
-		// The scene work uses its own registry on its own thread.
-		GpuResources::MeshLease lease;
-		const Util::Outcome outcome = GpuResources::Frame().LeaseMesh(a_mesh.source.vertexBuffer.get(), a_mesh.source.indexBuffer.get()).Take(lease);
-		if (outcome.Waits()) {
-			a_pending.push_back(a_slot);
-			return false;
-		}
-		if (!outcome.Ready())
-			return fail(outcome.why);
-		const std::uint32_t first = org::buffers::AllocateRange(freeIndices, indexEnd, size, arenaIndices);
-		if (first == org::buffers::kNoRange) {
-			if (std::ranges::find(arenaWaiting, a_slot) == arenaWaiting.end())
-				arenaWaiting.push_back(a_slot);
-			return false;
-		}
-		a_mesh.arenaIndices = size;
-		a_mesh.row = { .vertexRef = lease.vertex.buffer.ref, .indexRef = lease.index.buffer.ref, .vertexDesc = a_mesh.source.vertexDesc, .indexCount = a_mesh.source.indexCount, .vertexStride = static_cast<std::uint32_t>(a_mesh.source.vertexDesc & 0xF) * 4, .firstIndex = first, .vertexCount = a_mesh.source.vertexCount };
-		a_mesh.vertexOwner = std::move(lease.vertex.owner);
-		a_mesh.indexOwner = std::move(lease.index.owner);
-		a_mesh.resolved = true;
-		return true;
-	}
-
-	void Mirror::ReturnIndices(Mesh& a_mesh)
-	{
-		std::erase(arenaWaiting, a_mesh.slot);
-		if (!a_mesh.arenaIndices)
-			return;
-		org::buffers::ReturnRange(freeIndices, indexEnd, a_mesh.row.firstIndex, std::exchange(a_mesh.arenaIndices, 0u));
-		RetryArenaWaiting();
-	}
-
-	void Mirror::RetryArenaWaiting()
-	{
-		changedMeshes.insert(changedMeshes.end(), arenaWaiting.begin(), arenaWaiting.end());
-		arenaWaiting.clear();
-	}
-
-	std::uint32_t Mirror::IndexArenaWanted() const
-	{
-		std::uint64_t wanted = indexEnd;
-		for (const std::uint32_t slot : arenaWaiting)
-			if (const auto* mesh = MeshIn(slot))
-				wanted += GrassInstances::MeshArenaIndices(mesh->source.indexCount, mesh->source.vertexCount);
-		return static_cast<std::uint32_t>(std::min<std::uint64_t>(wanted, GrassInstances::kNoIndices));
+		const auto& source = a_mesh.source;
+		const std::uint32_t triangles = source.indexCount / 3;
+		if (!triangles || !source.vertexCount)
+			return "it has no triangles or no vertices";
+		if (triangles + source.vertexCount > GrassInstances::kMaxMeshLeads)
+			return "it has more vertices and triangles than R16 indices can tell apart";
+		a_mesh.row = { .vertexDesc = source.vertexDesc, .indexCount = source.indexCount, .vertexStride = static_cast<std::uint32_t>(source.vertexDesc & 0xF) * 4, .firstIndex = a_mesh.arenaFirst, .vertexCount = source.vertexCount };
+		return nullptr;
 	}
 
 	const GrassInstances::MeshRow& Mirror::MeshSlotRow(std::uint32_t a_slot) const
@@ -565,13 +403,6 @@ namespace DCLF::Features::Grass
 		static const GrassInstances::MeshRow kNone{};
 		const auto* mesh = MeshIn(a_slot);
 		return mesh ? mesh->row : kNone;
-	}
-
-	const Mesh* Mirror::MeshIn(std::uint32_t a_slot) const
-	{
-		const auto* key = a_slot < meshSlots.size() ? meshSlots[a_slot] : nullptr;
-		const auto it = key ? meshes.find(key) : meshes.end();
-		return it != meshes.end() ? &it->second : nullptr;
 	}
 
 	Bucket* Mirror::SlotBucket(std::uint32_t a_slot)
@@ -582,11 +413,11 @@ namespace DCLF::Features::Grass
 	Mirror::Readiness Mirror::ReadinessOf() const
 	{
 		Readiness readiness;
-		for (const auto& [key, mesh] : meshes)
+		for (const auto& [key, mesh] : meshes.All())
 			++(mesh.resolved ? readiness.meshesResolved : mesh.failed ? readiness.meshesFailed :
 																		readiness.meshesPending);
 		for (const auto& bucket : buckets)
-			readiness.bucketsDrawable += bucket.live && bucket.row.Plain().instanceCount ? 1u : 0u;
+			readiness.bucketsDrawable += bucket.live && bucket.row.instanceCount ? 1u : 0u;
 		return readiness;
 	}
 

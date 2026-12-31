@@ -21,15 +21,15 @@ namespace FrameAnchors
 			const auto& frame = Driver::Current();
 			bool held = false;
 			for (std::uint32_t d = 0; d < kDeclared; ++d) {
-				if (!a_state.declaredEpochs[d] || !ClientHolds(a_client, d))
+				if (!ClientHolds(a_client, d))
 					continue;
 				held = true;
 				if (a_state.host->StagedGeneration(EpochOfDeclared(d)) != 0 || !WindowOpen(a_state, d) || !a_state.frameRecording[d])
 					return true;
 				// The build with the stage's new key is not in place yet.
 				const auto& use = a_state.keyUse[d];
-				const auto builtKey = a_state.declaredKeys[d].load(std::memory_order_acquire);
-				if (use.requestedSerial && (!builtKey || builtKey->serial < use.requestedSerial))
+				const auto attached = a_state.attachedBuilds[d].load(std::memory_order_acquire);
+				if (use.requestedSerial && (!attached || !attached->key || attached->key->serial < use.requestedSerial))
 					return true;
 				// The frame's own description is still being recorded.
 				if (!(frame.Segment(static_cast<SegmentId>(d)) == a_state.frameWanted[d]))
@@ -54,8 +54,10 @@ namespace FrameAnchors
 		/** @brief Whether the stage's last build holds the client's registration. Under the lock. */
 		bool LastBuildHolds(const State& a_state, const Client& a_client, std::uint32_t a_declared)
 		{
-			const auto& last = a_state.frameBuilt[a_declared];
-			const auto built = last ? last : a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
+			auto built = a_state.frameBuilt[a_declared];
+			if (!built)
+				if (const auto attached = a_state.attachedBuilds[a_declared].load(std::memory_order_acquire))
+					built = attached->snapshot;
 			const auto* held = built ? built->ClientOf(*a_client.desc) : nullptr;
 			return held && SameClient(*held, a_client.desc);
 		}
@@ -83,6 +85,8 @@ namespace FrameAnchors
 						inSchedule = true;
 						a_place.draws = (fields.clientsOn >> i & 1u) != 0;
 						a_place.generation = clients[i]->generation;
+						if (a_place.draws)
+							a_place.state = clients[i]->state;
 					}
 				}
 			}
@@ -102,7 +106,7 @@ namespace FrameAnchors
 			return { .stage = a_segment, .reason = Reason::None };
 		const auto& frame = Driver::Current();
 		const auto& fields = frame.Segment(static_cast<SegmentId>(a_segment));
-		if (state.declaredEpochs[a_segment] && fields.declared && !fields.graph && state.endedFrame[a_segment] != frame.frame)
+		if (fields.declared && !fields.graph && state.endedFrame[a_segment] != frame.frame)
 			return { .stage = a_segment, .reason = Reason::Absent };
 		return {};
 	}
@@ -131,7 +135,7 @@ namespace FrameAnchors
 			// Any open stage that holds the client, preferably with it in the built graph.
 			std::uint32_t found = kDeclared;
 			for (std::uint32_t d = 0; d < kDeclared; ++d) {
-				if (!state.declaredEpochs[d] || !ClientHolds(*client, d) || !WindowOpen(state, d))
+				if (!ClientHolds(*client, d) || !WindowOpen(state, d))
 					continue;
 				// Not at world steps that are closed now.
 				if (const auto closed = ClosedSteps(state, d); closed && !(client->steps[d] & ~closed))
@@ -152,7 +156,7 @@ namespace FrameAnchors
 		if (index >= kAnchors)
 			return place;
 		// A stage holds the anchor wholly.
-		if (const auto declared = DeclaredOfAnchor(state, index); declared < kDeclared) {
+		if (const auto declared = DeclaredOfAnchor(index); declared < kDeclared) {
 			const auto& fields = frame.Segment(static_cast<SegmentId>(declared));
 			if (!fields.declared)
 				return place;
@@ -182,7 +186,7 @@ namespace FrameAnchors
 		bool steps = false, ended = true;
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
 			const auto& fields = frame.Segment(static_cast<SegmentId>(d));
-			if (!state.declaredEpochs[d] || !fields.declared || !(client->steps[d] & StepsAtAnchor(d, a_anchor)))
+			if (!fields.declared || !(client->steps[d] & StepsAtAnchor(d, a_anchor)))
 				continue;
 			bool stageEnded = state.endedFrame[d] == frame.frame;
 			// Closed world steps, as above.

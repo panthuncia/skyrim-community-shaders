@@ -26,30 +26,24 @@ namespace DCLF::Features::Shadows::Native
 		namespace
 		{
 			using ::RenderGraph::Engine::Native::Access::Global;
+			using ::RenderGraph::Engine::Native::Access::GlobalAddress;
 			using SceneRenderer::Engine::At;
 			using Descriptor = RE::BSShadowLight::ShadowmapDescriptor;
 
-			template <class F, std::uint64_t Se, std::uint64_t Ae>
-			F Function()
-			{
-				static const std::uintptr_t address = REL::RelocationID(Se, Ae).address();
-				return reinterpret_cast<F>(address);
-			}
-
-			std::uint16_t& ShadowMapSize() { return Global<std::uint16_t>(513206, 390938); }  // a spot light's
+			std::uint16_t& ShadowMapSize() { return Global<std::uint16_t>(REL::RelocationID(513206, 390938)); }  // a spot light's
 			// ShadowSceneNode* per scene graph index, the main one first.
 			RE::ShadowSceneNode** SceneNodes() { return &SceneRenderer::Engine::Global<RE::ShadowSceneNode*>(SceneRenderer::Engine::Address::kShadowSceneNode); }
 			std::uint32_t& FocusCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount); }
 			std::byte*& FocusTargets() { return SceneRenderer::Engine::Global<std::byte*>(SceneRenderer::Engine::Address::kFocusTargets); }  // 16 bytes each, the node at +8
-			float& FocusDistance() { return Global<float>(513753, 391721); }                                                                 // the focus port's falloff distance (450)
-			std::uint32_t& FocusMapSize() { return Global<std::uint32_t>(513751, 391718); }                                                  // the focus shadow map size (2048)
+			float& FocusDistance() { return Global<float>(REL::RelocationID(513753, 391721)); }                                              // the focus port's falloff distance (450)
+			std::uint32_t& FocusMapSize() { return Global<std::uint32_t>(REL::RelocationID(513751, 391718)); }                               // the focus shadow map size (2048)
 			std::uint32_t& ShadowFreeMask() { return SceneRenderer::Engine::Global<std::uint32_t>(Engine::Address::kShadowFreeMask); }
 			std::uint32_t& CameraInsideMask() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowInsideMask); }
-			std::uint32_t& ScreenWidth() { return Global<std::uint32_t>(524978, 411459); }
-			std::uint32_t& ScreenHeight() { return Global<std::uint32_t>(524979, 411460); }
+			std::uint32_t& ScreenWidth() { return Global<std::uint32_t>(REL::RelocationID(524978, 411459)); }
+			std::uint32_t& ScreenHeight() { return Global<std::uint32_t>(REL::RelocationID(524979, 411460)); }
 
 			using ClearVisibility = void (*)(void*);
-			ClearVisibility ClearEntryVisibility() { return Function<ClearVisibility, 74395, 76119>(); }
+			ClearVisibility ClearEntryVisibility() { return reinterpret_cast<ClearVisibility>(GlobalAddress(REL::RelocationID(74395, 76119))); }
 
 			// Fields CommonLib has no member for.
 			constexpr std::size_t kObjectFlags = 0xF4;       // NiAVObject::flags; bit 0 hidden

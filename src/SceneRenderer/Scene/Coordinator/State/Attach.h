@@ -3,7 +3,7 @@
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-// The attached subtrees' prepares and merges, their fan-out and the attach burst's counters.
+// The attached subtrees' prepares and merges and their fan-out.
 
 namespace SceneRenderer::Scene
 {
@@ -14,9 +14,6 @@ namespace SceneRenderer::Scene
 			AttachEvent,
 			CategoryWalk,
 		};
-		std::uint64_t subtreesUnmirrored = 0;       // a category walk's subtrees with a record missing (Miss::Unmirrored)
-		std::uint64_t geometriesUnmirrored = 0;     // tracked geometries without a mirror record
-		std::uint64_t categoryChildrenMissing = 0;  // new category nodes without a mirror record
 		/** @brief Prepares run on any thread, since the mirror and batchPins are frozen while they do. The merge runs in event order. */
 		struct HeldKeys
 		{
@@ -32,18 +29,16 @@ namespace SceneRenderer::Scene
 		{
 			RE::BSGeometry* geometry = nullptr;
 			Ineligible reason = Ineligible::None;               // what the nodes up to the category node make of it
-			const RE::TESObjectREFR* ownerReference = nullptr;  // Extensions::OwnerClassOf, or null
+			const RE::TESObjectREFR* ownerReference = nullptr;  // the actor (Extensions::ActorOwned), or null
 			const void* ancestorKey = nullptr;
 			const RE::NiNode* source = nullptr;  // its entry class's held parent, such as a face shape's head (EntryRule::holdsParent)
 			bool mirrored = false;
-			bool ranged = false;
 			const void* sunEntry = nullptr;
 			RE::NiRefObject* geometryPin = nullptr;
 			RE::NiRefObject* sourcePin = nullptr;
 			HeldKeys held;
 			const RE::TESObjectREFR* sunEntryReference = nullptr;
 			Api::Mark mark;
-			std::vector<Api::EntryRange> ranges;
 		};
 		struct SubtreePrep
 		{

@@ -5,11 +5,11 @@
 
 namespace SceneRenderer::Api
 {
-	std::span<const std::string_view> ViewPipelineStages(const ViewPipeline& a_pipeline)
+	std::span<const std::string_view> ViewStages(ViewTargets a_targets)
 	{
 		static constexpr std::string_view kFaces[] = { "view.build-draws", "view.faces" };
 		static constexpr std::string_view kDepthThenColour[] = { "view.build-draws", "view.depth", "view.colour" };
-		return a_pipeline.depth == ViewPipeline::Depth::None ? std::span<const std::string_view>(kFaces) : std::span<const std::string_view>(kDepthThenColour);
+		return a_targets == ViewTargets::MainView ? std::span<const std::string_view>(kDepthThenColour) : std::span<const std::string_view>(kFaces);
 	}
 }
 
@@ -77,7 +77,7 @@ namespace SceneRenderer::Extensions
 			const auto& entry = set.views[v];
 			if (!entry.cpuPipeline)
 				continue;
-			if (entry.shape.pipeline.depth == Api::ViewPipeline::Depth::Main ? ++cpuDepthPasses > 1 : entry.targetImport != Api::ViewTargetImport::ColourWithOwnDepth)
+			if (entry.shape.OverMainView() ? ++cpuDepthPasses > 1 : entry.shape.targets != Api::ViewTargets::EngineColour)
 				Refuse(
 					"view set {} asks for the CPU pipeline, which draws only one set with a depth pass and "
 					"draws faces only into a colour target the feature imports",

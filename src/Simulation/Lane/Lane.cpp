@@ -34,9 +34,6 @@ namespace Simulation::Lane
 		bool g_overlapPass = false;
 		// The inline player 3D update runs, which must not wait for stage 7.
 		thread_local bool t_inline3D = false;
-		// Only without the overlapped tail. Main::Update flips the texture transforms' buffer (BSShaderManager::State +0x120) every unpaused pass, but only
-		// a lane step's controllers write it, so a pass that follows no step flips it back. Main thread.
-		bool g_flipOwed = true;
 		std::atomic<std::uint64_t> g_totalPasses{ 0 }, g_totalLane{ 0 }, g_totalMainOnly{ 0 };
 
 		float* g_frameAnimTime = nullptr;    // Main::QFrameAnimTime (SE 516940 / AE 403447)
@@ -79,8 +76,8 @@ namespace Simulation::Lane
 			// As the movement queue (SE 40296, AE 41306) does for the player's entry when ProcessLists +0x1E5 (run movement) is set.
 			const bool runMovement = *reinterpret_cast<const bool*>(reinterpret_cast<std::uintptr_t>(lists) + 0x1E5);
 			if (player->GetActorRuntimeData().currentProcess && runMovement) {
-				static const auto multiplier = Fn<float (*)(void*)>(43104, 44301);
-				static const auto move = Fn<void (*)(RE::Actor*, float)>(36359, 37350);
+				static const auto multiplier = Fn<float (*)(void*)>(REL::RelocationID(43104, 44301));
+				static const auto move = Fn<void (*)(RE::Actor*, float)>(REL::RelocationID(36359, 37350));
 				void* vats = RE::VATS::GetSingleton();
 				move(player, *g_delta * (vats ? multiplier(vats) : 1.0f));
 			}
@@ -88,7 +85,7 @@ namespace Simulation::Lane
 			FootIk::g_playerHandle.store(player->GetHandle().native_handle(), std::memory_order_relaxed);
 			if (auto* flag = FootIk::PlayerFlag())
 				*flag = 0;
-			static const auto animate = Fn<void (*)(RE::ProcessLists*)>(40358, 41371);
+			static const auto animate = Fn<void (*)(RE::ProcessLists*)>(REL::RelocationID(40358, 41371));
 			animate(lists);
 		}
 
@@ -99,9 +96,9 @@ namespace Simulation::Lane
 			auto* lists = RE::ProcessLists::GetSingleton();
 			if (!player || !lists || !player->Get3D())
 				return;
-			static const auto counter = Fn<void (*)(RE::ProcessLists*, bool)>(40365, 41379);
-			static const auto update3D = Fn<void (*)(RE::PlayerCharacter*)>(39446, 40522);
-			static const auto equips = Fn<void (*)(RE::AIProcess*, RE::Actor*)>(38789, 39814);
+			static const auto counter = Fn<void (*)(RE::ProcessLists*, bool)>(REL::RelocationID(40365, 41379));
+			static const auto update3D = Fn<void (*)(RE::PlayerCharacter*)>(REL::RelocationID(39446, 40522));
+			static const auto equips = Fn<void (*)(RE::AIProcess*, RE::Actor*)>(REL::RelocationID(38789, 39814));
 			// The world-pass counter, which the job raises around its actors and the player. The mount's pass needs it.
 			counter(lists, true);
 			t_inline3D = true;
@@ -126,11 +123,11 @@ namespace Simulation::Lane
 			*g_realDelta = real;
 			*g_frameAnimTime = game;
 			// As UpdateTimeManager tells the Havok world.
-			static const auto setFrameDelta = Fn<void (*)(float, bool, bool)>(76017, 77850);
+			static const auto setFrameDelta = Fn<void (*)(float, bool, bool)>(REL::RelocationID(76017, 77850));
 			const auto* vats = RE::VATS::GetSingleton();
 			const bool vatsMode = vats && *reinterpret_cast<const std::int32_t*>(reinterpret_cast<std::uintptr_t>(vats) + 0x20) == 4;
 			setFrameDelta(game, *g_complex != 0, vatsMode);
-			Physics::OnLaneStepTime();
+			Physics::KeepLaneStepTime();
 			Tail::g_laneGame = game;
 			Tail::g_laneReal = real;
 			// For the tail's reads, since main-only passes write their own deltas while it runs.
@@ -175,24 +172,12 @@ namespace Simulation::Lane
 				g_phase = std::clamp(g_phase - period, -0.5f * period, 0.5f * period);
 			}
 			g_mainOnly = !g_pass.lane;
-			g_overlapPass = g_pass.lane && Tail::g_available && Physics::TailStepAllowed();
+			g_overlapPass = g_pass.lane && Physics::TailStepAllowed();
 			g_chainDecoupled.store(true, std::memory_order_release);
-			if (Tail::g_available)
-				return;
-			if (g_flipOwed) {
-				g_flipOwed = false;
-				Simulation::detail::NoteTextureFlip();
-			} else {
-				RE::BSShaderManager::State::GetSingleton().textureTransformCurrentBuffer ^= 1u;
-			}
 		}
 
 		void TexturesWritten()
 		{
-			if (!Tail::g_available) {
-				g_flipOwed = true;
-				return;
-			}
 			RE::BSShaderManager::State::GetSingleton().textureTransformCurrentBuffer ^= 1u;
 			Simulation::detail::NoteTextureFlip();
 		}
@@ -218,20 +203,15 @@ namespace Simulation::Lane
 
 	void StepProperBegins() noexcept
 	{
-		int held = 1;
-		if (!Tail::g_cellScope.compare_exchange_strong(held, 2, std::memory_order_acq_rel))
-			return;
 		// The step writes only Havok state, so the read window may open while it runs.
-		const auto s = Tail::g_gate.fetch_sub(1, std::memory_order_acq_rel) - 1;
-		if ((s & Tail::kOpen) && (s & Tail::kCountMask) == 0)
-			Tail::g_gate.notify_all();
+		if (Tail::t_holdsGate)
+			Tail::g_gate.unlock_shared();
 	}
 
 	void StepProperEnds() noexcept
 	{
-		int paused = 2;
-		if (Tail::g_cellScope.compare_exchange_strong(paused, 1, std::memory_order_acq_rel))
-			Tail::ResumeCellWriter();
+		if (Tail::t_holdsGate)
+			Tail::g_gate.lock_shared();
 	}
 
 	bool DeferAfterRagdolls(void (*a_call)(void*), void* a_arg) noexcept
@@ -257,16 +237,25 @@ namespace Simulation::Lane
 		j["pass"] = { { "unpaused", g_pass.active }, { "lane", g_pass.lane }, { "mainSeconds", g_pass.mainGame }, { "laneSeconds", g_pass.laneGame } };
 		j["passes"] = { { "all", g_totalPasses.load() }, { "lane", g_totalLane.load() }, { "mainOnly", g_totalMainOnly.load() } };
 		auto& tail = j["tail"];
-		tail["installed"] = Tail::g_available;
+		tail["allowed"] = Physics::TailStepAllowed();
 		tail["running"] = TailOutstanding();
 		tail["steps"] = Tail::g_stats.steps.load();
 		tail["joins"] = Tail::g_stats.joins.load();
 		tail["joinsWaited"] = Tail::g_stats.joinsWaited.load();
 		tail["joinWaitMs"] = Tail::g_stats.joinWaitNs.load() / 1e6;
-		tail["longestMs"] = Tail::g_stats.tailMaxNs.load() / 1e6;
+		tail["longestMs"] = Tail::g_stats.longestNs.load() / 1e6;
 		tail["readWindows"] = Tail::g_stats.windows.load();
-		tail["readWindowsWaited"] = Tail::g_stats.windowWaits.load();
-		tail["writersInsideAWindow"] = Tail::g_stats.windowBreaches.load();
+		tail["readWindowsWaited"] = Tail::g_stats.windowsWaited.load();
 		return j.dump(1);
+	}
+
+	std::string StatsLine()
+	{
+		const auto& s = Tail::g_stats;
+		const auto joins = s.joins.load();
+		return fmt::format(
+			"[Lane] {} passes, {} lane steps, {} main-only; {} overlapped steps, the longest tail {:.3f} ms; {} joins ({} waited), join wait {:.3f} ms mean; read windows {} ({} waited)",
+			g_totalPasses.load(), g_totalLane.load(), g_totalMainOnly.load(), s.steps.load(), s.longestNs.load() / 1e6, joins, s.joinsWaited.load(),
+			joins ? s.joinWaitNs.load() / 1e6 / joins : 0.0, s.windows.load(), s.windowsWaited.load());
 	}
 }

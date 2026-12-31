@@ -1,7 +1,7 @@
 #include "RealRainPasses.h"
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Textures/NullTextures.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/ExponentialHeightFog.h"
 #include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/PhysicalSky.h"
@@ -10,6 +10,7 @@
 #include "Features/RealRain.h"
 #include "Features/Skylighting.h"
 #include "Features/Skylighting/SkylightingPasses.h"
+#include "Features/ViewAtmosphere.h"
 #include "Features/ViewAtmosphere/ViewAtmospherePasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -24,9 +25,12 @@
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Logging.h"
+
+#include "../../../features/Real Rain/Shaders/RealRain/SkyTableList.hlsli"
 
 #include <Render/LatchBlock.h>
 
@@ -58,7 +62,7 @@ namespace
 	constexpr float kHistoryRate = 60.0f;   // Frames per second that share was set for
 
 	// The push blocks of the shaders' resource lists: the shared constants, the sampler, two latches, then one handle an entry
-	constexpr std::uint32_t kCommonWords = 4 + 1 + 2 + 2;
+	constexpr std::uint32_t kCommonWords = SharedConstants::kWords + 1 + 2 + 2;
 	constexpr std::uint32_t kSkyTableWords = kCommonWords + 1;
 	constexpr std::uint32_t kFieldsWords = kCommonWords + 2;
 	constexpr std::uint32_t kShellsWords = kCommonWords + 6;
@@ -95,24 +99,12 @@ namespace
 		bool operator==(const Wanted&) const = default;
 	};
 
-	struct Reads
-	{
-		bool medium = false;  ///< Atmosphere and Fog's volumes and parameters
-		bool fog = false;     ///< Exponential Height Fog's volumes
-		bool sky = false;     ///< Physical Sky's tables
-		bool clouds = false;  ///< The clouds' screen targets and cubes, zero until a cloud run writes them
-		bool zenith = false;  ///< Skylighting's top-down map
-
-		bool operator==(const Reads&) const = default;
-	};
-
 	/** @brief A change starts a new revision. */
 	struct Seen
 	{
 		Wanted wanted;
 		bool raining = false;
 		bool storm = false;  ///< The curtains have rain to show: gusts and thunder
-		Reads reads;
 
 		bool operator==(const Seen&) const = default;
 	};
@@ -126,7 +118,6 @@ namespace
 
 	struct ProgramsKey
 	{
-		std::uint32_t reloads = 0;
 		Wanted wanted;
 		std::array<DXGI_FORMAT, 2> formats{};
 
@@ -141,7 +132,6 @@ namespace
 	{
 		std::shared_ptr<const Programs> programs;
 		Wanted wanted;
-		Reads reads;
 
 		bool operator==(const ClientKey&) const = default;
 	};
@@ -210,12 +200,8 @@ struct RealRainPasses::Impl
 	org::OwnedDescriptorBinding sampler;
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> gate;
-	// Zero through any view: for what a pass's table names and this session or frame does not have
-	DCLF::NullTextures nulls{ RealRainPasses::kName };
 
 	Frame::Observed<Seen> seen{ "RealRain.Seen" };
-	Frame::Observed<std::uint32_t> programReloads{ "RealRain.Programs" };
-	std::uint32_t reloads = 0;
 	Frame::DeclaredProgram<Programs> programs;
 
 	Frame::DeclaredTexture2D skyTable, curtains, curtainHistory, shellFields;
@@ -243,9 +229,7 @@ struct RealRainPasses::Impl
 	ProgramsKey ProgramsKeyAt(const Frame::Inputs& a_in) const
 	{
 		ProgramsKey key;
-		const auto* count = programReloads.Get(a_in);
 		const auto* now = seen.Get(a_in);
-		key.reloads = count ? *count : 0u;
 		key.wanted = now ? now->wanted : Wanted{};
 		key.formats = { Targets::ViewFormat(Targets::Colour(RE::RENDER_TARGETS::kMAIN, Targets::View::Rtv)),
 			Targets::ViewFormat(Targets::Colour(RE::RENDER_TARGETS::kTEMPORAL_AA_MASK, Targets::View::Rtv)) };
@@ -276,17 +260,34 @@ struct RealRainPasses::Impl
 		return ok ? built : nullptr;
 	}
 
-	/** @brief The handle table every pass reads the sky, the clouds and the fog through. Mirrors RAIN_SKY_TABLE in RainOrg.hlsli. */
-	std::vector<Bind> SkyTable(const Reads& a_reads)
+	/** @brief The handle table every pass reads the sky, the clouds and the fog through: null views for what is not loaded. */
+	static std::vector<Bind> SkyTable()
 	{
-		using Null = DCLF::NullTextures::Kind;
-		const auto when = [&](bool a_have, std::string_view a_id, Null a_null = Null::Texture2D) { return a_have ? Bind::Published(a_id) : Bind::Handle(nulls(a_null)); };
-		return { when(a_reads.sky, PhysicalSkyPasses::kTransmittanceLutId), when(a_reads.sky, PhysicalSkyPasses::kSkyViewLutId), when(a_reads.sky, PhysicalSkyPasses::kSkyTailId),
-			when(a_reads.clouds, VolumetricCloudsPasses::kVolTrId), when(a_reads.clouds, VolumetricCloudsPasses::kVolLumId), when(a_reads.clouds, VolumetricCloudsPasses::kVolAuxId),
-			when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeTrId, Null::TextureCube), when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeLumId, Null::TextureCube),
-			when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeDepthId, Null::TextureCube), when(a_reads.medium, ViewAtmospherePasses::kLuminanceId, Null::Texture3D),
-			when(a_reads.medium, ViewAtmospherePasses::kTransmittanceId, Null::Texture3D), when(a_reads.medium, ViewAtmospherePasses::kParametersId, Null::StructuredBuffer),
-			when(a_reads.fog, ExponentialHeightFogPasses::kNearIntegratedId, Null::Texture3D), when(a_reads.fog, ExponentialHeightFogPasses::kFarIntegratedId, Null::Texture3D) };
+		using Null = org::runtime::NullViewKind;
+		const auto when = [](bool a_loaded, std::string_view a_id, Null a_null = Null::Texture2D) {
+			return a_loaded ? Bind::Published(a_id) : Bind::Handle(DCLF::GpuTextures::Get().NullIndex(a_null));
+		};
+		const bool sky = globals::features::physicalSky.loaded;
+		const bool medium = globals::features::viewAtmosphere.loaded;
+		const bool fog = globals::features::exponentialHeightFog.loaded;
+		// By the shader's names. The clouds' textures hold no clouds until a cloud run writes them.
+		const auto TexTrLut = when(sky, PhysicalSkyPasses::kTransmittanceLutId);
+		const auto TexSvLut = when(sky, PhysicalSkyPasses::kSkyViewLutId);
+		const auto TexSkyTail = when(sky, PhysicalSkyPasses::kSkyTailId);
+		const auto TexVolTr = when(sky, VolumetricCloudsPasses::kVolTrId);
+		const auto TexVolLum = when(sky, VolumetricCloudsPasses::kVolLumId);
+		const auto TexMediumCloudDepth = when(sky, VolumetricCloudsPasses::kVolAuxId);
+		const auto TexVolCubeTr = when(sky, VolumetricCloudsPasses::kVolCubeTrId, Null::TextureCube);
+		const auto TexVolCubeLum = when(sky, VolumetricCloudsPasses::kVolCubeLumId, Null::TextureCube);
+		const auto TexVolCubeDepth = when(sky, VolumetricCloudsPasses::kVolCubeDepthId, Null::TextureCube);
+		const auto ViewAtmosphereLuminance = when(medium, ViewAtmospherePasses::kLuminanceId, Null::Texture3D);
+		const auto ViewAtmosphereTransmittance = when(medium, ViewAtmospherePasses::kTransmittanceId, Null::Texture3D);
+		const auto ViewAtmosphereData = when(medium, ViewAtmospherePasses::kParametersId, Null::StructuredBuffer);
+		const auto ExponentialHeightFogIntegratedLightScattering = when(fog, ExponentialHeightFogPasses::kNearIntegratedId, Null::Texture3D);
+		const auto ExponentialHeightFogIntegratedLightScatteringFar = when(fog, ExponentialHeightFogPasses::kFarIntegratedId, Null::Texture3D);
+#define RAIN_SKY_TABLE_BIND(N) N,
+		return { RAIN_SKY_TABLE(RAIN_SKY_TABLE_BIND) };
+#undef RAIN_SKY_TABLE_BIND
 	}
 
 	void MakeClient(const ClientKey& a_key, FrameAnchors::ClientDesc& a_client)
@@ -311,10 +312,10 @@ struct RealRainPasses::Impl
 			return all;
 		};
 		const auto dispatch = [&](std::string a_name, const std::shared_ptr<const ComputeProgram>& a_program, std::initializer_list<Bind> a_own, GateEntry a_entry) {
-			builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = std::move(a_name), .program = a_program, .bindings = bindings(a_own), .gate = a_entry, .table = SkyTable(a_key.reads) });
+			builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = std::move(a_name), .program = a_program, .bindings = bindings(a_own), .gate = a_entry, .table = SkyTable() });
 		};
 		const auto draw = [&](std::string a_name, const std::shared_ptr<const RasterProgram>& a_program, std::initializer_list<Bind> a_own, GateEntry a_entry) {
-			builder.Add(RenderGraph::AnchorPasses::Draw{ .name = std::move(a_name), .program = a_program, .bindings = bindings(a_own), .target = main, .extraTargets = { taaMask }, .gate = a_entry, .table = SkyTable(a_key.reads) });
+			builder.Add(RenderGraph::AnchorPasses::Draw{ .name = std::move(a_name), .program = a_program, .bindings = bindings(a_own), .target = main, .extraTargets = { taaMask }, .gate = a_entry, .table = SkyTable() });
 		};
 		const auto& built = *a_key.programs;
 		dispatch("sky-table", built.skyTable, { Bind::Uav(*skyTable) }, kSkyTableEntry);
@@ -331,23 +332,20 @@ struct RealRainPasses::Impl
 			dispatch("shells.fields", built.fields, { Bind::Srv(depth), Bind::UavArray(RenderGraph::AnchorPasses::TextureOf(*shellFields)) }, kFieldsEntry);
 			draw("shells", built.shells,
 				{ Bind::Srv(depth), Bind::Srv(occlusion), Bind::Srv(underwater), Bind::SrvArray(RenderGraph::AnchorPasses::TextureOf(*shellFields)), Bind::Srv(*skyTable),
-					a_key.reads.zenith ? Bind::Published(SkylightingPasses::kZenithId) : Bind::Handle(nulls(DCLF::NullTextures::Kind::Texture2D)) },
+					globals::features::skylighting.loaded ? Bind::Published(SkylightingPasses::kZenithId) : Bind::Handle(DCLF::GpuTextures::Get().NullIndex()) },
 				kShellsEntry);
 		}
 		a_client.id = kClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal(kName);
-		a_client.gates = { gate };
 		a_client.registerResources = [this](org::RenderGraph& a_graph) {
 			skyTable->Register(a_graph);
 			curtains->Register(a_graph);
 			curtainHistory->Register(a_graph);
 			shellFields->Register(a_graph);
 		};
-		a_client.active = [this] { return pending.has_value(); };
 		a_client.commit = [this](const FrameAnchors::Point&) { Commit(); };
-		logger::info("[ORG] Real Rain: shells {}, curtains {} for the next revision (medium {}, fog {}, sky {}, clouds {}, zenith map {})", a_key.wanted.shells, a_key.wanted.curtains,
-			a_key.reads.medium, a_key.reads.fog, a_key.reads.sky, a_key.reads.clouds, a_key.reads.zenith);
+		logger::info("[ORG] Real Rain: shells {}, curtains {} for the next revision", a_key.wanted.shells, a_key.wanted.curtains);
 	}
 
 	void Commit()
@@ -386,14 +384,14 @@ struct RealRainPasses::Impl
 		curtainHistory = DeclareTexture2D("RealRain::CurtainHistory", DependsOn(Vars::RenderSize()), quarterSized(1), options(History), ExistsFor(&Wanted::curtains));
 		shellFields = DeclareTexture2D("RealRain::ShellFields", DependsOn(Vars::RenderSize()), quarterSized(kFieldSlices), options(Persistent), ExistsFor(&Wanted::shells));
 		programs = DeclareProgram(
-			"RealRain::Layers", DependsOn(seen.Var(), programReloads.Var()), [this](const Inputs& a_in) { return ProgramsKeyAt(a_in); }, Build);
+			"RealRain::Layers", DependsOn(seen.Var()), [this](const Inputs& a_in) { return ProgramsKeyAt(a_in); }, Build);
 		client = DeclareClient<ClientKey, const ClientKey>(
-			kClientId, DependsOn(seen.Var(), programReloads.Var()),
+			kClientId, DependsOn(seen.Var()),
 			[this](const Inputs& a_in) -> std::optional<ClientKey> {
 				const auto* now = seen.Get(a_in);
 				if (!now || (!now->wanted.shells && !now->wanted.curtains))
 					return std::nullopt;
-				return ClientKey{ programs.For(a_in), now->wanted, now->reads };
+				return ClientKey{ programs.For(a_in), now->wanted };
 			},
 			[this](const ClientKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const ClientKey> {
 				MakeClient(a_key, a_client);
@@ -424,19 +422,10 @@ void RealRainPasses::Prepass()
 	const auto& rain = globals::features::realRain;
 	const auto& frame = rain.GetFrame();
 	const auto* block = Snapshot::CurrentBlock<RealRain::Block>();
-	const auto& sky = globals::features::physicalSky;
-	const auto& skylighting = globals::features::skylighting;
 	Seen seen;
 	seen.wanted = { .shells = frame.Enable && rain.settings.Layers, .curtains = frame.Enable && rain.settings.Curtains && rain.settings.Gusts };
 	seen.raining = block && block->raining;
-	if (seen.wanted.shells || seen.wanted.curtains) {
-		seen.storm = seen.raining && frame.Gust.w > 0.0f && frame.CurtainStrength > 0.0f;
-		seen.reads = { .medium = ViewAtmospherePasses::Get().MediumPublished(),
-			.fog = globals::features::exponentialHeightFog.loaded,
-			.sky = sky.loaded,
-			.clouds = sky.loaded && sky.VolumetricCloudsEnabled(),
-			.zenith = skylighting.loaded };
-	}
+	seen.storm = (seen.wanted.shells || seen.wanted.curtains) && seen.raining && frame.Gust.w > 0.0f && frame.CurtainStrength > 0.0f;
 	impl->seen.Observe(seen);
 }
 
@@ -461,7 +450,7 @@ void RealRainPasses::Draw(const Rain& a_rain)
 		run.drift = rain.BuildDriftTable();
 	impl->pending = run;
 	const auto* history = Frame::Revision::Adopted().Version(impl->curtainHistory);
-	const auto result = FrameAnchors::Run(Anchor::EngineDraws);
+	const auto result = FrameAnchors::Tap(kClientId);
 	impl->pending.reset();
 	if (!result) {
 		static Util::ReasonLog s_missed("[ORG] Real Rain: the shells and curtains did not run this frame");
@@ -474,10 +463,4 @@ void RealRainPasses::Draw(const Rain& a_rain)
 		Frame::NoteWritten(impl->curtainHistory, history);
 		impl->traceHistory.Written();
 	}
-}
-
-void RealRainPasses::ClearShaderCache()
-{
-	if (impl)
-		impl->programReloads.Observe(++impl->reloads);
 }

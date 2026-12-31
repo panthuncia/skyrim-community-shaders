@@ -14,10 +14,6 @@
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 
-#include <string>
-// Not self-contained: needs Versioned.h and <string> above.
-#include "SceneRenderer/Render/Payload/GrowableRows.h"
-
 #include "RenderGraph/ComputeProgram.h"
 #include <Render/LatchBlock.h>
 #include <Resources/ExternalTextureResource.h>
@@ -30,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace SceneRenderer::Draws
@@ -37,7 +34,7 @@ namespace SceneRenderer::Draws
 	/** @brief A view captured for this frame's shadow epoch. */
 	struct PendingView
 	{
-		std::uint32_t viewId = 0, renderMode = 0, modeIndex = 0, targetIndex = 0, slice = 0;
+		std::uint32_t renderMode = 0, modeIndex = 0, targetIndex = 0, slice = 0;
 		std::uint32_t x = 0, y = 0, width = 0, height = 0;
 		std::uint32_t slot = 0;  // the placement's slot
 		float minDepth = 0.0f, maxDepth = 1.0f;
@@ -49,8 +46,6 @@ namespace SceneRenderer::Draws
 		std::uint32_t cullPlaneMask = 0;
 		// The placement's, at cull mode 1, which the Utility shader sets for every pass except two-sided ones.
 		std::uint32_t rasterState = 0;
-		// 1 for the volumetric lighting copy, which draws only volumetric-only casters.
-		std::uint32_t casterClass = 0;
 		bool sunView = false;
 		bool sunEntry = false;  // also drops the casters whose shadows miss the whole view frustum
 		bool focus = false;     // draws only focusTarget's members
@@ -148,7 +143,6 @@ namespace SceneRenderer::Draws
 	{
 		std::shared_ptr<org::Buffer> constants;
 		bool zerosStaged = false;  // render thread
-		Versioned visibility;
 		std::shared_ptr<SceneBuffers> scene;
 		// One row per caster, drawn range and view family, laid out like the DrawSequence fields the vertex stage reads. Each frame's culling
 		// writes the rows it draws.
@@ -156,7 +150,6 @@ namespace SceneRenderer::Draws
 		Versioned casterFirsts;
 		std::shared_ptr<org::Buffer> casterRowsUsed;
 		std::shared_ptr<const ComputeProgram> assignCasterRows;
-		rhi::CommandSignaturePtr rowsDispatchSignature;
 		// Per view slot. Each must fit the scene's whole casting bound, so slots that never draw in the same frame share one buffer.
 		std::vector<Versioned> drawArgs;
 		// The slot whose arguments each slot uses. Slots past the end own theirs.
@@ -166,7 +159,7 @@ namespace SceneRenderer::Draws
 		std::vector<Versioned> bucketCounts;
 		std::shared_ptr<IndexPool> pool;
 		// Each view slot's b0 and b12 blocks.
-		GrowableRows viewBlocks;
+		org::services::GrowableRows viewBlocks;
 		std::uint64_t constantsAddress = 0;
 		RenderGraph::BufferRef constantsRef;
 		// D3D12's CBVs for SharedData, FeatureData and the frame record, which a view's push words name. Null on Vulkan.
@@ -179,13 +172,6 @@ namespace SceneRenderer::Draws
 		std::array<std::uint32_t, kShadowDepthTargets> depthLayers{};
 		// Declared by the latched-copies pass.
 		std::atomic<std::shared_ptr<const std::vector<const void*>>> latchedTargets;
-		rhi::CommandSignaturePtr dispatchSignature;
-		// This frame's engine views, for the culling report.
-		struct ViewLabel
-		{
-			std::uint32_t viewId = 0, renderMode = 0, slot = 0;
-		};
-		std::vector<ViewLabel> labels;
 	};
 
 	/** @brief The variant a pass is being prepared for, or null. */

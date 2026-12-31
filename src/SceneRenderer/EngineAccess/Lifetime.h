@@ -8,7 +8,7 @@
 //   as const void*.
 // - The engine's unowned fields are read only through the accessors here, which check what makes the read safe.
 // - A pointer an engine hook passes is alive for the hook's call. Take a reference to keep it, or a key to name it.
-// - Anything else needs a "lifetime-ok: why it is alive" comment on its line. tools/check-engine-lifetimes.py fails CI on new raw
+// - Anything else needs a "lifetime-ok: why it is alive" comment on its line. tools/check-engine-access.py fails CI on new raw
 //   reads of these fields outside this file.
 //
 // Engine facts these rules rest on (SE 1.5.97 and AE 1.6.1170):
@@ -16,15 +16,12 @@
 //   releases its reference: NiNode's destructor (AE 70317; SE 68965, through SE 68944), DetachChild (slots 0x37,
 //   0x38), DetachChildAt (0x39, 0x3A) and SetAt (0x3B, 0x3C, for the child it replaces). So a held object's parent chain names only
 //   live nodes. BSParticleSystemManager::AttachChild never sets parent: its children look detached, which is the safe side.
-// - The chain is only stable while no other thread changes the graph: the engine's own threads at engine time, or DCLF's sync
-//   points (the copy group, the seal). A walk elsewhere can race a detach.
+// - The chain is only stable while no other thread changes the graph: the engine's own threads at engine time, or the main thread
+//   in the update's game half. A walk elsewhere can race a detach.
 // - BSShaderProperty::fadeNode, NiSkinInstance::bones and boneWorldTransforms, BSLightingShaderProperty::emissiveColor and
 //   NiAVObject's user data are raw and unowned, and the engine does not clear them when what they name goes away.
 
-#include <atomic>
-#include <cstddef>
 #include <cstdint>
-#include <string>
 
 namespace RE
 {
@@ -43,7 +40,7 @@ namespace SceneRenderer::Engine::Lifetime
 
 	/**
 	 * @brief a_property's fade node when it is one of a_geometry's parents (a parent owns its children, so it is alive) or the engine's shared
-	 * EmptyFadeNode. Null otherwise and counted (TakeCounts), since a node off the chain may be freed, as a kept weapon's is after its actor's
+	 * EmptyFadeNode. Null otherwise, since a node off the chain may be freed, as a kept weapon's is after its actor's
 	 * 3D was released. a_property is a_geometry's shader property or its layer's.
 	 */
 	RE::BSFadeNode* FadeNodeOf(const RE::NiAVObject& a_geometry, const RE::BSShaderProperty* a_property);
@@ -57,29 +54,7 @@ namespace SceneRenderer::Engine::Lifetime
 	/**
 	 * @brief Whether the geometry is under a_reference's current 3D (third or first person), whose skeleton its bones are in. One kept from
 	 * an earlier 3D (Reset3D, a race change, Disable then Enable) keeps raw bone pointers into a freed skeleton. Call where a_reference is
-	 * alive, such as its update, and the chain is stable. Refusals are counted (TakeCounts).
+	 * alive, such as its update, and the chain is stable.
 	 */
 	bool SkinBonesReadable(const RE::BSGeometry& a_geometry, const RE::TESObjectREFR& a_reference);
-
-	/** @brief What the accessors refused since the last TakeCounts. The freed counts need the check (EnableCheck). */
-	struct Counts
-	{
-		std::uint64_t offChainFadeNodes = 0;
-		std::uint64_t freedFadeNodes = 0;  // of those, ones that named a freed object
-		std::uint64_t unreadableSkins = 0;
-		std::uint64_t freedSkins = 0;  // of those, ones whose first bone was a freed object
-		std::uint64_t persistent = 0;  // geometries refused for a freed pointer in every window for 10 s or more: DCLF kept them long after their detach
-		std::string examples;          // the first refusals that named freed objects, with what named them
-	};
-	/** @brief Resets them too. */
-	Counts TakeCounts();
-
-	/** @brief CS_DCLF_LIFETIME_CHECK: remembers freed objects' addresses, so a refused pointer is reported as freed or alive. Once, before any NoteFreed. */
-	void EnableCheck();
-	bool CheckEnabled();
-	/**
-	 * @brief Any thread, from the NiRefObject::DeleteThis patch, before the destructor. The table is lossy: a later free in the same slot
-	 * replaces it, so "not freed" means "not seen freed", and "freed" also covers an address the engine has used again.
-	 */
-	void NoteFreed(const void* a_object);
 }

@@ -3,6 +3,8 @@
 #include "Deferred.h"
 #include "RenderGraph/Port.h"
 
+#include <Render/OwnedDescriptorBinding.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -69,18 +71,17 @@ public:
 		SkyView,        // wraps around the horizon, clamps in height
 		Noise,          // wraps
 	};
-	static constexpr std::uint32_t kNoSampler = ~0u;
 
-	/** @brief A sampler's heap index for graph draws, or kNoSampler while inactive. a_owner gets what keeps the descriptor alive. */
-	std::uint32_t SamplerIndex(Sampler a_sampler, std::shared_ptr<const void>* a_owner = nullptr) const;
+	/** @brief After Setup. Its owner keeps the descriptor alive. */
+	const org::OwnedDescriptorBinding& SamplerOf(Sampler a_sampler) const;
 
 	/** @brief Queues the LUTs at EarlyPrepass. The disk phase LUT only when its constants changed. */
 	void GenerateLuts(PhysicalSky& a_feature);
 
-	/** @brief Stages the AP shadow at the feature's Prepass. A change of what it reads registers the client again. */
+	/** @brief Stages the AP shadow at the feature's Prepass. */
 	void AccumShadow(const PhysicalSky& a_feature);
 
-	/** @brief Stages the AP composite at the feature's Prepass, and notes what it reads as AccumShadow does. */
+	/** @brief Stages the AP composite at the feature's Prepass. */
 	void StageComposite();
 
 	/** @brief When ViewAtmosphere's composite asks for the sky tail. */

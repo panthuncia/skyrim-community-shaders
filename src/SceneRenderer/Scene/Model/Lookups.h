@@ -13,7 +13,6 @@
 #include <ankerl/unordered_dense.h>
 
 #include "EnginePorts/Textures/HeightBounds.h"
-#include "SceneRenderer/Observe/ParityCounter.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
@@ -27,6 +26,8 @@ namespace RE
 
 namespace SceneRenderer
 {
+	struct PipelineReflection;
+
 	/**
 	 * @brief 64 entries a chunk, shared copy-on-write with published copies. Sharing is decided by a stamp that Snapshot moves, never by a
 	 * reference count a releasing thread moves, and a replaced chunk goes with its last holder.
@@ -46,25 +47,11 @@ namespace SceneRenderer
 		static constexpr std::uint32_t kNone = ~0u;
 		static constexpr std::uint32_t kTextureSlots = 16;
 
-		struct RegisterUsageBits
-		{
-			std::uint32_t vertexConstants = 0;  // b0-b13, bit per register
-			std::uint32_t pixelConstants = 0;
-			std::array<std::uint64_t, 2> textures{};  // pixel t0-t127
-			std::uint32_t samplers = 0;               // pixel s0-s15
-		};
-
 		struct Pipeline
 		{
 			PipelineKey key{};
 			std::uint32_t setIndex = kNone;  // in the published PipelineCatalog; kNone while compiling or unused
-			bool requested = false;          // key asked of the pipeline lane (DrawPipelines::RequestLighting), once per key
-			std::vector<std::uint8_t> vsTable, psTable;
-			std::array<RegisterUsageBits, 2> usage{};  // by variant (kColorVariant, kDepthVariant)
-			// The technique's shadow mask (t14), if it binds one.
-			std::uint32_t shadowMaskIndex = kNone;
-			std::shared_ptr<const void> shadowMaskOwner;
-			ID3D11ShaderResourceView* shadowMaskView = nullptr;
+			std::shared_ptr<const PipelineReflection> reflection;  // the catalog entry's, null while setIndex is kNone
 			std::uint32_t version = 0;  // new whenever any of the above changes (NextVersion)
 		};
 
@@ -110,14 +97,16 @@ namespace SceneRenderer
 		// Heap index per (address mode, filter mode) of the engine's sampler table, then the shadow alpha test's, as GpuTextures::FixedBindings
 		// orders them. kNone where the engine has no state.
 		std::array<std::uint32_t, 4 * 5 + 1> samplers;
-		std::shared_ptr<const void> sharedBindingBlock;  // null, fixed samplers and projected textures
+		std::shared_ptr<const void> sharedBindingBlock;  // null, fixed samplers, projected textures and the shadow mask
 		bool samplersResolved = false;
 		std::uint32_t nullTexture = kNone;
 		std::array<std::uint32_t, 4> projectedTextures{ kNone, kNone, kNone, kNone };
 		std::array<std::shared_ptr<const void>, 4> projectedOwners{};
+		// The frame's shadow mask (t14), for every technique that reads one. kNone until its first answer.
+		std::uint32_t shadowMask = kNone;
+		std::shared_ptr<const void> shadowMaskOwner;
 		// The projected diffuse view (slot 3) is sRGB, so sampling decodes it and Lighting.hlsl skips its own decode.
 		bool projectedDiffuseSRGB = false;
-		ankerl::unordered_dense::map<ShadowPipelineKey, std::uint32_t, ShadowPipelineKeyHash> shadowPipelines;
 		// A shadow input names its caster's key slot, not a pipeline, so one slot serves every mode. Append-only.
 		// shadowMapRows[mode][state][slot] is that slot's pipeline, or kNone while missing.
 		ankerl::unordered_dense::map<ShadowPipelineKey, std::uint32_t, ShadowPipelineKeyHash> shadowSlots;
@@ -188,7 +177,6 @@ namespace SceneRenderer
 	/** @brief Unpublished, so unchanged resolutions are skipped. */
 	struct LookupsResolveState
 	{
-		ankerl::unordered_dense::set<ShadowPipelineKey, ShadowPipelineKeyHash> shadowRequested;
 		std::vector<std::uint64_t> shadowPipelinesResolvedFor;
 		// The catalog of that resolution when it held a failed key, else 0. A later one may hold the key built, after a shader reload.
 		std::uint64_t shadowFailedAtRevision = 0;
@@ -197,10 +185,9 @@ namespace SceneRenderer
 		std::uint64_t pipelineCatalogRevision = 0;
 		std::uint64_t pipelineInstance = 0;
 		std::vector<std::uint64_t> pipelineWitness;
-		// DrawPipelines::PostUsedKeys.
-		std::vector<std::pair<PipelineKey, std::uint32_t>> postedUsedKeys;
+		// DrawPipelines::PostUsedKeys and PostUsedShadowKeys.
+		std::vector<PipelineKey> postedUsedKeys;
+		ankerl::unordered_dense::set<ShadowPipelineKey, ShadowPipelineKeyHash> postedShadowKeys;
 		std::vector<std::uint64_t> shadowResolvedScratch;
-		std::array<std::vector<std::uint32_t>, 5> shadowModeStates;
-		std::uint64_t calls = 0, pipelinesChecked = 0, pipelinesResolved = 0, pipelineSweeps = 0, shadowSkipped = 0, shadowResolved = 0;
 	};
 }

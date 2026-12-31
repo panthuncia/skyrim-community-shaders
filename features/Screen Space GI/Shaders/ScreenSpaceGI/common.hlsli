@@ -112,44 +112,23 @@ uint2 OutFrameLastTexel()
 }
 
 /*
-* The size of the chain's internal-size textures, as InternalSize in ScreenSpaceGIPasses.cpp. INTERNAL_FRAME_SCALE maps a UV over the
-* internal frame to a UV of these textures, as OUT_FRAME_SCALE does for render-size ones. The inputs and the working depth are render
-* size.
+* The size of the chain's internal-size textures of one mip, as InternalSize in ScreenSpaceGIPasses.cpp. INTERNAL_FRAME_SCALE maps a UV
+* over the internal frame to a UV of these textures, as OUT_FRAME_SCALE does for render-size ones.
 */
 #define INTERNAL_TEX_DIM float2(max(uint2(SsgiFrame.FrameDim) >> RES_MIP, 1))
 #define RCP_INTERNAL_TEX_DIM (1.0 / INTERNAL_TEX_DIM)
 #define INTERNAL_FRAME_SCALE (OUT_FRAME_DIM * RCP_INTERNAL_TEX_DIM)
 
-/**
-* Whether a texel lies inside a mip of an internal-size texture. The passes' groups pass the frame's edge, and an image
-* write past a texture is undefined on Vulkan without image robustness.
-*/
-bool InsideInternalMip(uint2 texel, uint mip)
+/** The size of a mip chain that holds a frame of dim, as ChainSize in ScreenSpaceGIPasses.cpp: the prefilters' whole groups of 16 texels. */
+float2 ChainSize(float2 dim)
 {
-	return all(texel < max(uint2(INTERNAL_TEX_DIM) >> mip, 1));
+	return float2((uint2(dim) + 15) & ~15u);
 }
 
-/** Whether a texel lies inside a mip of the working depth, which is render size. */
-bool InsideDepthMip(uint2 texel, uint mip)
-{
-	return all(texel < max(uint2(SsgiFrame.TexDim) >> mip, 1));
-}
-
-/**
-* The UV of a point sample of an internal-size mip chain, with mip rounded to the level the sampler picks. It reads the texel a
-* display-size chain read at the same UV. A mip of either size rounds down where the size is not a multiple of the mip's
-* scale, and not by the same amount (1080 lines: 135 at display mip 3, 67 at half-size mip 3, not 67.5), so the UV is
-* scaled by that mip's display size over its internal size. The level is capped at the chains' last mip (kMips - 1).
-*/
-float2 InternalMipUV(float2 uv, inout float mip, float2 frameScale)
-{
-	const float level = min(floor(mip + 0.5), 4);
-	mip = level;
-	const float2 mipScale = exp2(-level);
-	const float2 displayMip = max(floor(SsgiFrame.TexDim * mipScale), 1);
-	const float2 internalMip = max(floor(INTERNAL_TEX_DIM * mipScale), 1);
-	return uv * OUT_FRAME_SCALE * (displayMip / internalMip);
-}
+// From a UV over the frame to a UV of the working depth (render size), and of the normal and radiance chains (internal size). Every mip
+// of a chain is exactly half the one before it, so one scale fits them all.
+#define DEPTH_CHAIN_SCALE (SsgiFrame.FrameDim / ChainSize(SsgiFrame.FrameDim))
+#define INTERNAL_CHAIN_SCALE (OUT_FRAME_DIM / ChainSize(INTERNAL_TEX_DIM))
 
 ///////////////////////////////////////////////////////////////////////////////
 

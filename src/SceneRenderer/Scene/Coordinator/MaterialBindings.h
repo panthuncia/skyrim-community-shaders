@@ -29,27 +29,8 @@ namespace SceneRenderer
 			std::weak_ptr<const void> owner;
 			std::uint32_t index = Lookups::kNone;
 		};
-		struct Stats
-		{
-			std::uint64_t requested = 0;  // views asked of the import lane
-			std::uint64_t answered = 0;
-			std::uint64_t rejected = 0;
-			std::uint64_t stale = 0;   // answers to a request made before a reset
-			std::uint64_t cached = 0;  // views served from the cache
-			std::uint64_t resolved = 0;
-			std::uint64_t retired = 0;     // entries dropped with their slot
-			std::uint64_t versioned = 0;   // VersionMaterialBindings
-			std::uint64_t followed = 0;    // pinless: resolved again for a moved view (FollowRelocatedTextures)
-			std::uint64_t superseded = 0;  // pinless: a move superseded the import meanwhile, so asked again
-		};
-		struct Work
-		{
-			std::uint64_t sealed = 0;          // owner blocks (GpuTextures::Seal)
-			std::uint64_t sealShared = 0;      // blocks shared with another slot of the material
-			std::uint64_t waitersDeduped = 0;  // a slot already waiting on the view
-		};
 
-		// A slot whose new views are still requested keeps its whole previous binding.
+		// A slot whose new views are still requested keeps its previous binding (HeldSlotStep).
 		std::vector<std::uint8_t> held;
 		// A held slot's answers so far, so the cache does not let them go before it switches.
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::shared_ptr<const void>>> heldAnswers;
@@ -62,7 +43,7 @@ namespace SceneRenderer
 		std::size_t sealedSweep = 0;
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, Cached> cache;
 		std::size_t cacheSweep = 0;
-		// Rejections included.
+		// Given up textures included.
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, DCLF::GpuTextures::Binding> arrived;
 		// The used slots at the last pass. A slot set since then is resolved.
 		std::vector<std::uint64_t> usedSeen;
@@ -79,8 +60,6 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<const DCLF::HeightBounds::Pyramid*, HeightWaiter> heightWaiters;
 		DCLF::HeightBounds::Replies heightReplies{ &WakeSceneTextureReply };
 		std::uint32_t heightSerial = 0;  // HeightBounds::WantedSerial of the last pass
-		Stats stats;
-		Work work;
 
 		void MarkChanged(std::uint32_t a_slot)
 		{

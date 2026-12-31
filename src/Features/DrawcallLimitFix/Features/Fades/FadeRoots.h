@@ -18,7 +18,7 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Scene
 {
-	/** @brief One row per fade node, counted by the member slots that draw under it. A row's object is one of its members. */
+	/** @brief One row per fade node, counted by the member slots that draw under it. */
 	struct FadeRootTables
 	{
 		std::vector<FadeRootStatic> fadeRoots;
@@ -36,6 +36,4 @@ namespace SceneRenderer::Scene
 	Api::EngineChannelId FadeAmountsChannelId();
 
 	void ViewFadeRoots(const void* a_columns, Api::RootListView& a_out);
-
-	std::size_t OwnedFadeRoots();
 }

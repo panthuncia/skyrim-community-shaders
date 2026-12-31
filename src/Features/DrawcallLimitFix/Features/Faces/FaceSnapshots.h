@@ -25,7 +25,7 @@ namespace DCLF::Features::Faces
 	 * the morph stage does not run while a load's hold pauses the game, and never queues some heads.
 	 *
 	 * A record holds the dynamic shapes directly under one node (its head). It is triple-buffered, so neither side waits and all shapes of a
-	 * head come from one morph run. A retired one is freed only after a later morph stage completes, because no job outlives a stage join.
+	 * head come from one morph run. A writer finds it in the newest published map, which keeps it for as long as the writer reads.
 	 */
 	class FaceSnapshots
 	{
@@ -36,7 +36,7 @@ namespace DCLF::Features::Faces
 
 		/** @brief Main thread only. */
 		void Install();
-		/** @brief Both hooks or neither: the stage join frees retired snapshots' engine references. */
+		/** @brief Both hooks or neither: each takes shapes the other does not. */
 		static void Preflight();
 
 		/** @brief After another plugin reported that it rewrote a_shape's positions outside the head's morph job. Any thread. */
@@ -55,24 +55,29 @@ namespace DCLF::Features::Faces
 		};
 		// The scene walk functions below run on one thread at a time.
 
-		/** @brief Lists the heads with a fresh snapshot and those whose shapes changed. */
-		void BeginWalk(std::vector<const RE::NiNode*>& a_published, std::vector<const RE::NiNode*>& a_stale);
+		/** @brief Frees the records nobody reads any more (TakeReleased). */
+		void BeginWalk();
+		/** @brief a_shape is drawn as one of a_head's shapes from now on, or of none's when null. */
+		void List(RE::BSGeometry* a_shape, const RE::NiNode* a_head);
+		/** @brief With a head's last shape its record goes, at the next walk. */
+		void Unlist(const RE::BSGeometry* a_shape);
+		/**
+		 * @brief Visits the listed shapes of each head with a new snapshot, and of each whose shapes changed since. Those have no view and must be
+		 * written again, which rebuilds the record.
+		 */
+		void TakeChanges(const std::function<void(RE::BSGeometry* a_shape, ShapeView* a_view)>& a_visit);
 		struct ShapeInput
 		{
 			RE::BSGeometry* shape = nullptr;  // of a dynamic type (DynamicGeometryType), referenced by the caller
 			std::uint32_t vertexCount = 0;    // 0: the shape's data tells
 		};
 		/**
-		 * @brief Registers the head or rebuilds its record. Empty, and the head is not drawn, while it has no snapshot. a_shapes is called only on
-		 * the head's first shape this walk.
+		 * @brief Makes or rebuilds the record of a_shape's head, under which it is listed. Empty, and the head is not drawn, while it has no
+		 * snapshot. a_shapes is called only on the head's first shape this walk.
 		 */
 		ShapeView Shape(const RE::BSGeometry* a_shape, RE::NiNode* a_head, const std::function<void(std::vector<ShapeInput>&)>& a_shapes);
 		/** @brief Freed records' engine references, to release where a last release is safe, never on the scene work. */
 		void TakeReleased(std::vector<RE::NiRefObject*>& a_out);
-		/** @brief Like Shape but registers nothing. */
-		ShapeView View(const RE::BSGeometry* a_shape, const RE::NiNode* a_head);
-		/** @brief When the head's last face shape leaves the scene. */
-		void Release(const RE::NiNode* a_head);
 		~FaceSnapshots();
 
 	private:

@@ -24,7 +24,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 		thread_local bool inRenderDepth = false;
 		thread_local bool shiftWindow = false;
 		bool rawWater = false;
-		std::int32_t taaForm = 0;
 		thread_local Point current = Point::Count;  // the open Scope's
 		thread_local State state;
 
@@ -38,12 +37,8 @@ namespace RenderGraph::Engine::Native::WorldPass
 		{
 			switch (a_point) {
 			case Point::SkyBatch:
-				{
-					// In CS's deferred pass, whose G-buffer starts at slot 2. The pre-resolve turns the alpha test on (reference 128/255).
-					auto s = Base(kTestWrite, { kMain, kMotion, static_cast<std::int32_t>(NORMALROUGHNESS) });
-					s.alphaTest = true;
-					return s;
-				}
+				// In CS's deferred pass, whose G-buffer starts at slot 2.
+				return Base(kTestWrite, { kMain, kMotion, static_cast<std::int32_t>(NORMALROUGHNESS) });
 			case Point::WaterMask:
 				// The water mask is drawn into kMOTION_VECTOR's slot.
 				return Base(kTestWrite, { NormalsTarget(), kMotion, -1 }, true);
@@ -107,11 +102,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 		return inRenderWorld;
 	}
 
-	std::array<RE::RENDER_TARGET, 4> ForwardTargets()
-	{
-		return { T::kMAIN, T::kMOTION_VECTOR, static_cast<RE::RENDER_TARGET>(NormalsTarget()), T::kNONE };
-	}
-
 	namespace
 	{
 		using Access::Global;
@@ -127,19 +117,19 @@ namespace RenderGraph::Engine::Native::WorldPass
 			if (kind != Snapshot::FrameKind::World && kind != Snapshot::FrameKind::MenuOverWorld)
 				return;
 			Block block;
-			const bool mapMenu = Global<bool>(528005, 414950);  // the local map open
-			const bool flag = Global<bool>(528095, 415040);     // the shift needs this one off without the map
-			const auto* sceneGraph = Global<const void*>(528087, 415032);
-			const bool toggle = Global<bool>(513435, 391260);  // ToggleDepthShift
+			const bool mapMenu = Global<bool>(REL::RelocationID(528005, 414950));  // the local map open
+			const bool flag = Global<bool>(REL::RelocationID(528095, 415040));     // the shift needs this one off without the map
+			const auto* sceneGraph = Global<const void*>(REL::RelocationID(528087, 415032));
+			const bool toggle = Global<bool>(REL::RelocationID(513435, 391260));  // ToggleDepthShift
 			block.depthShift = (mapMenu || !flag) && sceneGraph && toggle;
-			block.shiftedMax = (std::min)(1.0f, Global<float>(304859, 254902));
+			block.shiftedMax = (std::min)(1.0f, Global<float>(REL::RelocationID(304859, 254902)));
 			if (block.depthShift) {
 				// SceneGraph::GetFarDistance and GetNearDistance.
 				using Distance = float (*)(const void*);
 				const auto* vtable = *static_cast<const std::uintptr_t* const*>(sceneGraph);
 				block.farDistance = reinterpret_cast<Distance>(vtable[0x1f0 / 8])(sceneGraph);
 				block.nearDistance = reinterpret_cast<Distance>(vtable[0x1f8 / 8])(sceneGraph);
-				block.shiftScale = Global<float>(304860, 254903);
+				block.shiftScale = Global<float>(REL::RelocationID(304860, 254903));
 			}
 			a_builder.Set(block);
 		}
@@ -171,13 +161,11 @@ namespace RenderGraph::Engine::Native::WorldPass
 		return { frustum.fNear, frustum.fFar };
 	}
 
-	bool WaterBlendRuns(std::uint32_t a_flags)
+	bool WaterBlendRuns()
 	{
-		// TAA's form is CS's (SetTaaForm): 1 after the water mask point.
+		// The engine also tests that TAA's form (ImageSpaceManager +0x1f0 +0x2c) is 1, as it is after the water mask point.
 		const auto& frame = Scene::Current();
-		if (!frame.valid || frame.taaWaterHistory || taaForm != 1)
-			return false;
-		if ((a_flags & 0x280) || (a_flags & 10))
+		if (!frame.valid || frame.taaWaterHistory)
 			return false;
 		// 1 or 2 under water. At 1 the blend runs only with the drawn camera above the water.
 		const auto underwater = Underwater();
@@ -215,11 +203,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 	void SetRawWater(bool a_raw)
 	{
 		rawWater = a_raw;
-	}
-
-	void SetTaaForm(std::int32_t a_form)
-	{
-		taaForm = a_form;
 	}
 
 	bool RawWater()

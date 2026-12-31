@@ -1,10 +1,12 @@
 #pragma once
 
-// How big the scene's largest growable tables are made, and when they get smaller.
+// How big the scene's growable tables are made, and when they get smaller.
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <utility>
 
 #include <ORGModuleServices/ElasticCapacity.h>
@@ -12,7 +14,58 @@
 
 namespace SceneRenderer::Draws::TableSizes
 {
-	/** @brief A new version holds the need and headroomPercent more. It shrinks only when its owner's event allows it (Ask). */
+	/** @brief Whether a_need is at most a_percent of a_held. */
+	constexpr bool Low(std::uint64_t a_held, std::uint64_t a_need, std::uint32_t a_percent)
+	{
+		return a_need <= a_held / 100 * a_percent + a_held % 100 * a_percent / 100;
+	}
+
+	/**
+	 * @brief The rule of every buffer of the scene's set, decided at each seal from that scene's need alone: too small grows, and a need of at
+	 * most this many percent of the capacity shrinks to the size a new buffer would get.
+	 *
+	 * A resize for the need n, up or down, makes less than 2n units (doubling, or a headroom below 100 %) or the policy's least, which never
+	 * shrinks. So n is more than half of what it made, and the same need cannot shrink it. The next shrink needs at most 40 % of it, which is
+	 * less than 0.8 n: between two resizes that end in a shrink the need falls by more than a fifth. A need that moves over one step
+	 * therefore resizes at most twice.
+	 */
+	inline constexpr std::uint32_t kShrinkAtPercent = 40;
+	constexpr org::services::ShrinkPolicy ShrinkAt(std::uint32_t a_percent) { return org::services::ShrinkPolicy::WhenBelow(a_percent, std::chrono::milliseconds{ 0 }, 1); }
+
+	/** @brief One capacity by the rule. A need of 0 leaves none. Returns whether it moved. */
+	inline bool FitOne(std::uint32_t& a_capacity, std::uint64_t a_need, const org::services::GrowthPolicy& a_growth, const org::services::ShrinkPolicy& a_shrink)
+	{
+		org::services::ShrinkWindow window;  // the rule decides at once, so nothing is kept
+		return org::services::FitCapacity(a_capacity, window, a_need, a_growth, a_shrink);
+	}
+
+	/**
+	 * @brief The rule for a buffer laid out in ranges: a range grows for its own need, and all are laid out anew when their needs together are
+	 * low. So a small range that empties and fills moves nothing. Returns whether a range moved.
+	 */
+	inline bool FitRanges(std::span<std::uint32_t> a_capacities, std::span<const std::uint32_t> a_needs, const org::services::GrowthPolicy& a_growth,
+		const org::services::ShrinkPolicy& a_shrink)
+	{
+		bool moved = false;
+		std::uint64_t held = 0, need = 0;
+		for (std::size_t i = 0; i < a_capacities.size(); ++i) {
+			if (a_needs[i] > a_capacities[i]) {
+				a_capacities[i] = a_growth.NextAs(a_capacities[i], a_needs[i]);
+				moved = true;
+			}
+			held += a_capacities[i];
+			need += a_needs[i];
+		}
+		if (!a_shrink.Shrinks() || !Low(held, need, a_shrink.usedPercent))
+			return moved;
+		for (std::size_t i = 0; i < a_capacities.size(); ++i) {
+			const std::uint32_t fresh = a_needs[i] ? a_growth.NextAs(0u, a_needs[i]) : 0u;
+			moved |= std::exchange(a_capacities[i], fresh) != fresh;
+		}
+		return moved;
+	}
+
+	/** @brief A new version holds the need and headroomPercent more. */
 	struct Rule
 	{
 		std::uint32_t headroomPercent = 0;
@@ -20,13 +73,12 @@ namespace SceneRenderer::Draws::TableSizes
 		std::uint32_t shrinkAtPercent = 0;  // the need, in percent of the capacity, at which the table may shrink
 
 		constexpr org::services::GrowthPolicy Growth() const { return org::services::GrowthPolicy::Headroom(headroomPercent, least); }
-		/** @brief Shrinks at the first ask below the line, because Ask already waited for the event. */
-		constexpr org::services::ShrinkPolicy Shrink() const { return org::services::ShrinkPolicy::WhenBelow(shrinkAtPercent, std::chrono::milliseconds{ 0 }, 1); }
+		constexpr org::services::ShrinkPolicy Shrink() const { return ShrinkAt(shrinkAtPercent); }
 		constexpr std::uint64_t Fresh(std::uint64_t a_need) const { return Growth().Next(0, a_need); }
 		/** @brief Whether a table of a_held units may shrink to fit a_need. */
 		constexpr bool Low(std::uint64_t a_held, std::uint64_t a_need) const
 		{
-			return a_need <= a_held / 100 * shrinkAtPercent + a_held % 100 * shrinkAtPercent / 100 && Fresh(a_need) < a_held;
+			return TableSizes::Low(a_held, a_need, shrinkAtPercent) && Fresh(a_need) < a_held;
 		}
 	};
 
@@ -42,33 +94,15 @@ namespace SceneRenderer::Draws::TableSizes
 		return a_used <= a_most && a_bytes <= a_most - a_used;
 	}
 
-	/** @brief The index pool, in 16-bit indices. The need already has PoolSlack, so a new pool is about a quarter larger than its contents. */
-	inline constexpr Rule kIndexPool{ .headroomPercent = 12, .least = 2, .shrinkAtPercent = 66 };
-
-	/** @brief The grass instance tables, in instance slots. */
-	inline constexpr Rule kGrassInstances{ .headroomPercent = 25, .least = 1024, .shrinkAtPercent = 60 };
-
 	/**
-	 * @brief Pays for a shrink that copies the whole table. It is due once half as many units as it copies have arrived, so shrinks never
-	 * copy more than twice what the crossed cells bring in.
+	 * @brief The index pool, in 16-bit indices. The need already has PoolSlack, so a new pool is about a quarter larger than its contents. The
+	 * largest table, so it gives memory back earlier than the others. Its headroom is small, so half still leaves a wide gap: the need has
+	 * to fall by more than two fifths after a growth. A resize copies the whole pool on the GPU.
 	 */
-	struct Turnover
-	{
-		std::uint64_t held = 0;     // the capacity `arrived` counts for
-		std::uint64_t arrived = 0;  // units that came in while the need stayed low
+	inline constexpr Rule kIndexPool{ .headroomPercent = 12, .least = 2, .shrinkAtPercent = 50 };
 
-		/** @brief One publication: a_arrived new units, a_live units in the table now. */
-		constexpr bool Due(const Rule& a_rule, std::uint64_t a_held, std::uint64_t a_need, std::uint64_t a_live, std::uint64_t a_arrived)
-		{
-			if (a_held != held || !a_rule.Low(a_held, a_need)) {
-				held = a_held;
-				arrived = 0;
-				return false;
-			}
-			arrived += a_arrived;
-			return arrived >= a_live / 2;
-		}
-	};
+	/** @brief The grass instance tables, in instance slots. They shrink only when their owner's event allows it (Ask). */
+	inline constexpr Rule kGrassInstances{ .headroomPercent = 25, .least = 1024, .shrinkAtPercent = 60 };
 
 	/** @brief Pose groups of the posed foliage vertices come in steps of this many. a_most is the largest number a shader may use. */
 	inline constexpr std::uint32_t kPoseGroupStep = 2048;

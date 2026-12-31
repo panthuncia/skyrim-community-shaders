@@ -7,12 +7,9 @@
 // Must match TreeWindConstants in TreeWind.h.
 cbuffer TreeWindConstants : register(b0)
 {
-	uint TreesIndex;   // StructuredBuffer<TreeStatic>
 	uint ClocksIndex;  // RWStructuredBuffer<TreeClock>
 	uint FrameIndex;   // StructuredBuffer<TreeWindFrameRow>, one row (every commit's)
-	uint Padding0;
 	uint2 WindIndices;  // RWStructuredBuffer<float4>, the two wind buffers, by render parity (WindSlot)
-	uint2 Padding1;
 }
 
 // A buffer, because the pass is prepared before the commit that knows them.
@@ -21,7 +18,7 @@ struct TreeWindFrameRow
 	uint TreeCount;  // tree slots
 	uint WindSlot;   // the wind buffer this render writes
 	uint Frame;
-	uint TreeSeedsIndex;  // StructuredBuffer<TreeStatic>, the seeds' pool, two rows a slot
+	uint TreeSeedsIndex;  // StructuredBuffer<TreeStatic>, the seeds' pool, one row a slot
 	float DeltaTime;
 	float CameraX;
 	float CameraY;
@@ -38,7 +35,7 @@ struct TreeWindFrameRow
 
 static TreeWindFrameRow W;
 
-// Must match Records.h's TreeStatic and TreeWind.h's TreeClock.
+// Must match TreeWind.h's TreeStatic and TreeClock.
 struct TreeStatic
 {
 	float3 Position;
@@ -49,8 +46,7 @@ struct TreeStatic
 	float Amplitude;
 	uint Generation;
 	uint Animated;
-	uint SeedOdd;  // which of the slot's two seed rows holds its generation's
-	uint Padding;
+	uint2 Padding;
 };
 
 struct TreeClock
@@ -104,23 +100,16 @@ float Distance2(float3 a_position)
 	uint generation = kNodelessTree;
 	if (entry != 0) {
 		const uint slot = entry - 1;
-		StructuredBuffer<TreeStatic> trees = ResourceDescriptorHeap[TreesIndex];
 		RWStructuredBuffer<TreeClock> clocks = ResourceDescriptorHeap[ClocksIndex];
-		TreeStatic tree = trees[slot];
-		// From its seed (TreeWindSeeds.cpp). With no seed of this generation, no clock step and no entry.
-		{
-			if (W.TreeSeedsIndex == 0)
-				return;
-			StructuredBuffer<TreeStatic> seeds = ResourceDescriptorHeap[W.TreeSeedsIndex];
-			uint count, stride;
-			seeds.GetDimensions(count, stride);
-			const uint at = 2u * slot + (tree.SeedOdd & 1u);
-			if (at >= count || seeds[at].Generation != tree.Generation)
-				return;
-			const uint odd = tree.SeedOdd;
-			tree = seeds[at];
-			tree.SeedOdd = odd;
-		}
+		// The newest listing's seed (TreeWindSeeds.cpp). A draw of another listing sees that the entry is not its own.
+		if (W.TreeSeedsIndex == 0)
+			return;
+		StructuredBuffer<TreeStatic> seeds = ResourceDescriptorHeap[W.TreeSeedsIndex];
+		uint seedCount, seedStride;
+		seeds.GetDimensions(seedCount, seedStride);
+		if (slot >= seedCount || seeds[slot].Generation == 0)
+			return;
+		const TreeStatic tree = seeds[slot];
 		TreeClock clock = clocks[slot];
 		// A growth's clocks are undefined, so each tree's carries over from the clocks last stepped.
 		if (W.CarryIndex != 0u) {

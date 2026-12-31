@@ -1,13 +1,13 @@
-// The shadow epoch's commit on the render thread, its inputs, the occlusion maps' readiness and the culling counter readback.
+// The shadow epoch's commit on the render thread, its inputs and the occlusion maps' readiness.
 
 #include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
 #include "Diagnostics/History/History.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
-#include "SceneRenderer/Extensions/VertexStreams.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Direct/ShadowSite.h"
@@ -18,10 +18,8 @@
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Utils/SoleOwner.h"
-#include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
-#include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <algorithm>
 #include <bit>
@@ -62,7 +60,7 @@ namespace SceneRenderer
 				table.push_back(bucket.first);
 				table.push_back(bucket.capacity);
 			}
-			LatchWrite(a_latchBlock, "shadow bucket tables", a_latchRun, offset, std::as_bytes(std::span(table)));
+			a_latchBlock.Write(a_latchRun, offset, std::as_bytes(std::span(table)));
 		}
 
 		// Render thread. Part ids are 2 * view slot for a bucket table and 2 * map row + 1 for a map row.
@@ -84,7 +82,7 @@ namespace SceneRenderer
 			if (row.size() > layout.keySlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} shadow key slots past the latch's {}", row.size(), layout.keySlots));
 			if (!row.empty())
-				LatchWrite(a_latchBlock, "shadow map rows", a_latchRun, mapRowOffset, std::as_bytes(std::span(row)));
+				a_latchBlock.Write(a_latchRun, mapRowOffset, std::as_bytes(std::span(row)));
 		}
 
 		/** @brief Points the latch at the key slots' vertex layouts. Slots past the table stay zero, so their draws use the bucket's layout. */
@@ -96,7 +94,7 @@ namespace SceneRenderer
 				return;
 			const auto& layouts = *a_frame.slotLayouts;
 			const std::size_t count = std::min<std::size_t>(layouts.size(), a_layout.keySlots);
-			LatchWrite(a_latchBlock, "shadow slot layouts", a_latchRun, a_layout.SlotLayoutsOffset(), std::as_bytes(std::span(layouts.data(), count)));
+			a_latchBlock.Write(a_latchRun, a_layout.SlotLayoutsOffset(), std::as_bytes(std::span(layouts.data(), count)));
 		}
 
 		/** @brief Returns the sun's full-frustum processes' offset into the block. */
@@ -107,9 +105,9 @@ namespace SceneRenderer
 			if (a_processes.size() > layout.sunProcesses)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} sun full-frustum processes past the latch's {}", a_processes.size(), layout.sunProcesses));
 			const std::uint32_t header[4] = { static_cast<std::uint32_t>(a_processes.size()), 0, 0, 0 };
-			LatchWrite(a_latchBlock, "shadow sun processes", a_latchRun, layout.SunEntryOffset(), std::as_bytes(std::span(header)));
+			a_latchBlock.Write(a_latchRun, layout.SunEntryOffset(), std::as_bytes(std::span(header)));
 			if (!a_processes.empty())
-				LatchWrite(a_latchBlock, "shadow sun processes", a_latchRun, layout.SunEntryOffset() + kSunRegionHeader, std::as_bytes(a_processes));
+				a_latchBlock.Write(a_latchRun, layout.SunEntryOffset() + kSunRegionHeader, std::as_bytes(a_processes));
 			return static_cast<std::uint32_t>(a_latchBlock.Offset(a_latchRun)) + layout.SunEntryOffset();
 		}
 
@@ -118,13 +116,13 @@ namespace SceneRenderer
 			const PendingView& a_view)
 		{
 			const std::uint32_t offset = a_layout.ViewBlockOffset(a_slot);
-			LatchWrite(a_latchBlock, "shadow view blocks", a_latchRun, offset, std::as_bytes(std::span(a_view.viewBlock)));
+			a_latchBlock.Write(a_latchRun, offset, std::as_bytes(std::span(a_view.viewBlock)));
 			// DCLFDepthRange in PerTechnique c3, which the shader applies under a [0, 1] viewport, so a change needs no new recording. z and w are
 			// the caster clip texture and its texels per pixel of the view (Utility.hlsl, INTERIOR_WINDOW_CASTER).
-			const auto clip = Extensions::SunCasterClipTexture(a_slot);
+			const auto clip = Extensions::SunCasters().ClipOf(a_slot);
 			const float depthRange[4] = { a_view.minDepth, a_view.maxDepth - a_view.minDepth, std::bit_cast<float>(clip.index), clip.scale };
-			LatchWrite(a_latchBlock, "shadow view blocks", a_latchRun, offset + static_cast<std::uint32_t>(sizeof(a_view.viewBlock)), std::as_bytes(std::span(depthRange)));
-			LatchWrite(a_latchBlock, "shadow per-frame view data", a_latchRun, offset + static_cast<std::uint32_t>(kShadowPerFrameOffset), std::span(a_view.perFrame.data(), a_view.perFrameBytes));
+			a_latchBlock.Write(a_latchRun, offset + static_cast<std::uint32_t>(sizeof(a_view.viewBlock)), std::as_bytes(std::span(depthRange)));
+			a_latchBlock.Write(a_latchRun, offset + static_cast<std::uint32_t>(kShadowPerFrameOffset), std::span(a_view.perFrame.data(), a_view.perFrameBytes));
 		}
 
 		/** @brief One culling dispatch for every view. X spans the input list, and Y has a group row per view of the submitted variant. */
@@ -132,11 +130,11 @@ namespace SceneRenderer
 			std::uint32_t a_inputsIndex, const ShadowFrame& a_shape)
 		{
 			const std::uint32_t dispatch[4] = { Draws::InputGroups(a_inputs), ShadowBuildRows(a_shape), 1, 0 };
-			LatchWrite(a_latchBlock, "shadow culling dispatch", a_latchRun, a_layout.BuildDispatchOffset(), std::as_bytes(std::span(dispatch)));
+			a_latchBlock.Write(a_latchRun, a_layout.BuildDispatchOffset(), std::as_bytes(std::span(dispatch)));
 			const std::uint32_t rowsDispatch[4] = { Draws::InputGroups(a_inputs), 1, 1, 0 };
-			LatchWrite(a_latchBlock, "shadow caster rows dispatch", a_latchRun, a_layout.RowsDispatchOffset(), std::as_bytes(std::span(rowsDispatch)));
+			a_latchBlock.Write(a_latchRun, a_layout.RowsDispatchOffset(), std::as_bytes(std::span(rowsDispatch)));
 			const std::uint32_t list[4] = { a_inputsIndex, a_inputs, 0, 0 };
-			LatchWrite(a_latchBlock, "shadow caster rows list", a_latchRun, a_layout.RowsInputsOffset(), std::as_bytes(std::span(list)));
+			a_latchBlock.Write(a_latchRun, a_layout.RowsInputsOffset(), std::as_bytes(std::span(list)));
 		}
 	}
 
@@ -148,8 +146,8 @@ namespace SceneRenderer
 			a_missing = "its target is not on the graph";
 			return false;
 		}
-		if (auto* host = RenderGraphRuntime::Get().Host(); !host || RenderGraphRuntime::Get().RebuildRequestedUnstaged()) {
-			a_missing = "it waits for an unstaged graph rebuild";
+		if (!RenderGraphRuntime::Get().Host()) {
+			a_missing = "there is no graph host";
 			return false;
 		}
 		const std::uint32_t epoch = EpochOfShape(ShapeKind::Shadow, kShadowShape);
@@ -158,17 +156,16 @@ namespace SceneRenderer
 			return false;
 		}
 		// Nothing draws into the map, so it stays empty.
-		if (!impl->installedDraws || !impl->installedDraws->shadow)
+		if (!impl->InstalledDraws() || !impl->InstalledDraws()->shadow)
 			return false;
 		const auto layout = LayoutOf(engine.occlusion[a_view].view, OcclusionSlot(a_view), OcclusionModeOf(a_view), OcclusionDepthTarget(a_view));
-		if (const auto& active = impl->revisions.active)
-			if (const auto& fragment = active->Fragment(Impl::SceneRevisions::kShapeSlot + epoch))
-				if (const auto variants = fragment->Value<ShadowVariants>(); variants && !variants->shapes.empty() && variants->shapes.front()) {
-					const auto layouts = LayoutOf(*variants->shapes.front());
-					// Not ranges::find: the STL's vectorized search rejects an element this size under Clang.
-					if (std::ranges::any_of(layouts, [&](const ShadowViewLayout& a_known) { return a_known == layout; }))
-						return true;
-				}
+		const auto* active = impl->AdoptedRevision();
+		if (const auto variants = active ? active->shapes[epoch].shadow : nullptr; variants && !variants->shapes.empty() && variants->shapes.front()) {
+			const auto layouts = LayoutOf(*variants->shapes.front());
+			// Not ranges::find: the STL's vectorized search rejects an element this size under Clang.
+			if (std::ranges::any_of(layouts, [&](const ShadowViewLayout& a_known) { return a_known == layout; }))
+				return true;
+		}
 		a_missing = "the installed revision's shadow shape has no view of it";
 		return false;
 	}
@@ -185,7 +182,7 @@ namespace SceneRenderer
 				const NamedVersions& adopted;
 				CommitUploads& uploads;
 				const ShadowFrame& target;
-				const ShadowInputs& in;
+				const ShadowCommitInputs& in;
 				const std::vector<PendingView>& pending;
 				std::uint32_t frameNumber;
 				IndirectDraws::ShadowStats& stats;
@@ -199,12 +196,13 @@ namespace SceneRenderer
 				const auto& adopted = a_commit.adopted;
 				auto& uploads = a_commit.uploads;
 				auto& scene = *a_commit.resources.scene;
-				shadowStats.faceUploads += Extensions::UploadVertexStream(adopted, payload.streamRows, scene, uploads);
-				Extensions::ResetFrameSunCasterExclusions();
+				Api::UploadVertexStream(adopted, payload.streamRows, scene, uploads);
+				Extensions::SunCasters().BeginCommit();
 				Extensions::RunCommitHooks({ Api::CommitKind::Shadow, adopted, Scene::FrameView::Get().GetTables(), Scene::FrameView::Get().SceneStep(), scene, uploads, nullptr,
 					a_frameOwners, &a_commit.pending });
 				shadowStats.records = static_cast<std::uint32_t>(payload.materialRows.Count());
-				shadowStats.skippedPipeline = payload.skippedPipeline;
+				shadowStats.skippedTexture = payload.skippedTexture;
+				shadowStats.deferredPipelines = payload.deferredPipelines;
 				std::size_t casterInputs = 0;
 				for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
 					if (a_modeUsed[m])
@@ -218,14 +216,12 @@ namespace SceneRenderer
 			{
 				auto& resources = a_commit.resources;
 				auto& payload = a_commit.payload;
-				auto& shadowStats = a_commit.stats;
 				const auto& adopted = a_commit.adopted;
 				const auto& target = a_commit.target;
 				const std::uint32_t frameNumber = a_commit.frameNumber;
 				const org::RunRef latchRun = a_latchRun;
 				const auto& layouts = a_layouts;
 				auto& scene = *resources.scene;
-				resources.labels.clear();
 				const auto& latchBlock = *target.latch;
 				const auto& latchLayout = target.latchLayout;
 				{
@@ -241,7 +237,6 @@ namespace SceneRenderer
 				const std::uint32_t statesIndex = CullBindingIndex(Api::CullBindingSlot::RootStates, scene, frameNumber, adopted);
 				const auto roots = Extensions::RootListOf(Scene::FrameView::Get().GetTables());
 				// Casters of a portal-strict light must pass its gates. Index 0 gates nothing.
-				const std::uint32_t contextsIndex = CullBindingIndex(Api::CullBindingSlot::LightContexts, scene, frameNumber, adopted);
 				const std::uint32_t gatesIndex = CullBindingIndex(Api::CullBindingSlot::StrictGates, scene, frameNumber, adopted);
 				for (const auto& view : a_commit.pending) {
 					DCLF_ZONE("CS.DCLF.ShadowInputs.View");
@@ -253,12 +248,12 @@ namespace SceneRenderer
 					// Every view culls the whole shadow list, and its view bits pick out its mode's inputs.
 					const auto inputCount = static_cast<std::uint32_t>(payload.Inputs());
 					auto latch = ShadowViewLatch(view, inputCount, frameNumber, seedsIndex);
-					latch.cullFlags = (view.hasViewProj ? (1u | (view.renderMode == 0xE ? kCullNoNearPlane : 0u)) : 0u) | (view.casterClass ? kCullNoCasters : 0u) |
+					latch.cullFlags = (view.hasViewProj ? (1u | (view.renderMode == 0xE ? kCullNoNearPlane : 0u)) : 0u) |
 					                  (view.sunEntry ? kCullSunEntry : 0u) | KeyWordOf(view.modeIndex);
 					LatchMapHide(latch);
 					latch.viewBits = ShadowViewBits(view.modeIndex, view.sunView);
 					if (view.sunView)
-						latch.viewExcludedFeatureBits = Extensions::FrameSunCasterExclusions();
+						latch.viewExcludedFeatureBits = Extensions::SunCasters().excludedCasters;
 					// The latch stores root + 1, and an unlisted target draws nothing.
 					if (view.focus) {
 						const auto root = view.focusTarget ? roots.Find(view.focusTarget) : kNoFadeRoot;
@@ -274,8 +269,7 @@ namespace SceneRenderer
 						std::memcpy(latch.cullPlanes[1], view.parabolicPlane.data(), sizeof(latch.cullPlanes[1]));
 					}
 					latch.fadeStatesIndex = statesIndex;
-					if (view.portalContext && contextsIndex && gatesIndex) {
-						latch.lightContextsIndex = contextsIndex;
+					if (view.portalContext && gatesIndex) {
 						latch.strictGatesIndex = gatesIndex;
 						latch.strictContext = view.portalContext;
 					}
@@ -293,19 +287,15 @@ namespace SceneRenderer
 					UseShadowMapRow(latchBlock, latchLayout, (*target.rows)[index], latchRun, view.modeIndex, rasterState, !rowHeld, latch);
 					UseSlotLayouts(latchBlock, latchLayout, target, latchRun, !Draws::LatchRegionsHeld::Hold(held, std::size_t(latchLayout.MapRows()) * 2 + 1), latch);
 					WriteBucketTable(latchBlock, latchLayout, latchRun, slot, target.views[index].buckets, !Draws::LatchRegionsHeld::Hold(held, std::size_t(slot) * 2), latch);
-					LatchWriteValue(latchBlock, "shadow culling latches", latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
+					latchBlock.WriteValue(latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
 					if (a_direct)
 						a_direct->push_back({ view.modeIndex == kParabolicShadowMode ? Direct::ViewType::Point : view.sunView ? Direct::ViewType::Sun :
 																																Direct::ViewType::Spot,
 							slot, index, latch });
-					resources.labels.push_back({ view.viewId, view.renderMode, slot });
 				}
-				for (std::size_t index = 0; index < layouts.size(); ++index) {
-					if (slotDrawn[index])
-						continue;
-					LatchWriteValue(latchBlock, "shadow culling latches", latchRun, layouts[index].slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), BuildDrawsLatch{});
-					++shadowStats.retainedViews;
-				}
+				for (std::size_t index = 0; index < layouts.size(); ++index)
+					if (!slotDrawn[index])
+						latchBlock.WriteValue(latchRun, layouts[index].slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), BuildDrawsLatch{});
 				return active;
 			}
 
@@ -336,7 +326,7 @@ namespace SceneRenderer
 					const std::uint32_t v = OcclusionOfMode(shapeView.modeIndex), slot = shapeView.slot, mode = shapeView.modeIndex;
 					const auto& view = a_occlusion[v].view;
 					if (!((a_maps >> v) & 1) || layouts[index] != LayoutOf(view, OcclusionSlot(v), mode, OcclusionDepthTarget(v))) {
-						LatchWriteValue(latchBlock, "shadow culling latches", latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), BuildDrawsLatch{});
+						latchBlock.WriteValue(latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), BuildDrawsLatch{});
 						continue;
 					}
 					WriteViewBlocks(latchBlock, latchLayout, latchRun, slot, view);
@@ -361,12 +351,9 @@ namespace SceneRenderer
 					UseShadowMapRow(latchBlock, latchLayout, (*target.rows)[index], latchRun, mode, view.rasterState, !rowHeld, latch);
 					UseSlotLayouts(latchBlock, latchLayout, target, latchRun, !Draws::LatchRegionsHeld::Hold(held, std::size_t(latchLayout.MapRows()) * 2 + 1), latch);
 					WriteBucketTable(latchBlock, latchLayout, latchRun, slot, shapeView.buckets, !Draws::LatchRegionsHeld::Hold(held, std::size_t(slot) * 2), latch);
-					LatchWriteValue(latchBlock, "shadow culling latches", latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
-					// The sky occluder and precipitation mask, as ViewBatches.cpp assigns them.
-					if (a_direct && (map.viewBit == (1u << 5) || map.viewBit == (1u << 6)))
-						a_direct->push_back({ map.viewBit == (1u << 5) ? Direct::ViewType::SkyOccluder : Direct::ViewType::PrecipOccluder, slot,
-							static_cast<std::uint32_t>(index), latch });
-					a_commit.stats.occlusionInputs[v] = inputCount;
+					latchBlock.WriteValue(latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
+					if (a_direct)
+						a_direct->push_back({ Direct::OccluderViewType(v), slot, static_cast<std::uint32_t>(index), latch });
 					latched |= 1u << v;
 					if (index < 64)
 						a_active |= 1ull << index;
@@ -376,15 +363,16 @@ namespace SceneRenderer
 
 			/**
 			 * @brief Latches the patched frame record, and SharedData and FeatureData as they are now, since the water reflection prepasses refresh
-			 * the two after the build. Returns the latch misses.
+			 * the two after the build.
 			 */
-			std::uint32_t LatchShadowConstants(const ShadowCommit& a_commit, const org::RunRef& a_latchRun)
+			void LatchShadowConstants(const ShadowCommit& a_commit, const org::RunRef& a_latchRun)
 			{
 				auto& resources = a_commit.resources;
 				const auto& parts = a_commit.parts;
 				const auto& in = a_commit.in;
+				const auto& values = FrameValues::Get();
 				DrawBindings record = a_commit.payload.frameRecord;
-				WriteRecordBuffers(record, parts, { in.addresses.placementsIndex, in.addresses.palettesIndex, in.addresses.shadingIndex }, a_commit.adopted,
+				WriteRecordBuffers(record, parts, { values.PlacementsIndex(), values.PalettesIndex(), values.ShadingIndex() }, a_commit.adopted,
 					*resources.scene, a_commit.frameNumber);
 				FillEmptyRegisters(record.textures);
 				WriteRecordBackings(record, resources.constantsRef, resources.constantsAddress, resources.constants->GetBufferSize(), parts);
@@ -406,14 +394,13 @@ namespace SceneRenderer
 				writeBlock(blocks.sharedData, blocks.sharedBytes, in.sharedData);
 				writeBlock(blocks.featureData, blocks.featureBytes, in.featureData);
 				(void)latched.Finish();
-				return latched.Misses();
 			}
 
 			/** @brief What the frame's execution must keep alive until it retires. */
 			void HoldShadowCommit(const ShadowPayload& a_payload, const std::shared_ptr<const void>& a_snapshot, std::vector<std::shared_ptr<const void>>& a_owners)
 			{
-				// Copied, since a frame that keeps the publication commits this payload again.
-				a_owners = a_payload.bindingOwners;
+				if (a_payload.rowOwners)
+					a_owners.push_back(a_payload.rowOwners);
 				if (a_snapshot)
 					a_owners.push_back(a_snapshot);
 				for (auto& owner : Scene::FrameView::Get().TakeRetiredImports())
@@ -421,8 +408,7 @@ namespace SceneRenderer
 			}
 
 			/** @brief Variant 0 always covers the active views. Wider ones only fetch zero draw counts and load and store unused targets. */
-			std::size_t NarrowestShadowVariant(const std::vector<std::shared_ptr<const ShadowFrame>>& a_variants, std::uint64_t a_active,
-				IndirectDraws::ShadowStats& a_stats)
+			std::size_t NarrowestShadowVariant(const std::vector<std::shared_ptr<const ShadowFrame>>& a_variants, std::uint64_t a_active)
 			{
 				std::size_t variant = 0;
 				int narrowest = 65;
@@ -431,81 +417,16 @@ namespace SceneRenderer
 						narrowest = std::popcount(mask);
 						variant = v;
 					}
-				a_stats.narrowedEpochs += variant != 0;
 				return variant;
 			}
 
 			std::size_t ShadowVariantToSubmit(const ShadowCommit& a_commit, const org::RunRef& a_latchRun, const std::vector<std::shared_ptr<const ShadowFrame>>& a_variants,
 				std::uint64_t a_active)
 			{
-				const std::size_t variant = NarrowestShadowVariant(a_variants, a_active, a_commit.stats);
+				const std::size_t variant = NarrowestShadowVariant(a_variants, a_active);
 				WriteBuildDispatch(*a_commit.target.latch, a_commit.target.latchLayout, a_latchRun, static_cast<std::uint32_t>(a_commit.payload.Inputs()),
 					a_commit.parts[PayloadPart::Inputs].srvIndex, *a_variants[variant]);
 				return variant;
-			}
-
-			/**
-			 * @brief CS_DCLF_SHADOW_SKIN_AUDIT=1: checks every skinned caster's input against the latch's key slot table as BuildDraws reads it. Logs
-			 * a slot that is past the table, unskinned or of another vertex layout, and an input whose geometry is not its object's.
-			 */
-			void AuditSkinnedCasters(const ShadowCommit& a_commit)
-			{
-				static const bool on = ::Switches::On("CS_DCLF_SHADOW_SKIN_AUDIT");
-				if (!on)
-					return;
-				const auto& tables = Scene::FrameView::Get().GetTables();
-				const auto* slots = a_commit.target.slotLayouts.get();
-				struct Counts
-				{
-					std::uint64_t frames = 0, checked = 0, unskinned = 0, pastTable = 0, layout = 0, geometry = 0;
-					std::string first;
-				};
-				static Counts c;
-				++c.frames;
-				a_commit.payload.ForEachInput([&](const DrawInput& a_input) {
-					const std::uint32_t o = a_input.objectIndex & kObjectIndexMask;
-					if (!(a_input.flags & kObjectPaletteBlock) || a_input.view.shadowKey == ~0u || o >= tables.objects.size() || o >= tables.shadowTechnique.size())
-						return;
-					if (!(tables.shadowTechnique[o] & 0x4))
-						return;  // a particle member's block, not a skin
-					++c.checked;
-					const std::uint32_t key = a_input.view.shadowKey;
-					const char* what = nullptr;
-					std::uint64_t slotLayout = 0;
-					std::uint32_t slotTechnique = 0;
-					if (!slots || key >= slots->size()) {
-						++c.pastTable;
-						what = "slot past the table";
-					} else {
-						slotLayout = (*slots)[key].vertexLayout;
-						slotTechnique = (*slots)[key].technique;
-						const std::uint32_t g = tables.objects[o].geometryIndex;
-						const std::uint64_t geometryLayout = g < tables.geometries.size() ? VertexLayoutOf(tables.geometries[g].vertexDesc) : 0;
-						if (!(slotTechnique & 0x4)) {
-							++c.unskinned;
-							what = "slot technique not skinned";
-						} else if (geometryLayout && slotLayout != geometryLayout) {
-							++c.layout;
-							what = "slot layout not the geometry's";
-						} else if (a_input.geometryIndex != g) {
-							++c.geometry;
-							what = "input geometry not the object's";
-						}
-					}
-					if (!what)
-						return;
-					static std::uint32_t logged = 0;
-					if (logged++ < 40) {
-						const auto* geometry = o < tables.objectGeometry.size() ? tables.objectGeometry[o] : nullptr;
-						logger::warn("[DCLF] shadow skin audit: frame {} object {} '{}' < '{}': {} (key {} of {}, slot technique {:#x} layout {:#x}, object technique {:#x}, input geometry {} object geometry {})",
-							a_commit.frameNumber, o, geometry && geometry->name.c_str() ? geometry->name.c_str() : "?",
-							geometry && geometry->parent && geometry->parent->name.c_str() ? geometry->parent->name.c_str() : "?", what, key, slots ? slots->size() : 0,
-							slotTechnique, slotLayout, tables.shadowTechnique[o], a_input.geometryIndex, tables.objects[o].geometryIndex);
-					}
-				});
-				if (c.frames % 600 == 0)
-					logger::info("[DCLF] shadow skin audit: {} frames, {} skinned caster inputs checked: {} unskinned slots, {} past the table, {} layouts, {} geometries", c.frames,
-						c.checked, c.unskinned, c.pastTable, c.layout, c.geometry);
 			}
 
 			/** @brief Every 600 calls. */
@@ -519,11 +440,11 @@ namespace SceneRenderer
 					std::string views;
 					for (const auto& p : a_commit.pending) {
 						const auto& view = target.views[p.slot - kFirstShadowViewSlot];
-						views += fmt::format("{}view {} mode {:#x} target {} slice {} at ({} {}) {}x{} {} inputs (capacity {})", views.empty() ? "" : "; ", p.viewId,
+						views += fmt::format("{}mode {:#x} target {} slice {} at ({} {}) {}x{} {} inputs (capacity {})", views.empty() ? "" : "; ",
 							p.renderMode, view.target, view.slice, view.x, view.y, view.width, view.height, payload.ModeInputs(view.modeIndex), view.capacity);
 					}
-					logger::info("[DCLF] shadow epoch: {} views ({} without a pipeline), {} material rows ({} in the payload): {}",
-						target.views.size(), shadowStats.skippedPipeline, shadowStats.records, a_commit.parts[PayloadPart::ShadowRows].units, views);
+					logger::info("[DCLF] shadow epoch: {} views ({} without a pipeline, {} without a texture), {} material rows ({} in the payload): {}",
+						target.views.size(), shadowStats.deferredPipelines, shadowStats.skippedTexture, shadowStats.records, a_commit.parts[PayloadPart::ShadowRows].units, views);
 				}
 			}
 		}
@@ -536,24 +457,17 @@ namespace SceneRenderer
 		auto& pending = engine.pendingViews;
 		const std::uint32_t frameNumber = Scene::FrameView::Get().SceneStep();
 		const std::uint32_t maps = engine.OcclusionSetUp(a_maps, frameNumber);
-		auto mapsNotDrawn = [&](std::uint32_t a_drawn) {
-			for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
-				shadowStats.occlusionNotReady[v] += ((a_maps & ~a_drawn) >> v) & 1;
-			return a_drawn;
-		};
 		if (pending.empty() && !maps) {
 			pending.clear();
-			return mapsNotDrawn(0);
+			return 0;
 		}
-		ScopedPerfEvent event("CS DCLF: shadow views (CPU)");
-		const auto start = std::chrono::steady_clock::now();
 		auto notReady = [&](ShadowNotReady a_reason) {
 			shadowStats.notReady += static_cast<std::uint32_t>(pending.size());
 			if (!pending.empty())
 				Diagnostics::History::Note(Diagnostics::History::Kind::Skipped, "scene shadow views", fmt::format("{} views: {}", pending.size(), kShadowNotReadyNames[static_cast<std::size_t>(a_reason)]));
 			shadowStats.notReadyReasons[static_cast<std::size_t>(a_reason)] += static_cast<std::uint32_t>(pending.size());
 			pending.clear();
-			return mapsNotDrawn(0);
+			return 0;
 		};
 		auto& pipelines = DrawPipelines::Get();
 		if (!pipelines.Enabled() || !TicketUtilityShader() || !engine.shadow || engine.shadowPlacements.empty())
@@ -567,24 +481,20 @@ namespace SceneRenderer
 		if (tables.objects.empty() || tables.shadowTechnique.size() != tables.objects.size())
 			return notReady(ShadowNotReady::Tables);
 		auto resources = engine.shadow;
-		std::array<bool, kShadowModeCount> modeUsed{};
-		std::array<ModeRasterStates, kShadowModeCount> modeRasterStates{};
-		engine.NoteShadowViewModes(modeUsed, modeRasterStates);
-		double prepareMs = 0.0, inputsMs = 0.0, blocksMs = 0.0, bodyMs = 0.0, occlusionMs = 0.0;
+		const auto modeUsed = engine.FrameModes();
 		std::uint32_t mapsDrawn = 0;
-		org::RunRef epochRun;
 
-		ShadowInputs in = engine.PrepareShadowInputs(*resources, modeUsed, modeRasterStates);
+		ShadowCommitInputs in = ShadowEngine::PrepareShadowCommit();
 		const std::vector<ShadowViewLayout>& layouts = engine.shadowPlacements;
 		const std::uint32_t epoch = EpochOfShape(ShapeKind::Shadow, kShadowShape);
 		const auto revision = impl->RevisionOf(epoch);
-		const std::shared_ptr<const ShadowPayload> ahead = impl->installedDraws ? impl->installedDraws->shadow : nullptr;
-		if (!revision || !ahead || ahead->inputs.addresses.identity != in.addresses.identity) {
+		const std::shared_ptr<const ShadowPayload> ahead = impl->InstalledDraws() ? impl->InstalledDraws()->shadow : nullptr;
+		if (!revision || !ahead || ahead->inputs.addresses.identity != resources.get()) {
 			if (revision && impl->shadowUnbuilt++ == 0)
 				logger::warn("[DCLF] the shadow epoch of frame {} has no payload for its resources in the installed publication: not submitted <- UNBUILT", frameNumber);
 			return notReady(ShadowNotReady::Epoch);
 		}
-		const auto revisionShape = revision.shape->Value<ShadowVariants>()->shapes.front();
+		const auto revisionShape = revision.shape.shadow->shapes.front();
 		const ShadowFrame& target = *revisionShape;
 		// To what the latch was sized for.
 		if (in.sunEntryProcesses.size() > target.latchLayout.sunProcesses) {
@@ -593,54 +503,46 @@ namespace SceneRenderer
 		}
 		auto owners = ExecutionOwners::Make();
 		if (!owners)
-			return mapsNotDrawn(0);
+			return 0;
 		const bool ok = Direct::ExecuteEpoch(EpochTraitsOf(epoch).segment, [&] {
 			DCLF_ZONE("CS.DCLF.ShadowInputs");
-			const auto bodyStart = std::chrono::steady_clock::now();
 			TracyCZoneN(shadowPrepareZone, "CS.DCLF.ShadowInputs.Prepare", true);
-			const auto prepareStart = std::chrono::steady_clock::now();
-			++stats.async[kAsyncShadow].used;
 			const ShadowPayload& payload = *ahead;
 			const PayloadVersions& parts = *impl->InstalledPayload();
 			Draws::HoldShadowCommit(payload, impl->adoptedSnapshot, owners.List());
-			prepareMs = MillisecondsSince(prepareStart);
 			TracyCZoneEnd(shadowPrepareZone);
 
 			const auto& adopted = impl->Adopted();
 			CommitUploads uploads(impl->commitStagedPool, adopted, impl->scene ? &impl->scene->content : nullptr);
 			const Draws::ShadowCommit commit{ *resources, payload, parts, adopted, uploads, target, in, pending, frameNumber, shadowStats };
 			TracyCZoneN(shadowCommitZone, "CS.DCLF.ShadowInputs.CommitShared", true);
-			const auto inputsStart = std::chrono::steady_clock::now();
 			Draws::CommitShadowShared(commit, modeUsed, owners.List());
 			// A payload built before a switch to twins counts the other states' waits, so every caster waits until one has the twins.
 			const bool clipPayload = payload.inputs.modeRasterStates[kSunShadowMode] == engine.readyStates[kSunShadowMode];
 			const bool twins = engine.casterStates.windowClip || engine.casterStates.unculledReady;
 			engine.sunWindowWaits = !twins ? 0u : clipPayload ? payload.deferredPipelines : std::max(payload.deferredPipelines, 1u);
-			if (Extensions::SunWindowMapsPending())
+			if (Extensions::SunCasters().mapsPending)
 				engine.sunWindowWaits = std::max(engine.sunWindowWaits, 1u);
 			if (twins && !engine.sunWindowWaits && !engine.sunWindowReadyLogged) {
 				engine.sunWindowReadyLogged = true;
 				logger::info("[DCLF] every shadow caster has its {} pipelines",
 					!engine.casterStates.unculledReady ? "window-clip" : engine.casterStates.windowClip ? "window-clip and unculled" : "unculled");
 			}
-			inputsMs = MillisecondsSince(inputsStart);
 			TracyCZoneEnd(shadowCommitZone);
 
 			TracyCZoneN(shadowViewsZone, "CS.DCLF.ShadowInputs.BuildViews", true);
-			const auto blocksStart = std::chrono::steady_clock::now();
-			const org::RunRef latchRun = epochRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
+			const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
 			// For the CPU pipeline's shadow site.
+			const bool cpuFrame = Draws::CpuFrame();
 			std::vector<Direct::ShadowSiteView> directViews;
 			TracyCZoneN(latchViewsZone, "CS.DCLF.ShadowInputs.LatchViews", true);
-			std::uint64_t active = Draws::LatchShadowViews(commit, latchRun, revisionShape, layouts, revision.direct ? &directViews : nullptr);
+			std::uint64_t active = Draws::LatchShadowViews(commit, latchRun, revisionShape, layouts, cpuFrame ? &directViews : nullptr);
 			TracyCZoneEnd(latchViewsZone);
-			const auto occlusionStart = std::chrono::steady_clock::now();
 			TracyCZoneN(occlusionZone, "CS.DCLF.ShadowInputs.Occlusion", true);
-			mapsDrawn = Draws::LatchOcclusionViews(commit, latchRun, revisionShape, engine.occlusion, maps, active, revision.direct ? &directViews : nullptr);
-			occlusionMs = MillisecondsSince(occlusionStart);
+			mapsDrawn = Draws::LatchOcclusionViews(commit, latchRun, revisionShape, engine.occlusion, maps, active, cpuFrame ? &directViews : nullptr);
 			TracyCZoneEnd(occlusionZone);
 			TracyCZoneN(constantsZone, "CS.DCLF.ShadowInputs.Constants", true);
-			impl->revisions.latchedMisses += Draws::LatchShadowConstants(commit, latchRun);
+			Draws::LatchShadowConstants(commit, latchRun);
 			TracyCZoneEnd(constantsZone);
 			engine.lastActiveViews = active | engine.heldViews;
 			engine.holdableViews |= engine.heldViews;
@@ -660,85 +562,47 @@ namespace SceneRenderer
 			}
 			// The CPU pipeline's recording holds only the latched and index pool copies. The frame's first DCLF epoch scatters the frame values
 			// before any pass reads them, in a run that is submitted.
-			if (!revision.direct || (revision.recordings && !revision.recordings->recordings.empty())) {
+			if (!cpuFrame || (revision.recordings && !revision.recordings->recordings.empty())) {
 				FrameValues::Get().LatchScatter(latchRun);
-				impl->SubmitRevisionRecording(epoch, *revision.recordings, Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape->Value<ShadowVariants>()->shapes, active));
+				impl->SubmitRevisionRecording(epoch, *revision.recordings, Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape.shadow->shapes, active));
 			}
-			if (revision.direct)
+			if (cpuFrame)
 				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, in.sunEntryProcesses });
 			owners.Seal(impl->scene.get());
-			blocksMs = MillisecondsSince(blocksStart);
 			{
 				DCLF_ZONE("CS.DCLF.ShadowInputs.Log");
 				Draws::LogShadowEpoch(commit);
-				Draws::AuditSkinnedCasters(commit);
 			}
-			TracyCZoneEnd(shadowViewsZone);
-			bodyMs = MillisecondsSince(bodyStart); }, owners.Handle());
-		const double totalMs = MillisecondsSince(start);
-		shadowStats.prepareMs += prepareMs;
-		shadowStats.inputsMs += inputsMs;
-		shadowStats.blocksMs += blocksMs;
-		shadowStats.executeMs += totalMs - bodyMs;  // the graph's own overhead
-		shadowStats.cpuMs += totalMs;
+			TracyCZoneEnd(shadowViewsZone); }, owners.Handle());
 		// This one ran out of published copies, which the runtime notes.
 		if (!ok)
 			return notReady(ShadowNotReady::Epoch);
-		engine.NoteShadowEpochDrawn(*ahead, modeUsed, frameNumber, epochRun, mapsDrawn, occlusionMs, shadowStats);
-		impl->revisions.occlusionSubmitted += mapsDrawn != 0;
-		return mapsNotDrawn(mapsDrawn);
+		engine.NoteShadowEpochDrawn(*ahead, modeUsed, shadowStats);
+		return mapsDrawn;
 	}
 
-	void ShadowEngine::NoteShadowViewModes(std::array<bool, kShadowModeCount>& a_modeUsed, std::array<ModeRasterStates, kShadowModeCount>& a_modeRasterStates)
+	std::array<bool, kShadowModeCount> ShadowEngine::FrameModes() const
 	{
-		auto& modeUsed = a_modeUsed;
-		// Inputs and pipelines cover every catalog state per mode, so a frame's views don't change the build. One missing from the catalog is
-		// a defect, and is added now.
+		std::array<bool, kShadowModeCount> modes{};
 		for (const auto& view : pendingViews) {
-			modeUsed[view.modeIndex] = true;
-			if (!readyModes[view.modeIndex]) {
-				readyModes[view.modeIndex] = true;
-				NoteCapability(shadowCatalogBuilt, fmt::format("a view of render mode {:#x}", view.renderMode));
-			}
-			if (const auto& states = readyStates[view.modeIndex].Of(view.casterClass != 0); !std::binary_search(states.begin(), states.end(), view.rasterState)) {
-				readyStates[view.modeIndex].Add(view.rasterState, view.casterClass != 0);
-				NoteCapability(shadowCatalogBuilt, fmt::format("view {} (mode {:#x}) draws with rasterizer state {}, not in the catalog", view.viewId, view.renderMode, view.rasterState));
-			}
+			modes[view.modeIndex] = true;
+			// The shadow pipelines are built for the engine shadow map's format, fixed at setup.
+			if (view.dsvFormat != DXGI_FORMAT_UNKNOWN && pipelineShadowFormat != DXGI_FORMAT_UNKNOWN && view.dsvFormat != pipelineShadowFormat)
+				IndirectDraws::NoteInputChanged(fmt::format("a shadow view draws into depth format {}, not the shadow pipelines' declared {}", static_cast<int>(view.dsvFormat),
+					static_cast<int>(pipelineShadowFormat)));
 		}
-		// The occluders stay in the payload on frames that do not draw the map.
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
-			if (Extensions::OcclusionOn(v) && readyModes[OcclusionModeOf(v)] && occlusion[v].dsvFormat != DXGI_FORMAT_UNKNOWN)
-				modeUsed[OcclusionModeOf(v)] = true;
-		for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
-			if (modeUsed[m])
-				a_modeRasterStates[m] = readyStates[m];
-		const DXGI_FORMAT dsvFormat = pendingViews.empty() ? shadowTargetFormat : pendingViews.front().dsvFormat;
-		if (dsvFormat != shadowTargetFormat) {
-			shadowTargetFormat = dsvFormat;
-			NoteCapability(shadowCatalogBuilt, fmt::format("a view draws into format {}", static_cast<int>(dsvFormat)));
-		}
-		// The shadow pipelines are built for the engine shadow map's format, fixed at setup.
-		if (dsvFormat != DXGI_FORMAT_UNKNOWN && pipelineShadowFormat != DXGI_FORMAT_UNKNOWN && dsvFormat != pipelineShadowFormat)
-			IndirectDraws::NoteInputChanged(fmt::format("a shadow view draws into depth format {}, not the shadow pipelines' declared {}", static_cast<int>(dsvFormat),
-				static_cast<int>(pipelineShadowFormat)));
+			modes[OcclusionModeOf(v)] = Extensions::OcclusionOn(v) && occlusion[v].view.rasterState && occlusion[v].dsvFormat != DXGI_FORMAT_UNKNOWN;
+		return modes;
 	}
 
-	void ShadowEngine::NoteShadowEpochDrawn(const ShadowPayload& a_payload, const std::array<bool, kShadowModeCount>& a_modeUsed, std::uint32_t a_frame,
-		const org::RunRef& a_run, std::uint32_t a_mapsDrawn, double a_occlusionMs, IndirectDraws::ShadowStats& a_stats)
+	void ShadowEngine::NoteShadowEpochDrawn(const ShadowPayload& a_payload, const std::array<bool, kShadowModeCount>& a_modeUsed,
+		IndirectDraws::ShadowStats& a_stats)
 	{
 		const auto& payload = a_payload;
 		const auto& modeUsed = a_modeUsed;
 		auto& epochStats = a_stats;
-		++epochStats.epochs;
 		epochStats.viewsDrawn += static_cast<std::uint32_t>(pendingViews.size());
-		for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
-			epochStats.occlusionDrawn[v] += (a_mapsDrawn >> v) & 1;
-		}
-		if (a_mapsDrawn) {
-			++epochStats.occlusionEpochs;
-			epochStats.occlusionMs += a_occlusionMs;
-		}
-		ReadShadowCullCounters(a_frame, a_run, epochStats);
 		for (std::uint32_t m = 0; m < kFirstOcclusionMode && m < epochStats.casters.size(); ++m)
 			if (modeUsed[m])
 				epochStats.casters[m] = static_cast<std::uint32_t>(payload.ModeInputs(m));
@@ -746,30 +610,23 @@ namespace SceneRenderer
 		if (epochStats.setWaitingFirst.empty())
 			epochStats.setWaitingFirst = payload.setWaitingFirst;
 		for (const auto& view : pendingViews)
-			ShadowViews::Get().NoteDrawn(view.viewId);
+			drawnSlices[view.targetIndex] |= view.slice < 64 ? 1ull << view.slice : 0;
 		pendingViews.clear();
 	}
 
-	ShadowInputs ShadowEngine::PrepareShadowInputs(const ShadowResources& a_resources, const std::array<bool, kShadowModeCount>& a_modeUsed,
-		const std::array<ModeRasterStates, kShadowModeCount>& a_modeRasterStates) const
+	void ShadowEngine::PostTextureFlip()
 	{
-		DCLF_ZONE("CS.DCLF.PrepareShadowInputs");
-		ShadowInputs in;
-		in.frameNumber = Scene::FrameView::Get().SceneStep();
-		in.modeUsed = a_modeUsed;
-		in.modeRasterStates = a_modeRasterStates;
-		// This frame's at the shadow epoch, last frame's for the build ahead, which is posted before UpdateCamera.
-		Api::SunEntryPlanesSink entryPlanes(in.sunEntryProcesses);
-		(void)Extensions::SampleSunEntryPlanes(entryPlanes, in.frameNumber);
-		in.addresses.placementsIndex = FrameValues::Get().PlacementsIndex();
-		in.addresses.palettesIndex = FrameValues::Get().PalettesIndex();
-		in.addresses.shadingIndex = FrameValues::Get().ShadingIndex();
-		in.addresses.identity = &a_resources;
-		in.tablesGeneration = Scene::FrameView::Get().GetTablesGeneration();
-		// The frame's capture, since the engine's index flips while the build runs.
+		// The frame's capture, since the engine's index flips while a build runs.
 		const auto& vanilla = FrameGlobals::Current().material.vanilla;
-		in.textureBuffer = vanilla.textureTransformBuffer & 1u;
-		in.textureFlips = vanilla.textureFlips;
+		postedTextureFlip.store(vanilla.textureFlips << 1 | (vanilla.textureTransformBuffer & 1u), std::memory_order_relaxed);
+	}
+
+	ShadowCommitInputs ShadowEngine::PrepareShadowCommit()
+	{
+		DCLF_ZONE("CS.DCLF.PrepareShadowCommit");
+		ShadowCommitInputs in;
+		Api::SunEntryPlanesSink entryPlanes(in.sunEntryProcesses);
+		Api::SampleSunEntryPlanes(entryPlanes);
 		if (auto* csState = globals::state) {
 			const auto* shared = reinterpret_cast<const std::byte*>(&csState->lastSharedData);
 			in.sharedData.assign(shared, shared + sizeof(State::SharedDataCB));
@@ -796,54 +653,5 @@ namespace SceneRenderer
 			if (Util::SoleOwner(payload))
 				return payload;
 		return shadowPayloadPool.emplace_back(std::make_shared<ShadowPayload>());
-	}
-
-	void ShadowEngine::ReadShadowCullCounters(std::uint32_t a_frame, const org::RunRef& a_run, IndirectDraws::ShadowStats& a_stats)
-	{
-		// Must run right after a_run's submission, since its point is the host's last. A sample is read once its GPU point is reached, unless a
-		// later execution reused the range.
-		auto* host = RenderGraphRuntime::Get().Host();
-		const auto readback = CullCounterReadback(CullCounterView::kShadow);
-		if (!host || !readback)
-			return;
-		auto& armed = readback->armed;
-		const std::uint32_t frameSlot = readback->RangeOf(a_run);
-		if (frameSlot == org::RunReadback::kNoRegion)
-			return;
-		const auto epoch = shadowCullEpochs++;
-		bool lost = false;
-		if (armed.armed) {
-			if (frameSlot == armed.range) {
-				// This execution overwrites the unread sample.
-				armed.armed = false;
-				++readback->missed;
-				lost = true;
-			} else if (!armed.done.Reached()) {
-				return;
-			} else {
-				armed.armed = false;
-				const bool read = readback->Read(armed.range, armed.source, armed.stamp, [&](const std::uint32_t* a_words) {
-					a_stats.cullDrawn = a_words[Draws::kCountDrawnWord];
-					a_stats.cullRejected = a_words[Draws::kCountCulledWord];
-					a_stats.cullTested = a_words[Draws::kCountTestedWord];
-					a_stats.cullSunEntryOut = a_words[Draws::kCountSunEntryOutWord];
-					a_stats.cullMinRadius = a_words[Draws::kCountMinRadiusWord];
-					a_stats.cullRootFading = a_words[Draws::kCountRootFadingWord];
-					a_stats.cullCasters = a_words[Draws::kCountCastersWord];
-					a_stats.cullRowsLost = a_words[Draws::kCountCasterRowsLostWord];
-					a_stats.cullSampledView = armed.view;
-					a_stats.cullSampledMode = armed.mode;
-				});
-				++(read ? readback->harvested : readback->missed);
-				return;
-			}
-		}
-		// One epoch in 127, or the one after a lost sample, cycling through the views.
-		if (((epoch % 127) != 0 && !lost) || !shadow || shadow->labels.empty())
-			return;
-		const auto& view = shadow->labels[(epoch / 127) % shadow->labels.size()];
-		if (view.slot >= readback->sources)
-			return;
-		armed = { true, frameSlot, view.slot, CounterReadback::StampOf(a_frame), view.viewId, view.renderMode, org::host::SubmittedPoint(*host) };
 	}
 }

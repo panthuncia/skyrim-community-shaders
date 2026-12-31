@@ -24,20 +24,11 @@ namespace DCLF::Portals
 		return -1;
 	}
 
-	/** @brief One walk's programs, immutable once published. Its identity travels with room membership, queries and verdicts. */
+	/** @brief One walk's results, immutable once published. Its identity travels with room membership, queries and verdicts. */
 	struct Context
 	{
-		enum class Kind : std::uint32_t
-		{
-			Camera,
-			PointLight
-		};
-		Kind kind = Kind::Camera;
-		std::uint32_t frame = 0;
 		std::uint64_t generation = 0, roomsGeneration = 0;
-		// Not the accumulation process's, which AE 108602 sets per shadow map descriptor.
-		std::array<float, 4> walkSphere{}, walkPlane{};
-		bool strict = false, bothSides = true;
+		// A light's. The main walk's come from the render side's own walk (DrawnPrograms).
 		std::vector<std::uint32_t> programs;
 		// Room to graph room index, null without a graph.
 		std::shared_ptr<const RoomIndex> rooms;
@@ -47,8 +38,10 @@ namespace DCLF::Portals
 		// their program, the last.
 		std::shared_ptr<const ankerl::unordered_dense::set<const void*>> alwaysRender;
 		std::uint32_t alwaysRenderProgram = UINT32_MAX;
-		// For the render side's walk at the drawn camera (PortalViews::WalkCopy). Null without a graph.
+		// For the render side's walk at the drawn camera (DrawnPrograms). Null without a graph.
 		std::shared_ptr<const GraphCopy> graph;
+		// By room index and by shared node, whether the engine's visibility map holds it (PortalViews::RoomVisible). Empty without a graph.
+		std::vector<std::uint8_t> roomReached, sharedVisible;
 		// The crossed portals' shared nodes, which the visibility map holds with an empty frustum (Traverse, AE 106378+0x624).
 		// Identities only, never dereferenced.
 		std::vector<const void*> sharedNodes;

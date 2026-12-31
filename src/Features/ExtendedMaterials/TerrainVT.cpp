@@ -3,8 +3,9 @@
 
 #include <algorithm>
 #include <bit>
-#include <chrono>
 #include <cmath>
+#include <numeric>
+#include <utility>
 
 namespace
 {
@@ -27,54 +28,30 @@ uint32_t* TerrainVT::TableEntry(const Page& page)
 	return &cpuTable[page.mip * kTableEntries + (static_cast<uint32_t>(page.y) & (kTableSize - 1)) * kTableSize + (static_cast<uint32_t>(page.x) & (kTableSize - 1))];
 }
 
-void TerrainVT::SetupGraph(TerrainVTPasses::Writes& a_writes, uint32_t a_tileRows)
+TerrainVT::Counters TerrainVT::CloseWindow()
 {
-	writes = &a_writes;
-	tiles.assign(static_cast<size_t>(kTilesX) * a_tileRows, Tile{});
-	resident.clear();
-	pending.clear();
-	cpuTable.fill(0);
-	// The page table is born zero.
-	dirtyMips = 0;
-	enabled = true;
-}
-
-void TerrainVT::CloseWindow()
-{
-	shown = counters;
-	shown.pending = static_cast<uint32_t>(pending.size());
+	auto window = std::exchange(counters, {});
+	window.pending = static_cast<uint32_t>(pending.size());
 	for (const auto& tile : tiles) {
-		shown.tilesUsed += tile.used;
-		shown.tilesReady += tile.ready;
+		window.tilesUsed += tile.used;
+		window.tilesReady += tile.ready;
 	}
-	shown.tileCount = static_cast<uint32_t>(tiles.size());
-	if (!delays.empty()) {
-		std::ranges::sort(delays);
-		shown.delayMedian = delays[delays.size() / 2];
-		shown.delayP95 = delays[delays.size() * 95 / 100];
-		shown.delayMax = delays.back();
-		delays.clear();
-	}
-	counters = {};
+	window.tileCount = static_cast<uint32_t>(tiles.size());
+	return window;
 }
 
 void TerrainVT::DecodeRequests(const uint32_t* data)
 {
 	++readbackSerial;
 	++counters.readbacks;
-	const auto word = [&](uint32_t a_index) { return std::bit_cast<float>(data[kViewOffset + a_index]); };
+	const auto word = [&](uint32_t a_index) { return std::bit_cast<float>(data[a_index]); };
 	const View seen{ { word(0), word(1), word(2) }, { word(3), word(4), word(5) }, word(6) };
 	if (!SameView(view, seen)) {
 		view = seen;
 		viewSerial = readbackSerial;
 	}
 	counters.requestedPerMip = {};
-	counters.blocks += data[4];
-	counters.directBlocks += data[5];
-	counters.coarseBlocks += data[6];
 	pending.clear();
-	const auto now = std::chrono::steady_clock::now();
-	auto before = std::exchange(asked, {});
 	for (uint32_t mip = 0; mip < kMips; ++mip) {
 		const int32_t originX = static_cast<int32_t>(data[kOriginsOffset + mip * 2]);
 		const int32_t originY = static_cast<int32_t>(data[kOriginsOffset + mip * 2 + 1]);
@@ -101,16 +78,15 @@ void TerrainVT::DecodeRequests(const uint32_t* data)
 						continue;
 					}
 				}
-				if (!Published(page)) {
-					const auto key = Key(mip, page.x, page.y);
-					const auto first = before.find(key);
-					asked.emplace(key, first != before.end() ? first->second : now);
-				}
 				pending.push_back(page);
 			}
 		}
 	}
 	counters.requested = static_cast<uint32_t>(pending.size());
+	// A mip sharper, each page becomes four at most, and this one shows until they are baked.
+	const size_t wanted = std::accumulate(counters.requestedPerMip.begin(), counters.requestedPerMip.end(), size_t{ 0 });
+	counters.marked += static_cast<uint32_t>(wanted);
+	crowded = (crowded ? 5 * wanted : wanted) > tiles.size();
 }
 
 void TerrainVT::Evict(uint32_t tileIndex)
@@ -179,9 +155,6 @@ int32_t TerrainVT::AllocateTile(const Page& page)
 std::vector<TerrainVT::Page> TerrainVT::TakeBakes(const std::function<bool(const Page&)>& bakeable)
 {
 	std::vector<Page> bakes;
-	if (!enabled)
-		return bakes;
-
 	std::erase_if(pending, [&](const Page& page) {
 		const auto it = resident.find(Key(page.mip, page.x, page.y));
 		return it != resident.end() && tiles[it->second].ready;
@@ -235,7 +208,7 @@ std::vector<TerrainVT::Page> TerrainVT::TakeBakes(const std::function<bool(const
 
 void TerrainVT::FinishPage(const Page& page, bool complete)
 {
-	if (!enabled || page.tileX >= kTilesX || page.tileY >= kTilesY)
+	if (page.tileX >= kTilesX || page.tileY >= kTilesY)
 		return;
 	auto& tile = tiles[page.tileY * kTilesX + page.tileX];
 	// The tile was evicted or reassigned while the page baked.
@@ -244,11 +217,6 @@ void TerrainVT::FinishPage(const Page& page, bool complete)
 
 	tile.ready = complete;
 	++(complete ? counters.finished : counters.incomplete);
-	counters.firstShown += !Published(page);
-	if (const auto first = asked.find(Key(page.mip, page.x, page.y)); first != asked.end()) {
-		delays.push_back(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - first->second).count());
-		asked.erase(first);
-	}
 	// The GPU's entry went up with the bake (TerrainPages).
 	*TableEntry(page) = Entry(page);
 }
@@ -262,8 +230,6 @@ bool TerrainVT::Published(const Page& page)
 
 void TerrainVT::InvalidateWorldRect(float minX, float minY, float maxX, float maxY)
 {
-	if (!enabled)
-		return;
 	for (uint32_t i = 0; i < tiles.size(); ++i) {
 		if (!tiles[i].used)
 			continue;
@@ -279,20 +245,18 @@ void TerrainVT::InvalidateWorldRect(float minX, float minY, float maxX, float ma
 
 void TerrainVT::InvalidateAll()
 {
-	if (!enabled)
-		return;
 	for (uint32_t i = 0; i < tiles.size(); ++i) {
 		counters.allEvicted += tiles[i].used;
 		Evict(i);
 	}
 	resident.clear();
 	pending.clear();
-	asked.clear();
 }
 
 void TerrainVT::ResetTable(uint32_t a_tileRows)
 {
 	InvalidateAll();
+	crowded = false;
 	tiles.assign(static_cast<size_t>(kTilesX) * a_tileRows, Tile{});
 	dirtyMips = (1u << kMips) - 1;
 }
@@ -303,7 +267,7 @@ void TerrainVT::UploadPageTable()
 		if (!(dirtyMips & (1u << mip)))
 			continue;
 		// Each mip of the virtual texture is a slice of the table.
-		writes->WriteTexture(TerrainVTPasses::Target::PageTable, 0, mip, nullptr, &cpuTable[mip * kTableEntries], kTableSize * sizeof(uint32_t));
+		writes.WriteTexture(TerrainVTPasses::Target::PageTable, 0, mip, nullptr, &cpuTable[mip * kTableEntries], kTableSize * sizeof(uint32_t));
 	}
 	dirtyMips = 0;
 }

@@ -7,7 +7,6 @@
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
-#include "SceneRenderer/Render/Readback/FoliageDemand.h"
 #include "SceneRenderer/Render/Resources/DrawIds.h"
 #include "SceneRenderer/Render/Resources/FoliageLayout.h"
 #include "SceneRenderer/Render/Resources/FrameSlots.h"
@@ -92,12 +91,12 @@ namespace SceneRenderer::Draws
 		FoliageStages StagesOf(const Resources& a_resources, std::shared_ptr<const PassFrame> a_frame)
 		{
 			FoliageStages stages;
-			if (!a_frame || !a_resources.frameBlocks || !a_resources.dispatchSignature)
+			if (!a_frame || !a_resources.frameBlocks || !a_resources.buildDraws)
 				return stages;
 			stages.frame = std::move(a_frame);
 			stages.framePushWords = MainFramePushWords(a_resources.frameConstantsAddress, a_resources.frameConstantsRef, a_resources.frameBlocks.get());
 			stages.frameTextures = a_resources.frameBlocks->textures;
-			stages.dispatch = a_resources.dispatchSignature->GetHandle();
+			stages.dispatch = a_resources.buildDraws->dispatchSignature->GetHandle();
 			return stages;
 		}
 
@@ -367,14 +366,6 @@ namespace DCLF::Features::Foliage
 				return nullptr;
 			return std::make_shared<Pass>(a_context.Main(), a_context.segment);
 		}
-
-		std::shared_ptr<org::RenderPass> MakeDemand(const Api::PassContext& a_context)
-		{
-			const auto& main = a_context.Main();
-			if (a_context.Interior() || !main->scene->foliage || !main->count)
-				return nullptr;
-			return Draws::FoliageDemand::MakePass(main->scene->foliage->demand, main->count);
-		}
 	}
 
 	void RegisterPasses(Api::InstallContext& a_context)
@@ -382,6 +373,5 @@ namespace DCLF::Features::Foliage
 		a_context.RegisterPass({ .key = "foliage.lists", .passName = "cs.dclf.foliage-lists", .make = &Make<Draws::FoliageListsPass> });
 		a_context.RegisterPass({ .key = "foliage.pose", .passName = "cs.dclf.foliage-pose", .make = &Make<Draws::FoliagePosePass> });
 		a_context.RegisterPass({ .key = "foliage.light", .passName = "cs.dclf.foliage-light", .make = &Make<Draws::FoliageLightPass> });
-		a_context.RegisterPass({ .key = "foliage.demand", .passName = "cs.dclf.foliage-demand", .kind = Api::PassKind::Copy, .make = &MakeDemand });
 	}
 }

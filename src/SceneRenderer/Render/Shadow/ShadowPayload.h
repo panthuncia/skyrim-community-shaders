@@ -15,80 +15,65 @@ namespace SceneRenderer::Draws
 		std::array<float, 4> texcoord{};  // offset xy, scale zw
 		std::uint32_t diffuse = 0;
 		std::array<std::uint32_t, 59> unused{};
+
+		bool operator==(const ShadowMaterialRow& o) const { return texcoord == o.texcoord && diffuse == o.diffuse; }
 	};
 	static_assert(sizeof(ShadowMaterialRow) == kConstantAlignment && offsetof(ShadowMaterialRow, diffuse) == kShadowRowDiffuseOffset);
 
-	/** @brief A shadow mode's rasterizer states, sorted, by caster class. A caster needs its pipeline ready under every state of its class. */
-	struct ModeRasterStates
+	/** @brief A shadow mode's rasterizer states, sorted. A caster needs its pipeline ready under each of them. */
+	using ModeRasterStates = std::vector<std::uint32_t>;
+
+	/** @brief False if a_states already holds it. */
+	inline bool AddRasterState(ModeRasterStates& a_states, std::uint32_t a_state)
 	{
-		std::vector<std::uint32_t> casters, volumetric;
+		const auto it = std::lower_bound(a_states.begin(), a_states.end(), a_state);
+		if (it != a_states.end() && *it == a_state)
+			return false;
+		a_states.insert(it, a_state);
+		return true;
+	}
 
-		void Add(std::uint32_t a_state, bool a_volumetric)
-		{
-			auto& ids = a_volumetric ? volumetric : casters;
-			if (const auto it = std::lower_bound(ids.begin(), ids.end(), a_state); it == ids.end() || *it != a_state)
-				ids.insert(it, a_state);
-		}
-		/** @brief Removes a_state. Returns which class held it: bit 0 the casters, bit 1 the volumetric. */
-		std::uint32_t Remove(std::uint32_t a_state)
-		{
-			std::uint32_t held = 0;
-			for (std::uint32_t c = 0; c < 2; ++c) {
-				auto& ids = c ? volumetric : casters;
-				if (const auto it = std::lower_bound(ids.begin(), ids.end(), a_state); it != ids.end() && *it == a_state) {
-					ids.erase(it);
-					held |= 1u << c;
-				}
-			}
-			return held;
-		}
-		const std::vector<std::uint32_t>& Of(bool a_volumetric) const { return a_volumetric ? volumetric : casters; }
-		bool Empty() const { return casters.empty() && volumetric.empty(); }
-		std::vector<std::uint32_t> All() const
-		{
-			std::vector<std::uint32_t> all;
-			std::set_union(casters.begin(), casters.end(), volumetric.begin(), volumetric.end(), std::back_inserter(all));
-			return all;
-		}
-		bool operator==(const ModeRasterStates&) const = default;
-	};
-
+	/** @brief What a shadow build reads besides the tables and lookups. */
 	struct ShadowInputs
 	{
-		std::uint32_t frameNumber = 0;
 		std::array<bool, kShadowModeCount> modeUsed{};
 		std::array<ModeRasterStates, kShadowModeCount> modeRasterStates{};
-		// The sun's full-frustum processes as the engine's cull (AE 108492) just used them. An object outside all of them is never a
-		// candidate for the sun's cascades.
-		std::vector<SunEntryProcess> sunEntryProcesses;
 		ResourceAddresses addresses{};
-		std::vector<std::byte> sharedData, featureData;
 		std::uint32_t tablesGeneration = 0;
 		// How far back the journals must keep changes. 0 means send everything whole.
 		std::uint64_t inputsOldestContentEpoch = 0;
 		std::uint64_t materialRowsOldestContentEpoch = 0;
-		// The frame's TexcoordOffset buffer and its flip count, for WriterPublish::TexcoordsAt.
+		// The TexcoordOffset buffer a frame captured and its flip count, for TexcoordRecords::At.
 		std::uint32_t textureBuffer = 0;
 		std::uint64_t textureFlips = 0;
+	};
+
+	/** @brief What a shadow commit writes besides the payload. */
+	struct ShadowCommitInputs
+	{
+		// The sun's full-frustum processes as the engine's cull (AE 108492) just used them. An object outside all of them is never a
+		// candidate for the sun's cascades.
+		std::vector<SunEntryProcess> sunEntryProcesses;
+		std::vector<std::byte> sharedData, featureData;
 	};
 
 	struct ShadowPayload
 	{
 		ShadowInputs inputs;
-		std::vector<std::shared_ptr<const void>> bindingOwners;
+		// Of the diffuse textures its rows name. A shared row keeps its last texture until the new one resolves, so it can be older than the
+		// publication, whose lookups own every other descriptor.
+		std::shared_ptr<const void> rowOwners;
 		std::shared_ptr<const StreamViews> streams;
 		DrawBindings frameRecord{};  // every texture and sampler except the diffuse
 		KeptView<ShadowMaterialRow> materialRows;
 		// One list for every mode: the kept region, then the per-frame inputs such as face shapes.
 		KeptView<DrawInput> regionInputs;
 		std::vector<DrawInput> inputList;
+		std::array<std::uint32_t, kShadowModeCount> modeBits{};
 		std::array<std::uint32_t, kShadowModeCount> modeInputs{};  // for the report
-		// The main payloads' per-frame tail sits between the region and the shadow inputs. Shadow views scan it too, and their view bits pick
-		// their own.
-		std::size_t mainTail = 0;
 		std::size_t RegionCount() const { return regionInputs.Count(); }
 		/** @brief How many inputs each view's dispatch scans. */
-		std::size_t Inputs() const { return RegionCount() + mainTail + inputList.size(); }
+		std::size_t Inputs() const { return RegionCount() + inputList.size(); }
 		std::size_t ModeInputs(std::uint32_t a_mode) const { return modeInputs[a_mode]; }
 		template <class F>
 		void ForEachInput(F&& a_visit) const
@@ -99,10 +84,19 @@ namespace SceneRenderer::Draws
 			for (const auto& input : inputList)
 				a_visit(input);
 		}
+		template <class F>
+		void ForEachInput(std::uint32_t a_mode, F&& a_visit) const
+		{
+			const std::uint32_t bits = modeBits[a_mode];
+			ForEachInput([&](const DrawInput& a_input) {
+				if (a_input.view.mask & bits)
+					a_visit(a_input);
+			});
+		}
 		GeometryDrawsOut geometries;
 		// Into the published tables, which outlive the payload.
 		std::span<const Api::VertexStreamRow> streamRows;
-		std::uint32_t skippedPipeline = 0, deferredPipelines = 0;
+		std::uint32_t skippedTexture = 0, deferredPipelines = 0;
 		// Set members a mode could not draw. A defect, because nothing else draws them.
 		std::uint32_t setWaiting = 0;
 		std::string setWaitingFirst;  // the first one, and why
@@ -113,15 +107,15 @@ namespace SceneRenderer::Draws
 			setWaitingFirst.clear();
 			frameRecord = {};
 			materialRows.Reset();
-			bindingOwners.clear();
+			rowOwners.reset();
 			inputList.clear();
 			regionInputs = {};
-			mainTail = 0;
+			modeBits = {};
 			modeInputs = {};
 			geometries.Reset();
 			streams.reset();
 			streamRows = {};
-			skippedPipeline = deferredPipelines = 0;
+			skippedTexture = deferredPipelines = 0;
 		}
 	};
 

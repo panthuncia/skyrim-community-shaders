@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <array>
-#include <string>
 
 namespace DCLF::Features::Water
 {
@@ -29,15 +28,10 @@ namespace DCLF::Features::Water
 			Family::AddSetup("water", &WaterDraws::Setup);
 			logger::info("[DCLF] water: plain water and the rest are drawn at the EngineDraws anchor, in the deferred+water stage (under water the surface in the sun stage)");
 		}
-
-		std::string Status()
-		{
-			return WaterDraws::Status();
-		}
 	}
 
 	Api::Feature Feature()
 	{
-		return { .name = "water", .install = &Install, .status = &Status };
+		return { .name = "water", .install = &Install };
 	}
 }

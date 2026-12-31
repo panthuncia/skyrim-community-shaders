@@ -5,12 +5,9 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Fatal.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Zones.h"
@@ -71,31 +68,39 @@ namespace SceneRenderer
 				bool root = false;
 				bool operator>(const Expiry& a_other) const { return frame > a_other.frame; }
 			};
-			MarkedList roots, objects, entries;
+			MarkedList roots, objects;
 			std::vector<Expiry> expiries;  // a min-heap by frame
 			LogCursor changes;             // tables.changeLog
-			std::uint64_t rootEpoch = 0;   // root states' journal epoch the root classes were judged at
+			std::uint64_t rootEpoch = 0;   // root states' journal epoch the roots were judged at
 			bool rootsHeld = false;
 			std::uint32_t cutVisited = 0;                  // the cut whose pass visited everything
 			std::uint32_t resetEpoch = 0;                  // the reported words' epoch the verdicts are of
 			std::uint32_t startedFrame = 0;                // the frame of the batch the verdicts began again with
 			std::uint32_t passedFrame = 0;                 // the newest frame a write pass was made for
 			bool restarted = false;                        // the verdicts began again since that pass
-			std::shared_ptr<const EntrySpace> candidates;  // the snapshot entryMembers indexes into
-			// Per root slot: class as last judged (0 not written, 1 owned, 2 wide), node, and object slots.
-			std::vector<std::uint8_t> rootClass;
+			std::shared_ptr<const EntryRoots> entryRoots;  // of the last pass
+			// Per root slot: its node as last judged, null when not written, and object slots.
 			std::vector<const void*> rootNode;
 			std::vector<std::vector<std::uint32_t>> rootMembers;
-			// Per object slot: its root and plain entry with its place in each list, its share, and its last judged occupant.
-			std::vector<std::uint32_t> objectRoot, objectRootAt, objectEntry, objectEntryAt;
+			// Per object slot: its root slot and its entry's root, with its place in each list, and its share.
+			std::vector<std::uint32_t> objectRoot, objectRootAt, objectEntryAt;
+			std::vector<const void*> objectEntry;
 			std::vector<std::uint8_t> objectShare;
-			std::vector<const void*> objectGeometry;
-			ankerl::unordered_dense::map<const void*, std::uint32_t> geometrySlot;
-			// Per plain entry: its object slots, and how many count as each share.
-			std::vector<std::vector<std::uint32_t>> entryMembers;
-			std::vector<std::uint32_t> entryListed, entryVisible, entryResidue;
-			// CS_DCLF_STATS, since the last line.
-			std::uint64_t passes = 0, prepareNs = 0, visits = 0, wholePasses = 0;
+			// By their root, the entries of the objects without a fade root: the object slots, how many count as each share, and the last ask.
+			struct Entry
+			{
+				std::vector<std::uint32_t> members;
+				std::uint32_t listed = 0, visible = 0, residue = 0;
+				std::uint8_t written = Readback::kWrittenNone;
+				bool marked = false;
+			};
+			ankerl::unordered_dense::map<const void*, Entry> entries;
+			std::vector<const void*> entriesMarked;
+			void Mark(const void* a_root, Entry& a_entry)
+			{
+				if (!std::exchange(a_entry.marked, true))
+					entriesMarked.push_back(a_root);
+			}
 		};
 
 		/** @brief Decode lane. */
@@ -145,14 +150,12 @@ namespace SceneRenderer
 				a_readback.objectApplied.resize(tables.objects.size(), 0u);
 			}
 			const std::uint32_t frame = a_batch.frame;
-			std::uint64_t stale = 0;
 			for (const VisibilityEvent& event : a_batch.events) {
 				const bool visible = (event.bits & kVisibilityBitVisible) != 0;
 				if (event.kind == kVisibilityKindRoot) {
 					// It must match its listing in its frame's tables and be no older than the last applied event.
 					if (event.slot >= rootList.rows.size() || rootList.rows[event.slot].generation != event.generation || !rootList.nodes[event.slot] ||
 						frame < a_readback.rootApplied[event.slot]) {
-						++stale;
 						continue;
 					}
 					a_readback.rootApplied[event.slot] = frame;
@@ -168,7 +171,6 @@ namespace SceneRenderer
 				} else {
 					// Also for a slot whose object is gone: that event comes once, and the slot's next object starts from it.
 					if (event.slot >= tables.objects.size() || frame < a_readback.objectApplied[event.slot]) {
-						++stale;
 						continue;
 					}
 					a_readback.objectApplied[event.slot] = frame;
@@ -185,9 +187,6 @@ namespace SceneRenderer
 				a_readback.previousDecodedFrame = a_readback.decodedFrame;
 				a_readback.decodedFrame = frame;
 			}
-			a_readback.batches.fetch_add(1, std::memory_order_relaxed);
-			a_readback.events.fetch_add(a_batch.events.size(), std::memory_order_relaxed);
-			a_readback.stale.fetch_add(stale, std::memory_order_relaxed);
 			return reset;
 		}
 
@@ -197,46 +196,34 @@ namespace SceneRenderer
 			VisibilityDecode& decode;
 			const SceneTables& tables;
 			const Api::RootListView& rootList;
-			const EntrySpace* candidates;
-			std::uint32_t entries;  // the candidates' index space
+			const EntryRoots* entryRoots;
 			std::size_t roots, objects;
 			std::uint32_t window;  // the older of the last two decoded frames
 			bool cutPending, full;
 			Readback::Writes& list;
 		};
 
-		/** @brief a_of holds each slot's owner and a_at its place in the owner's list. */
-		void Unlist(std::vector<std::vector<std::uint32_t>>& a_lists, std::vector<std::uint32_t>& a_of, std::vector<std::uint32_t>& a_at, std::uint32_t a_slot)
+		/** @brief a_at holds each slot's place in its owner's list. */
+		void Unlist(std::vector<std::uint32_t>& a_list, std::vector<std::uint32_t>& a_at, std::uint32_t a_slot)
 		{
-			const std::uint32_t owner = a_of[a_slot];
-			if (owner == kUnlisted)
-				return;
-			auto& list = a_lists[owner];
 			const std::uint32_t at = a_at[a_slot];
-			list[at] = list.back();
-			a_at[list[at]] = at;
-			list.pop_back();
-			a_of[a_slot] = kUnlisted;
+			a_list[at] = a_list.back();
+			a_at[a_list[at]] = at;
+			a_list.pop_back();
 		}
 
-		void List(std::vector<std::vector<std::uint32_t>>& a_lists, std::vector<std::uint32_t>& a_of, std::vector<std::uint32_t>& a_at, std::uint32_t a_slot,
-			std::uint32_t a_owner)
+		void List(std::vector<std::uint32_t>& a_list, std::vector<std::uint32_t>& a_at, std::uint32_t a_slot)
 		{
-			if (a_lists.size() <= a_owner)
-				a_lists.resize(std::size_t(a_owner) + 1);
-			a_of[a_slot] = a_owner;
-			a_at[a_slot] = static_cast<std::uint32_t>(a_lists[a_owner].size());
-			a_lists[a_owner].push_back(a_slot);
+			a_at[a_slot] = static_cast<std::uint32_t>(a_list.size());
+			a_list.push_back(a_slot);
 		}
 
 		void SizeRoots(VisibilityDecode& a_decode, std::size_t a_count)
 		{
-			if (a_decode.rootClass.size() >= a_count)
+			if (a_decode.rootNode.size() >= a_count)
 				return;
-			a_decode.rootClass.resize(a_count, 0u);
 			a_decode.rootNode.resize(a_count, nullptr);
-			if (a_decode.rootMembers.size() < a_count)
-				a_decode.rootMembers.resize(a_count);
+			a_decode.rootMembers.resize(a_count);
 		}
 
 		void SizeObjects(VisibilityDecode& a_decode, std::size_t a_count)
@@ -245,21 +232,9 @@ namespace SceneRenderer
 				return;
 			a_decode.objectRoot.resize(a_count, kUnlisted);
 			a_decode.objectRootAt.resize(a_count, 0u);
-			a_decode.objectEntry.resize(a_count, kUnlisted);
+			a_decode.objectEntry.resize(a_count, nullptr);
 			a_decode.objectEntryAt.resize(a_count, 0u);
 			a_decode.objectShare.resize(a_count, 0u);
-			a_decode.objectGeometry.resize(a_count, nullptr);
-		}
-
-		void SizeEntries(VisibilityDecode& a_decode, std::size_t a_count)
-		{
-			if (a_decode.entryListed.size() >= a_count)
-				return;
-			a_decode.entryListed.resize(a_count, 0u);
-			a_decode.entryVisible.resize(a_count, 0u);
-			a_decode.entryResidue.resize(a_count, 0u);
-			if (a_decode.entryMembers.size() < a_count)
-				a_decode.entryMembers.resize(a_count);
 		}
 
 		/** @brief The entry is visited when its counts move. */
@@ -269,24 +244,33 @@ namespace SceneRenderer
 			if (previous == a_share)
 				return;
 			a_decode.objectShare[a_object] = a_share;
-			const std::uint32_t entry = a_decode.objectEntry[a_object];
-			if (entry == kUnlisted)
+			const void* root = a_decode.objectEntry[a_object];
+			if (!root)
 				return;
+			auto& entry = a_decode.entries.find(root)->second;
 			const auto count = [&](std::uint8_t a_bits, bool a_add) {
 				const auto step = [&](std::uint32_t& a_counter) { a_counter = a_add ? a_counter + 1 : a_counter - 1; };
 				if (a_bits & kShareListed)
-					step(a_decode.entryListed[entry]);
+					step(entry.listed);
 				if (a_bits & kShareVisible)
-					step(a_decode.entryVisible[entry]);
+					step(entry.visible);
 				if (a_bits & kShareResidue)
-					step(a_decode.entryResidue[entry]);
+					step(entry.residue);
 			};
 			count(previous, false);
 			count(a_share, true);
-			a_decode.entries.Add(entry);
+			a_decode.Mark(root, entry);
 		}
 
-		/** @brief A changed class or node visits the objects under it. */
+		/** @brief The objects under an entry are judged again. */
+		void VisitEntry(VisibilityDecode& a_decode, const void* a_root)
+		{
+			if (const auto it = a_decode.entries.find(a_root); it != a_decode.entries.end())
+				for (const std::uint32_t object : it->second.members)
+					a_decode.objects.Add(object);
+		}
+
+		/** @brief A changed node visits the objects under it. */
 		void JudgeRoot(Pass& a_pass, std::uint32_t a_root)
 		{
 			auto& readback = a_pass.readback;
@@ -294,7 +278,6 @@ namespace SceneRenderer
 			SizeRoots(decode, std::size_t(a_root) + 1);
 			const auto& rootList = a_pass.rootList;
 			const void* node = a_root < a_pass.roots ? rootList.nodes[a_root] : nullptr;
-			std::uint8_t rootClass = 0;
 			if (!node || a_root >= rootList.rows.size()) {
 				// So the slot writes again if it returns.
 				node = nullptr;
@@ -302,113 +285,63 @@ namespace SceneRenderer
 					readback.rootWritten[a_root] = Readback::kWrittenNone;
 			} else {
 				const auto& row = rootList.rows[a_root];
-				const bool entryOwned = (row.bits & kFadeRootEntryOwned) != 0;
-				rootClass = entryOwned ? 1 : 2;
 				bool visible = a_pass.cutPending;
 				const bool listed = a_root < readback.roots.size() && readback.roots[a_root].generation == row.generation && readback.roots[a_root].known;
 				if (!visible)
 					visible = !listed || readback.roots[a_root].visible || readback.roots[a_root].outFrame > a_pass.window;
 				const std::uint8_t wanted = visible ? Readback::kWrittenSet : Readback::kWrittenClear;
-				const std::uint8_t wideBit = entryOwned ? 0 : 1;
-				if (a_pass.full || readback.rootWritten[a_root] != wanted || readback.rootWrittenGeneration[a_root] != row.generation ||
-					readback.rootWrittenWide[a_root] != wideBit) {
+				if (a_pass.full || readback.rootWritten[a_root] != wanted || readback.rootWrittenGeneration[a_root] != row.generation) {
 					readback.rootWritten[a_root] = wanted;
 					readback.rootWrittenGeneration[a_root] = row.generation;
-					readback.rootWrittenWide[a_root] = wideBit;
-					a_pass.list.writes.push_back({ const_cast<void*>(node), node, visible, Readback::kWriteRoot, !entryOwned });
+					a_pass.list.writes.push_back({ const_cast<void*>(node), node, visible });
 				}
 			}
-			if (rootClass == decode.rootClass[a_root] && node == decode.rootNode[a_root])
+			if (node == decode.rootNode[a_root])
 				return;
-			// Its geometry takes its class, and listing a node as a fade root flips its plain entry's geometry.
+			// Its geometry writes through it, and listing a node as a fade root ends the verdict of the entry with that root.
 			for (const std::uint32_t object : decode.rootMembers[a_root])
 				decode.objects.Add(object);
-			if (a_pass.candidates)
-				for (const void* changed : { decode.rootNode[a_root], node })
-					if (const auto it = changed ? a_pass.candidates->entries.find(static_cast<const RE::NiAVObject*>(changed)) : a_pass.candidates->entries.end();
-						it != a_pass.candidates->entries.end() && it->second < decode.entryMembers.size())
-						for (const std::uint32_t object : decode.entryMembers[it->second])
-							decode.objects.Add(object);
-			decode.rootClass[a_root] = rootClass;
+			VisitEntry(decode, decode.rootNode[a_root]);
+			VisitEntry(decode, node);
 			decode.rootNode[a_root] = node;
 		}
 
-		inline void IndexObject(VisibilityDecode& a_decode, std::uint32_t a_object, RE::BSGeometry* a_geometry, bool a_drawn, std::uint32_t a_root)
+		inline void ListUnderRoot(VisibilityDecode& a_decode, std::uint32_t a_object, std::uint32_t a_root)
 		{
-			if (a_decode.objectGeometry[a_object] != a_geometry) {
-				if (const auto it = a_decode.geometrySlot.find(a_decode.objectGeometry[a_object]); it != a_decode.geometrySlot.end() && it->second == a_object)
-					a_decode.geometrySlot.erase(it);
-				if (a_geometry)
-					a_decode.geometrySlot.insert_or_assign(a_geometry, a_object);
-				a_decode.objectGeometry[a_object] = a_geometry;
+			auto& current = a_decode.objectRoot[a_object];
+			if (a_root == current)
+				return;
+			if (current != kUnlisted)
+				Unlist(a_decode.rootMembers[current], a_decode.objectRootAt, a_object);
+			if (a_root != kUnlisted) {
+				SizeRoots(a_decode, std::size_t(a_root) + 1);
+				List(a_decode.rootMembers[a_root], a_decode.objectRootAt, a_object);
 			}
-			if (const std::uint32_t memberOf = a_drawn && a_root != kNoFadeRoot ? a_root : kUnlisted; memberOf != a_decode.objectRoot[a_object]) {
-				Unlist(a_decode.rootMembers, a_decode.objectRoot, a_decode.objectRootAt, a_object);
-				if (memberOf != kUnlisted) {
-					SizeRoots(a_decode, std::size_t(memberOf) + 1);
-					List(a_decode.rootMembers, a_decode.objectRoot, a_decode.objectRootAt, a_object, memberOf);
-				}
-			}
+			current = a_root;
 		}
 
-		/** @brief A drawn object's class (1 owned, 2 wide) and the root it writes through. */
-		struct ObjectClass
+		/** @brief A move takes its share out first. An entry whose members change is written again. */
+		inline void ListUnderEntry(VisibilityDecode& a_decode, std::uint32_t a_object, const void* a_root)
 		{
-			std::uint8_t objectClass = 0;
-			const void* rootNode = nullptr;
-			std::uint32_t entry = EntrySpace::kNone, entryOf = kUnlisted;
-		};
-
-		inline ObjectClass ClassifyObject(Pass& a_pass, std::uint32_t a_object, RE::BSGeometry* a_geometry, bool a_drawn, std::uint32_t a_root)
-		{
-			auto& readback = a_pass.readback;
-			const auto& decode = a_pass.decode;
-			const auto& rootList = a_pass.rootList;
-			ObjectClass out;
-			const auto* candidates = a_pass.candidates;
-			if (a_drawn) {
-				if (a_root != kNoFadeRoot && a_root < a_pass.roots && a_root < decode.rootClass.size() && decode.rootClass[a_root]) {
-					out.objectClass = decode.rootClass[a_root];
-					out.rootNode = rootList.nodes[a_root];
-				} else if (a_root == kNoFadeRoot && candidates) {
-					if (readback.objectEntryGeometry[a_object] != a_geometry) {
-						readback.objectEntryGeometry[a_object] = a_geometry;
-						readback.objectEntry[a_object] = EntrySpace::kNone;
-						if (const auto it = candidates->geometries.find(a_geometry); it != candidates->geometries.end() && it->second < candidates->geometryEntry.size())
-							readback.objectEntry[a_object] = candidates->geometryEntry[it->second];
-					}
-					out.entry = readback.objectEntry[a_object];
-					if (out.entry < a_pass.entries && candidates->entryNodes[out.entry]) {
-						out.entryOf = out.entry;
-						if (!rootList.Contains(candidates->entryNodes[out.entry])) {
-							out.objectClass = 2;
-							out.rootNode = candidates->entryNodes[out.entry];
-						} else {
-							out.entry = EntrySpace::kNone;
-						}
-					} else {
-						out.entry = EntrySpace::kNone;
-					}
-				}
+			auto& current = a_decode.objectEntry[a_object];
+			if (a_root == current)
+				return;
+			Share(a_decode, a_object, 0);
+			const auto moved = [&](auto& a_entry, const void* a_key) {
+				a_entry.written = Readback::kWrittenNone;
+				a_decode.Mark(a_key, a_entry);
+			};
+			if (current) {
+				auto& entry = a_decode.entries.find(current)->second;
+				Unlist(entry.members, a_decode.objectEntryAt, a_object);
+				moved(entry, current);
 			}
-			return out;
-		}
-
-		/** @brief A move takes its share out first. */
-		inline void ListUnderEntry(Pass& a_pass, std::uint32_t a_object, std::uint32_t a_entryOf)
-		{
-			auto& readback = a_pass.readback;
-			auto& decode = a_pass.decode;
-			if (a_entryOf == kUnlisted && a_object < readback.objectEntryGeometry.size())
-				readback.objectEntryGeometry[a_object] = nullptr;
-			if (a_entryOf != decode.objectEntry[a_object]) {
-				Share(decode, a_object, 0);
-				Unlist(decode.entryMembers, decode.objectEntry, decode.objectEntryAt, a_object);
-				if (a_entryOf != kUnlisted) {
-					SizeEntries(decode, std::size_t(a_entryOf) + 1);
-					List(decode.entryMembers, decode.objectEntry, decode.objectEntryAt, a_object, a_entryOf);
-				}
+			if (a_root) {
+				auto& entry = a_decode.entries[a_root];
+				List(entry.members, a_decode.objectEntryAt, a_object);
+				moved(entry, a_root);
 			}
+			current = a_root;
 		}
 
 		void JudgeObject(Pass& a_pass, std::uint32_t a_object)
@@ -420,20 +353,22 @@ namespace SceneRenderer
 			const bool held = a_object < a_pass.objects;
 			auto* geometry = held ? tables.objectGeometry[a_object] : nullptr;
 			const bool drawn = geometry && !tables.IsLayer(a_object);
-			const auto& rootList = a_pass.rootList;
-			const std::uint32_t root = held ? rootList.RootOf(a_object) : kNoFadeRoot;
-			IndexObject(decode, a_object, geometry, drawn, root);
-			auto [objectClass, rootNode, entry, entryOf] = ClassifyObject(a_pass, a_object, geometry, drawn, root);
-			ListUnderEntry(a_pass, a_object, entryOf);
-			// A wide geometry DCLF does not draw in the main view (engine residue, shadow-only) keeps the engine cull's bit.
+			const std::uint32_t root = drawn ? a_pass.rootList.RootOf(a_object) : kNoFadeRoot;
+			ListUnderRoot(decode, a_object, root != kNoFadeRoot ? root : kUnlisted);
+			ListUnderEntry(decode, a_object, drawn && root == kNoFadeRoot ? tables.listedRoot[a_object] : nullptr);
+			const void* const entry = decode.objectEntry[a_object];
+			const bool judgedEntry = entry && a_pass.entryRoots && a_pass.entryRoots->Contains(entry) && !a_pass.rootList.Contains(entry);
+			// The root it writes through.
+			const void* rootNode = root != kNoFadeRoot ? decode.rootNode[root] : judgedEntry ? entry :
+			                                                                                   nullptr;
+			// Without a fade root a geometry DCLF does not draw in the main view (such as a shadow-only one) keeps its bit.
 			std::uint8_t share = 0;
-			if (objectClass == 2 && a_object < tables.objects.size() &&
+			if (judgedEntry && a_object < tables.objects.size() &&
 				(!(tables.objects[a_object].flags & kObjectMember) || (tables.objects[a_object].flags & (kObjectNoBindings | kObjectShadowOnly | kObjectFree)))) {
-				if (entry != EntrySpace::kNone)
-					share = kShareResidue;
-				objectClass = 0;
+				share = kShareResidue;
+				rootNode = nullptr;
 			}
-			if (!objectClass) {
+			if (!rootNode) {
 				Share(decode, a_object, share);
 				if (a_object < readback.objectWrittenGeometry.size())
 					readback.objectWrittenGeometry[a_object] = nullptr;
@@ -442,43 +377,37 @@ namespace SceneRenderer
 			bool visible = a_pass.cutPending;
 			if (!visible && a_object < readback.objects.size())
 				visible = readback.objects[a_object].visible || readback.objects[a_object].outFrame > a_pass.window;
-			if (entry != EntrySpace::kNone)
+			if (judgedEntry)
 				share = visible ? kShareListed | kShareVisible : kShareListed;
 			Share(decode, a_object, share);
-			const std::uint8_t wideBit = objectClass == 2 ? 1 : 0;
 			const std::uint8_t wanted = visible ? Readback::kWrittenSet : Readback::kWrittenClear;
-			if (!a_pass.full && readback.objectWritten[a_object] == wanted && readback.objectWrittenGeometry[a_object] == geometry &&
-				readback.objectWrittenWide[a_object] == wideBit)
+			if (!a_pass.full && readback.objectWritten[a_object] == wanted && readback.objectWrittenGeometry[a_object] == geometry)
 				return;
 			readback.objectWritten[a_object] = wanted;
 			readback.objectWrittenGeometry[a_object] = geometry;
-			readback.objectWrittenWide[a_object] = wideBit;
-			a_pass.list.writes.push_back({ geometry, rootNode, visible, Readback::kWriteGeometry, wideBit != 0 });
+			a_pass.list.writes.push_back({ geometry, rootNode, visible, true });
 		}
 
-		/** @brief A plain entry root is visible when any counted geometry is, and unwritten while one is engine residue. */
-		void JudgeEntry(Pass& a_pass, std::uint32_t a_entry)
+		/** @brief An entry's root is visible when any counted geometry is, and unwritten while one is engine residue. */
+		void JudgeEntry(Pass& a_pass, const void* a_root)
 		{
-			if (a_entry >= a_pass.entries)
-				return;
-			auto& readback = a_pass.readback;
-			const auto& decode = a_pass.decode;
-			const bool counted = a_entry < decode.entryListed.size();
-			const std::uint32_t listed = counted ? decode.entryListed[a_entry] : 0u, inView = counted ? decode.entryVisible[a_entry] : 0u;
-			if (!listed || (counted && decode.entryResidue[a_entry])) {
-				readback.entryWritten[a_entry] = Readback::kWrittenNone;
+			const auto it = a_pass.decode.entries.find(a_root);
+			auto& entry = it->second;
+			entry.marked = false;
+			if (entry.members.empty()) {
+				a_pass.decode.entries.erase(it);
 				return;
 			}
-			const bool visible = a_pass.cutPending || inView;
-			const std::uint8_t wanted = visible ? Readback::kWrittenSet : Readback::kWrittenClear;
-			const auto* candidates = a_pass.candidates;
-			const std::uint32_t version = a_entry < candidates->entryVersion.size() ? candidates->entryVersion[a_entry] : 0u;
-			if (!a_pass.full && readback.entryWritten[a_entry] == wanted && readback.entryWrittenVersion[a_entry] == version)
+			if (!entry.listed || entry.residue) {
+				entry.written = Readback::kWrittenNone;
 				return;
-			readback.entryWritten[a_entry] = wanted;
-			readback.entryWrittenVersion[a_entry] = version;
-			const void* node = candidates->entryNodes[a_entry];
-			a_pass.list.writes.push_back({ const_cast<void*>(node), node, visible, Readback::kWriteEntry, true });
+			}
+			const bool visible = a_pass.cutPending || entry.visible;
+			const std::uint8_t wanted = visible ? Readback::kWrittenSet : Readback::kWrittenClear;
+			if (!a_pass.full && entry.written == wanted)
+				return;
+			entry.written = wanted;
+			a_pass.list.writes.push_back({ const_cast<void*>(a_root), a_root, visible });
 		}
 
 		/** @brief True when the pass must visit everything. */
@@ -501,46 +430,25 @@ namespace SceneRenderer
 			return everything;
 		}
 
-		/** @brief With their members before and after. */
-		void VisitMovedEntries(Readback& a_readback, VisibilityDecode& a_decode, const Readback::Batch& a_newest, std::uint32_t a_entries, bool& a_everything)
+		/** @brief The objects under the entries that got a verdict or lost it. */
+		void VisitMovedEntries(VisibilityDecode& a_decode, const Readback::Batch& a_newest, bool a_everything)
 		{
-			const EntrySpace* candidates = a_newest.candidates.get();
-			if (candidates != a_readback.entryCandidates) {
-				a_readback.entryCandidates = candidates;
-				if (!candidates || !a_decode.candidates) {
-					a_everything = true;
-				} else if (!a_everything) {
-					std::vector<std::uint32_t> moved;
-					ChangedEntriesByLog(a_decode.candidates.get(), *candidates, moved);
-					const auto forget = [&](std::uint32_t a_object) {
-						a_decode.objects.Add(a_object);
-						if (a_object < a_readback.objectEntryGeometry.size())
-							a_readback.objectEntryGeometry[a_object] = nullptr;
-					};
-					for (const std::uint32_t e : moved) {
-						a_decode.entries.Add(e);
-						if (e < a_decode.entryMembers.size())
-							for (const std::uint32_t object : a_decode.entryMembers[e])
-								forget(object);
-						if (e < a_entries)
-							for (const std::uint32_t g : candidates->entryGeometries[e]) {
-								if (g < candidates->geometrySlot.size() && candidates->geometrySlot[g] >= 0)
-									forget(static_cast<std::uint32_t>(candidates->geometrySlot[g]));
-								if (const auto it = g < candidates->geometryNodes.size() ? a_decode.geometrySlot.find(candidates->geometryNodes[g]) : a_decode.geometrySlot.end();
-									it != a_decode.geometrySlot.end())
-									forget(it->second);
-							}
-					}
-				}
-				if (a_everything) {
-					a_readback.objectEntry.assign(a_readback.objectEntry.size(), EntrySpace::kNone);
-					a_readback.objectEntryGeometry.assign(a_readback.objectEntryGeometry.size(), nullptr);
-				}
-				a_decode.candidates = a_newest.candidates;
+			if (a_newest.entryRoots == a_decode.entryRoots)
+				return;
+			const auto visitGone = [&](const EntryRoots* a_from, const EntryRoots* a_to) {
+				if (a_from)
+					for (const void* root : a_from->roots)
+						if (!a_to || !a_to->Contains(root))
+							VisitEntry(a_decode, root);
+			};
+			if (!a_everything) {
+				visitGone(a_decode.entryRoots.get(), a_newest.entryRoots.get());
+				visitGone(a_newest.entryRoots.get(), a_decode.entryRoots.get());
 			}
+			a_decode.entryRoots = a_newest.entryRoots;
 		}
 
-		/** @brief The rows the journal marked since the classes were judged. */
+		/** @brief The rows the journal marked since the roots were judged. */
 		void VisitMarkedRoots(VisibilityDecode& a_decode, const SceneTables& a_tables, const Api::RootListView& a_rootList, std::size_t a_roots, bool& a_everything)
 		{
 			if (a_everything || !a_decode.rootsHeld) {
@@ -566,26 +474,14 @@ namespace SceneRenderer
 		}
 
 		/** @brief Includes slots only the decoder still has state for. */
-		void VisitEverything(VisibilityDecode& a_decode, std::size_t a_roots, std::size_t a_objects, std::uint32_t a_entries)
+		void VisitEverything(VisibilityDecode& a_decode, std::size_t a_roots, std::size_t a_objects)
 		{
-			for (std::size_t r = 0, end = std::max(a_roots, a_decode.rootClass.size()); r < end; ++r)
+			for (std::size_t r = 0, end = std::max(a_roots, a_decode.rootNode.size()); r < end; ++r)
 				a_decode.roots.Add(static_cast<std::uint32_t>(r));
 			for (std::size_t o = 0, end = std::max(a_objects, a_decode.objectRoot.size()); o < end; ++o)
 				a_decode.objects.Add(static_cast<std::uint32_t>(o));
-			for (std::size_t e = 0, end = std::max<std::size_t>(a_entries, a_decode.entryListed.size()); e < end; ++e)
-				a_decode.entries.Add(static_cast<std::uint32_t>(e));
-		}
-
-		/** @brief Every 300 passes (CS_DCLF_STATS). */
-		void ReportDecode(VisibilityDecode& a_decode)
-		{
-			if (++a_decode.passes >= 300) {
-				if (DCLF::Diagnostics::Observe().stats)
-					logger::info("[DCLF] accumulated writes decode: {} passes, {:.1f} us preparing ({:.2f} us a pass), {} slots visited ({:.1f} a pass), {} whole",
-						a_decode.passes, double(a_decode.prepareNs) / 1000.0, double(a_decode.prepareNs) / 1000.0 / double(a_decode.passes), a_decode.visits,
-						double(a_decode.visits) / double(a_decode.passes), a_decode.wholePasses);
-				a_decode.passes = a_decode.prepareNs = a_decode.visits = a_decode.wholePasses = 0;
-			}
+			for (auto& [root, entry] : a_decode.entries)
+				a_decode.Mark(root, entry);
 		}
 
 		/**
@@ -595,7 +491,6 @@ namespace SceneRenderer
 		Readback::Writes* PrepareWrites(Readback& a_readback, VisibilityDecode& a_decode, const Readback::Batch& a_newest, bool a_reset)
 		{
 			DCLF_ZONE("CS.DCLF.VisibilityPrepare");
-			const auto start = std::chrono::steady_clock::now();
 			const auto& tables = *a_newest.tables;
 			const std::uint32_t cut = a_readback.cutFrame.load(std::memory_order_acquire);
 			const bool cutPending = cut && a_readback.decodedFrame < cut;
@@ -609,57 +504,36 @@ namespace SceneRenderer
 			if (a_readback.rootWritten.size() < roots) {
 				a_readback.rootWritten.resize(roots, Readback::kWrittenNone);
 				a_readback.rootWrittenGeneration.resize(roots, 0u);
-				a_readback.rootWrittenWide.resize(roots, 0u);
 			}
 			if (a_readback.objectWritten.size() < objects) {
 				a_readback.objectWritten.resize(objects, Readback::kWrittenNone);
 				a_readback.objectWrittenGeometry.resize(objects, nullptr);
-				a_readback.objectWrittenWide.resize(objects, 0u);
 			}
-			const EntrySpace* candidates = a_newest.candidates.get();
-			const std::uint32_t entries = candidates ? candidates->Capacity() : 0u;
 			bool everything = VisitChangedObjects(a_decode, tables, full, cut, cutPending);
-			VisitMovedEntries(a_readback, a_decode, a_newest, entries, everything);
-			if (a_readback.objectEntry.size() < objects) {
-				a_readback.objectEntry.resize(objects, EntrySpace::kNone);
-				a_readback.objectEntryGeometry.resize(objects, nullptr);
-			}
-			if (a_readback.entryWritten.size() < entries) {
-				a_readback.entryWritten.resize(entries, Readback::kWrittenNone);
-				a_readback.entryWrittenVersion.resize(entries, 0u);
-			}
+			VisitMovedEntries(a_decode, a_newest, everything);
 			VisitMarkedRoots(a_decode, tables, rootList, roots, everything);
 			const std::uint32_t window = a_readback.previousDecodedFrame;
 			VisitExpired(a_decode, window);
 			if (everything)
-				VisitEverything(a_decode, roots, objects, entries);
+				VisitEverything(a_decode, roots, objects);
 			auto* list = new Readback::Writes();
 			list->frame = a_newest.frame;
-			Pass pass{ a_readback, a_decode, tables, rootList, candidates, entries, roots, objects, window, cutPending, full, *list };
-			// In this order, since objects take their root's class and entries count their objects' shares.
+			Pass pass{ a_readback, a_decode, tables, rootList, a_newest.entryRoots.get(), roots, objects, window, cutPending, full, *list };
+			// In this order, since objects take their root's node and entries count their objects' shares.
 			for (const std::uint32_t r : a_decode.roots.list)
 				JudgeRoot(pass, r);
 			for (std::size_t k = 0; k < a_decode.objects.list.size(); ++k)
 				JudgeObject(pass, a_decode.objects.list[k]);
-			for (const std::uint32_t e : a_decode.entries.list)
-				JudgeEntry(pass, e);
-			a_decode.visits += a_decode.roots.Size() + a_decode.objects.Size() + a_decode.entries.Size();
-			a_decode.wholePasses += everything ? 1 : 0;
+			for (const void* entry : std::exchange(a_decode.entriesMarked, {}))
+				JudgeEntry(pass, entry);
 			a_decode.roots.Clear();
 			a_decode.objects.Clear();
-			a_decode.entries.Clear();
-			a_decode.prepareNs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
-			ReportDecode(a_decode);
 			if (list->writes.empty()) {
 				delete list;
 				return nullptr;
 			}
-			a_readback.fullWrites.fetch_add(full ? 1 : 0, std::memory_order_relaxed);
 			list->tables = a_newest.tables;
-			list->publication = a_newest.publication;
 			list->retirement = a_newest.retirement;
-			if (candidates)
-				list->candidates = a_newest.candidates;
 			return list;
 		}
 
@@ -669,20 +543,15 @@ namespace SceneRenderer
 		using Engine::kObjectFlags;
 
 		/** @brief Main thread. Atomic, and no write when the bit is already right. */
-		void Store(Readback& a_readback, void* a_node, bool a_set, bool a_wide = false)
+		void Store(void* a_node, bool a_set)
 		{
 			std::atomic_ref<std::uint32_t> flags(*reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(a_node) + kObjectFlags));
-			if (((flags.load(std::memory_order_relaxed) & kFlagAccumulated) != 0) == a_set) {
-				(a_wide ? a_readback.wideUnchanged : a_readback.writesUnchanged).fetch_add(1, std::memory_order_relaxed);
+			if (((flags.load(std::memory_order_relaxed) & kFlagAccumulated) != 0) == a_set)
 				return;
-			}
-			if (a_set) {
+			if (a_set)
 				flags.fetch_or(kFlagAccumulated, std::memory_order_relaxed);
-				(a_wide ? a_readback.wideSet : a_readback.writesSet).fetch_add(1, std::memory_order_relaxed);
-			} else {
+			else
 				flags.fetch_and(~kFlagAccumulated, std::memory_order_relaxed);
-				(a_wide ? a_readback.wideCleared : a_readback.writesCleared).fetch_add(1, std::memory_order_relaxed);
-			}
 		}
 
 		/**
@@ -696,23 +565,19 @@ namespace SceneRenderer
 			RE::NiAVObject* node = a_geometry->parent;
 			for (; node && node != a_root; node = node->parent)
 				chain.push_back(node);
-			if (!node) {
-				a_readback.wideNoChain.fetch_add(1, std::memory_order_relaxed);
+			if (!node)
 				return;
-			}
 			for (auto* between : chain) {
 				std::atomic_ref<std::uint32_t> flags(*reinterpret_cast<std::uint32_t*>(reinterpret_cast<std::byte*>(between) + kObjectFlags));
-				if (!(flags.load(std::memory_order_relaxed) & kFlagAccumulated)) {
+				if (!(flags.load(std::memory_order_relaxed) & kFlagAccumulated))
 					flags.fetch_or(kFlagAccumulated, std::memory_order_relaxed);
-					a_readback.wideNodesSet.fetch_add(1, std::memory_order_relaxed);
-				}
 			}
 		}
 
 		/** @brief Main thread, each frame, as DrawWorld_BuildSceneLists does (AE 36643). */
-		void CellRoots(Readback& a_readback)
+		void CellRoots()
 		{
-			const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+			const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 			const auto* sceneNode = shaderState ? shaderState->shadowSceneNode[0] : nullptr;
 			if (!sceneNode)
 				return;
@@ -720,26 +585,14 @@ namespace SceneRenderer
 			auto* objectRoot = root ? root->AsNode() : nullptr;
 			if (!objectRoot || Engine::IsHidden(objectRoot))
 				return;
-			// In an exterior every non-hidden child of the object root from the third on, since the list cull owns the bits of 0 and 1. In an
-			// interior only the cell's 3D.
-			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
-			auto* interior = tes ? tes->interiorCell : nullptr;
-			const auto* loaded = interior ? interior->GetRuntimeData().loadedData : nullptr;
-			const RE::NiAVObject* interior3D = loaded ? loaded->cell3D.get() : nullptr;
-			std::uint32_t index = 0;
+			// Every child of the object root that is not hidden.
 			for (const auto& child : Engine::Children(*objectRoot)) {
-				const bool container = interior ? child.get() != interior3D : index < 2;
-				++index;
 				auto* node = child ? child->AsNode() : nullptr;
 				if (!node || node->GetFlags().any(RE::NiAVObject::Flag::kHidden))
 					continue;
-				if (!container)
-					a_readback.cellRootsSeen.fetch_add(1, std::memory_order_relaxed);
 				std::atomic_ref<std::uint32_t> flags(*reinterpret_cast<std::uint32_t*>(reinterpret_cast<std::byte*>(node) + kObjectFlags));
-				if (flags.load(std::memory_order_relaxed) & kFlagAccumulated)
-					continue;
-				flags.fetch_or(kFlagAccumulated, std::memory_order_relaxed);
-				a_readback.cellRootsSet.fetch_add(1, std::memory_order_relaxed);
+				if (!(flags.load(std::memory_order_relaxed) & kFlagAccumulated))
+					flags.fetch_or(kFlagAccumulated, std::memory_order_relaxed);
 			}
 		}
 
@@ -752,10 +605,8 @@ namespace SceneRenderer
 				batch->frame = a_armed.frame;
 				batch->resetEpoch = a_armed.resetEpoch;
 				batch->tables = std::move(a_armed.tables);
-				batch->publication = a_armed.publication;
 				batch->retirement = std::move(a_armed.retirement);
-				batch->candidates = std::move(a_armed.candidates);
-				batch->complete = a_read.count <= a_read.capacity;
+				batch->entryRoots = std::move(a_armed.entryRoots);
 				const auto* list = reinterpret_cast<const VisibilityEvent*>(a_read.words + kVisibilityEventHeaderWords);
 				batch->events.assign(list, list + std::min(a_read.count, a_read.capacity));
 				a_harvested.push_back(batch);
@@ -793,12 +644,9 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.VisibilityDecode");
 			std::ranges::stable_sort(batches, {}, [](const auto& a_batch) { return a_batch->frame; });
 			auto& state = DecodeOf(readback);
-			const auto start = std::chrono::steady_clock::now();
 			for (const auto& batch : batches) {
 				// A GPU frame's batch can arrive after the CPU batch that began the verdicts again.
-				if (batch->frame < state.startedFrame)
-					readback.stale.fetch_add(batch->events.size(), std::memory_order_relaxed);
-				else
+				if (batch->frame >= state.startedFrame)
 					state.restarted = Apply(readback, state, *batch) || state.restarted;
 			}
 			// Never back to older tables: the next newer pass judges what a late batch marked.
@@ -814,8 +662,6 @@ namespace SceneRenderer
 						DropWrites(readback);
 				}
 			}
-			readback.decodeNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
-				std::memory_order_relaxed);
 		}
 	}
 
@@ -855,9 +701,8 @@ namespace SceneRenderer
 		armed.frame = Scene::FrameView::Get().SceneStep();
 		armed.resetEpoch = readback.resetEpoch;
 		armed.tables = Scene::FrameView::Get().AcceptedTables();
-		armed.publication = Scene::FrameView::Get().InstalledSequence();
 		armed.retirement = Scene::FrameView::Get().InstalledRetirement();
-		armed.candidates = Scene::FrameView::Get().GetEntryCandidates();
+		armed.entryRoots = Scene::FrameView::Get().GetEntryRoots();
 		readback.armed.Arm(frameSlot, std::move(armed));
 	}
 
@@ -909,7 +754,7 @@ namespace SceneRenderer
 		DropWrites(r);
 		r.writtenTables.reset();
 		r.writtenRoots = {};
-		r.writtenCandidates.reset();
+		r.writtenEntryRoots.reset();
 		r.refreshWanted.store(true, std::memory_order_release);
 	}
 
@@ -919,15 +764,13 @@ namespace SceneRenderer
 			return;
 		// Both halves note cuts, and the render half may be an update behind.
 		Util::AtomicMax(impl->scene->visibilityReadback->cutFrame, a_frame);
-		impl->scene->visibilityReadback->cuts.fetch_add(1, std::memory_order_relaxed);
 	}
 
-	void IndirectDraws::WriteAccumulated(const std::function<bool(const void*)>& a_owned)
+	void IndirectDraws::WriteAccumulated()
 	{
 		if (!impl->scene || !impl->scene->visibilityReadback)
 			return;
 		auto& r = *impl->scene->visibilityReadback;
-		const auto start = std::chrono::steady_clock::now();
 		// In frame order.
 		Readback::Writes* ordered = r.writes.TakeInOrder();
 		const std::uint32_t cut = r.cutFrame.load(std::memory_order_acquire);
@@ -935,40 +778,16 @@ namespace SceneRenderer
 		for (auto* list = ordered; list;) {
 			// Sets only. The full write after the cut restores the clears.
 			const bool beforeCut = cut && list->frame < cut;
-			// Its nodes live while it holds its publication's retirement node. If the publication was released anyway (a defect), it writes nothing
-			// and asks for a full write.
-			const bool alive = EngineReleases::Alive(list->publication);
-			// The render thread may have begun the next frame already, whose verdict is not late.
-			const auto step = Scene::FrameView::Get().SceneStep();
-			const std::uint32_t age = step > list->frame ? step - list->frame : 0;
-			Util::AtomicMax(r.writeAgeMax, age);
-			if (!alive) {
-				static std::uint32_t expiredLogged = 0;
-				if (expiredLogged++ < 6)
-					logger::info("[DCLF] readback writes of a released publication: list publication {} (frame {}), released through {}, handed over through {}, installed {} (frame {})",
-						list->publication, list->frame, EngineReleases::releasedThrough.load(), EngineReleases::pushedThrough.load(), Scene::FrameView::Get().InstalledSequence(),
-						Scene::FrameView::Get().SceneStep());
-				r.writesExpired.fetch_add(list->writes.size(), std::memory_order_relaxed);
-				r.refreshWanted.store(true, std::memory_order_release);
-			}
-			static const std::vector<Readback::Writes::Write> kNoWrites;
-			for (const auto& write : alive ? list->writes : kNoWrites) {
-				const bool held = beforeCut && !write.set;
-				if (held) {
-					r.writesHeldByCut.fetch_add(1, std::memory_order_relaxed);
+			// Its nodes live while it holds its publication's retirement node.
+			for (const auto& write : list->writes) {
+				if (beforeCut && !write.set)
 					continue;
-				}
-				Store(r, write.node, write.set, write.wide);
-				if (write.kind != Readback::kWriteGeometry) {
+				Store(write.node, write.set);
+				if (!write.geometry)
 					r.rootVerdicts.insert_or_assign(write.node, write.set);
-					// A root with controllers, such as a water wheel: the animation gate reads this bit.
-					if (const auto* root = static_cast<const RE::NiAVObject*>(write.node); !write.wide && root->GetControllers())
-						(write.set ? r.animatedSet : r.animatedCleared).fetch_add(1, std::memory_order_relaxed);
-				} else if (write.set) {
+				else if (write.set)
 					SetChain(r, static_cast<RE::NiAVObject*>(write.node), write.root);
-				}
 			}
-			r.writeBatches.fetch_add(1, std::memory_order_relaxed);
 			auto* following = list->next;
 			delete list;
 			list = following;
@@ -976,7 +795,7 @@ namespace SceneRenderer
 		// Replaced every call, so nothing older is kept past a frame.
 		r.writtenTables = Scene::FrameView::Get().AcceptedTables();
 		r.writtenRoots = r.writtenTables ? Extensions::RootListOf(*r.writtenTables) : Api::RootListView{};
-		r.writtenCandidates = Scene::FrameView::Get().GetEntryCandidates();
+		r.writtenEntryRoots = Scene::FrameView::Get().GetEntryRoots();
 		// Everything listed is visible at a new camera cut.
 		if (cut && r.cutWritten != cut && r.writtenTables) {
 			r.cutWritten = cut;
@@ -987,33 +806,26 @@ namespace SceneRenderer
 				const void* node = rootList.nodes[root];
 				if (!node || root >= rootList.rows.size())
 					continue;
-				const bool entryOwned = (rootList.rows[root].bits & kFadeRootEntryOwned) && a_owned(node);
 				written[root] = 1;
-				Store(r, const_cast<void*>(node), true, !entryOwned);
+				Store(const_cast<void*>(node), true);
 				r.rootVerdicts.insert_or_assign(node, true);
-				r.cutWrites.fetch_add(1, std::memory_order_relaxed);
 			}
-			const auto* candidates = r.writtenCandidates.get();
 			for (std::size_t o = 0; o < tables.objectGeometry.size(); ++o) {
 				auto* geometry = tables.objectGeometry[o];
 				if (!geometry || tables.IsLayer(static_cast<std::uint32_t>(o)))
 					continue;
 				const std::uint32_t root = rootList.RootOf(static_cast<std::uint32_t>(o));
 				if (root < written.size() && written[root]) {
-					Store(r, geometry, true, !(rootList.rows[root].bits & kFadeRootEntryOwned));
+					Store(geometry, true);
 					SetChain(r, geometry, rootList.nodes[root]);
 					continue;
 				}
-				if (root != kNoFadeRoot || !candidates)
-					continue;
-				const auto it = candidates->geometries.find(geometry);
-				const std::uint32_t entry = it != candidates->geometries.end() && it->second < candidates->geometryEntry.size() ? candidates->geometryEntry[it->second] : EntrySpace::kNone;
-				const RE::NiAVObject* entryNode = entry < candidates->entryNodes.size() ? candidates->entryNodes[entry] : nullptr;
-				if (!entryNode || rootList.Contains(entryNode))
+				const RE::NiAVObject* entryNode = tables.listedRoot[o];
+				if (root != kNoFadeRoot || !entryNode || !r.writtenEntryRoots || !r.writtenEntryRoots->Contains(entryNode) || rootList.Contains(entryNode))
 					continue;
 				r.rootVerdicts.insert_or_assign(entryNode, true);
-				Store(r, const_cast<RE::NiAVObject*>(entryNode), true, true);
-				Store(r, geometry, true, true);
+				Store(const_cast<RE::NiAVObject*>(entryNode), true);
+				Store(geometry, true);
 				SetChain(r, geometry, entryNode);
 			}
 		}
@@ -1022,13 +834,11 @@ namespace SceneRenderer
 			r.verdictPrunes = 0;
 			for (auto it = r.rootVerdicts.begin(); it != r.rootVerdicts.end();)
 				it = (r.writtenTables && r.writtenRoots.Contains(it->first)) ||
-				             (r.writtenCandidates && r.writtenCandidates->entries.contains(static_cast<const RE::NiAVObject*>(it->first))) ?
+				             (r.writtenEntryRoots && r.writtenEntryRoots->Contains(it->first)) ?
 				         std::next(it) :
 				         r.rootVerdicts.erase(it);
 		}
-		CellRoots(r);
-		r.writeNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
-			std::memory_order_relaxed);
+		CellRoots();
 	}
 
 	bool IndirectDraws::AccumulatedVerdict(const void* a_root) const
@@ -1050,7 +860,7 @@ namespace SceneRenderer
 			return false;
 		// Still listed, so a kept verdict for a freed node cannot answer for another at its address.
 		if (!(r.writtenTables && r.writtenRoots.Contains(a_root)) &&
-			!(r.writtenCandidates && r.writtenCandidates->entries.contains(static_cast<const RE::NiAVObject*>(a_root))))
+			!(r.writtenEntryRoots && r.writtenEntryRoots->Contains(a_root)))
 			return false;
 		a_visible = it->second;
 		return true;

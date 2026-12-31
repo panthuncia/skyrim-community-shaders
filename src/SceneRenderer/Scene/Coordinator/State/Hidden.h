@@ -12,7 +12,6 @@ namespace SceneRenderer::Scene
 		struct BatchHidden
 		{
 			const void* key = nullptr;
-			std::uint32_t site = 0;
 			bool hidden = false;
 			std::uint64_t sequence = 0;  // after the store
 		};

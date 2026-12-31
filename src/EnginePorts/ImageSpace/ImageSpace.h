@@ -65,12 +65,6 @@ namespace RenderGraph::Engine::ImageSpace
 	*/
 	bool TaaResetDue();
 
-	/** @brief The water draws read the flow map by this id. */
-	inline constexpr std::string_view kFlowMapId = "cs.d3d11.engine.flow-map";
-
-	/** @brief The flow map CS made at setup lives as long as the process, so the slot may take another. */
-	bool IsSetupFlowMap(const RE::NiSourceTexture* a_source);
-
 	/** @brief A failure is fatal. */
 	void Install();
 
@@ -136,6 +130,8 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t size = 0;                  // 0: no PerGeometry
 		std::array<std::uint8_t, 64> offsets{};  // each written row's offset in floats
 		std::uint32_t count = 0;
+
+		std::span<const std::byte> Bytes() const { return { bytes.data(), size }; }
 	};
 
 	/** @brief A face tint bake's ISAlphaBlend pixel rows from its job's ImageSpaceShaderParam. Returns why not, or null. Game thread, in a capture. */
@@ -149,7 +145,7 @@ namespace RenderGraph::Engine::ImageSpace
 	bool StageFaceTint(const std::array<ID3D11ShaderResourceView*, 16>& a_masks, const StepRows& a_rows);
 
 	/**
-	* @brief Stages the water work the game side planned: a_simulation's waiting steps and flow copies, then a_work's mask. What the frame's build
+	* @brief Stages the water work the game side planned: a_simulation's waiting steps, then a_work's mask. What the frame's build
 	* has no room for goes on waiting. Render owner.
 	*/
 	void StageNativeWater(const Native::WaterEffects::Work& a_work, Native::WaterEffects::Simulation& a_simulation);

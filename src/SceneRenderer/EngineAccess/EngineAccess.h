@@ -128,8 +128,6 @@ namespace SceneRenderer::Engine
 	{
 		inline constexpr Offset kMainAccumulator{ { 415009 }, { 528064 } };         // BSShaderAccumulator*: the main camera's (render mode 0)
 		inline constexpr Offset kSceneListCount{ { 415016 }, { 528071 } };          // std::uint32_t: the scene lists
-		inline constexpr Offset kSceneLists{ { 415017 }, { 528072 } };              // BSTArray<NiPointer<NiAVObject>>*: the scene lists
-		inline constexpr Offset kExtraList{ { 415020 }, { 528075 } };               // BSTArray<NiPointer<NiAVObject>>: culled by the first list job only
 		inline constexpr Offset kListProcesses{ { 415022 }, { 528077 } };           // BSGeometryListCullingProcess**: one per scene list
 		inline constexpr Offset kWorldSceneGraph{ { 415032 }, { 528087 } };         // the world scene graph; its camera at +0x128
 		inline constexpr Offset kSunOff{ { 415040 }, { 528095 } };                  // bool: the sun does not draw (no full-frustum cull, no cascades)
@@ -154,7 +152,6 @@ namespace SceneRenderer::Engine
 		inline constexpr Offset kFocusShadows{ { 390932 }, { 513201 } };            // byte: the focus shadows setting
 		inline constexpr Offset kShadowLightCount{ { 415036 }, { 528091 } };        // std::uint32_t: gLastFrameEnabledShadowCasterLightsCount2
 		inline constexpr Offset kShadowInsideMask{ { 415038 }, { 528093 } };        // std::uint32_t: the shadow lights whose sphere holds the camera
-		inline constexpr Offset kTlsIndex{ { 415542 }, { 528600 } };                // std::uint32_t: the executable's TLS index
 		inline constexpr Offset kLightingShader{ { 415094 }, { 528150 } };          // BSLightingShader*: the instance its constructor writes
 		inline constexpr Offset kImageSpaceManager{ { 414660 }, { 527731 } };       // ImageSpaceManager*; the HDR multiplier at +0xe0
 		inline constexpr Offset kHighDetailRange{ { 390958 }, { 513218 } };         // float[4]: the loaded grid's centre and half extents (AE 105650)
@@ -174,25 +171,30 @@ namespace SceneRenderer::Engine
 		inline constexpr Offset kDepthBiasEnabled{ { 390939 }, { 513197 } };        // byte: ToggleDepthBias (read by AE 106586)
 	}
 
-	/** @brief The thread's allocation context id (+0x768 in its TLS block), set as the engine does so its memory accounting takes these as its own. */
+	/** @brief The particle shader's ScaleAdjust.xy (SetupTechnique, AE 108346): the screen's shape over a BSShaderManager::State scale. Game side. */
+	inline std::array<float, 2> ParticleScaleAdjust()
+	{
+		CS_ENGINE_READ_MARK(ShaderManagerState);
+		constexpr Offset kScreenWidth{ { 411453 }, { 524972 } }, kScreenHeight{ { 411454 }, { 524973 } };  // the render target manager's
+		constexpr Offset kParticleScale{ { 391777 }, { 513786 } };
+		const auto width = Global<std::uint32_t>(kScreenWidth), height = Global<std::uint32_t>(kScreenHeight);
+		const auto scale = Global<float>(kParticleScale);
+		return { 1.0f / scale, height ? (static_cast<float>(width) / static_cast<float>(height)) / scale : 0.0f };
+	}
+
+	/** @brief The thread's allocation context id, set as the engine does so its memory accounting takes these as its own. */
 	class ScopedMemoryContext
 	{
 	public:
-		explicit ScopedMemoryContext(std::uint32_t a_context)
-		{
-			constexpr std::size_t kContextSlot = 0x768;
-			const auto* blocks = reinterpret_cast<const std::uintptr_t*>(__readgsqword(0x58));
-			slot = reinterpret_cast<std::uint32_t*>(blocks[Global<std::uint32_t>(Address::kTlsIndex)] + kContextSlot);
-			saved = *slot;
-			*slot = a_context;
-		}
-		~ScopedMemoryContext() { *slot = saved; }
+		explicit ScopedMemoryContext(std::uint32_t a_context) :
+			saved(std::exchange(RE::GetStaticTLSData()->taskFlag, a_context))
+		{}
+		~ScopedMemoryContext() { RE::GetStaticTLSData()->taskFlag = saved; }
 		ScopedMemoryContext(const ScopedMemoryContext&) = delete;
 		ScopedMemoryContext& operator=(const ScopedMemoryContext&) = delete;
 
 	private:
-		std::uint32_t* slot = nullptr;
-		std::uint32_t saved = 0;
+		std::uint32_t saved;
 	};
 
 	constexpr std::size_t kObjectFlags = 0xF4;
@@ -231,19 +233,6 @@ namespace SceneRenderer::Engine
 	{
 		const auto& children = a_sceneNode.GetChildren();
 		return children.free_idx() > 3 ? children[3].get() : nullptr;
-	}
-
-	/** @brief An object root's visible cell nodes from child a_first. Children 0 and 1 are whole entries. */
-	template <class Visit>
-	void ForEachCell(const RE::NiAVObject* a_objectRoot, std::uint16_t a_first, Visit&& a_visit)
-	{
-		auto* root = a_objectRoot ? const_cast<RE::NiAVObject*>(a_objectRoot)->AsNode() : nullptr;
-		if (!root || IsHidden(root))
-			return;
-		const auto& cells = root->GetChildren();
-		for (std::uint16_t i = a_first; i < cells.free_idx(); ++i)
-			if (auto* cell = cells[i] ? cells[i]->AsNode() : nullptr; cell && !IsHidden(cell))
-				a_visit(*cell);
 	}
 
 	/** @brief The interior cell, else every grid cell, empty slots passed as null. */
@@ -324,13 +313,5 @@ namespace SceneRenderer::Engine
 			return {};
 		const auto index = static_cast<std::uint16_t>(a_state.index);
 		return { children[index].get(), index, a_state.childRevID[index] == a_state.revID };
-	}
-
-	inline bool SwitchSelects(const RE::NiSwitchNode& a_switch, const RE::NiAVObject* a_child)
-	{
-		// NiSwitchNode::OnVisible (AE 70590) brings a newly selected child up to date in the cull, after this walk read its transforms, so it does
-		// not count as selected for that frame.
-		const auto selection = SelectionOf(a_switch, ReadSwitch(a_switch));
-		return selection.child && selection.child == a_child && selection.current;
 	}
 }

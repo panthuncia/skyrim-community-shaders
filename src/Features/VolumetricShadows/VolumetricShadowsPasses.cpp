@@ -1,6 +1,5 @@
 
 #include "VolumetricShadowsPasses.h"
-#include "Snapshot/EngineReads.h"
 
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -56,117 +55,68 @@ namespace
 		return { a_horizontal ? lines : size, a_horizontal ? size : lines };
 	}
 
-	constexpr auto kCascades = static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM);
-	constexpr auto kVolumetric = static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM);
-
-	/** @brief Empty before the engine made its shadow maps, once a session. */
-	struct CascadeInputs
-	{
-		FrameAnchors::Texture cascades;
-		FrameAnchors::Texture volumetric;  // null means the cascades are read twice
-		UINT sourceWidth = 0;
-
-		bool operator==(const CascadeInputs&) const = default;
-	};
-
-	struct Resources
-	{
-		std::array<RenderGraph::Programs::Fixed<ComputeProgram>, kMips> downsample;  // by mip
-		RenderGraph::Programs::Fixed<ComputeProgram> blurHorizontal;
-		RenderGraph::Programs::Fixed<ComputeProgram> blurVertical;
-		org::OwnedDescriptorBinding sampler;
-		RenderGraph::Frame::DeclaredTexture2D shadowCopy;     // draws read it at t18
-		std::unique_ptr<GraphResources::Texture2D> blurTemp;  // transient
-		std::shared_ptr<RenderGraph::RunGate> gate;           // opened by the commit
-	};
-
 	D3D11_TEXTURE2D_DESC CopyDesc()
 	{
 		return CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R16G16_UNORM, kCopySize, kCopySize, 1, kMips, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-	}
-
-	/** @brief Null unless it exists with a depth SRV. */
-	FrameAnchors::Texture ImportShadowMap(std::uint32_t a_depthStencil)
-	{
-		if (!CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[a_depthStencil].depthSRV)
-			return nullptr;
-		return FrameAnchors::EngineTexture(FrameAnchors::Depth(a_depthStencil));
-	}
-
-	/** @brief Fatal when the maps cannot be imported, since no later event would register the client. */
-	CascadeInputs CascadesAt(const RenderGraph::Frame::Inputs& a_values)
-	{
-		const auto shape = a_values.Get(RenderGraph::Frame::Vars::ShadowCascades());
-		CascadeInputs inputs;
-		if (!shape.size.width)
-			return inputs;
-		inputs.cascades = ImportShadowMap(kCascades);
-		if (!inputs.cascades)
-			RenderGraph::Fatal(VolumetricShadowsPasses::kName, "the engine made its cascade shadow map, but it could not be imported");
-		inputs.volumetric = ImportShadowMap(kVolumetric);
-		inputs.sourceWidth = shape.size.width;
-		return inputs;
-	}
-
-	/** @brief Without the cascades the client has no passes, so an epoch never reads a missing map. */
-	bool MakeClient(const std::shared_ptr<Resources>& a_resources, const CascadeInputs& a_inputs, FrameAnchors::ClientDesc& a_client)
-	{
-		a_client.id = kClientId;
-		const bool complete = static_cast<bool>(a_inputs.cascades);
-		using namespace RenderGraph::AnchorPasses;
-		Builder builder(FrameAnchors::Anchor::EarlyPrepass, kClientId, kOrder, {}, a_resources->gate);
-		if (complete) {
-			auto& copy = *a_resources->shadowCopy;
-			auto& temp = *a_resources->blurTemp;
-			for (std::uint32_t mip = 0; mip < kMips; ++mip) {
-				// One cascade into its mip, with the volumetric copy's depth folded in. Both are read as arrays.
-				builder.Add(Dispatch{ .name = fmt::format("downsample-mip{}", mip),
-					.program = a_resources->downsample[mip].Get(),
-					.bindings = { Bind::SrvArray(a_inputs.cascades), Bind::SrvArray(a_inputs.volumetric ? a_inputs.volumetric : a_inputs.cascades),
-						Bind::Uav(copy, mip), Bind::Handle(a_resources->sampler.Index()) },
-					.gate = DownsampleEntry(mip) });
-				// The 11x11 blur on the mip, through the temporary.
-				builder.Add(Dispatch{ .name = fmt::format("blur-h-mip{}", mip),
-					.program = a_resources->blurHorizontal.Get(),
-					.bindings = { Bind::Srv(copy, mip), Bind::Uav(temp, mip) },
-					.gate = BlurEntry(mip, true) });
-				builder.Add(Dispatch{ .name = fmt::format("blur-v-mip{}", mip),
-					.program = a_resources->blurVertical.Get(),
-					.bindings = { Bind::Srv(temp, mip), Bind::Uav(copy, mip) },
-					.gate = BlurEntry(mip, false) });
-			}
-		}
-		a_client.passes = builder.TakeOrFatal(VolumetricShadowsPasses::kName);
-		a_client.registerResources = [a_resources](org::RenderGraph& a_graph) {
-			a_resources->shadowCopy->Register(a_graph);
-			a_resources->blurTemp->Register(a_graph);
-		};
-		a_client.active = [complete] { return complete && globals::state->HasDirectionalShadows(); };
-		// Read at frame start. The cascades need no bit of their own, since builds only make passes with them.
-		a_client.declared = [] { return globals::state->HasDirectionalShadows(); };
-		a_client.gates = { a_resources->gate };
-		a_client.commit = [a_resources, sourceWidth = a_inputs.sourceWidth](const FrameAnchors::Point&) {
-			const auto& gate = *a_resources->gate;
-			for (std::uint32_t mip = 0; mip < kMips; ++mip) {
-				const std::uint32_t groups = DownsampleGroups(sourceWidth, mip);
-				gate.OpenDispatch(DownsampleEntry(mip), groups, groups, 1);
-				for (const bool horizontal : { true, false }) {
-					const auto [x, y] = BlurGroups(mip, horizontal);
-					gate.OpenDispatch(BlurEntry(mip, horizontal), x, y, 1);
-				}
-			}
-		};
-		logger::info("[ORG] Volumetric Shadows: a client for the next revision (cascades {} ({} wide), volumetric copy {})",
-			a_inputs.cascades ? "imported" : "missing", a_inputs.sourceWidth,
-			a_inputs.volumetric ? "imported" : "missing (the cascades are read twice)");
-		return true;
 	}
 }
 
 struct VolumetricShadowsPasses::Impl
 {
-	std::shared_ptr<Resources> resources;
+	std::array<RenderGraph::Programs::Fixed<ComputeProgram>, kMips> downsample;  // by mip
+	RenderGraph::Programs::Fixed<ComputeProgram> blurHorizontal, blurVertical;
+	org::OwnedDescriptorBinding sampler;
+	RenderGraph::Frame::DeclaredTexture2D shadowCopy;     // draws read it at t18
+	std::unique_ptr<GraphResources::Texture2D> blurTemp;  // transient
+	std::shared_ptr<RenderGraph::RunGate> gate;           // opened by the commit
 	RenderGraph::Frame::DeclaredClient client;
+
+	bool MakeClient(std::uint32_t a_sourceWidth, FrameAnchors::ClientDesc& a_client)
+	{
+		using namespace RenderGraph::AnchorPasses;
+		const auto cascades = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM));
+		const auto volumetric = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM));
+		if (!cascades || !volumetric)
+			Fatal("the engine's shadow maps could not be imported");
+		Builder builder(FrameAnchors::Anchor::EarlyPrepass, kClientId, kOrder, {}, gate);
+		for (std::uint32_t mip = 0; mip < kMips; ++mip) {
+			// One cascade into its mip, with the volumetric copy's depth folded in. Both are read as arrays.
+			builder.Add(Dispatch{ .name = fmt::format("downsample-mip{}", mip),
+				.program = downsample[mip].Get(),
+				.bindings = { Bind::SrvArray(cascades), Bind::SrvArray(volumetric), Bind::Uav(*shadowCopy, mip), Bind::Handle(sampler.Index()) },
+				.gate = DownsampleEntry(mip) });
+			// The 11x11 blur on the mip, through the temporary.
+			builder.Add(Dispatch{ .name = fmt::format("blur-h-mip{}", mip),
+				.program = blurHorizontal.Get(),
+				.bindings = { Bind::Srv(*shadowCopy, mip), Bind::Uav(*blurTemp, mip) },
+				.gate = BlurEntry(mip, true) });
+			builder.Add(Dispatch{ .name = fmt::format("blur-v-mip{}", mip),
+				.program = blurVertical.Get(),
+				.bindings = { Bind::Srv(*blurTemp, mip), Bind::Uav(*shadowCopy, mip) },
+				.gate = BlurEntry(mip, false) });
+		}
+		a_client.id = kClientId;
+		a_client.passes = builder.TakeOrFatal(kName);
+		a_client.registerResources = [this](org::RenderGraph& a_graph) {
+			shadowCopy->Register(a_graph);
+			blurTemp->Register(a_graph);
+		};
+		a_client.active = [] { return globals::state->HasDirectionalShadows(); };
+		// Read at frame start.
+		a_client.declared = [] { return globals::state->HasDirectionalShadows(); };
+		a_client.commit = [this, a_sourceWidth](const FrameAnchors::Point&) {
+			for (std::uint32_t mip = 0; mip < kMips; ++mip) {
+				const std::uint32_t groups = DownsampleGroups(a_sourceWidth, mip);
+				gate->OpenDispatch(DownsampleEntry(mip), groups, groups, 1);
+				for (const bool horizontal : { true, false }) {
+					const auto [x, y] = BlurGroups(mip, horizontal);
+					gate->OpenDispatch(BlurEntry(mip, horizontal), x, y, 1);
+				}
+			}
+		};
+		logger::info("[ORG] Volumetric Shadows: a client for the next revision (cascades {} wide)", a_sourceWidth);
+		return true;
+	}
 };
 
 VolumetricShadowsPasses::VolumetricShadowsPasses() = default;
@@ -174,33 +124,35 @@ VolumetricShadowsPasses::~VolumetricShadowsPasses() = default;
 
 void VolumetricShadowsPasses::Setup()
 {
-	impl.reset();
-	SetupHost();
-	auto resources = std::make_shared<Resources>();
+	if (!BeginSetup())
+		return;
+	auto state = std::make_unique<Impl>();
 	for (std::uint32_t mip = 0; mip < kMips; ++mip)
-		resources->downsample[mip] = RenderGraph::Programs::Queue("VolumetricShadows",
+		state->downsample[mip] = RenderGraph::Programs::Queue("VolumetricShadows",
 			ComputeProgram::Desc{ .source = kDownsampleShader,
 				.constantWords = 4,
 				.defines = { { mip ? L"DOWNSAMPLE_SHADOW_MIP1" : L"DOWNSAMPLE_SHADOW_MIP0", L"1" } } });
-	resources->blurHorizontal = RenderGraph::Programs::Queue("VolumetricShadows",
+	state->blurHorizontal = RenderGraph::Programs::Queue("VolumetricShadows",
 		ComputeProgram::Desc{ .source = kBlurShader, .constantWords = 2, .defines = { { L"BLUR_HORIZONTAL", L"1" } } });
-	resources->blurVertical = RenderGraph::Programs::Queue("VolumetricShadows",
+	state->blurVertical = RenderGraph::Programs::Queue("VolumetricShadows",
 		ComputeProgram::Desc{ .source = kBlurShader, .constantWords = 2, .defines = { { L"BLUR_VERTICAL", L"1" } } });
-	resources->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
+	state->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	// Read in later frames too, since reflections draw before this frame's copy.
-	resources->shadowCopy = RenderGraph::Frame::DeclareTexture2D(std::string(kShadowCopyId), RenderGraph::Frame::Dependencies{}, [](const RenderGraph::Frame::Inputs&) { return CopyDesc(); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = RenderGraph::Frame::Birth::Zero() });
-	resources->blurTemp = std::make_unique<GraphResources::Texture2D>(CopyDesc(), "VolumetricShadows::ShadowBlurTemp", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-	resources->gate = RenderGraph::RunGate::Create(kClientId, kGateEntries);
-	auto state = std::make_unique<Impl>();
-	state->resources = resources;
-	state->client = RenderGraph::Frame::DeclareClient<CascadeInputs>(
+	state->shadowCopy = RenderGraph::Frame::DeclareTexture2D(std::string(kShadowCopyId), RenderGraph::Frame::Dependencies{}, [](const RenderGraph::Frame::Inputs&) { return CopyDesc(); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = RenderGraph::Frame::Birth::Zero() });
+	state->blurTemp = std::make_unique<GraphResources::Texture2D>(CopyDesc(), "VolumetricShadows::ShadowBlurTemp", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+	state->gate = RenderGraph::RunGate::Create(kClientId, kGateEntries);
+	// No client before the engine made its shadow maps.
+	state->client = RenderGraph::Frame::DeclareClient<std::uint32_t>(
 		kClientId, RenderGraph::Frame::DependsOn(RenderGraph::Frame::Vars::ShadowCascades()),
-		[](const RenderGraph::Frame::Inputs& a_values) -> std::optional<CascadeInputs> { return CascadesAt(a_values); },
-		[resources](const CascadeInputs& a_inputs, FrameAnchors::ClientDesc& a_client) { return MakeClient(resources, a_inputs, a_client); });
-	PublishedResources::Publish(*resources->shadowCopy);
+		[](const RenderGraph::Frame::Inputs& a_values) -> std::optional<std::uint32_t> {
+			const auto width = a_values.Get(RenderGraph::Frame::Vars::ShadowCascades()).size.width;
+			return width ? std::optional(width) : std::nullopt;
+		},
+		[impl = state.get()](const std::uint32_t& a_sourceWidth, FrameAnchors::ClientDesc& a_client) { return impl->MakeClient(a_sourceWidth, a_client); });
+	PublishedResources::Publish(*state->shadowCopy);
 	impl = std::move(state);
 	logger::info(
 		"[ORG] Volumetric Shadows runs on the render graph at EarlyPrepass (temporary aliasable {}); its client follows the "
 		"frame revisions",
-		resources->blurTemp->Aliasable());
+		impl->blurTemp->Aliasable());
 }

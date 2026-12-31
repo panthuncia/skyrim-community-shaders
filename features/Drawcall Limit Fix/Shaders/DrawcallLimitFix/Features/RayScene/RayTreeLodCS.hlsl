@@ -11,7 +11,7 @@
 cbuffer TreeLodConstants : register(b0)
 {
 	uint2 Draw;           // ref: TreeInstances::DrawRow
-	uint MeshesIndex;     // StructuredBuffer<MeshSetRow>, by tree LOD mesh slot
+	uint MeshesIndex;     // StructuredBuffer<Mesh>, by geometry
 	uint InstancesIndex;  // RWStructuredBuffer<Instance>
 	uint ObjectsIndex;    // RWStructuredBuffer<RaySceneObject>
 	uint FrameIndex;      // RWStructuredBuffer<uint>: FrameRow in RayStructures.h
@@ -19,10 +19,10 @@ cbuffer TreeLodConstants : register(b0)
 	uint Most;            // instances
 	uint FirstInstance;
 	uint FirstRow;
-	uint Rows;  // a mesh each
-	uint Padding;
+	uint Rows;            // a mesh each
+	uint AddressesIndex;  // StructuredBuffer<uint2>, by geometry
 	float3 Anchor;
-	uint Padding2;
+	uint Padding;
 }
 
 static const uint kClear = 0;  // Mirrors TreeLodSet::Mode::kClear
@@ -46,20 +46,21 @@ uint Word(DeviceRef a_row, uint a_offset) { return DeviceLoad(uint, DeviceRefAdd
 void WriteRow(uint a_mesh)
 {
 	RaySceneObject object = (RaySceneObject)0;
-	StructuredBuffer<MeshSetRow> meshes = ResourceDescriptorHeap[MeshesIndex];
-	const MeshSetRow held = meshes[a_mesh];
+	StructuredBuffer<Mesh> meshes = ResourceDescriptorHeap[MeshesIndex];
+	StructuredBuffer<uint2> addresses = ResourceDescriptorHeap[AddressesIndex];
+	const uint geometry = kRaySceneTreeLodGeometry + a_mesh;
 	// Without a structure no instance names the row.
-	if (any(held.Structure) && Word(Draw, kShapeSlots) != 0) {
+	if (any(addresses[geometry]) && Word(Draw, kShapeSlots) != 0) {
 		const DeviceRef mesh = DeviceRefAdd(Table(kMeshes), a_mesh * kMeshBytes);
 		object.Vertices = DeviceLoad(uint2, mesh, 8);
 		object.Indices = DeviceLoad(uint2, DeviceRefAdd(mesh, 8), 8);
-		object.Layout = held.Layout;
+		object.Layout = meshes[geometry].Layout;
 		object.Flags = kRaySceneObjectCutout | kRaySceneObjectTreeLod;
 		object.Texture = Word(Draw, kTexture);
 		object.Sampler = Word(Draw, kSampler);
 		object.AlphaRef = asfloat(Word(Draw, kAlphaRef));
 		object.Texcoord = float4(0.0f, 0.0f, 1.0f, 1.0f);
-		object.Geometry = kRaySceneTreeLodGeometry + a_mesh;
+		object.Geometry = geometry;
 		object.Opacity = 1.0f;
 	}
 	RWStructuredBuffer<RaySceneObject> objects = ResourceDescriptorHeap[ObjectsIndex];
@@ -93,10 +94,10 @@ void WriteRow(uint a_mesh)
 		InterlockedAdd(frame[kWaitingInstancesWord], 1);
 		return;
 	}
-	StructuredBuffer<MeshSetRow> meshes = ResourceDescriptorHeap[MeshesIndex];
+	StructuredBuffer<uint2> addresses = ResourceDescriptorHeap[AddressesIndex];
 	uint2 structure = 0;
 	if (mesh < Rows)
-		structure = meshes[mesh].Structure;
+		structure = addresses[kRaySceneTreeLodGeometry + mesh];
 	uint at = Most;
 	if (any(structure))
 		InterlockedAdd(frame[kTreeLodWord], 1, at);

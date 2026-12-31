@@ -4,17 +4,16 @@
 #include "Features/PostProcessing.h"
 #include "Features/PostProcessing/ColorGrading.h"
 #include "Globals.h"
+#include "RenderGraph/Frame/KeyedBake.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
 
 #include <DirectXPackedVector.h>
-#include <rhi_helpers.h>
 
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <format>
 
 namespace PostChain
 {
@@ -24,14 +23,6 @@ namespace PostChain
 		constexpr DXGI_FORMAT kFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		constexpr std::uint32_t kLutGroups = ColorGrading::LUTDim >> 3;
 		constexpr std::size_t kExternalSlots = ColorGrading::kMaxExternalLuts * 2;
-
-		// COLOR_GRADING_RESOURCES, then ColorGradingFrame.
-		struct ColorBlock
-		{
-			ShaderBindings::Handle texColor, texLUT, rwLUT, linearSampler;
-			std::array<ShaderBindings::Handle, kExternalSlots> externalLuts;  // TexDisplayLut0-3, then TexFinishingLut0-3
-			ShaderBindings::Handle colorGradingFrame;
-		};
 
 		using ExternalTwins = std::array<std::shared_ptr<GraphResources::Texture3D>, kExternalSlots>;
 		using ExternalVersions = std::array<std::uint64_t, kExternalSlots>;
@@ -51,18 +42,6 @@ namespace PostChain
 			ExternalVersions versions{};
 			ForEachActiveLut(a_grading, [&](std::size_t a_slot, const auto& a_lut) { versions[a_slot] = a_lut.resourceVersion; });
 			return versions;
-		}
-
-		std::shared_ptr<GraphResources::Texture3D> MakeExternalLut(const ColorGrading::LutVolume& a_volume, std::uint64_t a_version)
-		{
-			CD3D11_TEXTURE3D_DESC desc(a_volume.format, a_volume.width, a_volume.height, a_volume.depth, 1);
-			auto twin = std::make_shared<GraphResources::Texture3D>(desc, std::format("PostProcessing::ColorGrading::ExternalLUT{}", a_version),
-				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-			std::vector<GraphResources::SubresourceData> slices(a_volume.depth);
-			for (std::uint32_t z = 0; z < a_volume.depth; ++z)
-				slices[z] = { a_volume.bytes.data() + static_cast<std::size_t>(z) * a_volume.slicePitch, a_volume.rowPitch, a_volume.slicePitch };
-			twin->Upload(slices);
-			return twin;
 		}
 
 		/** @brief The built-in grading at full weight, so a build that never ran with the active LUTs never samples a slot it left empty. */
@@ -96,6 +75,14 @@ namespace PostChain
 			return twin;
 		}
 
+		std::unique_ptr<GraphResources::Texture3D> MakeLut()
+		{
+			const CD3D11_TEXTURE3D_DESC desc(kFormat, ColorGrading::LUTDim, ColorGrading::LUTDim, ColorGrading::LUTDim, 1,
+				D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
+			return std::make_unique<GraphResources::Texture3D>(desc, "PostProcessing::ColorGrading::LUT",
+				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
+		}
+
 		/** @brief The preview's R, G and B from the halves of each texel. */
 		void TakeCurve(ColorGrading& a_grading, const std::vector<std::byte>& a_bytes)
 		{
@@ -109,14 +96,13 @@ namespace PostChain
 			}
 		}
 
-		/** @brief A bake repeats until a frame with it reached the GPU with this build. A new build or a new LUT version bakes again. */
+		/** @brief Each build bakes the LUT again, with its own programs and external LUTs. */
 		class ColorGradingRun final : public Run
 		{
 		public:
-			ColorGradingRun(const RenderGraph::Frame::DeclaredTexture3D& a_lut, LatchRegion<ColorGrading::ColorCB> a_constants, GateEntry a_bakeGate,
-				std::shared_ptr<RunReadback> a_curve, LatchRegion<org::RunReadback::Stamp> a_curveStamp, ExternalTwins a_external,
-				ExternalVersions a_externalVersions, std::uint32_t a_tonemapId) :
-				lut(a_lut), constants(a_constants), bakeGate(a_bakeGate), curve(std::move(a_curve)), curveStamp(a_curveStamp),
+			ColorGradingRun(LatchRegion<ColorGrading::ColorCB> a_constants, Condition a_bakes, std::shared_ptr<org::RunReadback> a_curve,
+				ExternalTwins a_external, ExternalVersions a_externalVersions, std::uint32_t a_tonemapId) :
+				constants(a_constants), bakes(a_bakes), curve(std::move(a_curve)),
 				external(std::move(a_external)), externalVersions(a_externalVersions), tonemapId(a_tonemapId) {}
 
 			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
@@ -134,21 +120,13 @@ namespace PostChain
 					DropExternalLuts(data);
 				a_commit.Write(constants, data);
 				if (curve) {
-					curve->Commit(a_commit, curveStamp);
+					curve->Commit(a_commit.Run());
 					TakeCurve(grading, curve->Take(0));
 				}
-				pending = false;
-				// A new LUT version holds only its birth until a bake of it was submitted.
-				const auto& adopted = RenderGraph::Frame::Revision::Adopted();
-				if (!adopted.Written(lut))
-					lutValid = false;
-				pendingVersion = adopted.Version(lut);
 				// The LUT depends only on the constants, the program and the external LUTs, and a build binds one set of those.
-				const bool bake = !data.skipLUT && (!lutValid || std::memcmp(&data, lutKey.data(), sizeof(data)) != 0);
-				if (bake) {
-					a_commit.Open(bakeGate, kLutGroups, kLutGroups, kLutGroups);
-					std::memcpy(pendingKey.data(), &data, sizeof(data));
-					pending = true;
+				if (!data.skipLUT && bake.Due(BytesOf(data))) {
+					a_commit.Open(bakes);
+					bake.Take();
 				}
 			}
 
@@ -156,30 +134,17 @@ namespace PostChain
 			{
 				if (curve)
 					curve->Executed();
-				if (!pending)
-					return;
-				lutKey = pendingKey;
-				lutValid = true;
-				pending = false;
-				RenderGraph::Frame::NoteWritten(lut, pendingVersion);
 			}
 
 		private:
-			const RenderGraph::Frame::DeclaredTexture3D& lut;  // the effect's, for the session
 			LatchRegion<ColorGrading::ColorCB> constants;
-			GateEntry bakeGate;
-			std::shared_ptr<RunReadback> curve;  // the effect's, null in a build without the curve preview
-			LatchRegion<org::RunReadback::Stamp> curveStamp;
+			Condition bakes;
+			std::shared_ptr<org::RunReadback> curve;        // the effect's, null in a build without the curve preview
 			ExternalTwins external;                         // held while the build runs
 			ExternalVersions externalVersions;              // what external binds, 0 for an empty slot
 			std::uint32_t tonemapId;                        // the tonemapper the programs were compiled with
 			std::optional<ColorGrading::ColorCB> lastData;  // the last constants that fit this build's LUTs and tonemapper
-			std::array<char, sizeof(ColorGrading::ColorCB)> lutKey{};
-			bool lutValid = false;
-			// Until Executed.
-			std::array<char, sizeof(ColorGrading::ColorCB)> pendingKey{};
-			bool pending = false;
-			const void* pendingVersion = nullptr;  // the LUT version the bake writes
+			RenderGraph::Frame::KeyedBake<std::array<std::byte, sizeof(ColorGrading::ColorCB)>> bake{ "the colour grading LUT" };
 		};
 
 		/**
@@ -189,47 +154,37 @@ namespace PostChain
 		class ColorGradingEffect final : public Effect
 		{
 		public:
-			void Declare(PostProcessFeature& a_feature, RenderGraph::Frame::Dependencies&) override
-			{
-				using namespace RenderGraph::Frame;
-				lut = DeclareTexture3D("PostProcessing::ColorGrading::LUT", DependsOn(), [](const Inputs&) {
-						const UINT size = ColorGrading::LUTDim;
-						return CD3D11_TEXTURE3D_DESC(kFormat, size, size, size, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, ExistsWhen(a_feature.enabled));
-			}
-
-			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
+			void Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
 			{
 				auto& grading = static_cast<ColorGrading&>(a_feature);
-				UpdateExternalLuts(grading);
+				grading.ResolveActiveExternalLuts();
+				bound = {};
+				ForEachActiveLut(grading, [&](std::size_t a_slot, const auto& a_lut) { bound[a_slot] = a_lut.texture; });
+				boundVersions = ActiveExternalVersions(grading);
 				std::ranges::copy(boundVersions, std::back_inserter(a_observed));
 				// The curve preview's passes exist only while the menu shows it.
 				a_observed.push_back(grading.curvePreviewFrame >= static_cast<std::int64_t>(globals::state->frameCount) - 1 ? 1u : 0u);
-				// Last, as LoadPrograms reads it.
+				// Last, as BuildRun reads it.
 				a_observed.push_back(grading.TonemapId());
-				return nullptr;
-			}
-
-			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override
-			{
-				LoadPrograms(a_programs, a_inputs);
-				if (Grades(a_programs.GetFusion())) {
-					a_programs.Publishes(Published::kColorGradingLUT);
-					a_programs.Publishes(Published::kColorGradingConstants);
-				}
 			}
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
+				if (!lut)
+					lut = MakeLut();
 				a_builder.Register(*lut);
 				for (const auto& twin : bound) {
 					if (twin)
 						a_builder.Register(*twin);
 				}
-				auto [bake, grade] = LoadPrograms(a_builder, a_inputs);
+				const Defines defines{ { "TONEMAP_FUNC", std::string(ColorGrading::TonemapFunctionName(static_cast<std::uint32_t>(a_inputs.observed.back()))) } };
+				const Shader grade{ kShader, L"PSColorGrading", defines };
+				// The grading vertex stage computes the white balance once per draw (colorgrading.hlsl).
+				constexpr auto kVertexEntry = L"VSColorGrading";
 				// Fused, Composite draws the grading after this effect's bake, so this effect draws no image of its own.
 				const bool fused = Grades(a_builder.GetFusion());
 				const auto constants = a_builder.ConstantLatch<ColorGrading::ColorCB>();
-				const auto bakeGate = a_builder.Gate();
+				const auto bakes = a_builder.When();
 				const auto linear = Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 				// COLOR_GRADING_RESOURCES order.
 				const auto bindings = [&](Bind a_color, Bind a_lut, Bind a_rwLut) {
@@ -240,84 +195,50 @@ namespace PostChain
 					return list;
 				};
 				a_builder.Dispatch({ .name = "lut",
-					.program = std::move(bake),
+					.shader = { kShader, L"CSLUTGen", defines },
 					.bindings = bindings(Bind::Unused(), Bind::Unused(), Bind::Uav(*lut)),
-					.gate = bakeGate });
+					.groups = { kLutGroups, kLutGroups, kLutGroups },
+					.when = bakes });
 				if (fused) {
 					a_builder.Publish(Published::kColorGradingLUT, ImageOf(*lut, kFormat));
 					a_builder.PublishLatch(Published::kColorGradingConstants, constants);
 				} else {
 					auto image = a_builder.CreateImage("PostProcessing::ColorGrading::Output", kFormat, D3D11_BIND_RENDER_TARGET);
 					a_builder.Draw({ .name = "draw",
-						.program = grade,
+						.shader = grade,
+						.vertexEntry = kVertexEntry,
 						.bindings = bindings(Bind::Srv(a_builder.Current()), Bind::Srv(*lut), Bind::Unused()),
 						.target = image });
 					a_builder.SetCurrent(image);
 				}
-				const auto makeRun = [&](std::shared_ptr<RunReadback> a_curve, LatchRegion<org::RunReadback::Stamp> a_stamp) {
-					return std::make_shared<ColorGradingRun>(lut, constants, bakeGate, std::move(a_curve), a_stamp, bound, boundVersions,
+				const auto makeRun = [&](std::shared_ptr<org::RunReadback> a_curve) {
+					return std::make_shared<ColorGradingRun>(constants, bakes, std::move(a_curve), bound, boundVersions,
 						static_cast<std::uint32_t>(a_inputs.observed.back()));
 				};
 				if (!a_inputs.observed[a_inputs.observed.size() - 2])
-					return makeRun(nullptr, {});
+					return makeRun(nullptr);
 				// The curve preview: the same program and constants over the ramp, into one row, then read back.
 				if (!curve)
-					curve = RunReadback::Create("PostProcessing::ColorGrading::CurveReadback", { kCurvePartBytes });
+					curve = MakeReadback("PostProcessing::ColorGrading::CurveReadback", { kCurvePartBytes });
 				if (!ramp)
 					ramp = MakeCurveRamp();
-				const auto curveStamp = curve->BuildStamp(a_builder);
 				a_builder.Register(*ramp);
 				constexpr auto samples = static_cast<UINT>(ColorGrading::CurveSamples);
 				const auto curveImage = a_builder.CreateImage("PostProcessing::ColorGrading::Curve", kFormat, D3D11_BIND_RENDER_TARGET, samples, 1);
 				a_builder.Draw({ .name = "curve",
-					.program = std::move(grade),
+					.shader = grade,
+					.vertexEntry = kVertexEntry,
 					.bindings = bindings(Bind::Srv(*ramp), Bind::Srv(*lut), Bind::Unused()),
 					.target = curveImage });
-				curve->AddTexture(a_builder, "curve-readback", 0, curveImage.graph.Plain(), samples, 1);
-				return makeRun(curve, curveStamp);
+				a_builder.AddReadback("curve-readback", *curve, 0, curveImage.graph.Plain(), samples, 1);
+				return makeRun(curve);
 			}
 
 		private:
-			/** @brief Makes the active external LUTs graph textures, one per resource version. */
-			void UpdateExternalLuts(ColorGrading& a_grading)
-			{
-				a_grading.ResolveActiveExternalLuts();
-				bound = {};
-				boundVersions = ActiveExternalVersions(a_grading);
-				std::unordered_map<std::uint64_t, std::shared_ptr<GraphResources::Texture3D>> kept;
-				ForEachActiveLut(a_grading, [&](std::size_t a_slot, const auto& a_lut) {
-					auto& twin = kept[a_lut.resourceVersion];
-					if (!twin) {
-						const auto found = externalLuts.find(a_lut.resourceVersion);
-						twin = found != externalLuts.end() ? found->second : MakeExternalLut(*a_lut.volume, a_lut.resourceVersion);
-					}
-					bound[a_slot] = twin;
-				});
-				// A build's run holds the textures it binds, so the effect keeps only the active ones.
-				externalLuts = std::move(kept);
-			}
-
-			struct GradingPrograms
-			{
-				std::shared_ptr<const ComputeProgram> bake;
-				std::shared_ptr<const RasterProgram> grade;
-			};
-
-			/** @brief The tonemapper is the last word Update observed. */
-			static GradingPrograms LoadPrograms(ProgramSource& a_programs, const EffectInputs& a_inputs)
-			{
-				const std::vector<std::pair<std::string, std::string>> defines{ { "TONEMAP_FUNC", std::string(ColorGrading::TonemapFunctionName(static_cast<std::uint32_t>(a_inputs.observed.back()))) } };
-				return { .bake = a_programs.Compute(kShader, ShaderBindings::Words<ColorBlock>(), defines, L"CSLUTGen"),
-					// The grading vertex stage computes the white balance once per draw (colorgrading.hlsl, VSColorGrading).
-					.grade = a_programs.RasterTargets(kShader, ShaderBindings::Words<ColorBlock>(), { RasterProgram::Target{ .format = rhi::helpers::ToRHI(kFormat) } }, defines,
-						L"PSColorGrading", kShader, L"VSColorGrading") };
-			}
-
-			RenderGraph::Frame::DeclaredTexture3D lut;
-			std::shared_ptr<GraphResources::Texture2D> ramp;                                             // the curve preview's input: the same data for the session
-			std::shared_ptr<RunReadback> curve;                                                          // kept across builds
-			std::unordered_map<std::uint64_t, std::shared_ptr<GraphResources::Texture3D>> externalLuts;  // by resource version, from Update
-			ExternalTwins bound;                                                                         // in shader slot order, from Update
+			std::unique_ptr<GraphResources::Texture3D> lut;
+			std::shared_ptr<GraphResources::Texture2D> ramp;  // the curve preview's input: the same data for the session
+			std::shared_ptr<org::RunReadback> curve;          // kept across builds
+			ExternalTwins bound;                              // in shader slot order, from Update
 			ExternalVersions boundVersions{};
 		};
 	}

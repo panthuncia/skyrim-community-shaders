@@ -6,6 +6,7 @@ from collections import Counter
 from itertools import groupby
 
 import memory
+import timing
 from frame import Extent, shape
 
 # How often a size may be halved, and the texels a group may cover.
@@ -36,32 +37,31 @@ def current_sizes(frame):
 
 
 def earlier_sizes(frame):
-    """The session's other sizes: every render size, and the display sizes its changes name."""
-    sizes = [tuple(size) for size in frame.sizes.get("renderSizes", [])]
-    for change in frame.sizes.get("changes", []):
-        if change["variable"] == "DisplaySize":
-            for text in change["change"].split(" -> "):
-                width, _, height = text.partition("x")
-                if width.isdigit() and height.isdigit():
-                    sizes.append((int(width), int(height)))
+    """The session's other render and display sizes."""
+    sizes = [tuple(size) for key in ("renderSizes", "displaySizes") for size in frame.sizes.get(key, [])]
     now = current_sizes(frame)
     return [size for size in dict.fromkeys(sizes) if size not in now and size[0] and size[1]]
 
 
-def patterns(size):
+def patterns(size, frame):
     """The eight bytes a shader's constants hold a size as."""
     width, height = size
-    return {
+    out = {
         struct.pack("<2I", width, height): "size",
         struct.pack("<2f", width, height): "size",
         struct.pack("<2f", 1 / width, 1 / height): "1/size",
     }
+    display = frame.sizes.get("display")
+    # A half and a half say nothing of a size.
+    if display and display[0] and display[1] and not fits(display, Extent("area", *size)):
+        out[struct.pack("<2f", width / display[0], height / display[1])] = "ratio to the display"
+    return out
 
 
-def constants_of(size, data):
+def constants_of(size, frame, data):
     """Where a size is in a block: (byte, form)."""
     found = []
-    for pattern, form in patterns(size).items():
+    for pattern, form in patterns(size, frame).items():
         at = data.find(pattern)
         while at >= 0:
             if at % 4 == 0:
@@ -87,7 +87,7 @@ def wrong_sizes(frame):
                 continue
             data = struct.pack(f"<{len(command['words'])}I", *command["words"])
             for size in earlier:
-                found += [(run, f"push constants at word {command['offset'] + at // 4}: {form}", size) for at, form in constants_of(size, data)]
+                found += [(run, f"push constants at word {command['offset'] + at // 4}: {form}", size) for at, form in constants_of(size, frame, data)]
     return found
 
 
@@ -97,31 +97,8 @@ def old_blocks(frame):
     for sequence, ticket in frame.tickets.items():
         for name, data in frame.values(sequence).items():
             for size in earlier_sizes(frame):
-                found += [(ticket["name"], name, at, form, size) for at, form in constants_of(size, data)]
+                found += [(ticket["name"], name, at, form, size) for at, form in constants_of(size, frame, data)]
     return found
-
-
-def timelines(frame):
-    """
-    What does not add up in the frame's timeline points: (timeline, text).
-
-    A submission's value may stand for several batches, so values are left out. They only rise. A wait for a value that no submission
-    of the frame reaches, on a timeline the frame signals, waits for something the log did not see.
-    """
-    signals, names, problems = {}, {}, []
-    for event in frame.events:
-        for point in event.get("signals", []):
-            names[point["timeline"]] = point.get("name") or f"timeline {point['timeline']}"
-            signals.setdefault(point["timeline"], []).append(point["value"])
-    for timeline, values in signals.items():
-        if any(b <= a for a, b in zip(values, values[1:])):
-            problems.append((names[timeline], "its signals do not rise"))
-    for event in frame.events:
-        for point in event.get("waits", []):
-            values = signals.get(point["timeline"])
-            if values and point["value"] > max(values):
-                problems.append((names[point["timeline"]], f"event {event['sequence']} waits for {point['value']}, and the last signal is {max(values)}"))
-    return problems
 
 
 # NaN as the processor makes it.
@@ -163,12 +140,10 @@ def grouped(rows, most=MOST_NAMED):
 
 def history(capture, notes):
     """What history/events.tsv tells of the time before the window and in it: the events by what they are, with their times."""
-    text = capture.bytes("history/events.tsv").decode("utf-8", "replace") if "history/events.tsv" in capture else ""
-    rows = [line.split("\t") for line in text.splitlines() if line and not line.startswith("#")][1:]
     groups = {}
-    for row in rows:
-        if len(row) >= 5:
-            groups.setdefault((row[2], row[3]), []).append((float(row[0]), row[4]))
+    for row in capture.table("history/events.tsv"):
+        if row["detail"] is not None:  # the last line may be cut short
+            groups.setdefault((row["kind"], row["what"]), []).append((float(row["seconds"]), row["detail"]))
     lines = []
     for (kind, what), events in sorted(groups.items()):
         last, detail = events[-1]
@@ -190,7 +165,7 @@ def summary(capture):
         about[-1] = f"{capture.path}: what the session of {recovered.get('started', '?')} left, packaged by the next one"
         rows = [f"  faults/{f['file']} ({f['of']})" for f in recovered.get("faults", [])]
         rows += [f"  {name}: {state}" for name, state in sections.items() if name.startswith("cut-off/")]
-        findings.append((f"The session ended badly: {recovered.get('end', 'unknown')}. Its last lines are at the end of logs/CommunityShaders-Last.log.", rows))
+        findings.append((f"The session ended badly: {recovered.get('end', 'unknown')}. Its last lines are at the end of its CommunityShaders log in logs/.", rows))
     if not manifest:
         findings.append(("The capture has no manifest: it was cut short.", []))
 
@@ -205,6 +180,7 @@ def summary(capture):
     history(capture, notes)
     if recovered:
         return summary_text(about, findings, notes)
+    about += timing.frame_times(capture)
 
     frame = capture.frame
     if not frame:
@@ -212,7 +188,9 @@ def summary(capture):
     else:
         frame_summary(frame, findings, notes, about)
     rows = capture.lines("frame/contents.jsonl")
-    contents_summary(rows, findings, notes, about)
+    contents_summary(rows, findings, about)
+    if frame and rows and capture.anchor:
+        edges_summary(capture, findings, notes, about)
     looked = values_summary(rows, capture.copied, compute_passes(frame) if frame else set(), findings, notes, about)
     if not looked:
         notes.append(("Nothing was looked through for NaN and infinity: the capture has no copies.", []))
@@ -230,20 +208,25 @@ def summary_text(about, findings, notes):
     return bool(findings), lines
 
 
-def contents_summary(rows, findings, notes, about):
+def edges_summary(capture, findings, notes, about):
+    try:
+        import screen  # it imports this module
+    except ImportError as error:
+        notes.append((f"No picture was looked through for an earlier size's edge: that needs numpy ({error}).", []))
+    else:
+        screen.add_edges(capture, findings, notes, about)
+
+
+def contents_summary(rows, findings, about):
     """What the copies of the anchor frame say (frame/contents.jsonl)."""
-    epochs, copies, missing, stale, words, changed = [], 0, [], [], [], []
+    epochs, copies, missing, stale = [], 0, [], []
     for row in rows:
         if row["kind"] == "epoch":
             epochs.append(row["name"])
-            commands = row.get("commands", {})
             if row.get("failed"):
                 missing.append(f"{row['name']}: {row['failed']}")
             if row.get("otherLists"):
-                stale.append(f"{row['name']}: {row['otherLists']} of {commands.get('lists', '?')} lists")
-            if commands.get("otherWords"):
-                words.append(f"{row['name']}: {commands['otherWords']} of {commands['words']} words")
-            changed += [f"{row['name']}: {re.sub(r'[0-9]+', '*', name)}" for name in commands.get("changedPasses", [])]
+                stale.append(f"{row['name']}: {row['otherLists']} of {row.get('commands', {}).get('lists', '?')} lists")
         elif row["kind"] == "copy" and not row.get("input"):
             copies += 1
     if epochs:
@@ -252,10 +235,6 @@ def contents_summary(rows, findings, notes, about):
         findings.append(("Epochs without copies of what they wrote:", grouped(missing)))
     if stale:
         findings.append(("Kept recordings with other commands than recording them again gave:", grouped(stale)))
-    if words:
-        notes.append(("Kept recordings whose commands have other numbers than recording them again gave (descriptors made anew have other indices):", grouped(words)))
-    if changed:
-        notes.append((f"{len(changed)} passes of kept recordings have changed since, and their commands have not:" if not stale and not words else f"{len(changed)} passes of kept recordings have changed since:", grouped(changed)))
 
 
 def compute_passes(frame):
@@ -328,39 +307,15 @@ def frame_summary(frame, findings, notes, about):
     if dropped["epochsWithoutValues"]:
         notes.append((f"{len(dropped['epochsWithoutValues'])} stages have no host-written values, so their indirect counts are not known: epochs "
                       f"{', '.join(map(str, dropped['epochsWithoutValues']))}", []))
-    late = [f"list {r['id']}" for r in frame.recordings.values() if not r["fromStart"]]
-    if late:
-        notes.append(("Lists that had commands before their log began:", grouped(late)))
     unknown = [event for event in frame.events if event["kind"] == "backend" and not event.get("what")]
-    problems = timelines(frame)
     if unknown:
-        problems.append((f"{len(unknown)} submissions", "they went to a queue past the API, so nothing is known of them"))
-    if problems:
-        findings.append(("The submissions are not complete:", [f"  {name}: {text}" for name, text in problems]))
+        findings.append((f"{len(unknown)} submissions went to a queue past the API, so nothing is known of them.", []))
     opaque = [f"{event.get('what') or 'unnamed'}, outside every list" for event in frame.events if event["kind"] == "opaque"]
     opaque += [f"{what}, in {run.name or run.epoch}" for run in frame.runs for what in shape(frame, run).opaque]
     if opaque:
         notes.append(("Work the capture cannot see:", grouped(opaque)))
 
-    # Sizes.
-    earlier = earlier_sizes(frame)
-    wrong = wrong_sizes(frame)
-    if wrong:
-        rows = [f"{run.name or '(outside a pass)'} in {run.epoch}: {text} is of {w}x{h}, recorded in frame {run.recording['madeFrame']}" for run, text, (w, h) in wrong]
-        findings.append(("Passes that use an earlier size of the session:", grouped(rows)))
-    blocks = old_blocks(frame)
-    if blocks:
-        rows = [f"{block} of {epoch}: {form} of {w}x{h} at byte {at}" for epoch, block, at, form, (w, h) in blocks]
-        notes.append(("Blocks the frame's passes read that hold an earlier size (their passes may not read those bytes):", grouped(rows)))
-    # A pass that keeps such a size looks like one that works at that fraction.
-    fractions = [(old, size, d) for old in earlier for size in current_sizes(frame) if (d := fits(size, Extent("area", *old))) > 1]
-    if fractions:
-        notes.append(("Earlier sizes that cannot be told from a fraction of the frame's:", [f"  {o[0]}x{o[1]} is 1/{d} of {s[0]}x{s[1]}" for o, s, d in fractions]))
-    if earlier:
-        about.append(f"earlier sizes of the session: {', '.join(f'{w}x{h}' for w, h in earlier)}")
-    else:
-        notes.append(("The session had no other size, so a pass that keeps one could not show.", []))
-
+    sizes_summary(frame, findings, notes, about)
     now = [list(size) for size in current_sizes(frame)]
     stale = []
     for run in frame.runs:
@@ -374,3 +329,21 @@ def frame_summary(frame, findings, notes, about):
         findings.append(("NaN in push constants:", grouped(pushed)))
     if written:
         notes.append(("NaN in what the CPU wrote for the stages (their passes may not read those words):", grouped(written)))
+
+
+def sizes_summary(frame, findings, notes, about):
+    """What uses an earlier size of the session."""
+    earlier = earlier_sizes(frame)
+    wrong = wrong_sizes(frame)
+    if wrong:
+        rows = [f"{run.name or '(outside a pass)'} in {run.epoch}: {text} is of {w}x{h}, recorded in frame {run.recording['madeFrame']}" for run, text, (w, h) in wrong]
+        findings.append(("Passes that use an earlier size of the session:", grouped(rows)))
+    blocks = old_blocks(frame)
+    if blocks:
+        rows = [f"{block} of {epoch}: {form} of {w}x{h} at byte {at}" for epoch, block, at, form, (w, h) in blocks]
+        notes.append(("Blocks the frame's passes read that hold an earlier size (their passes may not read those bytes):", grouped(rows)))
+    # A pass that keeps such a size looks like one that works at that fraction.
+    fractions = [(old, size, d) for old in earlier for size in current_sizes(frame) if (d := fits(size, Extent("area", *old))) > 1]
+    if fractions:
+        notes.append(("Earlier sizes that cannot be told from a fraction of the frame's:", [f"  {o[0]}x{o[1]} is 1/{d} of {s[0]}x{s[1]}" for o, s, d in fractions]))
+    about.append(f"earlier sizes of the session: {', '.join(f'{w}x{h}' for w, h in earlier) or 'none, so a pass that keeps one could not show'}")

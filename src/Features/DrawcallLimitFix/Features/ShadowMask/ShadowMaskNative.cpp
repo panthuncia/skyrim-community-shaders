@@ -6,7 +6,8 @@
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
-#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
+#include "Features/LightLimitFix.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Zones.h"
 
@@ -184,11 +185,11 @@ namespace DCLF::Features::ShadowMask::Native
 			{
 				view = a_view;
 				state = globals::state;
-				shader = CS_ENGINE_READ(Shaders, RecordTime, RE::BSUtilityShader::GetSingleton());
+				shader = CS_ENGINE_READ(Shaders, RE::BSUtilityShader::GetSingleton());
 				// The ImageSpace manager's screen quad (+0x48), which never changes.
 				static RE::BSGeometry* screenQuad = nullptr;
 				if (!screenQuad)
-					if (auto* ism = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton()))
+					if (auto* ism = CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton()))
 						screenQuad = Engine::At<RE::BSGeometry*>(ism, 0x48);
 				if (!state || !shader || !screenQuad || screenQuad->GetType().get() != RE::BSGeometry::Type::kTriShape) {
 					a_why = "no CS state, utility shader or screen quad";
@@ -220,7 +221,7 @@ namespace DCLF::Features::ShadowMask::Native
 				}
 				vposX = 1.0f / static_cast<float>(mask.width);
 				vposY = 1.0f / static_cast<float>(mask.height);
-				colourFormat = FormatOf(REX::W32::AsReal(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[kShadowMaskTarget].RTV));
+				colourFormat = FormatOf(REX::W32::AsReal(CS_ENGINE_READ(Renderer, globals::game::renderer)->GetRuntimeData().renderTargets[kShadowMaskTarget].RTV));
 				if (!colourFormat) {
 					a_why = "no shadow mask target";
 					return false;
@@ -338,7 +339,7 @@ namespace DCLF::Features::ShadowMask::Native
 				.sceneShadows = settings.sceneShadows,
 				.filterBits = settings.filterBits,
 				.colourFormat = a_frame.colourFormat };
-			const auto* cached = s_programs.Find(ShadowMaskDraws::ProgramEpoch(), inputs);
+			const auto* cached = s_programs.Find(ShadowMaskDraws::Programs().Epoch(), inputs);
 			if (!cached) {
 				CachedProgram entry{ .inputs = inputs };
 				const std::uint32_t vertexDescriptor = VertexDescriptorOf(technique, settings.sceneShadows);
@@ -354,7 +355,7 @@ namespace DCLF::Features::ShadowMask::Native
 				entry.key.colourFormats[0] = a_frame.colourFormat;
 				entry.vertexDesc = Family::VertexDescOf(*a_frame.shader, vertexDescriptor);
 				bool building = false;
-				entry.program = ShadowMaskDraws::Program(entry.key, &building);
+				entry.program = ShadowMaskDraws::Programs().Get(entry.key, &building);
 				if (!entry.program) {
 					a_why = std::format("descriptor {:#x}: {}", pixelDescriptor, building ? Family::kProgramBuilding : "its program cannot be built");
 					return building ? PassResult::LeftOut : PassResult::Failed;
@@ -381,7 +382,7 @@ namespace DCLF::Features::ShadowMask::Native
 
 			// t2 the main depth (WRAP, POINT), the light's map in t4 (t3 when the filter has no bits) and its sampler. The ORG build
 			// reads the map through t4's index either way. Other slots get a null view and the first sampler.
-			auto& depths = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils;
+			auto& depths = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils;
 			const auto target = static_cast<std::uint32_t>(a_light.descriptors[0].target);
 			if (target >= RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL)
 				return fail(std::format("a shadow map in depth target {}", target));
@@ -394,12 +395,18 @@ namespace DCLF::Features::ShadowMask::Native
 				views[kFocusMapSlot] = Unwrap(depths[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS].depthSRV);
 			std::string unread;
 			const auto readPublished = [&](std::uint32_t a_slot, std::string_view a_id) {
-				const auto result = ShadowMaskDraws::ReadPublished(a_frame.view, a_id, c.textures[a_slot]);
+				const auto result = ShadowMaskDraws::Clients().ReadPublished(a_id, c.textures[a_slot], a_frame.view);
 				if (result != Family::InputResult::Graph)
 					unread = std::format("t{} holds '{}': {}", a_slot, a_id, Family::ReasonOf(result));
 				return result == Family::InputResult::Graph;
 			};
 			for (std::uint32_t t = 0; t < kSlots; ++t) {
+				// Terrain Blending's depth stands in for the main one.
+				if (t == 2 && TerrainBlendingPasses::Get().StandsInForDepth()) {
+					if (!readPublished(t, TerrainBlendingPasses::kBlendedDepthId))
+						return fail(unread);
+					continue;
+				}
 				auto* view = views[t];
 				Util::Outcome failure;
 				const auto slot = Family::SlotTexture(view, SlotKind(t), GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), c.textures[t], owners, &failure);
@@ -467,7 +474,7 @@ namespace DCLF::Features::ShadowMask::Native
 	 */
 	static bool MaskUnread(const Light& a_light)
 	{
-		if (a_light.kind == LightKind::Directional || !Integrations::LightLimitFix::LitFromCache(a_light.light))
+		if (a_light.kind == LightKind::Directional || !globals::features::lightLimitFix.LitFromLocalShadowCache(a_light.light))
 			return false;
 		const auto& globals = SceneRenderer::FrameGlobals::Current();
 		return a_light.maskIndex != 0 || (globals.interior && globals.noSunShadowDir && !globals.sunlitInterior);
@@ -506,24 +513,19 @@ namespace DCLF::Features::ShadowMask::Native
 
 	const RE::ShadowSceneNode* MenuSceneNode()
 	{
-		return CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode[1];
+		return CS_ENGINE_READ(ShaderManagerState, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode[1];
 	}
 
 	Shadows::Native::SunSplits ReadSun()
 	{
-		auto* node0 = CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode[0];
+		auto* node0 = CS_ENGINE_READ(ShaderManagerState, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode[0];
 		return Shadows::Native::ReadSun(node0 ? reinterpret_cast<const RE::BSShadowLight*>(node0->GetRuntimeData().sunShadowDirLight) : nullptr);
 	}
 
-	ID3D11ShaderResourceView* SunMap(std::span<const Light> a_lights)
+	bool DrawsSun(std::span<const Light> a_lights)
 	{
-		for (const auto& light : a_lights) {
-			if (light.kind != LightKind::Directional || light.descriptors.empty())
-				continue;
-			const auto target = static_cast<std::uint32_t>(light.descriptors[0].target);
-			if (target < RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL)
-				return Unwrap(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[target].depthSRV);
-		}
-		return nullptr;
+		return std::ranges::any_of(a_lights, [](const Light& a_light) {
+			return a_light.kind == LightKind::Directional && !a_light.descriptors.empty() && a_light.descriptors[0].target == RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM;
+		});
 	}
 }

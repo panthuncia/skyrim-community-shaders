@@ -4,7 +4,7 @@
 #include "Common/LinearDispatch.hlsli"
 #include "DrawcallLimitFix/Features/Grass/GrassLayout.hlsli"
 #include "ORGModuleServices/HzbTest.hlsli"
-#include "SceneRenderer/CullEye.hlsli"
+#include "SceneRenderer/BuildDrawsLatch.hlsli"
 
 // With Grass Collision only, which ships the include.
 #ifdef GRASS_WIND
@@ -16,7 +16,7 @@ cbuffer GrassCullConstants : register(b0)
 {
 	uint DrawIndex;       // ByteAddressBuffer: GrassInstances::DrawRow
 	uint InstancesIndex;  // ByteAddressBuffer: GrassInstances::Instance per instance slot
-	uint OwnersIndex;     // ByteAddressBuffer, the slot's shape slot, ~0u when free
+	uint OwnersIndex;     // ByteAddressBuffer: the shape slot per instance slot (Owner)
 	uint ShapesIndex;     // ByteAddressBuffer: GrassInstances::ShapeRow per shape slot
 	uint BucketsIndex;    // ByteAddressBuffer: GrassInstances::BucketRow per bucket slot
 	uint FrameIndex;      // RWByteAddressBuffer: GrassInstances::InstanceFrame per instance slot
@@ -36,7 +36,7 @@ cbuffer GrassCullConstants : register(b0)
 float GustSample(uint a_index)
 {
 	ByteAddressBuffer draw = ResourceDescriptorHeap[DrawIndex];
-	return asfloat(draw.Load(kRowWind + 32 + a_index * 4));
+	return asfloat(draw.Load(kRowGustTable + a_index * 4));
 }
 #endif
 
@@ -44,24 +44,23 @@ static const float kPi = 3.1415926535897932;
 static const float kTau = 6.2831853071795864;
 
 // As Grass Optimizations, the sphere must lie behind the occluder by a_depthBias of the occluder's view depth.
-bool Occluded(float4x4 a_viewProj, float3 a_centre, float a_radius, uint a_cullFlags, float a_depthBias)
+bool Occluded(BuildDrawsLatch a_latch, float3 a_centre, float a_radius, uint a_cullFlags, float a_depthBias)
 {
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint hzbState = (a_cullFlags & kCullOcclusion) != 0 ? (latch.Load(LatchOffset + kLatchCullFlags) & 0xFu) : 0u;
+	const uint hzbState = (a_cullFlags & kCullOcclusion) != 0 ? (a_latch.cullFlags & 0xFu) : 0u;
 	if (hzbState < 2)
 		return false;
 	HzbView view;
-	view.ViewProj = a_viewProj;
-	view.Eye = LatchCullEye(latch, LatchOffset).xyz;
+	view.ViewProj = RowsMatrix(a_latch.viewProj);
+	view.Eye = a_latch.cullEye.xyz;
 	view.Index = HzbIndex;
 	view.BaseSize = HzbUnpackSize(HzbSizePacked);
 	view.Mips = HzbMips;
-	view.UvScale = HzbUnpackUvScale(latch.Load(LatchOffset + kLatchHzbUvScale));
+	view.UvScale = HzbUnpackUvScale(a_latch.hzbUvScalePacked);
 	const HzbResult hzb = HzbTest(view, a_centre, a_radius);
 	if (!hzb.Sampled)
 		return false;
 	// Perspective depth is k + c / w, with k and c from the projection's z and w rows.
-	const float4 rowZ = a_viewProj[2], rowW = a_viewProj[3];
+	const float4 rowZ = a_latch.viewProj[2], rowW = a_latch.viewProj[3];
 	const float wLengthSq = dot(rowW.xyz, rowW.xyz);
 	const float k = wLengthSq > 1e-12 ? dot(rowZ.xyz, rowW.xyz) / wLengthSq : 0.0;
 	const float c = rowZ.w - k * rowW.w;
@@ -116,65 +115,50 @@ float2 StormTimers(float2 a_timers)
 	return a_timers - wrap * round(a_timers / wrap);
 }
 
-void LoadGrassWind(ByteAddressBuffer a_draw)
+void SetGrassWind(WindConstants a_wind)
 {
-	const float4 a = asfloat(a_draw.Load4(kRowWind));
-	const float4 b = asfloat(a_draw.Load4(kRowWind + 16));
-	const float3 c = asfloat(a_draw.Load3(kRowWindStormWave));
-	Gust = a.x;
-	Flutter = a.y;
-	FlutterPhase = a.z;
-	FlutterPrevPhase = a.w;
-	FrontParams = b.xyz;
-	RippleScale = b.w;
-	StormWave = c.x;
-	StormVariation = c.y;
-	GustPrevSeconds = c.z;
+	Gust = a_wind.gust;
+	Flutter = a_wind.flutter;
+	FlutterPhase = a_wind.flutterPhase;
+	FlutterPrevPhase = a_wind.flutterPrevPhase;
+	FrontParams = float3(a_wind.frontDir, a_wind.frontSecondsPerUnit);
+	RippleScale = a_wind.rippleScale;
+	StormWave = a_wind.stormWave;
+	StormVariation = a_wind.stormVariation;
+	GustPrevSeconds = a_wind.gustPrevSeconds;
 }
 #endif
 
-// GrassInstances::CullRow.
-struct Cull
+// Only the fields that a caller reads are loaded, at the call. So most instances are rejected before the load of what only the rest need.
+DrawRow Draw()
 {
-	float EdgeFadeFraction, FullDetailPx, MinKeep, FadeBand;
-	float CostBias, CostBiasStart, ProjScale, MaxDistSq;
-	float AlphaParam1, AlphaParam2, InvisibleFadeCull;
-	float SimpleShadingPx, CollisionDistSq, MidLodPx, FarLodPx;
-	float LodBandPx;
-	uint Flags;
-	float OcclusionDepthBias;
-	float OcclusionTightness;
-};
-
-Cull LoadCull(ByteAddressBuffer a_draw)
-{
-	const float4 a = asfloat(a_draw.Load4(kRowCull));
-	const float4 b = asfloat(a_draw.Load4(kRowCull + 16));
-	const float4 c = asfloat(a_draw.Load4(kRowCull + 32));
-	const float4 d = asfloat(a_draw.Load4(kRowCull + 48));
-	const uint4 e = a_draw.Load4(kRowCull + 64);
-	const Cull cull = { a, b, c.yzw, d, asfloat(e.x), e.y, asfloat(e.zw) };
-	return cull;
+	ByteAddressBuffer draw = ResourceDescriptorHeap[DrawIndex];
+	return draw.Load<DrawRow>(0);
 }
 
-// False for a free slot. a_bucket is the bucket row's offset.
-bool Owner(uint a_index, out float3 a_origin, out float a_spawnStart, out uint a_bucket)
+// False for a free slot. Its owner word can be an old one or undefined memory.
+bool Owner(uint a_index, out ShapeRow a_shape)
 {
-	a_origin = float3(0, 0, 0);
-	a_spawnStart = 0;
-	a_bucket = 0;
+	a_shape = (ShapeRow)0;
 	ByteAddressBuffer owners = ResourceDescriptorHeap[OwnersIndex];
-	const uint shape = owners.Load(a_index * 4);
-	if (shape == 0xFFFFFFFFu)
+	const uint slot = owners.Load(a_index * 4);
+	if (slot >= Draw().shapeSlots)
 		return false;
 	ByteAddressBuffer shapes = ResourceDescriptorHeap[ShapesIndex];
-	const uint base = shape * kShapeRowBytes;
-	if (shapes.Load(base + kShapeCount) == 0)
-		return false;
-	a_origin = asfloat(shapes.Load3(base));
-	a_bucket = shapes.Load(base + kShapeBucket);
-	a_spawnStart = asfloat(shapes.Load(base + kShapeSpawnStart));
-	return true;
+	a_shape = shapes.Load<ShapeRow>(slot * sizeof(ShapeRow));
+	return a_index - a_shape.firstInstance < a_shape.count;
+}
+
+BucketRow BucketAt(uint a_bucket)
+{
+	ByteAddressBuffer buckets = ResourceDescriptorHeap[BucketsIndex];
+	return buckets.Load<BucketRow>(a_bucket * sizeof(BucketEntry));
+}
+// A bucket's word for one tier, by the offset of the first tier's.
+uint TierWord(uint a_bucket, uint a_offset, uint a_tier)
+{
+	ByteAddressBuffer buckets = ResourceDescriptorHeap[BucketsIndex];
+	return buckets.Load(a_bucket * sizeof(BucketEntry) + a_offset + a_tier * 4);
 }
 
 // How far wind and Grass Collision can bend a blade out of its model bound.
@@ -193,92 +177,74 @@ void Bound(uint4 a_raw0, uint4 a_raw1, float3 a_world, float3 a_boundCenter, flo
 }
 
 // About the tier's canopy middle on the instance's up axis, without the frustum's padding.
-void OcclusionSphere(uint4 a_raw0, uint4 a_raw1, float3 a_world, uint a_bucketBase, uint a_tier, float a_tightness, out float3 a_centre, out float a_radius)
+void OcclusionSphere(uint4 a_raw0, uint4 a_raw1, float3 a_world, uint a_bucket, uint a_tier, float a_tightness, out float3 a_centre, out float a_radius)
 {
-	ByteAddressBuffer buckets = ResourceDescriptorHeap[BucketsIndex];
 	const float sizeVariance = f16tof32(a_raw1.z >> 16);
 	// The rotation's z column: rows (h4, h5, h6), (h8, h9, h10) and (h12, h7, h11).
 	const float3 up = float3(f16tof32(a_raw0.w & 0xFFFF), f16tof32(a_raw1.y & 0xFFFF), f16tof32(a_raw1.y >> 16));
-	// Negative marks a flat mesh.
-	const float canopyMid = 0.5 * abs(asfloat(buckets.Load(a_bucketBase + kBucketCanopyHeight + a_tier * 4)));
+	const float canopyMid = 0.5 * abs(asfloat(TierWord(a_bucket, kBucketCanopyHeight, a_tier)));
 	a_centre = a_world + canopyMid * (1.0 + sizeVariance) * up;
-	a_radius = asfloat(buckets.Load(a_bucketBase + kBucketOcclusionRadius)) * max(1.0, abs(1.0 + sizeVariance)) * a_tightness;
-}
-
-// Only the report reads these counters.
-void Count(RWByteAddressBuffer a_draws, uint a_counter)
-{
-#ifdef GRASS_STATS
-	uint before;
-	a_draws.InterlockedAdd(a_counter, 1u, before);
-#endif
+	a_radius = BucketAt(a_bucket).occlusionRadius * max(1.0, abs(1.0 + sizeVariance)) * a_tightness;
 }
 
 // Tiers 0 and 1 grow up from their base, tier 2 down from the end it shares with tier 1. Nothing is stored past the bucket's range, and
 // GrassArgsCS clamps the count to it.
 void Append(RWByteAddressBuffer a_draws, uint a_index, uint a_bucket, uint a_tier, uint a_counter)
 {
-	ByteAddressBuffer buckets = ResourceDescriptorHeap[BucketsIndex];
 	RWByteAddressBuffer visible = ResourceDescriptorHeap[VisibleIndex];
 	const uint slot = a_bucket * kTiers + a_tier;
 	uint at, number;
 	a_draws.InterlockedAdd(kCountsOffset + slot * 4, 1u, at);
-	const uint bucketBase = a_bucket * kBucketRowBytes;
-	if (at >= buckets.Load(bucketBase + kBucketInstanceCount))
+	if (at >= BucketAt(a_bucket).instanceCount)
 		return;
 	a_draws.InterlockedAdd(a_counter, 1u, number);
 	// Phase 2's numbers follow phase 1's, whose count is final by then.
 	if (a_counter == kPhaseTwoInstances)
 		number += a_draws.Load(kPhaseOneInstances);
 	RWByteAddressBuffer frames = ResourceDescriptorHeap[FrameIndex];
-	frames.Store(a_index * kFrameBytes + 8, number);
+	frames.Store(a_index * sizeof(InstanceFrame) + kFrameLight, number);
 	if (number < kLitInstances) {
 		RWByteAddressBuffer light = ResourceDescriptorHeap[LightIndex];
 		light.Store(number * 4, a_index);
 	}
-	const uint base = buckets.Load(bucketBase + kBucketVisibleBase + a_tier * 4);
+	const uint base = TierWord(a_bucket, kBucketVisibleBase, a_tier);
 	visible.Store((a_tier == 2 ? base - 1 - at : base + at) * 4, a_index);
 }
 
-void Retest(uint a_id, RWByteAddressBuffer a_draws, Cull a_cull)
+void Retest(uint a_id, RWByteAddressBuffer a_draws, CullRow a_cull)
 {
 	RWByteAddressBuffer visible = ResourceDescriptorHeap[VisibleIndex];
 	if (a_id >= a_draws.Load(kRetests))
 		return;
 	const uint index = visible.Load(RetestOffset + a_id * 4);
-	float3 origin;
-	float spawnStart;
-	uint bucket;
-	if (!Owner(index, origin, spawnStart, bucket))
+	ShapeRow shape;
+	if (!Owner(index, shape))
 		return;
 	ByteAddressBuffer instances = ResourceDescriptorHeap[InstancesIndex];
-	ByteAddressBuffer buckets = ResourceDescriptorHeap[BucketsIndex];
 	RWByteAddressBuffer frames = ResourceDescriptorHeap[FrameIndex];
 	const uint4 raw0 = instances.Load4(index * kInstanceBytes);
 	const uint4 raw1 = instances.Load4(index * kInstanceBytes + 16);
-	const uint bucketBase = bucket * kBucketRowBytes;
-	const float3 world = origin + float3(Halfs(raw0.x), f16tof32(raw0.y & 0xFFFF));
-	const uint tier = (frames.Load(index * kFrameBytes + 4) >> 16) & kFrameTierMask;
+	const float3 world = shape.origin + float3(Halfs(raw0.x), f16tof32(raw0.y & 0xFFFF));
+	const uint tier = (frames.Load<InstanceFrame>(index * sizeof(InstanceFrame)).fadeFlags >> 16) & kFrameTierMask;
 	float3 centre;
 	float radius;
-	OcclusionSphere(raw0, raw1, world, bucketBase, tier, a_cull.OcclusionTightness, centre, radius);
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	if (Occluded(LatchViewProj(latch, LatchOffset), centre, radius, a_cull.Flags, a_cull.OcclusionDepthBias))
+	OcclusionSphere(raw0, raw1, world, shape.bucket, tier, a_cull.occlusionTightness, centre, radius);
+	if (Occluded(BuildDrawsLatchAt(LatchIndex, LatchOffset), centre, radius, a_cull.flags, a_cull.occlusionDepthBias))
 		return;
-	Append(a_draws, index, bucket, tier, kPhaseTwoInstances);
+	Append(a_draws, index, shape.bucket, tier, kPhaseTwoInstances);
 }
 
 // How far an instance's size has gone from the full mesh to the middle one (x) and the far one (y), 0 to 1. A missing tier stays 0. Without
 // a middle mesh, the swap from full to far spreads down to half its starting size, which hides the larger change.
-float2 TierWeights(Cull a_cull, float a_projPx, uint a_bucketFlags)
+float2 TierWeights(CullRow a_cull, float a_projPx, uint a_bucketFlags)
 {
-	const float halfBand = a_cull.LodBandPx * 0.5;
-	const float bandRcp = 1.0 / max(a_cull.LodBandPx, 1e-4);
-	const bool hasMid = (a_cull.Flags & kCullMidLod) != 0 && (a_bucketFlags & kBucketTierOne) != 0;
-	const bool hasFar = (a_cull.Flags & kCullFarLod) != 0 && (a_bucketFlags & kBucketTierTwo) != 0;
-	const float farStart = a_cull.FarLodPx + halfBand;
+	const float halfBand = a_cull.lodBandPx * 0.5;
+	const float bandRcp = 1.0 / max(a_cull.lodBandPx, 1e-4);
+	const bool hasMid = (a_cull.flags & kCullMidLod) != 0 && (a_bucketFlags & kBucketTierOne) != 0;
+	const bool hasFar = (a_cull.flags & kCullFarLod) != 0 && (a_bucketFlags & kBucketTierTwo) != 0;
+	const float farStart = a_cull.farLodPx + halfBand;
 	const float farRcp = hasMid ? bandRcp : min(bandRcp, 2.0 / max(farStart, 1e-4));
-	return float2(hasMid ? saturate((a_cull.MidLodPx + halfBand - a_projPx) * bandRcp) : 0.0, hasFar ? saturate((farStart - a_projPx) * farRcp) : 0.0);
+	return float2(hasMid ? saturate((a_cull.midLodPx + halfBand - a_projPx) * bandRcp) : 0.0, hasFar ? saturate((farStart - a_projPx) * farRcp) : 0.0);
 }
 
 // CollisionUpdateCS judges a tile by the displacement of instances up to this reach. Larger ones always count.
@@ -287,23 +253,23 @@ static const float kCollisionTileMaxReach = 256.0;
 static const int kCollisionCells = 512;
 static const float kCollisionUnits = 4096.0;
 // Whether Grass Collision can displace an instance at a_viewXY, relative to the eye.
-bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_reach)
+bool InActiveCollisionTile(float2 a_viewXY, float a_reach)
 {
-	const uint maskIndex = a_draw.Load(kRowCollisionMask);
+	const uint maskIndex = Draw().collisionMaskIndex;
 	if (maskIndex >= 0xFFFFFFFFu)
 		return true;
 	if (a_reach > kCollisionTileMaxReach)
 		return true;
-	const uint4 frame = a_draw.Load4(kRowCollision);
 	// The vertex stage samples near the root: a vertex's own offset counts 5%, and the filter takes the cells around it.
-	const float2 cell = ((a_viewXY - asfloat(frame.xy)) / kCollisionUnits + 0.5) * kCollisionCells;
+	const float2 cell = ((a_viewXY - Draw().collisionOffset) / kCollisionUnits + 0.5) * kCollisionCells;
 	int2 low = int2(floor(cell - 3.5)), high = int2(floor(cell + 3.5));
 	if (any(high < 0) || any(low >= kCollisionCells))
 		return false;
 	low = clamp(low, 0, kCollisionCells - 1);
 	high = clamp(high, 0, kCollisionCells - 1);
 	// At most two tiles wide, and the texture wraps at its array origin.
-	const uint2 tileLow = ((uint2(low) + frame.zw) & uint(kCollisionCells - 1)) >> 3, tileHigh = ((uint2(high) + frame.zw) & uint(kCollisionCells - 1)) >> 3;
+	const uint2 origin = Draw().collisionOrigin;
+	const uint2 tileLow = ((uint2(low) + origin) & uint(kCollisionCells - 1)) >> 3, tileHigh = ((uint2(high) + origin) & uint(kCollisionCells - 1)) >> 3;
 	Texture2D<unorm float> mask = ResourceDescriptorHeap[maskIndex];
 	return max(max(mask.Load(int3(tileLow, 0)), mask.Load(int3(tileHigh, 0))),
 			   max(mask.Load(int3(tileHigh.x, tileLow.y, 0)), mask.Load(int3(tileLow.x, tileHigh.y, 0)))) > 0.0;
@@ -311,147 +277,129 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 
 [numthreads(64, 1, 1)] void main(uint3 a_thread : SV_DispatchThreadID) {
 	const uint index = LinearThread(a_thread.xy, 64);
-	ByteAddressBuffer draw = ResourceDescriptorHeap[DrawIndex];
 	RWByteAddressBuffer draws = ResourceDescriptorHeap[DrawsIndex];
-	const Cull cull = LoadCull(draw);
+	const CullRow cull = Draw().cull;
 	if (Phase == 2) {
 		Retest(index, draws, cull);
 		return;
 	}
-	float3 origin;
-	float spawnStart;
-	uint bucket;
-	if (index >= draw.Load(kRowInstanceSlots) || !Owner(index, origin, spawnStart, bucket))
+	ShapeRow shape;
+	if (index >= Draw().instanceSlots || !Owner(index, shape))
 		return;
-	ByteAddressBuffer buckets = ResourceDescriptorHeap[BucketsIndex];
-	const uint bucketBase = bucket * kBucketRowBytes;
-	if (buckets.Load(bucketBase + kBucketInstanceCount) == 0)
+	if (BucketAt(shape.bucket).instanceCount == 0)
 		return;  // not drawable yet, no mesh or texture
-	Count(draws, kStatLive);
 
 	ByteAddressBuffer instances = ResourceDescriptorHeap[InstancesIndex];
 	const uint4 raw0 = instances.Load4(index * kInstanceBytes);
 	const uint4 raw1 = instances.Load4(index * kInstanceBytes + 16);
 	const float2 localXY = Halfs(raw0.x);
 	const float3 local = float3(localXY, f16tof32(raw0.y & 0xFFFF));
-	const float3 world = origin + local;
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const float3 eye = LatchCullEye(latch, LatchOffset).xyz;
+	const float3 world = shape.origin + local;
+	const BuildDrawsLatch latch = BuildDrawsLatchAt(LatchIndex, LatchOffset);
+	const float3 eye = latch.cullEye.xyz;
 	// The eye from the origin first, which skips the absolute position's rounding.
-	const float3 dv = (origin - eye) + local;
+	const float3 dv = (shape.origin - eye) + local;
 	const float distSq = dot(dv, dv);
 	const float dist = sqrt(distSq);
 
 	float3 centre;
 	float radius;
-	const float3 boundCenter = asfloat(buckets.Load3(bucketBase + kBucketBoundCenter));
-	const float modelRadius = asfloat(buckets.Load(bucketBase + kBucketModelRadius));
+	const float3 boundCenter = BucketAt(shape.bucket).boundCenter;
+	const float modelRadius = BucketAt(shape.bucket).modelRadius;
 	Bound(raw0, raw1, world, boundCenter, modelRadius, centre, radius);
-	const float4x4 viewProj = LatchViewProj(latch, LatchOffset);
-	if (distSq > cull.MaxDistSq) {
-		Count(draws, kStatFar);
+	const float4x4 viewProj = RowsMatrix(latch.viewProj);
+	if (distSq > cull.maxDistSq)
 		return;
-	}
-	if (!LatchInView(latch, LatchOffset, viewProj, centre, radius)) {
-		Count(draws, kStatOutside);
+	if (!LatchInView(latch, centre, radius))
 		return;
-	}
 
 	// By camera depth, so it stays consistent across the view.
 	const float sizeVariance = f16tof32(raw1.z >> 16);
 	const float instanceRadius = modelRadius * (1.0 + max(sizeVariance, 0.0));
 	const precise float3 worldRelative = world - eye;
 	const float4 clip = mul(viewProj, float4(worldRelative, 1.0));
-	const float projPx = (instanceRadius * length(viewProj[3].xyz) / max(clip.w, 1e-4)) * cull.ProjScale;
+	const float projPx = (instanceRadius * length(viewProj[3].xyz) / max(clip.w, 1e-4)) * cull.projScale;
 
 	// Both tier transitions dither by one value. A costlier mesh is drawn less far and must be larger, ramped in past the bias's start
 	// distance. The cost follows the transitions, so the density doesn't jump where an instance changes its tier.
 	const uint2 rand = Pcg2d(uint2(index, 0u));
-	const uint bucketFlags = buckets.Load(bucketBase + kBucketFlags);
-	const float2 weights = TierWeights(cull, projPx, bucketFlags);
+	const BucketRow bucket = BucketAt(shape.bucket);
+	const float2 weights = TierWeights(cull, projPx, bucket.flags);
 	const float dither = RandFloat(rand.y);
 	const uint tier = dither < weights.y ? 2 : (dither < weights.x ? 1 : 0);
-	const float2 lodCost = asfloat(buckets.Load2(bucketBase + kBucketLodMeshCost));
-	const float meshCost = lerp(lerp(asfloat(buckets.Load(bucketBase + kBucketMinPixelScale)), lodCost.x, weights.x), lodCost.y, weights.y);
-	const float distScale = lerp(lerp(asfloat(buckets.Load(bucketBase + kBucketDistScale)), rcp(lodCost.x), weights.x), rcp(lodCost.y), weights.y);
-	const float costRamp = saturate((dist - cull.CostBiasStart) / max(cull.CostBiasStart, 1e-4));
-	const float effCostBias = cull.CostBias * costRamp;
+	const float2 lodCost = bucket.lodMeshCost;
+	const float meshCost = lerp(lerp(bucket.minPixelScale, lodCost.x, weights.x), lodCost.y, weights.y);
+	const float distScale = lerp(lerp(bucket.distScale, rcp(lodCost.x), weights.x), rcp(lodCost.y), weights.y);
+	const float costRamp = saturate((dist - cull.costBiasStart) / max(cull.costBiasStart, 1e-4));
+	const float effCostBias = cull.costBias * costRamp;
 	const float dScale = lerp(1.0, distScale, effCostBias);
-	const float effMaxDistSq = cull.MaxDistSq * dScale * dScale;
-	if (distSq > effMaxDistSq) {
-		Count(draws, kStatFar);
+	const float effMaxDistSq = cull.maxDistSq * dScale * dScale;
+	if (distSq > effMaxDistSq)
 		return;
-	}
 
 	// The fade band scales with the density, so fewer fading instances are kept.
 	const float pxScale = lerp(1.0, meshCost, effCostBias);
 	float lodFade = 1.0;
-	const float effFullPx = cull.FullDetailPx * pxScale;
+	const float effFullPx = cull.fullDetailPx * pxScale;
 	// The minimum density is reached at a two-pixel radius, before the mesh cost bias.
 	const float minDensityPx = 2.0 * pxScale;
 	if (projPx < effFullPx) {
 		const float t = saturate((effFullPx - projPx) / max(effFullPx - minDensityPx, 1e-4));
-		const float keep = lerp(1.0, cull.MinKeep, t);
+		const float keep = lerp(1.0, cull.minKeep, t);
 		const float h = RandFloat(rand.x);
-		const float cutoff = keep * (1.0 + cull.FadeBand);
-		if (h > cutoff) {
-			Count(draws, kStatThinned);
+		const float cutoff = keep * (1.0 + cull.fadeBand);
+		if (h > cutoff)
 			return;
-		}
-		lodFade = saturate((cutoff - h) / max(keep * cull.FadeBand, 1e-4));
+		lodFade = saturate((cutoff - h) / max(keep * cull.fadeBand, 1e-4));
 	}
 
 	// The cost-biased distance's edge, the engine's distance fade, and the spawn fade-in.
-	float distFade = 1.0 - saturate((length(clip.xyz) - cull.AlphaParam1) / cull.AlphaParam2);
-	if (cull.EdgeFadeFraction > 0.0) {
-		const float edge = cull.AlphaParam2 * abs(dScale);
-		const float fadeRange = edge * cull.EdgeFadeFraction;
+	float distFade = 1.0 - saturate((length(clip.xyz) - cull.alphaParam1) / cull.alphaParam2);
+	if (cull.edgeFadeFraction > 0.0) {
+		const float edge = cull.alphaParam2 * abs(dScale);
+		const float fadeRange = edge * cull.edgeFadeFraction;
 		distFade = min(distFade, 1.0 - saturate((dist - (edge - fadeRange)) / max(fadeRange, 1e-4)));
 	}
-	const float4 times = asfloat(draw.Load4(kRowTimeBase));  // timeBase, prevTimeBase, fadeNow, fadeInTimeRcp
-	const float spawnFade = saturate((times.z - spawnStart) * times.w);
+	const DrawRow draw = Draw();
+	const float spawnFade = saturate((draw.fadeNow - shape.spawnStart) * draw.fadeInTimeRcp);
 	const float fade = distFade * spawnFade * lodFade;
 	// Drops a fade that the alpha test discards everywhere, too, at the vertex stage's unorm16 precision.
 	const float storedFade = round(saturate(fade) * 65535.0) / 65535.0;
-	if (fade <= cull.InvisibleFadeCull || storedFade < asfloat(buckets.Load(bucketBase + kBucketAlphaRef)) - 1e-3) {
-		Count(draws, kStatFaded);
+	if (fade <= cull.invisibleFadeCull || storedFade < bucket.alphaRef - 1e-3)
 		return;
-	}
 
 	// Written before the occlusion test, since phase 2 reads the tier.
-	const float wavePeriod = asfloat(buckets.Load(bucketBase + kBucketWavePeriod));
 	const float basis = (localXY.x + localXY.y) * -0.0078125;
 	uint flags = tier;
-	if (distSq < cull.CollisionDistSq) {
+	if (distSq < cull.collisionDistSq) {
 		const float reach = (length(boundCenter) + modelRadius) * max(1.0, abs(1.0 + sizeVariance));
-		flags |= InActiveCollisionTile(draw, dv.xy, reach) ? kFrameCollision : 0u;
+		flags |= InActiveCollisionTile(dv.xy, reach) ? kFrameCollision : 0u;
 	}
-	flags |= (cull.SimpleShadingPx > 0.0 && projPx < cull.SimpleShadingPx) || (bucketFlags & (kBucketNoMaps << tier)) != 0 ? kFrameSimpleShading : 0u;
+	flags |= (cull.simpleShadingPx > 0.0 && projPx < cull.simpleShadingPx) || (bucket.flags & (kBucketNoMaps << tier)) != 0 ? kFrameSimpleShading : 0u;
 	RWByteAddressBuffer frames = ResourceDescriptorHeap[FrameIndex];
-	float2 wave = float2(WindScalar(basis, times.x * wavePeriod), WindScalar(basis, times.y * wavePeriod));
+	float2 wave = float2(WindScalar(basis, draw.timeBase * bucket.wavePeriod), WindScalar(basis, draw.prevTimeBase * bucket.wavePeriod));
 	// Still ground cover gets no wind, and underwater grass keeps the engine's wave.
-	if (bucketFlags & kBucketWindStill)
+	if (bucket.flags & kBucketWindStill)
 		wave = 0.0;
 #ifdef GRASS_WIND
-	else if ((bucketFlags & kBucketUnderwater) == 0 && draw.Load(kRowWindEnabled) != 0) {
-		LoadGrassWind(draw);
-		const float2 stormTime = asfloat(draw.Load2(kRowWindStormTime));
-		wave = ApplyGrassWind(wave, localXY, world.xy, dv.xy, StormTimers((times.xy + stormTime) * wavePeriod));
+	else if ((bucket.flags & kBucketUnderwater) == 0 && Draw().wind.enabled != 0) {
+		const WindRow windRow = Draw().wind;
+		SetGrassWind(windRow.constants);
+		wave = ApplyGrassWind(wave, localXY, world.xy, dv.xy, StormTimers((float2(draw.timeBase, draw.prevTimeBase) + windRow.stormTime) * bucket.wavePeriod));
 	}
 #endif
 	const uint wind = f32tof16(wave.x) | (f32tof16(wave.y) << 16);
-	frames.Store2(index * kFrameBytes, uint2(wind, uint(saturate(fade) * 65535.0 + 0.5) | (flags << 16)));
+	frames.Store2(index * sizeof(InstanceFrame), uint2(wind, uint(saturate(fade) * 65535.0 + 0.5) | (flags << 16)));
 
-	Count(draws, kTested);
 	float3 occlusionCentre;
 	float occlusionRadius;
-	OcclusionSphere(raw0, raw1, world, bucketBase, tier, cull.OcclusionTightness, occlusionCentre, occlusionRadius);
-	if (Occluded(viewProj, occlusionCentre, occlusionRadius, cull.Flags, cull.OcclusionDepthBias)) {
+	OcclusionSphere(raw0, raw1, world, shape.bucket, tier, cull.occlusionTightness, occlusionCentre, occlusionRadius);
+	if (Occluded(latch, occlusionCentre, occlusionRadius, cull.flags, cull.occlusionDepthBias)) {
 		RWByteAddressBuffer visible = ResourceDescriptorHeap[VisibleIndex];
 		uint at;
 		draws.InterlockedAdd(kRetests, 1u, at);
 		visible.Store(RetestOffset + at * 4, index);
 		return;
 	}
-	Append(draws, index, bucket, tier, kPhaseOneInstances);
+	Append(draws, index, shape.bucket, tier, kPhaseOneInstances);
 }

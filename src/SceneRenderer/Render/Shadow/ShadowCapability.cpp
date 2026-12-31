@@ -1,6 +1,5 @@
 // Shadow readiness on the render thread: the rasterizer states, the view placements and per-slot readiness.
 
-#include "EngineFixes/ShadowmapCascadeRasterizerFix.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
@@ -9,77 +8,45 @@
 
 namespace SceneRenderer
 {
-	void ShadowEngine::BuildShadowCatalog()
-	{
-		// The engine fills its table once the renderer is up.
-		auto& table = EngineRasterStates();
-		std::vector<D3D11_RASTERIZER_DESC> engine, cascades;
-		for (std::uint32_t bias = 0; bias < 12; ++bias) {
-			// Cull mode 1, else 0, never the wireframe entries. ShadowRasterStateId reports a depth clip it cannot express.
-			auto* entry = table[0][1][bias][0] ? table[0][1][bias][0] : table[0][0][bias][0];
-			if (!entry)
-				continue;
-			D3D11_RASTERIZER_DESC desc{};
-			entry->GetDesc(&desc);
-			if (desc.FillMode != D3D11_FILL_SOLID)
-				continue;
-			engine.push_back(desc);
-			// Each sun cascade has its own bias.
-			for (std::uint32_t cascade = 0; cascade < ShadowmapRasterizerFix::maxCascades; ++cascade) {
-				auto clone = desc;
-				ShadowmapRasterizerFix::CascadeRasterDesc(clone, cascade);
-				cascades.push_back(clone);
-			}
-		}
-		if (engine.empty())
-			return;
-		auto& pipelines = DrawPipelines::Get();
-		for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
-			const std::uint32_t renderMode = IsOcclusionMode(m) ? kOcclusionRenderMode : kFirstShadowMode + m;
-			auto& states = readyStates[m];
-			const auto add = [&](const D3D11_RASTERIZER_DESC& a_desc) {
-				if (const std::uint32_t id = pipelines.ShadowRasterStateId(a_desc, renderMode)) {
-					states.Add(id, false);
-					// The volumetric class is the sun's alone.
-					if (m == kSunShadowMode)
-						states.Add(id, true);
-				}
-			};
-			for (const auto& desc : engine)
-				add(desc);
-			if (m == kSunShadowMode)
-				for (const auto& desc : cascades)
-					add(desc);
-		}
-		shadowCatalogBuilt = true;
-		logger::info("[DCLF] shadow rasterizer state catalog: {} states ({} engine entries, {} cascade clones); sun {}, paraboloid {}, occlusion {}",
-			pipelines.ShadowRasterStateCount(), engine.size(), cascades.size(), readyStates[kSunShadowMode].All().size(), readyStates[kParabolicShadowMode].All().size(),
-			readyStates[kFirstOcclusionMode].All().size());
-	}
-
 	namespace
 	{
-		/** @brief A sun cascade (target 0) or its volumetric copy (target 2). */
+		struct DepthBias
+		{
+			int constant;
+			float clamp;
+			float slopeScaled;
+		};
+
+		/**
+		 * @brief By sun cascade, against peter-panning and self-shadowing. The engine draws every cascade with one set of rasterizer states, but
+		 * the near one needs a larger constant bias than the far ones, whose texels are larger. ISVolumetricLightingAccumulateCS.hlsl mirrors
+		 * the constants.
+		 */
+		constexpr std::array<DepthBias, 3> kSunDepthBias{ { { 160, 0.015f, 3.2f }, { 100, 0.015f, 3.8f }, { 100, 0.015f, 3.8f } } };
+
+		/** @brief Whether it is a sun cascade's. */
 		bool SunWindowClips(const Draws::ShadowViewLayout& a_placement)
 		{
-			return a_placement.modeIndex == kSunShadowMode && (a_placement.target == 0 || a_placement.target == 2);
+			return a_placement.modeIndex == kSunShadowMode && a_placement.target == 0;
 		}
 	}
 
 	bool ShadowEngine::BuildShadowPlacements()
 	{
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+		auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 		auto* plain = renderer ? EngineRasterStates()[0][1][0][0] : nullptr;
 		if (!plain)
 			return false;
 		// Cascade c draws into slice c with its clone. Other views use depth bias mode 0.
 		const std::uint32_t plainState = EngineRasterStateId(0, 1, 0, 0, kFirstShadowMode + kSunShadowMode);
-		(void)EngineRasterStateId(0, 1, 0, 0, kFirstShadowMode + kParabolicShadowMode);
 		const std::uint32_t unclampedState = EngineRasterStateId(0, 1, 0, 0, kFirstShadowMode + kPlainShadowMode);
 		const auto cascadeState = [&](std::uint32_t a_cascade) {
 			D3D11_RASTERIZER_DESC desc{};
 			plain->GetDesc(&desc);
-			ShadowmapRasterizerFix::CascadeRasterDesc(desc, a_cascade);
+			const auto& bias = kSunDepthBias[std::min<std::size_t>(a_cascade, kSunDepthBias.size() - 1)];
+			desc.DepthBias = bias.constant;
+			desc.DepthBiasClamp = bias.clamp;
+			desc.SlopeScaledDepthBias = bias.slopeScaled;
 			return DrawPipelines::Get().ShadowRasterStateId(desc, kFirstShadowMode + kSunShadowMode);
 		};
 		std::vector<ShadowViewLayout> placements;
@@ -88,7 +55,7 @@ namespace SceneRenderer
 			placements.push_back({ kFirstShadowViewSlot + static_cast<std::uint32_t>(placements.size()), a_mode, a_target, a_slice, 0u, a_y, a_width, a_height, a_state });
 		};
 		using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
-		for (const auto [index, target] : { std::pair{ 0u, T::kSHADOWMAPS_ESRAM }, std::pair{ 1u, T::kSHADOWMAPS }, std::pair{ 2u, T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM } }) {
+		for (const auto [index, target] : { std::pair{ 0u, T::kSHADOWMAPS_ESRAM }, std::pair{ 1u, T::kSHADOWMAPS } }) {
 			auto* texture = renderer->GetDepthStencilData().depthStencils[target].texture;
 			if (!texture)
 				continue;
@@ -108,34 +75,24 @@ namespace SceneRenderer
 		}
 		if (placements.empty() || !plainState || !unclampedState)
 			return false;
-		ApplyCasterStates({});
 		shadowPlacements = std::move(placements);
-		placementStates.clear();
-		casterTwins.clear();
 		twoSidedStates.clear();
 		// Without caster clip textures or a culling rule there are no twins.
-		const bool clips = !Extensions::SunCasterClipIds().empty();
-		const bool unculls = Extensions::HasCasterCullingRule();
-		for (const auto& placement : shadowPlacements) {
-			placementStates.push_back(placement.rasterState);
-			auto twins = std::ranges::find_if(casterTwins,
-				[&](const CasterStateTwins& a_twins) { return a_twins.mode == placement.modeIndex && a_twins.plain == placement.rasterState; });
-			if (twins == casterTwins.end())
-				twins = casterTwins.insert(twins, { .mode = placement.modeIndex, .plain = placement.rasterState });
-			(clips && SunWindowClips(placement) ? twins->clipClasses : twins->others) |= placement.target == 2 ? 2u : 1u;
-		}
+		const bool clips = !Extensions::SunCasters().clipIds.empty();
+		const bool unculls = Extensions::SunCasters().culling != nullptr;
 		const auto unculledTwin = [&](std::uint32_t a_state) {
 			const std::uint32_t twin = unculls && a_state ? DrawPipelines::Get().ShadowTwoSidedTwin(a_state) : 0u;
 			if (const std::pair entry{ twin, a_state }; twin && std::ranges::find(twoSidedStates, entry) == twoSidedStates.end())
 				twoSidedStates.push_back(entry);
 			return twin;
 		};
-		for (auto& twins : casterTwins) {
-			twins.clip = twins.clipClasses ? DrawPipelines::Get().ShadowWindowClipTwin(twins.plain) : 0u;
-			twins.unculled = unculledTwin(twins.plain);
-			twins.clipUnculled = unculledTwin(twins.clip);
+		placementStates.clear();
+		for (const auto& placement : shadowPlacements) {
+			const std::uint32_t plain = placement.rasterState;
+			const std::uint32_t clip = clips && SunWindowClips(placement) ? DrawPipelines::Get().ShadowWindowClipTwin(plain) : 0u;
+			placementStates.push_back({ .plain = plain, .clip = clip, .unculled = unculledTwin(plain), .clipUnculled = unculledTwin(clip) });
 		}
-		std::erase_if(casterTwins, [](const CasterStateTwins& a_twins) { return !a_twins.clip && !a_twins.unculled; });
+		TakeCasterStates();
 		if (shadow)
 			ShareDrawArgs(*shadow, shadowPlacements);
 		// For the latch and slots of these placements.
@@ -144,52 +101,35 @@ namespace SceneRenderer
 		return true;
 	}
 
-	bool ShadowEngine::ApplyCasterStates(const CasterStates& a_states)
+	void ShadowEngine::TakeCasterStates()
+	{
+		for (std::uint32_t m = 0; m < kFirstOcclusionMode; ++m)
+			readyStates[m].clear();
+		for (std::size_t p = 0; p < shadowPlacements.size(); ++p) {
+			auto& placement = shadowPlacements[p];
+			const auto& states = placementStates[p];
+			const bool clip = casterStates.windowClip && states.clip;
+			const std::uint32_t culled = clip ? states.clip : states.plain;
+			const std::uint32_t unculled = clip ? states.clipUnculled : states.unculled;
+			placement.rasterState = casterStates.unculled && unculled ? unculled : culled;
+			// The unculled twins join beside the culled states, so a change between the two finds both built.
+			AddRasterState(readyStates[placement.modeIndex], culled);
+			if (casterStates.unculledReady && unculled)
+				AddRasterState(readyStates[placement.modeIndex], unculled);
+		}
+	}
+
+	void ShadowEngine::ApplyCasterStates(const CasterStates& a_states)
 	{
 		if (a_states == casterStates)
-			return false;
+			return;
 		const auto before = std::exchange(casterStates, a_states);
 		if (before.windowClip != a_states.windowClip || before.unculledReady != a_states.unculledReady)
 			sunWindowReadyLogged = false;
-		for (std::size_t p = 0; p < shadowPlacements.size(); ++p) {
-			auto& placement = shadowPlacements[p];
-			const auto twins = std::ranges::find_if(casterTwins,
-				[&](const CasterStateTwins& a_twins) { return a_twins.mode == placement.modeIndex && a_twins.plain == placementStates[p]; });
-			if (twins == casterTwins.end())
-				continue;
-			const bool clip = a_states.windowClip && twins->clip && SunWindowClips(placement);
-			const std::uint32_t culled = clip ? twins->clip : twins->plain;
-			const std::uint32_t unculled = clip ? twins->clipUnculled : twins->unculled;
-			placement.rasterState = a_states.unculled && unculled ? unculled : culled;
-		}
-		// The shadow build makes and waits for the catalog's states. The unculled twins join beside the culled states, so a change between the
-		// two finds both built.
-		std::string changed;
-		for (const auto& twins : casterTwins) {
-			auto& states = readyStates[twins.mode];
-			std::uint32_t held = 0;
-			for (const std::uint32_t state : { twins.plain, twins.clip, twins.unculled, twins.clipUnculled })
-				held |= state ? states.Remove(state) : 0u;
-			const auto add = [&](std::uint32_t a_state, std::uint32_t a_classes) {
-				for (std::uint32_t c = 0; c < 2; ++c)
-					if (a_state && (a_classes & (1u << c)))
-						states.Add(a_state, c != 0);
-			};
-			const bool clip = a_states.windowClip && twins.clip;
-			add(twins.plain, clip ? held & twins.others : held);
-			if (clip)
-				add(twins.clip, held & twins.clipClasses);
-			if (a_states.unculledReady) {
-				add(twins.unculled, held & (clip ? twins.others : twins.others | twins.clipClasses));
-				if (clip)
-					add(twins.clipUnculled, held & twins.clipClasses);
-			}
-			changed += fmt::format("{}{}", changed.empty() ? "" : ", ", twins.plain);
-		}
-		logger::info("[DCLF] the shadow views draw their casters {}{}{} (states {})", a_states.unculled ? "without culling" : "with the engine's culling",
-			a_states.unculledReady && !a_states.unculled ? ", the unculled pipelines ready" : "", a_states.windowClip ? ", the sun's clipped at windows" : "", changed);
+		TakeCasterStates();
+		logger::info("[DCLF] the shadow views draw their casters {}{}{}", a_states.unculled ? "without culling" : "with the engine's culling",
+			a_states.unculledReady && !a_states.unculled ? ", the unculled pipelines ready" : "", a_states.windowClip ? ", the sun's clipped at windows" : "");
 		shadowHost.PostRevisionInputs();
-		return true;
 	}
 
 	std::uint32_t IndirectDraws::SunWindowCastersWaiting() const { return impl ? impl->shadowEngine->sunWindowWaits : 0u; }
@@ -211,50 +151,30 @@ namespace SceneRenderer
 		return found;
 	}
 
-	void ShadowEngine::NoteCapability(bool a_defect, std::string a_cause)
-	{
-		++capabilityStats.changes;
-		if (a_defect) {
-			++capabilityStats.defects;
-			logger::warn("[DCLF] shadow capability changed: {} <- PHASES", a_cause);
-		} else {
-			logger::info("[DCLF] shadow capability: {}", a_cause);
-		}
-		capabilityStats.lastCause = std::move(a_cause);
-	}
-
 	void IndirectDraws::UpdateShadowCapability()
 	{
-		// The scene side's. The frame's shadow epochs read readyModes instead.
 		auto& i = *impl->shadowEngine;
 		std::uint8_t phases = 0;
 		if (DrawPipelines::Get().Enabled() && TicketUtilityShader() && i.SetupShadow()) {
-			if (!i.shadowCatalogBuilt) {
-				i.BuildShadowCatalog();
-				if (i.shadowCatalogBuilt) {
-					// The depth-stencil view's, not the typeless texture's.
-					if (auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer))
-						if (auto* view = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM].views[0]) {
-							D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
-							REX::W32::AsReal(view)->GetDesc(&desc);
-							i.shadowTargetFormat = desc.Format;
-						}
-					// Sun and focus (clamped), points (paraboloid), spots (plain).
-					i.readyModes[kSunShadowMode] = i.readyModes[kParabolicShadowMode] = i.readyModes[kPlainShadowMode] = true;
-					i.NoteCapability(false, "the casters' modes and the catalog set up");
-				}
-			}
+			// The depth-stencil view's, not the typeless texture's.
+			if (i.shadowTargetFormat == DXGI_FORMAT_UNKNOWN)
+				if (auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer))
+					if (auto* view = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM].views[0]) {
+						D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
+						REX::W32::AsReal(view)->GetDesc(&desc);
+						i.shadowTargetFormat = desc.Format;
+					}
 			// Before the placements' imports, since a later one would rebuild the graph mid-play.
-			if (i.shadowCatalogBuilt && !i.occlusionPlaced)
+			if (!i.occlusionPlaced)
 				i.PlaceOcclusionMaps();
-			if (i.shadowCatalogBuilt && i.shadowPlacements.empty() && i.BuildShadowPlacements())
-				i.NoteCapability(false, fmt::format("{} shadow view placements set up", i.shadowPlacements.size()));
-			if (i.shadowCatalogBuilt && !i.shadowPlacements.empty() && i.shadowTargetFormat != DXGI_FORMAT_UNKNOWN) {
+			if (i.shadowPlacements.empty())
+				(void)i.BuildShadowPlacements();
+			if (!i.shadowPlacements.empty() && i.shadowTargetFormat != DXGI_FORMAT_UNKNOWN) {
 				const auto& phaseOfMode = Extensions::ShadowViewsSet().phaseOfMode;
 				for (std::uint32_t m = 0; m < kFirstOcclusionMode; ++m)
-					phases |= i.readyModes[m] ? phaseOfMode[m] : 0;
+					phases |= !i.readyStates[m].empty() ? phaseOfMode[m] : 0;
 				for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
-					phases |= i.readyModes[OcclusionModeOf(v)] && i.occlusion[v].dsvFormat != DXGI_FORMAT_UNKNOWN && Extensions::OcclusionOn(v) ?
+					phases |= !i.readyStates[OcclusionModeOf(v)].empty() && i.occlusion[v].dsvFormat != DXGI_FORMAT_UNKNOWN && Extensions::OcclusionOn(v) ?
 					              phaseOfMode[OcclusionModeOf(v)] :
 					              0;
 			}
@@ -263,7 +183,7 @@ namespace SceneRenderer
 		auto& views = i.lastShadow;
 		views.known = phases != 0;
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
-			views.modes[m] = phases && i.readyModes[m] && (!IsOcclusionMode(m) || Extensions::OcclusionOn(OcclusionOfMode(m)));
+			views.modes[m] = phases && !i.readyStates[m].empty() && (!IsOcclusionMode(m) || Extensions::OcclusionOn(OcclusionOfMode(m)));
 			views.rasterStates[m] = views.modes[m] ? i.readyStates[m] : ModeRasterStates{};
 		}
 		views.dsvFormat = i.shadowTargetFormat;
@@ -286,7 +206,7 @@ namespace SceneRenderer
 		// It has no input until the buffers grow.
 		if (!FitsScene(a_tables, a_slot, true))
 			return WaitReason::PastShadowBuffers;
-		// Not the render thread's readyModes, which grow over time.
+		// What the lookups were resolved for, not the render thread's states, which can be newer.
 		const auto* inputs = static_cast<const ShadowLookupInputs*>(lookups.shadowInputs.get());
 		if (!inputs)
 			return WaitReason::ShadowPipelines;
@@ -298,7 +218,7 @@ namespace SceneRenderer
 			const std::uint32_t technique = ModeTechnique(a_tables, m, a_slot);
 			if (!technique)
 				continue;
-			const auto& states = inputs->rasterStates[m].casters;
+			const auto& states = inputs->rasterStates[m];
 			if (states.empty())
 				continue;
 			const ShadowPipelineKey key{ BaseTechnique(a_tables, m, a_slot), (object.flags & kObjectTwoSided) ? kRasterTwoSided : 0u,

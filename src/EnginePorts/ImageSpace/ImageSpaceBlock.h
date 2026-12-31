@@ -10,7 +10,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <filesystem>
 #include <optional>
 
 namespace RenderGraph::Engine::ImageSpace
@@ -30,7 +29,7 @@ namespace RenderGraph::Engine::ImageSpace
 		ImageSpaceBase base{};
 		std::array<float, RE::ImageSpaceModData::kDOFMode + 1> mod{};
 		// HDR and adaptation settings (:Display), or their world map forms.
-		bool filmic = false, worldMap = false, adaptOff = false, stopAt2 = false, menu = false;
+		bool filmic = false, worldMap = false, adaptOff = false, menu = false;
 		float reinhardWhite = 0, filmicWhite = 0, saturationBoost = 0, brightnessBoost = 0, contrastBoost = 0, adaptSpeed = 0, adaptStrength = 0, bloomBoost = 0;
 		float frameTime = 0, menuTimer = 0, range = 1;
 		// The bloom's blur effects (Slot::kFirstBloomBlur + r).
@@ -58,8 +57,7 @@ namespace RenderGraph::Engine::ImageSpace
 		bool worldMapDynamic = false;
 		bool dofDynamic = false, radialDynamic = false;
 		std::array<std::int32_t, 7> slotBlurRadius{};
-		std::array<bool, 7> slotBlurDynamic{};
-		bool fullBlurDynamic = false, fullBlurLegacy = false, getHitDynamic = false;
+		bool fullBlurDynamic = false, getHitDynamic = false;
 		float getHitScale = 0, getHitAmount = 0, timer = 0;
 
 		/** @brief By RE::ImageSpaceModData index. */
@@ -84,16 +82,8 @@ namespace RenderGraph::Engine::ImageSpace
 		float saoPower = 0, saoBias = 0, saoRadius = 0, saoRow3x = 0, saoRow3z = 0, saoContrast = 0, saoCameraZw = 0;
 		bool saoHalf = false, saoContrastOn = false, saoFog = false, saoTemporal = false;
 		bool blurCameraGate = false;  // 414598: the full-screen blur follows the camera's movement
-		std::uint32_t saoLevels = 0;
-		bool sparkleToggle = false, sparkleOnly = false, sparkleNoAo = false, sparkleNoise = false;
-		std::array<float, 6> sparkle{};
-		float sparkleMaxDistance = 0, sparkleShadow = 0;
-		std::int32_t sparkleColourMode = 0;
-		std::array<float, 3> sparkleColour{};
-		std::array<std::array<float, 3>, 2> saoColours{};  // +0x58 and +0x64, the sparkles' in modes 0 and 1
 		float ssrCompositeA = 0, ssrCompositeB = 0;
-		// The sun shadow light's direction (zero without one) and the sun light's diffuse.
-		std::array<float, 3> sunDirection{}, sunColour{};
+		std::array<float, 3> sunColour{};  // the sun light's diffuse
 		// The effects' active flags, which only the console changes: manager +0x1c0 +0x10, +0x1c8 +0x50 and +0x200 +0x08.
 		bool ssrOn = false, saoOn = false, waterBlend = false;
 		// The current portal graph's fog property (SE 98984 / AE 105637): the two colours, near and far (+0x38 to +0x54), and +0x84, +0x88.
@@ -130,14 +120,8 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t taaResets = 0;
 		// Clears of the water blend's history (its effect's +0x0C, bit 0).
 		std::uint32_t waterClears = 0;
-		// HeightmapStepBound
-		std::uint32_t heightmapSteps = 9;
 		// Save screenshots (manager +0x211; Screenshots.cpp).
 		std::uint32_t saveShots = 0;
-		// Vanilla screenshots, and the newest files: request n is at n % kScreenshotRing.
-		static constexpr std::uint32_t kScreenshotRing = 4;
-		std::uint32_t screenshots = 0;
-		std::array<std::filesystem::path, kScreenshotRing> screenshotPaths{};
 		LensFlareInputs lensFlares{};
 		Compat::LocalMapLook mapLook{};  // how the map menu's local map is drawn
 

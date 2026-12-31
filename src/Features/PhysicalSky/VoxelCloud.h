@@ -64,17 +64,19 @@ struct VoxelCloudManager
 	void LoadInstances();
 	void Update(const SceneBlend& selection, const std::string& worldspace, bool enabled);
 	/** Load the shared noise independently of whether a voxel placement is active. Null until a worker read it. */
-	ID3D11ShaderResourceView* Noise();
+	const CloudFile& Noise();
 	/** @brief The first slice and the slice count of the lighting cache to build for the drawn clouds this frame, if any. */
 	std::optional<std::array<uint32_t, 2>> PlanLighting(const VoxelCloudSet& drawn, float3 direction);
+	/** @brief The run that builds the planned slices was committed. */
+	void LightingBuilt(uint32_t count);
 	const VoxelCloudSet& Clouds() const { return clouds; }
 	uint64_t MapSet() const { return mapSet; }
 	/** @brief The lighting cache is a new texture, so PlanLighting builds it all again. */
 	void InvalidateLighting() { lightingValid = false; }
 	void DrawSettings(SceneBlend& selection, const std::string& worldspace, float3 cameraMeters);
 	// From t60 on: modeling 0-7, distance 0-7, the noise volume.
-	const std::array<ID3D11ShaderResourceView*, kAssetSlots * 2 + 1>& Bindings() const { return bindings; }
-	ID3D11ShaderResourceView* LoadedNoise() const { return noiseVoxel.get(); }
+	const std::array<CloudFile, kAssetSlots * 2 + 1>& Bindings() const { return bindings; }
+	const CloudFile& LoadedNoise() const { return noiseVoxel; }
 	// t85, null before the first placement.
 	CloudTexture Lighting() const { return lighting; }
 
@@ -82,12 +84,12 @@ private:
 	// An asset's volumes (modeling, distance), or the noise volume.
 	struct Volumes
 	{
-		std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 2> views;
+		std::array<CloudFile, 2> files;
 		std::string error;
 	};
 	struct Resource
 	{
-		std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 2> views;
+		std::array<CloudFile, 2> files;
 		Util::FileRead<Volumes> read;
 		bool attempted = false;
 	};
@@ -102,8 +104,8 @@ private:
 	std::map<std::string, Resource> resources;
 	VoxelCloudSet clouds;
 	uint64_t mapSet = 0;
-	std::array<ID3D11ShaderResourceView*, kAssetSlots * 2 + 1> bindings{};
-	winrt::com_ptr<ID3D11ShaderResourceView> noiseVoxel;
+	std::array<CloudFile, kAssetSlots * 2 + 1> bindings{};
+	CloudFile noiseVoxel;
 	Util::FileRead<Volumes> noiseRead;
 	bool noiseAttempted = false;
 	Util::FileRead<AssetFiles> assetRead;

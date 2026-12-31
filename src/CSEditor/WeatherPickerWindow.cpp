@@ -8,6 +8,7 @@
 #include "Menu/MenuIcons.h"
 #include "Menu/ThemeManager.h"
 #include "PaletteWindow.h"
+#include "SceneManager/SceneSettingsManager.h"
 #include "Utils/UI.h"
 #include "imgui_internal.h"
 
@@ -54,8 +55,7 @@ void WeatherPickerWindow::DrawContents()
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ThemeManager::Constants::CSE_PICKER_ITEM_SPACING * scale, ThemeManager::Constants::CSE_PICKER_ITEM_SPACING * scale));
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ThemeManager::Constants::CSE_PICKER_ITEM_SPACING * scale, ThemeManager::Constants::CSE_PICKER_FRAME_PADDING_Y * scale));
 
-	const auto view = EditorWindow::PublishedGameView();
-	if (!view.hasSky) {
+	if (!SceneSettingsManager::ContextOrEmpty().skyReady) {
 		ImGui::TextDisabled("%s", T(TKEY("sky_not_available"), "Sky not available"));
 		ImGui::PopStyleVar(2);
 		return;
@@ -71,8 +71,8 @@ void WeatherPickerWindow::DrawContents()
 
 	std::string comboPreviewStorage;
 	const char* comboPreview = T(TKEY("select_weather"), "Select Weather");
-	if (view.currentWeather) {
-		comboPreviewStorage = weatherShortName(view.currentWeather);
+	if (auto* weather = EditorWindow::CurrentWeather()) {
+		comboPreviewStorage = weatherShortName(weather);
 		comboPreview = comboPreviewStorage.c_str();
 	}
 

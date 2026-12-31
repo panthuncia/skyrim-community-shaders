@@ -31,7 +31,6 @@
 #include <d3d11.h>
 
 #include <ORGModuleServices/Async/PublishedValue.h>
-#include <ORGModuleServices/Cpu/CullShape.h>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -60,28 +59,10 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kViewBlockBytes = 1024;
 	static_assert(kViewBlockBytes % 256 == 0);  // pushed per face, 16-byte aligned for the descriptor-buffer model's pointer loads
 
-	/** @brief What tells the views apart. */
-	struct ViewTraits
+	/** @brief A registered view's shape and its set. */
+	struct ViewTraits : Api::ViewShape
 	{
 		ViewKind kind;
-		std::uint32_t faces;
-		bool trees;        // draws draw families per face, such as tree LOD
-		bool forwardPart;  // the view's blended draws, sorted by the CPU pipeline and drawn after the buckets
-		bool depthPass;    // depth epoch draws depth pipelines into the main depth, colour epoch then the colour ones
-		std::uint32_t viewBits;
-		std::array<std::uint32_t, 2> epochs;  // depth or only epoch, then colour, kNoEpoch for none
-		RenderGraphRuntime::Segment segments[2];
-		const char* name;    // for the log
-		const char* prefix;  // prefix for its graph resources, passes and extension
-		const char* blocks;  // its blocks' resource name
-		const char* target;  // its target's resource name
-		struct Labels
-		{
-			const char *map, *tables, *latches, *blocks, *trees;
-		} labels;
-		bool frustumCull;                          // false draws every member untested
-		bool clearColour;                          // each face clears its layer of the target first, as an Owned target's faces do
-		std::span<const std::string_view> stages;  // Api::ViewPipelineStages of its pipeline
 	};
 	/** @brief Whether the set has stage a_key, so its pass is made. */
 	bool HasViewStage(const ViewTraits& a_traits, std::string_view a_key);
@@ -92,9 +73,9 @@ namespace SceneRenderer::Draws
 	 * into the main targets, so it reads the main frame's lights and textures. Its camera block (b12) is its own either way: late look may
 	 * have turned the main view's, and the arms must stay locked to the screen.
 	 */
-	inline bool OwnsFrameConstants(const ViewTraits& a_traits) { return !a_traits.depthPass; }
+	inline bool OwnsFrameConstants(const ViewTraits& a_traits) { return !a_traits.OverMainView(); }
 	/** @brief Whether a view's draws take the frame's local shadow lights. A view over the main targets shades with the main frame's lights. */
-	inline bool TakesShadowVolumes(const ViewTraits& a_traits) { return a_traits.depthPass; }
+	inline bool TakesShadowVolumes(const ViewTraits& a_traits) { return a_traits.OverMainView(); }
 
 	/** @brief A view's latch block layout per run. */
 	struct ViewLatchLayout
@@ -211,7 +192,6 @@ namespace SceneRenderer::Draws
 		// Passes are redeclared at the view's own import, never mid-frame.
 		bool rebuildPending = false;
 		std::shared_ptr<const ComputeProgram> buildDraws;
-		rhi::CommandSignaturePtr dispatchSignature;
 	};
 
 	struct BuildState;
@@ -233,9 +213,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t draws = 0;  // per face, all buckets
 		bool forward = false;     // ViewFrame::forward
 	};
-	/** @brief A pipeline slot's Z-prepass group, or kNoBucket. */
-	std::uint32_t ZGroupOf(const Lookups* a_lookups, const IndirectState& a_indirect, std::uint32_t a_slot);
-	void PlanViewBuckets(const ViewTraits& a_traits, const MainLayout& a_main, const Lookups* a_lookups, const IndirectState& a_indirect,
+	void PlanViewBuckets(const ViewTraits& a_traits, const MainLayout& a_main, const Lookups& a_lookups, const IndirectState& a_indirect,
 		std::span<const rhi::PipelineHandle> a_slotPipelines, std::span<const std::uint8_t> a_forwardSlots, ViewPlan& a_out);
 
 	/** @brief A view's latch and the zeros its latched copies take. */
@@ -302,12 +280,7 @@ namespace SceneRenderer::Draws
 		std::span<const std::byte> block;  // written when not empty
 		std::array<float, 16> viewProj{};
 		RE::NiPoint3 eye;
-		// On top of the frustum: absolute planes 0-4, a sphere reach and a least projected size.
-		org::cpu::CullShape cull;
 	};
-
-	/** @brief Writes a face's cull shape into its latch, the sphere in plane 5. A latch with cullFlags 0 stays untested. The CPU cull reads the same values. */
-	void ApplyViewCullShape(const org::cpu::CullShape& a_cull, BuildDrawsLatch& a_latch);
 
 	struct ViewInputs
 	{
@@ -322,34 +295,15 @@ namespace SceneRenderer::Draws
 
 namespace SceneRenderer
 {
-	/** @brief A view's frame state. Render thread, except where noted: the scene lane reads LaneTargets, never `targets`. */
+	/** @brief A view's frame state. Render thread, except where noted: the scene lane reads laneTargets, never `targets`. */
 	struct ViewEpochState
 	{
 		ForwardTargets targets;
-		std::atomic<std::uint64_t> laneColours{ 0 }, laneDepth{ 0 };  // colour in the low 32 bits, colour2 in the high
-		void PublishTargets()
-		{
-			const std::uint64_t colours = std::uint64_t(static_cast<std::uint32_t>(targets.colour)) | (std::uint64_t(static_cast<std::uint32_t>(targets.colour2)) << 32);
-			if (laneColours.load(std::memory_order_relaxed) != colours)
-				laneColours.store(colours, std::memory_order_release);
-			if (laneDepth.load(std::memory_order_relaxed) != static_cast<std::uint64_t>(targets.depth))
-				laneDepth.store(static_cast<std::uint64_t>(targets.depth), std::memory_order_release);
-		}
-		ForwardTargets LaneTargets() const
-		{
-			const std::uint64_t colours = laneColours.load(std::memory_order_acquire);
-			ForwardTargets out;
-			out.colour = static_cast<DXGI_FORMAT>(colours & 0xFFFFFFFFu);
-			out.colour2 = static_cast<DXGI_FORMAT>(colours >> 32);
-			out.depth = static_cast<DXGI_FORMAT>(laneDepth.load(std::memory_order_acquire));
-			return out;
-		}
+		org::async::PublishedValue<const ForwardTargets> laneTargets;  // null until the first targets
 		std::shared_ptr<Draws::ViewResources> resources;
 		FrameAnchors::Texture ownedTarget;  // IndirectDraws::SetViewOwnedTarget
 		bool setupFailed = false;
-		// Decided at frame start. Before the first decision coveredInitially stands in.
-		bool covered = false;
-		bool coverageDecided = false;
+		bool covered = false;  // decided at frame start, before anything reads it
 		// The engine's viewport depth range, a revision input. 0 until the view's work sets one.
 		float depthRange = 0.0f;
 		// Per draw family of a trees view.
@@ -374,16 +328,15 @@ namespace SceneRenderer
 			std::uint32_t tablesGeneration = 0;
 			std::uint64_t pipelinesStamp = 0, catalogRevision = 0, leftOut = 0;
 			ForwardTargets targets;
-			bool programs = false;
 			std::vector<std::uint64_t> used;
 			std::vector<std::uint8_t> wanted;
 			IndirectDraws::ViewPipelineCounts counts;
 		};
 		std::optional<ResolvedPipelines> resolved;
-		// Frame textures (t16 up) of its last commit. A binding is kept while its register names the same view.
+		// DrawPipelines::PostUsedForwardKeys, for the slots and the faces.
+		ankerl::unordered_dense::set<ForwardPipelineKey, ForwardPipelineKeyHash> forwardKeys;
+		std::vector<ForwardPipelineKey> faceKeys;
+		// Frame textures (t16 up) of its last commit.
 		std::array<std::uint32_t, kTextureRegisters> frameTextures{};
-		std::array<ID3D11ShaderResourceView*, kTextureRegisters> frameTextureViews{};
-		std::array<DCLF::GpuTextures::Binding, kTextureRegisters> frameTextureBindings{};
-		std::array<std::uint64_t, 2> nullTextures{};
 	};
 }

@@ -95,7 +95,6 @@ struct IBLPasses::Impl
 		add("sky-sh", kSkyEntry, skySource, *sky);
 		a_client.passes = builder.TakeOrFatal(IBLPasses::kName);
 		a_client.sharedConstants = true;
-		a_client.gates = { gate };
 		a_client.commit = [gate = gate](const FrameAnchors::Point&) {
 			gate->OpenDispatch(kEnvEntry, 1);
 			gate->OpenDispatch(kSkyEntry, 1);

@@ -1,5 +1,5 @@
 // The hand-overs around a step's scene table, in every order of their steps: a cut from the main thread to the lane (RunLaneNow), the lane to
-// its readers (Promised), the sampling jobs on the frame values' chain (ValuesChain.h), and what a job finds in its values (SceneValues.h).
+// the cuts' readers (ShareTable), the sampling jobs on the frame values' chain (ValuesChain.h), and what a job finds in its values (SceneValues.h).
 #include "Check.h"
 #include "SceneRenderer/Gpu/SceneSteps.h"
 #include "SceneRenderer/Gpu/SceneValues.h"
@@ -87,63 +87,6 @@ namespace
 		std::printf("%s: %u orders, at most %d turns\n", a_name, 1u << a_turns, most);
 	}
 
-	// ---- Promised: the lane makes a value, readers are called with it ----
-
-	using Table = ScenePublish::Promised<int, Turns>;
-
-	void ReaderAndMaker()
-	{
-		EveryOrder("a reader and the maker", 10, [](std::uint32_t a_order) {
-			Table table;
-			int calls = 0, seen = 0;
-			const int turns = Turns().Run(
-				a_order,
-				[&] { table.WhenMade([&](const std::shared_ptr<const int>& a_value) {
-						  ++calls;
-						  seen = a_value ? *a_value : -1;
-					  }); },
-				[&] { table.Make(std::make_shared<const int>(7)); });
-			Require(calls == 1, "the reader is called once");
-			Require(seen == 7, "the reader sees the value");
-			return turns;
-		});
-	}
-
-	void TwoReadersAndTheMaker()
-	{
-		// The second reader comes while the first is being added or called.
-		EveryOrder("two readers", 10, [](std::uint32_t a_order) {
-			auto table = std::make_shared<Table>();
-			int first = 0, second = 0;
-			const int turns = Turns().Run(
-				a_order,
-				[&] { table->WhenMade([&](const std::shared_ptr<const int>& a_value) { first += *a_value; }); },
-				[&] { table->WhenMade([&](const std::shared_ptr<const int>& a_value) { second += *a_value; }); });
-			Require(first == 0 && second == 0, "nobody is called before the value is made");
-			table->Make(std::make_shared<const int>(3));
-			Require(first == 3 && second == 3, "both readers are called once");
-			return turns;
-		});
-	}
-
-	void ReaderDropsThePromise()
-	{
-		// The reader's job may hold the last reference to its own step.
-		auto table = std::make_shared<Table>();
-		bool called = false;
-		table->WhenMade([&called, held = table](const std::shared_ptr<const int>&) { called = true; });
-		table->Make(std::make_shared<const int>(1));
-		Require(called, "a reader that holds the promise is called");
-		Require(table.use_count() == 1, "a made promise lets go of its readers");
-		// Never made: its readers go uncalled.
-		auto token = std::make_shared<int>(0);
-		{
-			Table never;
-			never.WhenMade([token](const std::shared_ptr<const int>&) { Require(false, "a promise that isn't made calls nobody"); });
-		}
-		Require(token.use_count() == 1, "an unmade promise lets go of its readers");
-	}
-
 	// ---- RunLaneNow: a cut is always taken, and by this thread when nobody runs the lane ----
 
 	struct Lane
@@ -216,7 +159,7 @@ namespace
 
 	struct SharedCut
 	{
-		std::shared_ptr<ScenePublish::Promised<int>> table;
+		std::vector<std::function<void(const std::shared_ptr<const int>&)>> readers;
 		int written = 0;  // the newest write before the cut
 	};
 
@@ -231,13 +174,18 @@ namespace
 
 		void Cut()
 		{
-			auto table = std::make_shared<ScenePublish::Promised<int>>();
 			const int write = ++written, number = sent++;
-			table->WhenMade([this, write, number](const std::shared_ptr<const int>& a_table) {
-				Require(a_table && *a_table >= write, "a cut's table holds every write before the cut");
-				called.push_back(number);
-			});
-			cuts.Push({ std::move(table), write });
+			SharedCut cut{ {}, write };
+			// The second one of a cut comes after the first.
+			for (int reader = 0; reader < 2; ++reader)
+				cut.readers.push_back([this, write, number, reader](const std::shared_ptr<const int>& a_table) {
+					Require(a_table && *a_table >= write, "a cut's table holds every write before the cut");
+					if (reader)
+						Require(!called.empty() && called.back() == number, "a cut's readers are called in their order");
+					else
+						called.push_back(number);
+				});
+			cuts.Push(std::move(cut));
 		}
 		template <class During>
 		bool Make(During&& a_during)
@@ -276,56 +224,66 @@ namespace
 		}
 	}
 
-	// ---- The chain: a sampling job runs when its copy group has started and its table is made, whichever comes last ----
+	// ---- The chain: a sampling job runs once its table is made ----
 
 	struct Chain
 	{
 		ValuesChain chain;
-		std::vector<std::pair<std::string, std::uint64_t>> ran;
+		std::vector<std::string> ran;
+		std::size_t ended = 0;
 
 		auto Job(std::string a_name)
 		{
-			return [this, a_name](std::uint64_t a_place) { ran.emplace_back(a_name, a_place); };
+			return [this, a_name] {
+				Require(ran.size() == ended, "a job starts while another runs");
+				ran.push_back(a_name);
+			};
 		}
-		bool Ran(std::initializer_list<const char*> a_names) const
+		/** @brief Ends the jobs that run until none does. */
+		void Finish()
 		{
-			if (ran.size() != a_names.size())
-				return false;
-			std::size_t i = 0;
-			for (const char* name : a_names) {
-				if (ran[i].first != name || ran[i].second != i + 1)
-					return false;
-				++i;
+			while (ended < ran.size()) {
+				++ended;
+				chain.End();
 			}
-			return true;
+		}
+		bool Ran(std::initializer_list<const char*> a_names)
+		{
+			Finish();
+			return std::ranges::equal(ran, a_names, [](const std::string& a_ran, const char* a_name) { return a_ran == a_name; });
 		}
 	};
 
-	void ChainConditions()
+	void ChainOrder()
 	{
-		using Condition = ValuesChain::Condition;
-		for (const bool tableFirst : { false, true }) {
-			g_case = tableFirst ? "table, then group" : "group, then table";
+		{
+			g_case = "a table";
 			Chain c;
 			c.chain.PushSampling(1, c.Job("s1"));
 			Require(c.ran.empty(), "a pushed sampling job waits");
-			Require(c.chain.Meet(1, tableFirst ? Condition::Table : Condition::Group), "the job is on the chain");
-			Require(c.ran.empty(), "one condition doesn't start the job");
-			Require(c.chain.Meet(1, tableFirst ? Condition::Group : Condition::Table), "the job is still on the chain");
-			Require(c.Ran({ "s1" }), "both conditions start the job");
-			Require(!c.chain.Meet(1, Condition::Table), "a job that ran is not on the chain");
+			Require(c.chain.Ready(1), "the job is on the chain");
+			Require(c.Ran({ "s1" }), "its table starts the job");
+			Require(!c.chain.Ready(1), "a job that ran is not on the chain");
 		}
 		{
 			g_case = "a later job is ready first";
 			Chain c;
 			c.chain.PushSampling(1, c.Job("s1"));
 			c.chain.PushSampling(2, c.Job("s2"));
-			(void)c.chain.Meet(2, Condition::Group);
-			(void)c.chain.Meet(2, Condition::Table);
-			(void)c.chain.Meet(1, Condition::Group);
+			(void)c.chain.Ready(2);
 			Require(c.ran.empty(), "a job waits behind an older one's table");
-			(void)c.chain.Meet(1, Condition::Table);
+			(void)c.chain.Ready(1);
 			Require(c.Ran({ "s1", "s2" }), "they run in kick order");
+		}
+		{
+			g_case = "one at a time";
+			Chain c;
+			c.chain.PushUpload(0, c.Job("u1"));
+			c.chain.PushSampling(1, c.Job("s1"));
+			c.chain.PushUpload(0, c.Job("u2"));
+			(void)c.chain.Ready(1);
+			Require(c.ran.size() == 1, "a job starts only once the one before it ended");
+			Require(c.Ran({ "u1", "u2", "s1" }), "the job that waited follows what passed it");
 		}
 		{
 			g_case = "uploads";
@@ -334,28 +292,14 @@ namespace
 			c.chain.PushUpload(1, c.Job("u1"));
 			c.chain.PushSampling(2, c.Job("s2"));
 			c.chain.PushUpload(1, c.Job("u1b"));
-			(void)c.chain.Meet(1, Condition::Group);
 			Require(c.ran.empty(), "an upload waits for its ticket's table");
-			(void)c.chain.Meet(1, Condition::Table);
+			(void)c.chain.Ready(1);
 			Require(c.Ran({ "s1", "u1", "u1b" }), "an older ticket's upload passes a job that waits");
 			c.chain.PushUpload(2, c.Job("u2"));
 			c.chain.PushUpload(1, c.Job("u1c"));
 			Require(c.ran.size() == 3, "uploads keep their order");
-			(void)c.chain.Meet(2, Condition::Table);
-			(void)c.chain.Meet(2, Condition::Group);
+			(void)c.chain.Ready(2);
 			Require(c.Ran({ "s1", "u1", "u1b", "s2", "u2", "u1c" }), "the rest runs in order");
-		}
-		{
-			g_case = "the table's wait";
-			Chain c;
-			c.chain.PushSampling(1, c.Job("s1"));
-			(void)c.chain.Meet(1, Condition::Table);
-			(void)c.chain.Meet(1, Condition::Group);
-			Require(c.chain.TakeTableWaits().count == 0, "a table that was there isn't a wait");
-			c.chain.PushSampling(2, c.Job("s2"));
-			(void)c.chain.Meet(2, Condition::Group);
-			(void)c.chain.Meet(2, Condition::Table);
-			Require(c.chain.TakeTableWaits().count == 1, "a started group waited for its table");
 		}
 	}
 
@@ -478,7 +422,6 @@ namespace
 	struct Written
 	{
 		std::vector<std::pair<int, int>> writes;  // key and value, not in a version yet
-		std::vector<int> named;                   // pushed after the write: an event, or a key
 		ScenePublish::ValueCopies<Values> copies;
 		ScenePublish::ValueCopies<Values>::Sealed values;
 		std::shared_ptr<const Values::Changes> changes;
@@ -492,88 +435,42 @@ namespace
 		}
 	};
 
-	/** @brief An object is attached while the main thread adopts and cuts. With the cut before the adoption a job's plans can miss it. */
-	void PlansFindTheirObjects()
-	{
-		for (const bool cutLast : { true, false }) {
-			int missing = 0;
-			EveryOrder(cutLast ? "adopt, then cut" : "cut, then adopt", 8, [&](std::uint32_t a_order) {
-				Written written;
-				std::vector<int> plans;
-				const int turns = Turns().Run(
-					a_order,
-					[&] {
-						for (int object = 1; object <= 2; ++object) {
-							written.writes.emplace_back(object, object);
-							Turns::At();
-							written.named.push_back(object);
-							Turns::At();
-						}
-					},
-					[&] {
-						const auto adopt = [&] { plans = written.named; };
-						cutLast ? adopt() : written.Cut();
-						Turns::At();
-						cutLast ? written.Cut() : adopt();
-					});
-				missing += std::ranges::any_of(plans, [&](int a_object) { return !written.values->Find<0>(Key(static_cast<std::size_t>(a_object))); });
-				return turns;
-			});
-			g_case = cutLast ? "adopt, then cut" : "cut, then adopt";
-			Require((missing == 0) == cutLast, cutLast ? "a plan names an object that its values lack" : "the test doesn't show the fault of the other order");
-		}
-	}
-
-	/**
-	 * @brief An object moves and stops while jobs run, and its row must end where it stopped. A job that marks rows by the writers' keys can use a
-	 * key up on values from before the write. One that marks by what changed in its values can't.
-	 */
+	/** @brief An object moves and stops while jobs run, and its row ends where it stopped: a job samples it by what changed in its values. */
 	void RowsFollowTheirValues()
 	{
-		for (const bool byValues : { true, false }) {
-			int lost = 0;
-			EveryOrder(byValues ? "due by the values' changes" : "due by the writers' keys", 10, [&](std::uint32_t a_order) {
-				Written written;
-				written.writes.emplace_back(1, 10);
-				written.Cut();
-				int row = 0;
-				std::uint64_t seen = 0;
-				const auto job = [&] {
-					const auto sample = [&] { row = *written.values->Find<0>(Key(1)); };
-					if (byValues)
-						ScenePublish::SinceSeen(
-							written.copies.Number(), seen, *written.changes, [&](const Values::Changes& a_changes) { if (!a_changes.Empty()) sample(); }, sample);
-					else if (!std::exchange(written.named, {}).empty())
-						sample();
-				};
-				written.named.push_back(1);
-				job();
-				const int turns = Turns().Run(
-					a_order,
-					[&] {
-						for (const int value : { 11, 12 }) {
-							written.writes.emplace_back(1, value);
-							Turns::At();
-							written.named.push_back(1);
-							Turns::At();
-						}
-					},
-					[&] {
-						for (int n = 0; n < 2; ++n) {
-							written.Cut();
-							Turns::At();
-							job();
-							Turns::At();
-						}
-					});
-				written.Cut();
-				job();
-				lost += row != 12;
-				return turns;
-			});
-			g_case = byValues ? "due by the values' changes" : "due by the writers' keys";
-			Require((lost == 0) == byValues, byValues ? "a row stays at an old value" : "the test doesn't show the fault of the keys");
-		}
+		EveryOrder("due by the values' changes", 10, [](std::uint32_t a_order) {
+			Written written;
+			written.writes.emplace_back(1, 10);
+			written.Cut();
+			int row = 0;
+			std::uint64_t seen = 0;
+			const auto job = [&] {
+				const auto sample = [&] { row = *written.values->Find<0>(Key(1)); };
+				ScenePublish::SinceSeen(
+					written.copies.Number(), seen, *written.changes, [&](const Values::Changes& a_changes) { if (!a_changes.Empty()) sample(); }, sample);
+			};
+			job();
+			const int turns = Turns().Run(
+				a_order,
+				[&] {
+					for (const int value : { 11, 12 }) {
+						written.writes.emplace_back(1, value);
+						Turns::At();
+					}
+				},
+				[&] {
+					for (int n = 0; n < 2; ++n) {
+						written.Cut();
+						Turns::At();
+						job();
+						Turns::At();
+					}
+				});
+			written.Cut();
+			job();
+			Require(row == 12, "a row stays at an old value");
+			return turns;
+		});
 		g_case = "a missed version";
 		std::uint64_t seen = 3;
 		int all = 0, some = 0;
@@ -586,18 +483,6 @@ namespace
 		Require(all == 1 && some == 1, "a version that was missed");
 	}
 
-	/** @brief Each row moves once for a write, whoever else reads it and however many jobs get one version. */
-	void RowsComeToRest()
-	{
-		g_case = "rest";
-		// Two rows of one object, as a mover and as a written item.
-		ScenePublish::SampledWrite one, two;
-		Require(!one.Rests(5) && !two.Rests(5), "a row rests though it never showed the write");
-		Require(one.Rests(5), "a second job with the same values moves the row again");
-		Require(!one.Rests(6), "a new write");
-		Require(!two.Rests(6), "a row that skipped a job");
-		Require(one.Rests(6) && two.Rests(6), "both rest");
-	}
 }
 
 int main()
@@ -605,15 +490,10 @@ int main()
 	ValuesAtRandom();
 	UnusedCopiesGo();
 	ReaderLetsGoOfValues();
-	PlansFindTheirObjects();
 	RowsFollowTheirValues();
-	RowsComeToRest();
-	ReaderAndMaker();
-	TwoReadersAndTheMaker();
-	ReaderDropsThePromise();
 	CutWhileAPassRuns();
 	CutWhileAWakeWaits();
 	TwoSenders();
 	CutsShareATable();
-	ChainConditions();
+	ChainOrder();
 }

@@ -12,14 +12,14 @@
 
 namespace Simulation::Lane::detail::Tail
 {
-	std::atomic<std::uint32_t> g_gate{ 0 };
+	std::shared_mutex g_gate;
 	thread_local std::uint32_t t_writerDepth = 0;
-	thread_local bool t_counted = false;
+	thread_local bool t_holdsGate = false;
 	void (*g_afterWriter)() = nullptr;
 
 	namespace
 	{
-		std::uint32_t g_nextNumber = 0;  // main thread: the last window's number
+		bool g_windowOpen = false;  // main thread
 
 		// Without the windows CBPC's and HDT-SMP's bone writes would race the capture, and IED's and SDS's node writes the tail's world pass.
 		const std::array<bool, 3>& NeededWindows()
@@ -43,62 +43,24 @@ namespace Simulation::Lane::detail::Tail
 		}
 	}
 
-	/**
-	 * @brief Main thread. Waits for the writers in flight. Nothing opens while no tail runs or the site's plugin is not loaded. Returns the id of the
-	 * window open on return (this one, or one already open), or 0.
-	 */
-	std::uint32_t OpenWindow(WindowSite a_site)
+	/** @brief Main thread. Waits for the writers in flight. Nothing opens while no tail runs, a window is open or the site's plugin is not loaded. */
+	void OpenWindow(WindowSite a_site)
 	{
-		if (!g_outstanding.load(std::memory_order_acquire) || !OnMainThread())
-			return 0;
-		if (!NeededWindows()[static_cast<std::uint32_t>(a_site)])
-			return 0;
-		auto s = g_gate.load(std::memory_order_acquire);
-		if (s & kOpen)
-			return s & kIdMask;
-		g_nextNumber = (g_nextNumber + kNumberOne) & kNumberMask;
-		if (!g_nextNumber)
-			g_nextNumber = kNumberOne;
-		const std::uint32_t id = kOpen | g_nextNumber;
-		// Only the main thread opens, so the window is still closed here. Writers may come and go.
-		while (!g_gate.compare_exchange_weak(s, (s & kCountMask) | id, std::memory_order_acq_rel, std::memory_order_acquire)) {}
-		s = (s & kCountMask) | id;
+		const auto site = static_cast<std::uint32_t>(a_site);
+		if (!g_outstanding.load(std::memory_order_acquire) || !OnMainThread() || g_windowOpen || !NeededWindows()[site])
+			return;
+		g_windowOpen = true;
 		g_stats.windows.fetch_add(1, std::memory_order_relaxed);
-		if (!(s & kCountMask))
-			return id;
-		g_stats.windowWaits.fetch_add(1, std::memory_order_relaxed);
-		// The last writer's end notifies while the window is open, as does a close.
-		while ((s & kIdMask) == id && (s & kCountMask)) {
-			g_gate.wait(s, std::memory_order_acquire);
-			s = g_gate.load(std::memory_order_acquire);
-		}
-		return (s & kIdMask) == id ? id : 0;
+		if (g_gate.try_lock())
+			return;
+		g_stats.windowsWaited.fetch_add(1, std::memory_order_relaxed);
+		g_gate.lock();
 	}
 
-	/** @brief Any window for 0. Counts a breach if a writer is inside. Any thread. */
-	void CloseWindow(std::uint32_t a_id)
+	/** @brief No-op off the main thread or without a window. */
+	void CloseWindow()
 	{
-		auto s = g_gate.load(std::memory_order_acquire);
-		do {
-			if (!(s & kOpen) || (a_id && (s & kIdMask) != a_id))
-				return;
-		} while (!g_gate.compare_exchange_weak(s, s & kCountMask, std::memory_order_acq_rel, std::memory_order_acquire));
-		if (s & kCountMask)
-			g_stats.windowBreaches.fetch_add(1, std::memory_order_relaxed);
-		g_gate.notify_all();
-	}
-
-	/** @brief Takes the Cell animations job's writer span back after the step proper. Waits while a read window is open. */
-	void ResumeCellWriter()
-	{
-		for (auto s = g_gate.load(std::memory_order_acquire);;) {
-			if (s & kOpen) {
-				g_gate.wait(s, std::memory_order_acquire);
-				s = g_gate.load(std::memory_order_acquire);
-				continue;
-			}
-			if (g_gate.compare_exchange_weak(s, s + 1, std::memory_order_acq_rel, std::memory_order_acquire))
-				break;
-		}
+		if (OnMainThread() && std::exchange(g_windowOpen, false))
+			g_gate.unlock();
 	}
 }

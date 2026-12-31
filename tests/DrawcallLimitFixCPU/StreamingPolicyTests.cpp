@@ -1,9 +1,12 @@
 // The texture streaming policy's pure functions (src/TextureStreaming/Policy.h) over a small controller: ticks, window builds that
 // land late, and a holder that pins.
 #include "Check.h"
+#include "EnginePorts/Textures/ImportRetry.h"
+#include "EnginePorts/Textures/ReadableFormat.h"
+#include "EnginePorts/Textures/SlotView.h"
 #include "TextureStreaming/Policy.h"
-#include "TextureStreaming/UpgradeQueue.h"
 
+#include <algorithm>
 #include <cmath>
 #include <deque>
 
@@ -130,63 +133,109 @@ namespace
 		CHECK(FootprintAtRadii(1.0f, k, 1.0f) < floor);
 	}
 
-	// A build that ends starts the next upgrade, in order, and the tick hears of it.
-	void UpgradesFollowEachOther()
-	{
-		TextureStreaming::UpgradeQueue queue(2);
-		const auto first = queue.Offer({ { 1, 0 }, { 2, 1 }, { 3, 2 }, { 4, 3 } });
-		CHECK(first.size() == 2 && first[0].texture == 1 && first[1].texture == 2);
-		CHECK(!queue.Finished(9));  // a base window's build frees no place
-		const auto next = queue.Finished(2);
-		CHECK(next && next->texture == 3 && next->top == 2);
-		CHECK(!queue.Finished(2));
-		// The tick takes back what waits, and what still runs keeps its place.
-		const auto started = queue.Recall();
-		CHECK(started.size() == 1 && started[0].texture == 3);
-		CHECK(!queue.Finished(1));
-		CHECK(queue.Offer({ { 4, 3 }, { 5, 0 } }).size() == 1);
-		// A lost build gives its place up at the next offer.
-		queue.Recall();
-		queue.Forget(3);
-		const auto last = queue.Offer({ { 5, 0 }, { 6, 0 } });
-		CHECK(last.size() == 1 && last[0].texture == 5);
-	}
-
 	// A file that can't be read is given up, a window there was no room for never is. Either way nobody waits for it forever.
 	void LackOfRoomIsNotGivenUp()
 	{
 		FailedLoads window;
 		for (std::uint32_t i = 1; i <= kMaxLoadTries * 3; ++i) {
-			CHECK(window.Add(LoadFailure::Window) == i);
+			CHECK(window.Add(LoadFailure::Window, 0) == i);
 			CHECK(!window.GaveUp() && window.StopWaiting() == (i >= kMaxLoadTries));
 		}
 		// One that is shown ends the row.
-		CHECK(window.End() && !window.Count() && !window.StopWaiting() && !window.End());
+		CHECK(window.Waits(1));
+		CHECK(window.End() && !window.Count() && !window.StopWaiting() && !window.Waits(1) && !window.End());
 		FailedLoads file;
-		file.Add(LoadFailure::Window);
+		file.Add(LoadFailure::Window, 0);
 		for (std::uint32_t i = 1; i <= kMaxLoadTries; ++i) {
 			CHECK(!file.GaveUp());
-			file.Add(LoadFailure::File);
+			file.Add(LoadFailure::File, 0);
 		}
 		CHECK(file.GaveUp() && file.StopWaiting());
-		// It is still tried, each wait twice the last up to the longest. The try that works ends the row.
-		std::uint32_t wait = file.BrokenWait();
-		CHECK(wait == kBrokenAskAgainTicks);
-		for (std::uint32_t i = 1; i <= kBrokenDoublings; ++i) {
-			file.Add(LoadFailure::File);
-			CHECK(file.BrokenWait() == wait * 2);
-			wait = file.BrokenWait();
-		}
-		file.Add(LoadFailure::File);
-		CHECK(file.BrokenWait() == wait);
 		CHECK(file.End() && !file.GaveUp());
+		// Each wait is twice the last, up to the longest.
+		std::int64_t now = 0, wait = kFirstLoadWaitMs;
+		for (std::uint32_t i = 0; i <= kLoadWaitDoublings + 1; ++i) {
+			file.Add(LoadFailure::File, now);
+			CHECK(file.Waits(now + wait - 1) && !file.Waits(now + wait));
+			now += wait;
+			wait = std::min(wait * 2, kFirstLoadWaitMs << kLoadWaitDoublings);
+		}
+		CHECK(file.GaveUp());
+	}
+
+	// An object waits for a texture that is tried again, and is drawn with the empty texture once it is given up.
+	void OnlyGivenUpImportsReadTheEmptyTexture()
+	{
+		using DCLF::FailedImportAnswer;
+		using DCLF::ImportRetry;
+		using Util::Answer;
+		FailedLoads file;
+		const auto answer = [&](ImportRetry a_retry) { return FailedImportAnswer(a_retry, !file.GaveUp()); };
+		for (std::uint32_t i = 1; i <= kMaxLoadTries; ++i) {
+			CHECK(answer(ImportRetry::Contents) == Answer::Failed);
+			file.Add(LoadFailure::File, 0);
+		}
+		CHECK(answer(ImportRetry::Contents) == Answer::Never);
+		// A lack of room passes whatever the file does, and a refusal for good never does.
+		CHECK(answer(ImportRetry::Room) == Answer::Failed && answer(ImportRetry::Never) == Answer::Never);
+		file.End();
+		CHECK(answer(ImportRetry::Contents) == Answer::Failed && answer(ImportRetry::Never) == Answer::Never);
+	}
+
+	// A window's description is the file's own, so a file with an odd size or too many mips is loaded whole.
+	void OddFilesDoNotStream()
+	{
+		CHECK(FileStreams(2048, 1024, 12));
+		CHECK(FileStreams(2048, 1024, 3));
+		CHECK(!FileStreams(2048, 1024, 13));
+		CHECK(!FileStreams(2050, 1024, 12));
+		CHECK(!FileStreams(2048, 1022, 12));
+		CHECK(!FileStreams(2047, 2047, 11));
+		CHECK(!FileStreams(2048, 0, 12));
+	}
+
+	// What can't be read as it is becomes a format every device samples, and nothing is converted to another colour space.
+	void ConvertedFormatsKeepTheirColourSpace()
+	{
+		using RenderGraph::Engine::Textures::IsPackedFormat, RenderGraph::Engine::Textures::ReadableFormatOf;
+		CHECK(ReadableFormatOf(DXGI_FORMAT_B8G8R8X8_UNORM) == DXGI_FORMAT_R8G8B8A8_UNORM);
+		CHECK(ReadableFormatOf(DXGI_FORMAT_B8G8R8X8_UNORM_SRGB) == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+		CHECK(ReadableFormatOf(DXGI_FORMAT_B4G4R4A4_UNORM) == DXGI_FORMAT_R8G8B8A8_UNORM);
+		CHECK(IsPackedFormat(DXGI_FORMAT_R8G8_B8G8_UNORM) && ReadableFormatOf(DXGI_FORMAT_R8G8_B8G8_UNORM) == DXGI_FORMAT_R8G8B8A8_UNORM);
+		CHECK(IsPackedFormat(DXGI_FORMAT_G8R8_G8B8_UNORM) && ReadableFormatOf(DXGI_FORMAT_G8R8_G8B8_UNORM) == DXGI_FORMAT_R8G8B8A8_UNORM);
+		CHECK(!IsPackedFormat(DXGI_FORMAT_R8G8B8A8_UNORM));
+		CHECK(ReadableFormatOf(DXGI_FORMAT_R8G8B8A8_UINT) == DXGI_FORMAT_UNKNOWN && ReadableFormatOf(DXGI_FORMAT_NV12) == DXGI_FORMAT_UNKNOWN);
+	}
+
+	// A game slot reads one slice of an array and one cube of a cube array, through the view's own format and mips.
+	void SlotsReadOneSliceOrCube()
+	{
+		using RenderGraph::Engine::Textures::SlotViewOf;
+		D3D11_SHADER_RESOURCE_VIEW_DESC view{};
+		view.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+		view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+		view.Texture2DArray = { .MostDetailedMip = 1, .MipLevels = 3, .FirstArraySlice = 2, .ArraySize = 4 };
+		auto slot = SlotViewOf(view);
+		CHECK(slot && slot->firstSlice == 2 && slot->slices == 1 && slot->desc.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D);
+		CHECK(slot && slot->desc.Format == view.Format && slot->desc.Texture2D.MostDetailedMip == 1 && slot->desc.Texture2D.MipLevels == 3);
+		view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBEARRAY;
+		view.TextureCubeArray = { .MostDetailedMip = 0, .MipLevels = 5, .First2DArrayFace = 6, .NumCubes = 2 };
+		slot = SlotViewOf(view);
+		CHECK(slot && slot->firstSlice == 6 && slot->slices == 6 && slot->desc.ViewDimension == D3D11_SRV_DIMENSION_TEXTURECUBE && slot->desc.TextureCube.MipLevels == 5);
+		view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE3D;
+		CHECK(!SlotViewOf(view));
+		view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DMS;
+		CHECK(!SlotViewOf(view));
 	}
 }
 
 int main()
 {
+	SlotsReadOneSliceOrCube();
+	ConvertedFormatsKeepTheirColourSpace();
+	OddFilesDoNotStream();
 	LackOfRoomIsNotGivenUp();
-	UpgradesFollowEachOther();
+	OnlyGivenUpImportsReadTheEmptyTexture();
 	GrassFloorIsModest();
 	BaseKeepsBothSidesPresent();
 	InsideIsNotNear();

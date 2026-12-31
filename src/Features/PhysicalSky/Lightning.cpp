@@ -57,12 +57,11 @@ namespace
 
 	void PlayThunder(RE::FormID a_descriptor, const RE::NiPoint3& a_position, float a_volume)
 	{
-		GameThread::ExpectWritable("Physical Sky's thunder");
 		auto& sounds = ThunderSounds();
 		std::erase_if(sounds, [](auto& a_sound) { return !a_sound.IsPlaying(); });
 		RE::BSSoundHandle sound;
 		if (auto* descriptor = RE::TESForm::LookupByID<RE::BGSSoundDescriptorForm>(a_descriptor))
-			if (auto* audio = RE::BSAudioManager::GetSingleton(); audio && audio->GetSoundHandle(sound, descriptor)) {
+			if (auto* audio = RE::BSAudioManager::GetSingleton(); audio && audio->GetSoundHandle(sound, descriptor)) {  // game-write: run by a queued write
 				sound.SetPosition(a_position);
 				sound.SetVolume(a_volume);
 				sound.Play();
@@ -72,7 +71,6 @@ namespace
 
 	void StopThunder()
 	{
-		GameThread::ExpectWritable("Physical Sky's thunder stop");
 		auto& sounds = ThunderSounds();
 		for (auto& sound : sounds)
 			if (sound.IsValid())
@@ -128,7 +126,7 @@ float SkyLightning::Random()
 void SkyLightning::Cancel()
 {
 	if (std::exchange(thunderPlayed, false))
-		GameThread::Write(GameWrite::kThunderStop, &StopThunder);
+		GameThread::Queue("Physical Sky's thunder stop", &StopThunder);
 	thunder.clear();
 	phase = Phase::Idle;
 	pendingPhase = Phase::Idle;
@@ -220,15 +218,13 @@ void SkyLightning::SelectSource(PhysicalSky& sky, const float4* positions)
 
 void SkyLightning::RequestGroundPick(float bottomZ)
 {
-	// The render side never calls into the world, so the game thread picks the ground. The candidates are the ones BuildChannel
-	// draws from the event's seed, in the same order, so a replay picks the same ground.
-	GroundPickRequest request{ .generation = generation, .source = { pendingPositionRadius.x, pendingPositionRadius.y, pendingPositionRadius.z }, .bottomZ = bottomZ };
-	uint32_t state = pendingSeed;
-	for (auto& candidate : request.candidates) {
-		candidate.x = request.source.x + (NextRandom(state) - 0.5f) * pendingPositionRadius.w;
-		candidate.y = request.source.y + (NextRandom(state) - 0.5f) * pendingPositionRadius.w;
-	}
-	GameThread::Write(GameWrite::kLightningGroundPick, [this, request] {
+	// The render side never calls into the world, so the game thread picks the ground.
+	const GroundPickRequest request{ .generation = generation,
+		.source = { pendingPositionRadius.x, pendingPositionRadius.y, pendingPositionRadius.z },
+		.radius = pendingPositionRadius.w,
+		.bottomZ = bottomZ,
+		.randomState = pendingSeed };
+	GameThread::Queue("Physical Sky's lightning ground pick", [this, request] {
 		groundPick.Publish(std::make_shared<const GroundPick>(PickGround(request)));
 	});
 }
@@ -236,31 +232,29 @@ void SkyLightning::RequestGroundPick(float bottomZ)
 SkyLightning::GroundPick SkyLightning::PickGround(const GroundPickRequest& a_request)
 {
 	ThreadSide::ExpectGame("Physical Sky's lightning ground pick");
-	GameThread::ExpectWritable("Physical Sky's lightning ground pick");
-	GroundPick result{ .generation = a_request.generation };
+	GroundPick result{ .generation = a_request.generation, .randomState = a_request.randomState };
 	auto* tes = RE::TES::GetSingleton();
 	if (!tes)
 		return result;
 	const float units = 1.f / Util::Units::GAME_UNIT_TO_M;
 	const float bottom = a_request.bottomZ - 500.f * units;
 	const float havok = RE::bhkWorld::GetWorldScale();
-	for (const auto& candidate : a_request.candidates) {
-		++result.attempts;
+	constexpr int kAttempts = 8;
+	for (int attempt = 0; attempt < kAttempts && !result.point; ++attempt) {
+		float3 candidate = a_request.source;
+		candidate.x += (NextRandom(result.randomState) - 0.5f) * a_request.radius;
+		candidate.y += (NextRandom(result.randomState) - 0.5f) * a_request.radius;
 		RE::bhkPickData pick{};
 		pick.rayInput.from = RE::hkVector4(candidate.x * havok, candidate.y * havok, a_request.source.z * havok, 0.f);
 		pick.rayInput.to = RE::hkVector4(candidate.x * havok, candidate.y * havok, bottom * havok, 0.f);
 		tes->Pick(pick);
 		float terrainHeight = 0.f;
 		if (pick.rayOutput.rootCollidable) {
-			result.z = std::lerp(a_request.source.z, bottom, pick.rayOutput.hitFraction);
-			result.hit = true;
+			result.point = float3{ candidate.x, candidate.y, std::lerp(a_request.source.z, bottom, pick.rayOutput.hitFraction) };
 		} else if (tes->GetLandHeight({ candidate.x, candidate.y, a_request.source.z }, terrainHeight) && std::isfinite(terrainHeight) &&
 				   terrainHeight < a_request.source.z) {
-			result.z = terrainHeight;
-			result.hit = true;
+			result.point = float3{ candidate.x, candidate.y, terrainHeight };
 		}
-		if (result.hit)
-			break;
 	}
 	return result;
 }
@@ -273,7 +267,7 @@ bool SkyLightning::GroundPickReady() const
 	return pick && pick->generation == generation;
 }
 
-void SkyLightning::PromoteSource(PhysicalSky& sky)
+void SkyLightning::PromoteSource()
 {
 	source = float3{ pendingPositionRadius.x, pendingPositionRadius.y, pendingPositionRadius.z };
 	radius = pendingPositionRadius.w;
@@ -284,7 +278,7 @@ void SkyLightning::PromoteSource(PhysicalSky& sky)
 	cloudBase = pendingCloudBase;
 	eventSeed = pendingSeed;
 	randomState = eventSeed;
-	BuildChannel(sky.cbData.zBottom);
+	BuildChannel();
 	logger::debug("[PhysicalSky] lightning {}: seed {:08x}, source {:.0f} {:.0f} {:.0f}, ground {:.0f} {:.0f} {:.0f}, {}{}, {} segments", generation, eventSeed, source.x, source.y,
 		source.z, ground.x, ground.y, ground.z, grounded ? "ground strike" : "cloud discharge", cloudBase ? " from the base" : "", channel.size());
 	activeLane ^= 1u;
@@ -295,24 +289,16 @@ void SkyLightning::PromoteSource(PhysicalSky& sky)
 	phase = Phase::Preparing;
 }
 
-void SkyLightning::BuildChannel(float bottomZ)
+void SkyLightning::BuildChannel()
 {
 	const float units = 1.f / Util::Units::GAME_UNIT_TO_M;
-	ground = source;
-	ground.z = std::max(bottomZ, source.z - sourceHeight * 0.6f * units);
 	if (grounded) {
-		// Skips the randoms that the pick's candidates took.
-		grounded = false;
-		if (const auto pick = groundPick.Load(); pick && pick->generation == generation) {
-			for (uint32_t attempt = 0; attempt < pick->attempts; ++attempt) {
-				ground.x = source.x + (Random() - 0.5f) * radius;
-				ground.y = source.y + (Random() - 0.5f) * radius;
-			}
-			if (pick->hit) {
-				ground.z = pick->z;
-				grounded = true;
-			}
-		}
+		// The event waited for its pick (GroundPickReady).
+		const auto pick = groundPick.Load();
+		randomState = pick->randomState;
+		grounded = pick->point.has_value();
+		if (grounded)
+			ground = *pick->point;
 	}
 	if (!grounded) {
 		const float angle = Random() * 2.f * std::numbers::pi_v<float>;
@@ -484,7 +470,7 @@ void SkyLightning::Update(PhysicalSky& physicalSky, const std::string& currentWo
 	}
 	if (time > previousTime && phase == Phase::Idle && pendingPhase == Phase::Preparing && pendingFrames >= 20u && GroundPickReady() &&
 		(replay || (automatic && eventHazard >= targetHazard)))
-		PromoteSource(physicalSky);
+		PromoteSource();
 	if (time > previousTime && phase == Phase::Preparing && preparedFrames >= 20u)
 		StartFlash(physicalSky);
 	float pulse = 0.f;
@@ -502,7 +488,7 @@ void SkyLightning::Update(PhysicalSky& physicalSky, const std::string& currentWo
 		RenderGraph::Frame::MemoryDemand::Want(RenderGraph::Frame::MemoryDemand::Use::Lightning);
 	for (auto& sound : thunder) {
 		if (!sound.played && time >= sound.time) {
-			GameThread::Write(GameWrite::kThunder, [descriptor = sound.descriptor, position = sound.position, volume = sound.volume] {
+			GameThread::Queue("Physical Sky's thunder", [descriptor = sound.descriptor, position = sound.position, volume = sound.volume] {
 				PlayThunder(descriptor, position, volume);
 			});
 			sound.played = true;

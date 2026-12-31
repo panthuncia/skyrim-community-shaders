@@ -3,10 +3,9 @@
 
 #include "Features/LightLimitFix.h"
 #include "Features/ScreenSpaceShadows.h"
-#include "Features/ScreenSpaceShadows/PrepassDepth.h"
 #include "Features/TerrainBlending.h"
-#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Globals.h"
+#include "SceneDepth.h"
 #include "Utils/Game.h"
 
 #include "RenderGraph/AnchorPasses.h"
@@ -19,10 +18,10 @@
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 
 #include <Render/LatchBlock.h>
 
-#include <algorithm>
 #include <optional>
 #include <utility>
 
@@ -42,57 +41,33 @@ namespace
 	// LOCAL_CONTACT_RESOURCES
 	struct Block
 	{
-		ShaderBindings::Handle shared[4];
+		SharedConstants::Handles shared;
 		ShaderBindings::Latch constants;
 		ShaderBindings::Handle sceneDepth, traceTexture, output;
 	};
 
 	using RenderGraph::Frame::Inputs;
-	using Extent = RenderGraph::Frame::DeclaredTransient2D::Extent;
 
-	D3D11_TEXTURE2D_DESC StorageDesc(std::uint32_t a_width, std::uint32_t a_height)
-	{
-		return { .Width = a_width,
-			.Height = a_height,
-			.MipLevels = 1,
-			.ArraySize = 1,
-			.Format = DXGI_FORMAT_R16G16_FLOAT,
-			.SampleDesc = { .Count = 1 },
-			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
-	}
-
-	/** @brief Occlusion and view depth at 1/a_divisor of the render size, rounded up at each halving. */
-	RenderGraph::Frame::SizedDesc2D SizeAt(std::uint32_t a_divisor)
-	{
-		using namespace RenderGraph::Frame;
-		return { DependsOn(Vars::RenderSize()), [a_divisor](const Inputs& a_in) {
-					const auto render = a_in.Get(Vars::RenderSize());
-					const auto divided = [&](std::uint32_t a_size) { return std::max((a_size + a_divisor - 1) / a_divisor, 1u); };
-					return StorageDesc(divided(render.width), divided(render.height));
-				} };
-	}
+	/** @brief Occlusion and view depth. Its size is the declaration's. */
+	constexpr D3D11_TEXTURE2D_DESC kStorage{ .Width = 1,
+		.Height = 1,
+		.MipLevels = 1,
+		.ArraySize = 1,
+		.Format = DXGI_FORMAT_R16G16_FLOAT,
+		.SampleDesc = { .Count = 1 },
+		.Usage = D3D11_USAGE_DEFAULT,
+		.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 
 	bool Traced(const Inputs& a_in)
 	{
 		return globals::features::lightLimitFix.loaded && a_in.Get(globals::features::screenSpaceShadows.localContact.LocalContactEnable);
 	}
 
-	/** @brief What the client is made for. */
-	struct Shape
-	{
-		ScreenSpaceShadowsDetail::DepthSource depth;
-		Extent trace{};
-
-		bool operator==(const Shape&) const = default;
-	};
-
 	/** @brief Made at setup and kept. */
 	struct Fixed
 	{
 		RenderGraph::Programs::Fixed<ComputeProgram> trace, blur;
-		RenderGraph::Frame::DeclaredTexture2D result;
-		RenderGraph::Frame::DeclaredTransient2D traced;
+		RenderGraph::Frame::DeclaredTexture2D result, traced;
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
 	};
@@ -118,34 +93,29 @@ namespace
 		gate.OpenDispatch(kBlur, (halfWidth + 7) / 8, (halfHeight + 7) / 8);
 	}
 
-	/** @brief The registration for a new shape, when a revision starts. */
-	bool MakeClient(const std::shared_ptr<const Fixed>& a_fixed, const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
+	/** @brief The registration for a new scene depth, when a revision starts. */
+	bool MakeClient(const std::shared_ptr<const Fixed>& a_fixed, const RenderGraph::AnchorPasses::Bind& a_depth, FrameAnchors::ClientDesc& a_client)
 	{
 		using namespace RenderGraph::AnchorPasses;
-		const std::shared_ptr<GraphResources::Texture2D> traced = a_fixed->traced.Make(a_shape.trace);
-		const auto depth = a_shape.depth.resource ? Bind::Srv(a_shape.depth.resource) : Bind::Published(a_shape.depth.published);
-
 		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, kOrder, a_fixed->latch, a_fixed->gate);
 		builder.Add(Dispatch{ .name = "trace",
 			.program = a_fixed->trace.Get(),
-			.bindings = { Bind::Shared(), Bind::Latch(0), depth, Bind::Unused(), Bind::Uav(*traced) },
+			.bindings = { Bind::Shared(), Bind::Latch(0), a_depth, Bind::Unused(), Bind::Uav(*a_fixed->traced) },
 			.gate = kTrace });
 		builder.Add(Dispatch{ .name = "blur",
 			.program = a_fixed->blur.Get(),
-			.bindings = { Bind::Shared(), Bind::Latch(0), depth, Bind::Srv(*traced), Bind::Uav(*a_fixed->result) },
+			.bindings = { Bind::Shared(), Bind::Latch(0), a_depth, Bind::Srv(*a_fixed->traced), Bind::Uav(*a_fixed->result) },
 			.gate = kBlur });
 
 		a_client.id = kClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal(LocalContactShadows::kName);
-		a_client.gates = { a_fixed->gate };
-		a_client.registerResources = [a_fixed, traced](org::RenderGraph& a_graph) {
+		a_client.registerResources = [a_fixed](org::RenderGraph& a_graph) {
 			a_fixed->result->Register(a_graph);
-			RenderGraph::Frame::RegisterTransients(a_graph, { traced.get() });
+			a_fixed->traced->Register(a_graph);
 		};
 		a_client.commit = [a_fixed](const FrameAnchors::Point&) { Commit(*a_fixed); };
-		logger::info("[ORG] Local contact shadows: a client for the next revision (traced at {}x{}, depth from {})", a_shape.trace[0], a_shape.trace[1],
-			ScreenSpaceShadowsDetail::DepthLabel(a_shape.depth));
+		logger::info("[ORG] Local contact shadows: a client for the next revision");
 		return true;
 	}
 }
@@ -180,25 +150,23 @@ void LocalContactShadows::Setup()
 	fixed->blur = queue(L"BLUR");
 
 	// Written whole every frame, but published, and only a texture that never shares memory can be.
-	fixed->result = DeclareTexture2D(std::string(kTextureId), SizeAt(2),
+	fixed->result = DeclareTexture2D(std::string(kTextureId), RenderSized(kStorage, 2),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::None }, ExistsWhen(DependsOn(enable), &Traced));
-	fixed->traced = DeclareTransient2D("ScreenSpaceShadows::LocalContactTrace", SizeAt(4), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+	fixed->traced = DeclareTexture2D("ScreenSpaceShadows::LocalContactTrace", RenderSized(kStorage, 4), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient },
+		ExistsWhen(DependsOn(enable), &Traced));
 	fixed->latch = RenderGraph::MakeLatch("cs.screen-space-shadows.local-contact.latch", static_cast<std::uint32_t>(sizeof(ScreenSpaceShadows::LocalContactCB)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.screen-space-shadows.local-contact.dispatches", kEntries);
 	PublishedResources::Publish(*fixed->result);
 
 	auto made = std::make_unique<Impl>();
 	made->fixed = fixed;
-	made->client = DeclareClient<Shape>(
-		kClientId, DependsOn(enable, Vars::RenderSize(), globals::features::terrainBlending.settings.Enabled, TerrainBlendingPasses::PagesVar()),
-		[fixed](const Inputs& a_in) -> std::optional<Shape> {
+	made->client = DeclareClient<RenderGraph::AnchorPasses::Bind>(
+		kClientId, SceneDepth::PrepassDependencies(DependsOn(enable)),
+		[](const Inputs& a_in) -> std::optional<RenderGraph::AnchorPasses::Bind> {
 			if (!Traced(a_in))
 				return std::nullopt;
-			Shape shape{ .depth = ScreenSpaceShadowsDetail::DepthFor(a_in), .trace = fixed->traced.ExtentAt(a_in) };
-			if (!shape.depth)
-				Fatal("the z-prepass copy has no slot");
-			return shape;
+			return SceneDepth::PrepassBind(a_in);
 		},
-		[shared = std::shared_ptr<const Fixed>(fixed)](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return MakeClient(shared, a_shape, a_client); });
+		[shared = std::shared_ptr<const Fixed>(fixed)](const RenderGraph::AnchorPasses::Bind& a_depth, FrameAnchors::ClientDesc& a_client) { return MakeClient(shared, a_depth, a_client); });
 	impl = std::move(made);
 }

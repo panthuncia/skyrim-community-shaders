@@ -56,6 +56,8 @@ struct DispatchParameters
 	half ShadowContrast;  // A contrast boost is applied to the transition in/out of shadow.
 						  // Recommended starting value: 2 or 4. Values >= 1 are valid.
 
+	float2 DynamicRes;
+
 	bool IgnoreEdgePixels;  // If an edge is detected, the edge pixel will not contribute to the shadow.
 							// If a very flat surface is being lit and rendered at an grazing angles, the edge detect may incorrectly detect multiple 'edge' pixels along that flat surface.
 							// In these cases, the grazing angle of the light may subsequently produce aliasing artefacts in the shadow where these incorrect edges were detected.
@@ -210,14 +212,14 @@ static void ComputeWavefrontExtents(DispatchParameters inParameters, int3 inGrou
 	outMajorAxisX = x_axis_major;
 }
 
-// Reads past the texture are off-screen
+// Reads past the DRS render area are off-screen, like reads past the texture
 static half SampleDepth(DispatchParameters inParameters, half2 inTexelXY)
 {
 #if USE_HALF_PIXEL_OFFSET
 	inTexelXY += 0.5;
 #endif
-	half2 coord = inTexelXY * inParameters.InvDepthTextureSize;
-	return all(coord < 1) ? inParameters.DepthTexture.SampleLevel(inParameters.PointBorderSampler, coord, 0) : inParameters.FarDepthValue;
+	half2 coord = inTexelXY * inParameters.InvDepthTextureSize * inParameters.DynamicRes;
+	return all(coord < inParameters.DynamicRes) ? inParameters.DepthTexture.SampleLevel(inParameters.PointBorderSampler, coord, 0) : inParameters.FarDepthValue;
 }
 
 // Number of bilinear sample reads performed per-thread
@@ -274,6 +276,7 @@ void WriteScreenSpaceShadow(DispatchParameters inParameters, int3 inGroupID, int
 
 		// HLSL enforces that a pixel offset is a compile-time constant, which isn't strictly required (and can sometimes be a bit faster)
 		// So this fallback will use a manual uv offset instead
+		// Apply DynamicRes after offset_xy addition so the bilinear neighbour samples exactly 1 texel away.
 		depths.x = SampleDepth(inParameters, read_xy);
 		depths.y = SampleDepth(inParameters, read_xy + offset_xy);
 

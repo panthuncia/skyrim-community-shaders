@@ -1,12 +1,12 @@
 
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
 
+#include "Features/ExtendedMaterials.h"
 #include "Features/TerrainBlending.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
@@ -53,13 +53,6 @@ namespace
 {
 	using Impl = TerrainBlendingPasses::Impl;
 	using RenderGraph::AnchorPasses::Bind;
-
-	/** @brief A static, since other features' declarations depend on it whatever is set up first. */
-	RenderGraph::Frame::Observed<bool>& PagesDraw()
-	{
-		static RenderGraph::Frame::Observed<bool> s_pages{ "TerrainBlending.TerrainPages" };
-		return s_pages;
-	}
 
 	struct DepthClearFrame
 	{
@@ -142,16 +135,13 @@ namespace
 				return std::make_shared<TerrainDepthClearPass>(depth, format, gate);
 			},
 			.atExecution = true });
-		a_client.gates = { gate };
 		a_client.commit = [gate](const FrameAnchors::Point&) {
 			// The depth pass, later in this frame, takes the same adopted values.
-			const bool* pages = PagesDraw().Adopted();
-			if (globals::features::terrainBlending.FrameEnabled() && !(pages && *pages))
+			if (globals::features::terrainBlending.BlendsDepth())
 				gate->OpenDispatch(0, 1);
 		};
 	}
 
-	/** @brief At setup's build point, so before the depth table points its SRV at the blended depth. */
 	void MakeBlendClient(const std::shared_ptr<Impl>& a_impl, FrameAnchors::ClientDesc& a_client)
 	{
 		const auto mainDepth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN));
@@ -170,7 +160,6 @@ namespace
 			for (const auto* texture : { current->blendedDepth.Get(), current->blendedDepth16.Get(), current->mask.Get() })
 				texture->Register(a_graph);
 		};
-		a_client.gates = { gate };
 		// DepthBlend skips threads past the edge, and pixels outside a dynamic-resolution viewport are never read. The counts are per
 		// run, so a new size needs no new registration.
 		a_client.commit = [gate, current = a_impl](const FrameAnchors::Point&) {
@@ -185,18 +174,6 @@ FrameAnchors::Texture TerrainBlendingPasses::TerrainDepthGraph() const
 	return IsActive() ? RenderGraph::AnchorPasses::TextureOf(*impl->terrainDepth) : FrameAnchors::Texture();
 }
 
-bool TerrainBlendingPasses::Holds() const
-{
-	return IsActive() && frame != FrameBlend::None;
-}
-
-ID3D11ShaderResourceView* TerrainBlendingPasses::BlendedDepthSRV(bool a_16bit) const
-{
-	if (!Holds())
-		return nullptr;
-	return a_16bit ? impl->blendedDepth16->SRV() : impl->blendedDepth->SRV();
-}
-
 void TerrainBlendingPasses::Setup(const D3D11_TEXTURE2D_DESC& a_mainDepth)
 {
 	if (!BeginSetup())
@@ -205,8 +182,8 @@ void TerrainBlendingPasses::Setup(const D3D11_TEXTURE2D_DESC& a_mainDepth)
 	using namespace RenderGraph::Frame;
 	// All have the main depth's size, since the blend reads both depths at the same texels, and the near terrain draws use the main
 	// depth's render area.
-	const auto declare = [](std::string_view a_id, const D3D11_TEXTURE2D_DESC& a_desc, GraphResources::Export a_export = GraphResources::Export::None) {
-		auto texture = DeclareTexture2D(std::string(a_id), RenderSized(a_desc), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = a_export });
+	const auto declare = [](std::string_view a_id, const D3D11_TEXTURE2D_DESC& a_desc) {
+		auto texture = DeclareTexture2D(std::string(a_id), RenderSized(a_desc), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::None });
 		PublishedResources::Publish(*texture);
 		return texture;
 	};
@@ -224,8 +201,8 @@ void TerrainBlendingPasses::Setup(const D3D11_TEXTURE2D_DESC& a_mainDepth)
 			.Usage = D3D11_USAGE_DEFAULT,
 			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 	};
-	next->blendedDepth = declare(kBlendedDepthId, output(DXGI_FORMAT_R32_FLOAT), GraphResources::Export::SRV);
-	next->blendedDepth16 = declare(kBlendedDepth16Id, output(DXGI_FORMAT_R16_UNORM), GraphResources::Export::SRV);
+	next->blendedDepth = declare(kBlendedDepthId, output(DXGI_FORMAT_R32_FLOAT));
+	next->blendedDepth16 = declare(kBlendedDepth16Id, output(DXGI_FORMAT_R16_UNORM));
 	next->mask = declare(kMaskId, output(DXGI_FORMAT_R32_FLOAT));
 	next->program = RenderGraph::Programs::Queue("TerrainBlending",
 		ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<DepthBlendBlock>() });
@@ -248,28 +225,17 @@ void TerrainBlendingPasses::Setup(const D3D11_TEXTURE2D_DESC& a_mainDepth)
 		impl->terrainDepth->Desc().Height);
 }
 
-bool TerrainBlendingPasses::AdoptPages(bool a_active)
-{
-	PagesDraw().Observe(a_active);
-	const bool* adopted = PagesDraw().Adopted();
-	return adopted && *adopted;
-}
-
-const CS::Setting<std::uint64_t>& TerrainBlendingPasses::PagesVar() { return PagesDraw().Var(); }
-
 bool TerrainBlendingPasses::BlendsDepthIn(const RenderGraph::Frame::Inputs& a_in)
 {
 	const auto& terrainBlending = globals::features::terrainBlending;
-	const bool* pages = PagesDraw().Get(a_in);
-	return terrainBlending.loaded && a_in.Get(terrainBlending.settings.Enabled) && !(pages && *pages);
+	return terrainBlending.loaded && a_in.Get(terrainBlending.settings.Enabled) && !globals::features::extendedMaterials.TerrainVTActiveIn(a_in);
 }
 
-void TerrainBlendingPasses::BeforeDepth(bool a_blends)
+void TerrainBlendingPasses::Blend()
 {
-	frame = FrameBlend::None;
-	if (!a_blends || !IsActive())
+	if (!Holds())
 		return;
-	frame = FrameBlend::Planned;
+	ZoneScopedN("Terrain Blending - Blend Prepass Depths");
 	const auto place = FrameAnchors::Place(kClientId, FrameAnchors::Anchor::DepthDone);
 	if (!place.draws) {
 		// The client is registered from setup's build, so only a stage that runs an older schedule lags. One that never will is fatal.
@@ -277,15 +243,8 @@ void TerrainBlendingPasses::BeforeDepth(bool a_blends)
 			Fatal(fmt::format("the depth stage will never hold the blend ({})", FrameAnchors::ReasonName(place.reason)));
 		impl->lagReasons.Report(fmt::format("this frame blends nothing, and the blended depth keeps the last frame's ({})", FrameAnchors::ReasonName(place.reason)));
 	}
-}
-
-void TerrainBlendingPasses::Blend()
-{
-	if (frame != FrameBlend::Planned)
-		return;
 	const auto ran = FrameAnchors::Run(FrameAnchors::Anchor::DepthDone);
-	// Idle: the schedule lags (BeforeDepth logged it), so the blended depth keeps the last frame's. A failed run is fatal.
+	// A schedule that lags leaves the run idle. A failed run is fatal.
 	if (ran.status == FrameAnchors::RunStatus::Failed || ran.status == FrameAnchors::RunStatus::Refused)
 		Fatal(fmt::format("the DepthDone anchor did not run (status {})", static_cast<int>(ran.status)));
-	frame = FrameBlend::Done;
 }

@@ -22,6 +22,7 @@
 | Hold a pointer to an engine object           | [Lifetimes](./lifetimes.md)                                                                                 |
 | Change threading, snapshots or interpolation | [The render thread](./render-thread.md)                                                                     |
 | Change the scene renderer                    | [DCLF architecture](./dclf-architecture.md), [DCLF layout](./dclf-layout.md)                                |
+| Change how lists, images or memory are made  | [Driver traps](./driver-traps.md), [The render graph](./render-graph.md)                                    |
 | Fix a flicker, crash or slow frame           | [Debugging](./debugging.md)                                                                                 |
 | Read a capture that a user sent              | [Diagnostic capture](./diagnostic-capture.md)                                                               |
 | Support another mod                          | [Mod compatibility](./mod-compatibility.md)                                                                 |
@@ -40,8 +41,9 @@
 
 - **[Writing ORG passes](./org-passes.md)** - How to write and schedule a pass, with examples
 - **[The render graph](./render-graph.md)** - How the graph runs inside the game: anchors, epochs, resources, switches
-- **[Render graph schedule](./render-graph-schedule.md)** - The schedule inspector: batches, barriers and waits
+- **[Render graph schedule](./render-graph-schedule.md)** - The order of the passes, their barriers and waits, and where to read them
 - **[Porting a feature](./porting-features.md)** - From D3D11 to the graph: what changes, and what usually goes wrong
+- **[Driver traps](./driver-traps.md)** - Driver faults that decide how lists, descriptors, images and memory are handled
 
 **The scene renderer (Drawcall Limit Fix, DCLF)**
 
@@ -62,7 +64,8 @@
 
 **Working on it**
 
-- **[Debugging](./debugging.md)** - Start here when something looks wrong, is slow or crashes
+- **[Debugging](./debugging.md)** - Start here when something looks wrong or is slow
+- **[Crashes, hangs and lost devices](./crashes.md)** - What each leaves behind, the validation layers, and how to catch one
 - **[Diagnostic capture](./diagnostic-capture.md)** - What a user's capture holds, and how to read it
 - **[Nsight Perf](./nsight-perf.md)** - GPU hardware counters per render pass
 - **[Build speed](./build-speed.md)** - Why incremental builds are fast, and the rules that keep them so

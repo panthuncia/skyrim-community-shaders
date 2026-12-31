@@ -119,7 +119,7 @@ void SampleSSGISpecular(uint2 pixCoord, sh2 lobe, inout float ao, out float3 il,
 	float3 diffuseColor = PreExposure::Decode(MainRW[dispatchID.xy].xyz);
 	float3 specularColor = PreExposure::Decode(SpecularTexture[dispatchID.xy]);
 	float3 albedo = AlbedoTexture[dispatchID.xy];
-#if defined(SSGI) || defined(DEBUG)
+#if defined(SSGI)
 	const bool subsurfaceSkin = MasksTexture[dispatchID.xy].x > 0.0;
 	const float masks2AO = 1.0 - Masks2Texture[dispatchID.xy].x;
 	if (subsurfaceSkin)
@@ -135,11 +135,6 @@ void SampleSSGISpecular(uint2 pixCoord, sh2 lobe, inout float ao, out float3 il,
 		MotionVectorsRW[dispatchID.xy] = MotionBlur::GetSSMotionVector(positionWS, positionWS);  // Apply sky motion vectors
 
 	float glossiness = normalGlossiness.z;
-
-#if defined(DEBUG_VIEW)
-	float3 debugV = -normalize(positionWS.xyz);
-	float3 debugCubemapIrradiance = 0;
-#endif
 
 	float3 linDiffuseColor = ColorManagement::SceneToLinear(diffuseColor);
 	float3 normalWS = normalize(mul(FrameBuffer::CameraViewInverse, float4(normalVS, 0)).xyz);
@@ -316,20 +311,6 @@ void SampleSSGISpecular(uint2 pixCoord, sh2 lobe, inout float ao, out float3 il,
 #endif
 
 	color = ColorManagement::LinearToScene(color);
-
-#if defined(DEBUG)
-
-	if (uv.x < 0.5 && uv.y < 0.5) {
-		color = color;
-	} else if (uv.x < 0.5) {
-		color = albedo;
-	} else if (uv.y < 0.5) {
-		color = normalVS;
-	} else {
-		color = glossiness;
-	}
-
-#endif
 
 	MainRW[dispatchID.xy] = float4(PreExposure::Encode(color), 1.0);
 	NormalTAAMaskSpecularMaskRW[dispatchID.xy] = float4(GBuffer::EncodeNormalVanilla(normalVS), 0.0, 0.0);

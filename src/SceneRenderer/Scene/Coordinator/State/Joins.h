@@ -1,29 +1,31 @@
 #pragma once
 
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
+#include "SceneRenderer/Scene/Coordinator/State/Tracked.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-// The pass's membership passes, the bind queue and its evaluations, and the patches they make.
+// The pass's membership passes, the bind queue and its evaluations.
 
 namespace SceneRenderer::Scene
 {
 	struct CoordinatorJoins
 	{
-		ankerl::unordered_dense::map<const RE::BSGeometry*, AccumulatedPass> accumulatedPasses;
-		ankerl::unordered_dense::map<const RE::BSGeometry*, AccumulatedPass> accumulatedLayerPasses;
+		/** @brief A record the pass binds. */
+		struct JoinEntry
+		{
+			CoordinatorTracked::Tracked* tracked = nullptr;
+			AccumulatedPass pass;
+			bool layer = false;      // the entry's layer, not its base
+			bool rebinding = false;  // a drawn member, which leaves the main phases only once it switches
+			bool settled = false;    // bound, or keeps its current binding. The others leave the residents.
+
+			RE::BSGeometry* Geometry() const { return tracked->geometry.get(); }
+			std::uint32_t Slot() const { return layer ? tracked->layerSlot : tracked->slot; }
+		};
+		std::vector<JoinEntry> joins;
 		// Settled fades' pipelines asked for ahead of their rebind. The pipeline lane builds a key once, so each is asked for once per table set.
 		ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> settledAsked;
-		// Values only, so nothing is dereferenced when it is applied.
-		struct AccumulatePatch
-		{
-			std::uint32_t object = 0, material = 0, pipeline = 0, flags = 0;
-			std::uint32_t featureBits = 0;
-			float fadeDistance = 0.0f;
-			ObjectAncestorValue ancestorValue{};
-			bool projectedUV = false, landBlend = false;
-			std::uint64_t decalKey = 0;
-		};
 		/** @brief Pure. The merge stores the results in queue order. */
 		struct JoinPre
 		{
@@ -37,7 +39,6 @@ namespace SceneRenderer::Scene
 			Kind kind = Kind::Skip;
 			RE::BSGeometry* geometry = nullptr;
 			bool layer = false;
-			SceneCapture::LeafView leaf;
 			MembershipDerived derived;  // the pass's cache entry
 			AccumulatedPass pass;
 		};
@@ -52,28 +53,18 @@ namespace SceneRenderer::Scene
 			};
 			Kind kind = Kind::Skip;
 			SceneCapture::LeafView leaf;
-			RE::BSShaderProperty* property = nullptr;        // the entry's
-			const RE::BSShaderMaterial* material = nullptr;  // a witness, and the material slot's key
-			std::uint64_t flags = 0;                         // of the property record, a witness
-			bool alphaBelowOne = false;
-			std::uint32_t alphaState = 0;  // 0 for a layer, whose draws apply no alpha property
-			std::uint32_t geometrySlot = 0;
-			bool derivedWitness = false;
-			bool classified = false;  // descriptors, key and static flags are this join's
+			CoordinatorTracked::Tracked::JoinWitness witness;
+			bool derivedWitness = false;  // the held derivation's too
+			bool classified = false;      // the descriptors and the binding's key and flags are this join's
 			Ineligible reason = Ineligible::None;
 			LightingDescriptors descriptors;
-			PipelineKey key{};
-			std::uint32_t staticFlags = 0;
-			std::uint32_t featureBits = 0;  // made with the static flags
-			bool ancestorSet = false;       // taken again, since the ancestor map moved
-			std::int32_t ancestorValue = -1;
+			CoordinatorTracked::Tracked::JoinBinding binding;
 		};
 		std::vector<JoinPre> joinPres;
 		std::vector<JoinResult> joinResults;
 		// Bound by the joins and kept as residents.
 		std::vector<std::uint32_t> bindQueue;
-		std::vector<std::uint8_t> materialMember;  // per slot: a resident was bound to it (diagnostic)
-		std::uint32_t membershipWitness = ~0u;     // MembershipWitness at the residents' binding
-		std::vector<std::uint32_t> bindRetry;      // waited for a material, bound by the next joins
+		std::uint32_t membershipWitness = ~0u;  // MembershipWitness at the residents' binding
+		std::vector<std::uint32_t> bindRetry;   // waited for a material, bound by the next joins
 	};
 }

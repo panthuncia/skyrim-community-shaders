@@ -3,10 +3,12 @@
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/RunGate.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -35,6 +37,16 @@ namespace RenderGraph::Engine::Targets::DisplayFill
 		}
 	}
 
+	void Declare()
+	{
+		constexpr const char* kClientId = "cs.engine.display-fill";
+		static const auto s_client = Frame::DeclareClient(kClientId, [](FrameAnchors::ClientDesc& a_client) {
+			Add(a_client, kClientId, 0, true);
+			a_client.commit = [](const FrameAnchors::Point&) { Commit(); };
+			return true;
+		});
+	}
+
 	FrameAnchors::Texture SceneDepth(bool a_worldAtDisplaySize)
 	{
 		return a_worldAtDisplaySize ? Slot(Depth(static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN))) : DisplayDepth();
@@ -53,7 +65,6 @@ namespace RenderGraph::Engine::Targets::DisplayFill
 		builder.Add(AnchorPasses::Copy{ .name = "depth", .source = depth, .target = DisplayDepth(), .skipGate = kNoDepth, .mayNotWrite = true });
 		for (auto& pass : builder.TakeOrFatal("engine targets"))
 			a_client.passes.push_back(std::move(pass));
-		a_client.gates.push_back(fill.gate);
 		fill.client = a_id;
 	}
 

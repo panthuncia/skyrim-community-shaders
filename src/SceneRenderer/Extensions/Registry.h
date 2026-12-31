@@ -15,18 +15,11 @@ namespace SceneRenderer::Extensions
 {
 	// Main thread, once, before DCLF's threads start. Every feature's install, then every integration's, then the resolutions. The frame
 	// schedule is checked last, against Core's passes and the registered ones.
-	void InstallFeatures(std::span<const Api::Feature> a_features, std::span<const Api::Feature> a_integrations, const Api::FrameSchedule& a_schedule);
+	void InstallFeatures(std::span<const Api::Feature> a_features, std::span<const Api::Feature> a_integrations, std::span<const Api::EpochDef> a_schedule);
 	// Main thread, once, before DCLF's own engine hooks and observers install.
 	void InstallEarlyHooks(std::span<const Api::Feature> a_features);
 	// Main thread, before any DCLF hook is written. Conflicts land in HookSites::Conflicts().
 	void PreflightFeatures(std::span<const Api::Feature> a_features);
-	// The frame's epoch order as RenderGraphRuntime::Segment values, also the async order, and its revision-driven subset.
-	struct FrameOrders
-	{
-		std::vector<std::uint32_t> epochOrder, revisionEpochs;
-	};
-	// Main thread, after InstallFeatures. For RenderGraphRuntime::ConfigureFrame, before the runtime initializes.
-	const FrameOrders& ScheduledFrameOrders();
 
 	// Words all scene resources may post with the revision inputs. Grow it before registering more.
 	inline constexpr std::uint32_t kSceneResourceInputWords = 12;
@@ -42,6 +35,11 @@ namespace SceneRenderer::Extensions
 		std::uint32_t first = 0;
 	};
 
+	struct FrameConstantRowEntry : Api::FrameConstantRow
+	{
+		std::uint32_t first = 0;  // with a capture, its floats in FrameGlobals::features
+	};
+
 	// In registration order, where an index is the extension's id.
 	std::span<const Api::FrameRowSet> RegisteredRowSets();
 	std::span<const Api::PayloadProduct> RegisteredProducts();
@@ -49,16 +47,13 @@ namespace SceneRenderer::Extensions
 	std::span<const Api::CommitHook> RegisteredCommitHooks();
 	std::span<const Api::FrameBinding> RegisteredFrameBindings();
 	// In ascending row order.
-	std::span<const Api::FrameConstantRow> RegisteredFrameConstantRows();
+	std::span<const FrameConstantRowEntry> RegisteredFrameConstantRows();
 	std::span<const Api::FrameTexture> RegisteredFrameTextures();
 	std::span<const Api::FrameData> RegisteredFrameData();
 	std::span<const Api::ReportLines> RegisteredReportLines();
 	std::span<const Api::OwnedRootsObserver> RegisteredOwnedRootsObservers();
 	std::span<const Api::EngineChannel> RegisteredEngineChannels();
-	// At a fixed address, which the stubs load. The defaults never open and never veto.
-	const Api::ShowVeto& RegisteredShowVeto();
 	std::span<const Api::TableFamily> RegisteredTableFamilies();
 	std::span<const Api::CoordinatorComponent> RegisteredCoordinatorComponents();
-	std::span<const Api::ShadingContribution> RegisteredShadingContributions();
 	std::span<const FrameGlobalsEntry> RegisteredFrameGlobals();
 }

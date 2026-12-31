@@ -11,8 +11,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 
-#include "GrassShared/GrassFrame.h"
-
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "ShaderCache.h"
@@ -42,7 +40,7 @@ namespace DCLF::Features::Grass
 		/** @brief The tg console command hides BGSGrassManager's grass node (+0xF4 bit 0). Game half. */
 		bool GrassShown()
 		{
-			CS_ENGINE_READ_MARK(Scene, CapturePoint);
+			CS_ENGINE_READ_MARK(Scene);
 			const auto* manager = Engine::Global<const std::byte*>(Address::kGrassManager);
 			const auto* node = manager ? *reinterpret_cast<const std::byte* const*>(manager + Address::kGrassManagerNode) : nullptr;
 			return node && (*reinterpret_cast<const std::uint32_t*>(node + 0xF4) & 1u) == 0;
@@ -83,9 +81,9 @@ namespace DCLF::Features::Grass
 			"grass's descriptors are not the engine's (RenderDepth, TruePbr; the colour program without AlphaTest)");
 
 		// DCLFGrassPush in RunGrass.hlsl (b190).
-		void Push(rhi::CommandList& a_commands, RenderGraph::BufferRef a_draw, std::uint32_t a_phase)
+		void Push(rhi::CommandList& a_commands, RenderGraph::BufferRef a_draw)
 		{
-			std::uint32_t words[kDrawPushWords]{ a_draw.viewSlot, a_draw.byteOffset, a_phase };
+			std::uint32_t words[kDrawPushWords]{ a_draw.viewSlot, a_draw.byteOffset };
 			a_commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDrawPushWords, words);
 		}
 
@@ -100,8 +98,9 @@ namespace DCLF::Features::Grass
 			if (a_declare.indices)
 				*a_declare.indices = builder.IndexBuffer(*tables->indexArena);
 			a_declare.row = tables->drawRef;
-			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->visible, tables->shapes, tables->buckets, tables->meshes })
+			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->visible, tables->shapes, tables->meshes })
 				builder.ShaderResource(*table, noViews);
+			builder.ShaderResource(tables->buckets, noViews);
 			builder.ShaderResource(tables->draw, noViews);
 			builder.ShaderResource(*tables->indexArena, noViews);  // the vertex stage's copied vertices
 			static constexpr std::string_view kCollisionIds[] = { GrassShared::kCollisionGraphId };
@@ -140,7 +139,7 @@ namespace DCLF::Features::Grass
 			commands.SetIndexBuffer(rhi::IndexBufferView{ a_record.indices, 0, 0, rhi::Format::R16_UInt });
 			const bool phaseTwo = a_record.pass == Api::DrawFamilyPass::DepthPhaseTwo;
 			commands.BindPipeline(pipelines.depth);
-			Push(commands, a_record.row, phaseTwo ? 2u : 1u);
+			Push(commands, a_record.row);
 			commands.ExecuteIndirect(pipelines.drawSignature, a_record.arguments, (phaseTwo ? kPhaseTwoArgs : kPhaseOneArgs) + pipelines.argumentsOffset, a_record.arguments,
 				phaseTwo ? offsetof(DrawsHeader, phaseTwoDraws) : offsetof(DrawsHeader, phaseOneDraws), kMaxDrawSlots);
 		}
@@ -149,7 +148,6 @@ namespace DCLF::Features::Grass
 	void RegisterFamily(Api::InstallContext& a_context)
 	{
 		a_context.RegisterDrawFamily({ .family = Api::DrawFamily::Grass,
-			.objectClass = Api::ObjectClass::Grass,
 			.resources = TablesId(),
 			.frame = { .serve = &Serve, .decide = &Decide, .programSource = &ProgramSource },
 			.main = { .declare = &MainDeclare, .revision = &MainRevision, .record = &MainRecord, .direct = &MainDirect, .target = &MainTarget },

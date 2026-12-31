@@ -212,7 +212,7 @@ namespace Wind
 	{
 		DCLF_ZONE("CS.Wind.Capture");
 		Block block{};
-		if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky)) {
+		if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 			const auto weather = [](const RE::TESWeather* a_weather) {
 				Block::Weather data{};
 				if (!a_weather)
@@ -234,7 +234,8 @@ namespace Wind
 		a_builder.Set(block);
 	}
 
-	float GetStorminess(const Block::Weather& a_weather)
+	/** @brief 0 calm to 1 storm: the larger of the weather's type and its own wind speed. */
+	static float GetStorminess(const Block::Weather& a_weather)
 	{
 		if (!a_weather.present)
 			return 0.0f;

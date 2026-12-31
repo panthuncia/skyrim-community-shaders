@@ -7,7 +7,6 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/ShadowEngineAddresses.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Local/FocusViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/EngineCameras.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
@@ -15,16 +14,13 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 
-#include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Extensions/ShadowEpochs.h"
-#include "SceneRenderer/Handoff/EntryOwnership.h"
-#include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/EngineCalls.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -42,12 +38,12 @@ namespace DCLF::Features::Shadows::Native
 		using ::RenderGraph::Engine::Native::Access::Global;
 
 		std::uint32_t& LightCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowLightCount); }
-		std::uint32_t& MaskCounter() { return Global<std::uint32_t>(528092, 415037); }  // the next mask index
+		std::uint32_t& MaskCounter() { return Global<std::uint32_t>(REL::RelocationID(528092, 415037)); }  // the next mask index
 		std::uint32_t& InsideMask() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowInsideMask); }
-		std::uint8_t& FocusFound() { return Global<std::uint8_t>(528096, 415041); }
-		std::uint32_t& KeptLights() { return Global<std::uint32_t>(528090, 415035); }  // gLastFrameEnabledShadowCasterLightCount
-		RE::BSShadowLight*& LastFocusHost() { return Global<RE::BSShadowLight*>(528315, 415267); }
-		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(513349, 391128); }
+		std::uint8_t& FocusFound() { return Global<std::uint8_t>(REL::RelocationID(528096, 415041)); }
+		std::uint32_t& KeptLights() { return Global<std::uint32_t>(REL::RelocationID(528090, 415035)); }  // gLastFrameEnabledShadowCasterLightCount
+		RE::BSShadowLight*& LastFocusHost() { return Global<RE::BSShadowLight*>(REL::RelocationID(528315, 415267)); }
+		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(REL::RelocationID(513349, 391128)); }
 		RE::ShadowSceneNode* SceneNode() { return SceneRenderer::Engine::Global<RE::ShadowSceneNode*>(SceneRenderer::Engine::Address::kShadowSceneNode); }
 
 		/** @brief AE 106367: every shadowLightsAccum slot emptied, its light's mask index reset. */
@@ -95,11 +91,13 @@ namespace DCLF::Features::Shadows::Native
 			}
 			auto& data = sun->GetRuntimeData();
 			data.drawFocusShadows = a_focusOn;
-			UpdateSunCamera(*sun, a_world, HoldsCascades());
-			Sun::RecordViews(sun, a_world);
+			auto& board = Sun::SunBoard();
+			UpdateSunCamera(*sun, a_world, HoldsCascades(), board);
+			// A hidden light keeps its last fit, as in the engine.
+			board.valid = board.count != 0;
+			board.sceneFrame = Scene::FrameView::Get().SceneStep();
 			if (a_focusOn) {
 				UpdateFocusCameras(*sun, a_world);
-				Local::RecordFocusViews(sun);
 				FocusFound() = 1;
 			}
 			Keep(a_node, sun, LightCount(), sun->shadowMapCount);
@@ -123,10 +121,11 @@ namespace DCLF::Features::Shadows::Native
 			static const auto target = [] {
 				const std::uintptr_t offset = REL::Module::IsAE() ? 0x15A : 0x4B;
 				const auto site = REL::RelocationID(100414, 107132).address() + offset;
-				if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8)
+				const auto called = Util::EngineCallTarget(site);
+				if (!called)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("no call at {} +0x{:X}, where the shadow selection calls through",
 																   REL::Module::IsAE() ? 107132 : 100414, offset));
-				return reinterpret_cast<void (*)(RE::ShadowSceneNode*, void*)>(site + 5 + *reinterpret_cast<const std::int32_t*>(site + 1));
+				return reinterpret_cast<void (*)(RE::ShadowSceneNode*, void*)>(called);
 			}();
 			target(SceneNode(), SceneRenderer::Engine::Global<void**>(SceneRenderer::Engine::Address::kListProcesses)[0]);
 		}
@@ -136,13 +135,6 @@ namespace DCLF::Features::Shadows::Native
 
 	bool UpdateLightCamera(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera, bool* a_inView)
 	{
-		if (a_light.GetIsDirectionalLight()) {
-			UpdateSunCamera(static_cast<RE::BSShadowDirectionalLight&>(a_light), a_worldCamera, HoldsCascades());
-			Sun::RecordViews(&a_light, a_worldCamera);
-			if (a_inView)
-				*a_inView = true;
-			return true;
-		}
 		if (a_light.GetIsParabolicLight())
 			return UpdateParabolicCamera(static_cast<RE::BSShadowParabolicLight&>(a_light), a_worldCamera, a_inView);
 		if (a_light.GetIsFrustumLight())
@@ -153,7 +145,6 @@ namespace DCLF::Features::Shadows::Native
 	void FocusHost(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera)
 	{
 		UpdateFocusCameras(a_light, a_worldCamera);
-		Local::RecordFocusViews(&a_light);
 		PrepareFocusAccumulators(a_light);
 		a_light.GetRuntimeData().drawFocusShadows = true;
 		FocusFound() = 1;
@@ -180,12 +171,8 @@ namespace DCLF::Features::Shadows::Native
 		const auto lights = std::exchange(keptLocals, {});
 		using UpdateLight = void (*)(RE::ShadowSceneNode*, RE::BSLight*);
 		static REL::Relocation<UpdateLight> updateLight{ REL::RelocationID(99708, 106342) };
-		const bool history = Features::Portals::History::Active();
-		for (auto* light : lights) {
+		for (auto* light : lights)
 			updateLight(&a_node, light);
-			if (history)
-				Features::Portals::History::NotePlaced(light, Features::Portals::History::EngineRooms(light));
-		}
 	}
 
 	void SelectCasters()
@@ -201,14 +188,9 @@ namespace DCLF::Features::Shadows::Native
 		const bool focusOn = SceneRenderer::Engine::Global<std::uint8_t>(SceneRenderer::Engine::Address::kFocusShadows) != 0 && SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount) != 0;
 		FocusFound() = 0;
 		keptThisFrame = 0;
-		// Without a sun or a focus host nobody writes the boards, so nothing of the last selection may stay.
-		auto& sunBoard = Sun::SunBoard();
-		sunBoard.valid = sunBoard.fit.valid = false;
-		auto& focusBoard = Local::FocusBoard();
-		focusBoard.hosts.clear();
-		focusBoard.targetCount = 0;
+		// Without a sun nobody writes the board, so nothing of the last selection may stay.
+		Sun::SunBoard().valid = false;
 		SelectSun(*node, *world, focusOn);
-		EntryOwnership::Get().Update();
 		AfterFullFrustum();
 		keptLocals.clear();
 		LightSelection::Get().Select();
@@ -221,10 +203,11 @@ namespace DCLF::Features::Shadows::Native
 	{
 		const Snapshot::EngineReads::CaptureScope scope;
 		auto set = std::make_shared<LightSet>();
+		set->sceneFrame = Scene::FrameView::Get().SceneStep();
 		auto* node = SceneNode();
 		set->mask = ReadMaskSettings();
 		set->sun = ReadSun(node ? node->GetRuntimeData().sunShadowDirLight : nullptr);
-		if (const auto* selection = node ? LightSelection::Get().Current(Scene::FrameView::Get().SceneStep()) : nullptr) {
+		if (const auto* selection = node ? LightSelection::Get().Current(set->sceneFrame) : nullptr) {
 			// Each kept light once, from its first slot. The selection may keep more lights than shadowLightsAccum holds, so its own copy of the
 			// slots is walked.
 			const SceneRenderer::Engine::ScopedMemoryContext context(EngineCameras::kMemoryContext);
@@ -234,13 +217,18 @@ namespace DCLF::Features::Shadows::Native
 			std::uint32_t index = 0;
 			while (index < slots.size() && slots[index]) {
 				auto* light = const_cast<RE::BSShadowLight*>(slots[index]);
-				CS_ENGINE_READ_MARK(ShadowLights, CapturePoint);
+				CS_ENGINE_READ_MARK(ShadowLights);
 				const std::uint32_t before = index;
 				auto& captured = set->lights.emplace_back(Engine::PrepareLightMaps(*light, index));
 				if (lensFlares && light->lensFlareData)
 					captured.lensFlare = RenderGraph::Engine::ImageSpace::ReadLensFlare(*light->lensFlareData);
 				const auto kept = std::ranges::find(selection->locals, light, &LightSelection::Selected::light);
-				captured.order = kept != selection->locals.end() ? kept->order : 0;
+				if (kept != selection->locals.end()) {
+					captured.order = kept->order;
+					captured.portalContext = kept->portalContext;
+				}
+				captured.focusHost = std::ranges::find(selection->focusHosts, light) != selection->focusHosts.end();
+				Local::PlaceViews(*light, captured);
 				const auto& descriptors = light->GetRuntimeData().shadowmapDescriptors;
 				if (const auto* camera = light->GetIsFrustumLight() && !descriptors.empty() ? descriptors[0].camera.get() : nullptr) {
 					captured.hasCamera = true;
@@ -249,6 +237,18 @@ namespace DCLF::Features::Shadows::Native
 				}
 				if (index == before)
 					++index;
+			}
+			if (!selection->focusHosts.empty()) {
+				namespace Address = SceneRenderer::Engine::Address;
+				if (const auto* targets = SceneRenderer::Engine::Global<const std::byte*>(Address::kFocusTargets)) {
+					set->focusTargetCount = (std::min)(SceneRenderer::Engine::Global<std::uint32_t>(Address::kFocusTargetCount), static_cast<std::uint32_t>(set->focusTargets.size()));
+					for (std::uint32_t i = 0; i < set->focusTargetCount; ++i)
+						set->focusTargets[i] = SceneRenderer::Engine::At<const RE::NiAVObject*>(targets, std::size_t(i) * 16 + 8);
+				}
+				for (auto& light : set->lights)
+					for (auto& view : light.views)
+						if (view.focus)
+							view.focusTarget = set->focusTargets[view.descriptor];
 			}
 			// The engine's masks give each light's maps back after its draw. The render side draws from the set, so they go back here, before the
 			// next update's game logic can remove a light.
@@ -266,25 +266,20 @@ namespace DCLF::Features::Shadows::Native
 			SceneRenderer::Engine::At<std::uint8_t>(mainBytes, 0x5C) = 1;
 			SceneRenderer::Engine::At<RE::NiCamera*>(mainBytes, 0x10) = WorldCamera();
 		}
-		set->boards.views = std::make_shared<const ShadowViews>(ShadowViews::Get());
-		set->boards.selection = LightSelection::Get().CopyFrame();
-		set->boards.sun = std::make_shared<const Sun::SunFrame>(Sun::SunBoard());
-		set->boards.lights = std::make_shared<const Local::LightFrame>(Local::LightsBoard());
-		set->boards.focus = std::make_shared<const Local::FocusFrame>(Local::FocusBoard());
+		set->selection = LightSelection::Get().CopyFrame();
+		set->sunFit = std::make_shared<const Sun::SunFrame>(Sun::SunBoard());
 		MadeSet(std::move(set));
 	}
 
 	void AdoptShadowViews()
 	{
 		const auto* set = RenderSet();
-		if (!set || !set->boards.views)
+		if (!set)
 			return;
-		auto& views = ShadowViews::Get();
-		views.AdoptList(*set->boards.views);
-		views.SetViewCapacity(IndirectDraws::Get().ShadowViewCapacity());
-		if (const auto* epochs = Extensions::ShadowEpochs())
-			epochs->beforeViewCoverage();
-		views.CoverAdopted();
+		std::uint32_t views = 0;
+		for (const auto& light : set->lights)
+			views += static_cast<std::uint32_t>(std::ranges::count_if(light.views, &Engine::DrawsCasters));
+		IndirectDraws::Get().DecideShadowCoverage(views);
 	}
 
 	void RenderShadowMaps()

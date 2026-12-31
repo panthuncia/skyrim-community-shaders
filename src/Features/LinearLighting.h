@@ -136,7 +136,6 @@ struct LinearLighting : Feature
 	struct EngineAmbient
 	{
 		RE::NiTransform directional;
-		RE::NiColorA specular;
 	};
 	/** @brief The ambient as the engine computes it from its own colours, before any conversion to the working space. */
 	EngineAmbient GetEngineAmbient() const;

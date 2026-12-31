@@ -14,20 +14,18 @@ material or skin can be freed by the engine at any time outside its own writers.
   before and after each engine write: attaches and detaches, moves, fades, switch indices, property and material writes,
   controllers, render passes. Handlers live in `SceneRenderer/EngineAccess/Capture/SceneEvents.cpp`, `SceneRenderer/Gpu/WriterPublish.cpp`,
   `SceneRenderer/Shading/MaterialWrites.cpp` and in features (`Features/Effects/EffectWrites.cpp`, `Features/Water/Scene/`).
-  A handler runs under `Engine::LiveReads::HookScope`, so its reads are not counted.
 - **Records.** `ScenePublish` keeps records by address: nodes (transform, bound, fade), properties (flags, fade node, shading
   inputs), alphas, geometries, placements (with skin palettes), and each geometry's structure (its parent chain keys, ordered
   node, fade nodes, owner). `WriterPublish` keeps the actor and object families, sealed per lane step; an object record that
   repeats the one before it isn't sent (`SceneRenderer/Gpu/ObjectRecords.h` says when that is safe). The coordinator's
   `SceneMirror` holds the scene's node, geometry and property records, built from the same events.
 - **Write points on the main thread.** State the engine writes only on the main thread can be read on the main thread at the
-  frame's start or at the frame values' input point (`FrameValues::TakeRootViews`), where none of its writers runs. Those reads
-  also run under `HookScope`. Today: fade and tree seeds, the fade amounts of the player's two roots (camera mods store them),
+  frame's start or at the frame values' input point (`FrameValues::TakeRootViews`), where none of its writers runs.
+  Today: fade and tree seeds, the fade amounts of the player's two roots (camera mods store them),
   the materials and properties a setter's hook named (`MaterialWrites::ReadAfterSetters`: a plugin may store into them after the
-  call), first-person root views, the shading derives' fade-node copies, the
-  water materials' kick, and RaceMenu's skin partition stores (`SkinPartitionWatch::CheckHolders`: skee stores partitions only on
-  the main thread, with no engine writer to hook, so the sampling job names the items holding a watched copy's source and the
-  main thread reads their skins), and the meshes other plugins released (`MeshReleaseWatch::CheckHolders`: XPMF swaps a shape's
+  call), first-person root views, the shading derives' fade-node copies,
+  and the pointers plugins swap without a writer (`MeshReleaseWatch::CheckHolders`: RaceMenu stores skin
+  partitions only on the main thread, so the sampling job names the items holding a watched copy's source; XPMF swaps a shape's
   mesh and releases the old one, so the scene lane names the shapes whose records have it).
 - **After a plugin's own call.** A plugin that goes on storing into a material with no engine call can be read when its update returns, if
   `src/Compat` hooks that call: `BeginRepeatedWriter` and `EndRepeatedWriter` (`SceneRenderer/Api/MaterialWrites.h`) follow the effect
@@ -72,10 +70,12 @@ finds no capture, or one that no longer holds, captures its subtree itself.
   Another plugin that writes below the root in its own object-loaded handler has the same effect, unless it calls a hooked function.
 - What isn't attached within 30 seconds is let go on the engine lane. So is everything when a save is loaded.
 
+The log's `[DCLF] loaded capture:` line has the totals.
+
 ## The ratchet
 
-`python tools/check-engine-lifetimes.py` (CI) counts, per file, raw reads of unowned engine pointers: fade nodes, user data,
+`python tools/check-engine-access.py` (pre-commit) counts, per file, raw reads of unowned engine pointers: fade nodes, user data,
 skin bones, emissive colours, key casts and parent chain walks. A line that only tests, compares or looks up the pointer isn't
 counted. A count may not grow past
-`tools/engine-lifetimes-baseline.json`. A safe line ends with `// lifetime-ok: <why the object is alive>`, for example a read
+`tools/engine-access-baseline.json`. A safe line ends with `// lifetime-ok: <why the object is alive>`, for example a read
 inside the hook that passed the object. Lower the baseline with `--update` when a count drops.

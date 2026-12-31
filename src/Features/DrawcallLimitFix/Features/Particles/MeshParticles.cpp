@@ -1,6 +1,7 @@
 #include "Features/DrawcallLimitFix/Features/Particles/MeshParticles.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Api/ObjectContributors.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
@@ -16,9 +17,6 @@ namespace DCLF::Features::Particles::MeshParticles
 		constexpr std::size_t kUpdateDownwardSlot = 0x2C, kUpdateSelectedSlot = 0x2D, kUpdateRigidSlot = 0x2E;
 		// NiPSysData's end of a birth. The mesh data's shows the new meshes there: they are made hidden, and no setter writes the bit.
 		constexpr std::size_t kNewParticlesSlot = 0x2A;  // NiPSysData::ResolveAddedParticles, the last of the class
-
-		Api::MoveWriterId moveWriter;
-		std::uint32_t hiddenSite = 0;
 
 		RE::NiNode* NodeOfData(const void* a_data)
 		{
@@ -37,7 +35,7 @@ namespace DCLF::Features::Particles::MeshParticles
 			{
 				func(a_system, a_data, a_arg);
 				if (const auto* node = a_system ? NodeOf(*a_system) : nullptr; GeometryRoots::Listed(node))
-					Extensions::PushReservedMove(moveWriter, node, Api::MoveReach::WithPlacements);
+					Extensions::PushReservedMove(node, Api::MoveReach::WithPlacements);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -55,20 +53,14 @@ namespace DCLF::Features::Particles::MeshParticles
 				const auto meshes = Engine::Children(*node);
 				for (std::uint32_t i = first; i < first + count && i < meshes.size(); ++i)
 					if (const auto* mesh = meshes[i].get())
-						Extensions::PushReservedHidden(mesh, hiddenSite);
+						Extensions::PushReservedHidden(mesh);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 	}
 
-	void Install(Api::InstallContext& a_context)
+	void InstallHooks()
 	{
-		moveWriter = a_context.ReserveMoveWriter("mesh particle update");
-		hiddenSite = a_context.ReserveHiddenSite();
-		a_context.RegisterGeometryRoot({
-			.rtti = []() -> const void* { return REL::Relocation<const RE::NiRTTI*>{ RE::NiRTTI_NiMeshParticleSystem }.get(); },
-			.rootOf = &NodeOf,
-		});
 		// Each thunk calls what the slot held, so another plugin's hook there is chained.
 		stl::write_vfunc<kUpdateDownwardSlot, UpdateHook<kUpdateDownwardSlot>>(RE::VTABLE_NiMeshParticleSystem[0]);
 		stl::write_vfunc<kUpdateSelectedSlot, UpdateHook<kUpdateSelectedSlot>>(RE::VTABLE_NiMeshParticleSystem[0]);
@@ -76,4 +68,15 @@ namespace DCLF::Features::Particles::MeshParticles
 		stl::write_vfunc<kNewParticlesSlot, NewParticlesHook>(RE::VTABLE_NiMeshPSysData[0]);
 		logger::info("[DCLF] mesh particle systems: their meshes are drawn as objects under the systems' nodes");
 	}
+}
+
+const void* SceneRenderer::Api::GeometryRootClass()
+{
+	static const REL::Relocation<const RE::NiRTTI*> rtti{ RE::NiRTTI_NiMeshParticleSystem };
+	return rtti.get();
+}
+
+RE::NiNode* SceneRenderer::Api::GeometryRootOf(const RE::BSGeometry& a_geometry)
+{
+	return DCLF::Features::Particles::MeshParticles::NodeOf(a_geometry);
 }

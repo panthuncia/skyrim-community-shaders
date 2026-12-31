@@ -23,10 +23,6 @@ namespace DCLF::Features::RayScene
 	bool Wanted();
 	/** @brief CS_DCLF_RAY_SCENE_BUDGET_MB, the most memory the acceleration structures may take. */
 	std::uint64_t BudgetBytes();
-	/** @brief The most triangles one run refits or builds, whatever CS_DCLF_RAY_SCENE_POSED_TRIANGLES says. */
-	inline constexpr std::uint32_t kBodyTriangles = 4'000'000;
-	/** @brief CS_DCLF_RAY_SCENE_POSED_TRIANGLES. */
-	std::uint32_t MostPosedTriangles();
 
 	/** @brief Render thread. The first call must come at CS's setup, before the first graph build, because it publishes the frame buffer. */
 	Api::RaySceneAccess Access();

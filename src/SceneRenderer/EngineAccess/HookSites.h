@@ -20,11 +20,9 @@ namespace SceneRenderer::HookSites
 	void RequireSkippingCall(std::string_view a_name, std::uintptr_t a_site, std::string_view a_when, std::uintptr_t a_target = 0);
 	/** @brief A chained JMP rel32. Any jump target is taken. */
 	void RequireJump(std::string_view a_name, std::uintptr_t a_site);
-	/** @brief A chained CALL rel32 whose thunk always calls on. It must reach a_target or another module's hook. */
-	void RequireChainedCall(std::string_view a_name, std::uintptr_t a_site, std::uintptr_t a_target);
 	/** @brief A function whose detour skips the original a_when. The detour relocates another module's jump at the entry and calls on through it. */
 	void RequireSkippingEntry(std::string_view a_name, std::uintptr_t a_function, std::string_view a_when);
-	/** @brief Engine bytes an inline patch writes over. They must be as reverse engineered. */
+	/** @brief Engine bytes an inline patch writes over. */
 	void RequireBytes(std::string_view a_name, std::uintptr_t a_site, std::span<const std::uint8_t> a_bytes);
 	void RequireKnown(std::string_view a_name, bool a_known);
 
@@ -41,9 +39,7 @@ namespace SceneRenderer::HookSites
 	std::string Conflicts();
 	std::size_t Checked();
 
-	/** @brief Through JMP rel32s and absolute-jump trampolines. */
-	std::uintptr_t Resolve(std::uintptr_t a_address);
-	/** @brief Of Resolve(a_address). */
+	/** @brief The module a_address leads to, through jumps. */
 	std::string ModuleOf(std::uintptr_t a_address);
 	std::string BranchTargetModule(std::uintptr_t a_site);
 }

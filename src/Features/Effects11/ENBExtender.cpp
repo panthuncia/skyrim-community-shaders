@@ -10,6 +10,7 @@
 #include "Features/Effects11/PresetPath.h"
 #include "Features/Effects11/ShaderPatches.h"
 #include "Overlays/PresetOverlays.h"
+#include "Utils/Modules.h"
 #include "Utils/RealignedEntry.h"
 #include <ORGModuleServices/Fx/FxSourceText.h>
 
@@ -987,8 +988,7 @@ namespace ENBExtender
 	/** @brief Picks No when KiLoader's Yes/No prompt lists only ENBHelperSE.dll as missing a loading point. */
 	static int DetouredMessageBoxW(void* returnAddress, HWND window, LPCWSTR text, LPCWSTR caption, UINT type)
 	{
-		HMODULE caller = nullptr;
-		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(returnAddress), &caller);
+		const HMODULE caller = Util::ModuleAt(returnAddress);
 		std::wstring message = text ? text : L"";
 		std::ranges::transform(message, message.begin(), ::towlower);
 		const bool onlyHelperListed = message.find(L'\'' + std::wstring(helperFileName) + L'\'') != std::wstring::npos && message.find(L".dll'") == message.rfind(L".dll'");

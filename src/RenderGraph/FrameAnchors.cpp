@@ -28,17 +28,6 @@ namespace FrameAnchors
 	{
 		constexpr const char* kExtensionId = "cs.org.frame-anchors";
 
-		// AddToFrame puts each stage's epoch just before the next one in this order.
-		constexpr auto kTimeline = Table::Timeline();
-
-		std::uint32_t RankOf(std::uint32_t a_segment)
-		{
-			for (std::uint32_t i = 0; i < kTimeline.size(); ++i)
-				if (static_cast<std::uint32_t>(kTimeline[i]) == a_segment)
-					return i;
-			return static_cast<std::uint32_t>(kTimeline.size());
-		}
-
 		bool HasPassesAt(const ClientDesc& a_client, Anchor a_anchor)
 		{
 			return std::ranges::any_of(a_client.passes, [&](const PassDesc& a_pass) { return a_pass.anchor == a_anchor; });
@@ -74,14 +63,14 @@ namespace FrameAnchors
 		/** @brief 0 while the stage has no graph. */
 		std::uint64_t BuiltSerial(const State& a_state, std::uint32_t a_declared)
 		{
-			const auto built = a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
-			return built ? built->serial : 0;
+			const auto built = a_state.attachedBuilds[a_declared].load(std::memory_order_acquire);
+			return built ? built->snapshot->serial : 0;
 		}
 
 		bool StagesBuiltSince(const State& a_state, StageMask a_stages, std::uint64_t a_serial)
 		{
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if ((a_stages >> d & 1u) && a_state.declaredEpochs[d] && BuiltSerial(a_state, d) < a_serial)
+				if ((a_stages >> d & 1u) && BuiltSerial(a_state, d) < a_serial)
 					return false;
 			return true;
 		}
@@ -147,23 +136,16 @@ namespace FrameAnchors
 				}
 				snapshot = SegmentSnapshot(*snapshot, declared);
 				// Stored when the graph is installed: at attach for a managed build, which may be dropped, or at once for the host's own.
-				declaredPasses = std::make_shared<std::vector<std::weak_ptr<org::RenderPass>>>();
-				key = Anchors().nextKeys[declared].load(std::memory_order_acquire);
-				const auto commit = [declared, built = snapshot, passes = declaredPasses, built_key = key] {
-					auto& anchors = Anchors();
-					anchors.declaredSnapshots[declared].store(built, std::memory_order_release);
-					anchors.declaredPasses[declared].store(passes, std::memory_order_release);
-					anchors.declaredKeys[declared].store(built_key, std::memory_order_release);
+				stageBuilt = std::make_shared<StageBuilt>(snapshot, Anchors().nextKeys[declared].load(std::memory_order_acquire));
+				const auto commit = [declared, built = stageBuilt] {
+					Anchors().attachedBuilds[declared].store(built, std::memory_order_release);
 				};
 				const auto onFailed = [declared, built = snapshot](const std::string& a_error) {
 					FailBuild(declared, *built, a_error);
 				};
 				// A staged build is recorded for frames before its attach.
-				(void)RenderGraph::Builds::DeferStaged([declared, built = snapshot, passes = declaredPasses, built_key = key] {
-					auto& anchors = Anchors();
-					anchors.stagedSnapshots[declared].store(built, std::memory_order_release);
-					anchors.stagedPasses[declared].store(passes, std::memory_order_release);
-					anchors.stagedKeys[declared].store(built_key, std::memory_order_release);
+				(void)RenderGraph::Builds::DeferStaged([declared, built = stageBuilt] {
+					Anchors().stagedBuilds[declared].store(built, std::memory_order_release);
 				});
 				if (!RenderGraph::Builds::Defer(commit, onFailed))
 					commit();
@@ -174,7 +156,6 @@ namespace FrameAnchors
 				for (const auto& client : snapshot->clients)
 					if (client->registerResources)
 						client->registerResources(a_graph);
-				::RenderGraph::Frame::Detail::LogBuildTransients(declaredInfo[declared].names.label);
 			}
 
 			void GatherStructuralPasses(org::RenderGraph& a_graph, std::vector<org::ExternalPassDesc>& a_out) override
@@ -193,10 +174,10 @@ namespace FrameAnchors
 				const auto& clients = SegmentClients(*snapshot, a_declared);
 				const auto& info = declaredInfo[a_declared];
 				const auto note = [&](const std::shared_ptr<org::RenderPass>& a_pass) {
-					if (declaredPasses && a_pass)
-						declaredPasses->push_back(a_pass);
+					if (a_pass)
+						stageBuilt->passes.push_back(a_pass);
 				};
-				const BuildKey* const buildKey = key.get();
+				const BuildKey* const buildKey = stageBuilt->key.get();
 				const auto firstPass = a_out.size();
 				const auto segment = static_cast<::RenderGraph::Frame::SegmentId>(a_declared);
 				StepMask uploads = 0;  // the steps with a client that reads the shared constants
@@ -240,16 +221,14 @@ namespace FrameAnchors
 							return instanced && instance >= data->fields.instances[bit];
 						});
 						// It reads its run's gate answers when it records.
-						const bool live = pass.atExecution && pass.queue == PassQueue::Default && a_graph.PassEpochRecordsAtExecution();
+						const bool live = pass.atExecution && a_graph.PassEpochRecordsAtExecution();
 						if (!live)
 							note(made);
 						std::string name = instanced ? fmt::format("{}.i{}", pass.name, instance) : pass.name;
 						auto desc = pass.kind == PassKind::Compute ? org::ExternalPassDesc::Compute(std::move(name), std::move(made)) :
 						            pass.kind == PassKind::Copy    ? org::ExternalPassDesc::Copy(std::move(name), std::move(made)) :
 						                                             org::ExternalPassDesc::Render(std::move(name), std::move(made));
-						if (pass.queue == PassQueue::Compute)
-							desc.PreferQueue(org::QueueKind::Compute);
-						else if (pass.kind != PassKind::Render)
+						if (pass.kind != PassKind::Render)
 							desc.PreferQueue(org::QueueKind::Graphics);
 						if (live)
 							desc.RecordAtExecution();
@@ -280,9 +259,8 @@ namespace FrameAnchors
 				logger::info("[ORG] frame segments: a build of the {} holds {} passes", info.names.label, a_out.size() - firstPass);
 			}
 
-			std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>> declaredPasses;
-			std::shared_ptr<const BuildKey> key;
 			std::shared_ptr<const Snapshot> snapshot;
+			std::shared_ptr<StageBuilt> stageBuilt;  // set with a stage's snapshot
 		};
 
 		bool TableNames(std::string_view a_id, Anchor a_anchor)
@@ -357,9 +335,6 @@ namespace FrameAnchors
 			return a_built == a_desc || (a_built && a_desc && a_built->generation != 0 && a_built->id == a_desc->id);
 		}
 
-		/** @brief Whether its last step is no anchor's hook. */
-		bool PointEnded(std::uint32_t a_declared) { return declaredInfo[a_declared].steps[declaredInfo[a_declared].stepCount - 1].point; }
-
 		std::uint32_t EpochOfDeclared(std::uint32_t a_declared) { return RenderGraphRuntime::EpochOf(declaredInfo[a_declared].segment); }
 
 		/** @brief Empty when equal. */
@@ -421,16 +396,16 @@ namespace FrameAnchors
 		std::uint32_t DeclaredOfEpoch(std::uint32_t a_epoch)
 		{
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if (Anchors().declaredEpochs[d] && a_epoch == EpochOfDeclared(d))
+				if (a_epoch == EpochOfDeclared(d))
 					return d;
 			return kDeclared;
 		}
 
 		/** @brief kDeclared for an anchor that stages share. */
-		std::uint32_t DeclaredOfAnchor(const State& a_state, std::uint32_t a_index)
+		std::uint32_t DeclaredOfAnchor(std::uint32_t a_index)
 		{
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if (a_state.declaredEpochs[d] && (Table::WholeAnchors(d) >> a_index & 1u))
+				if (Table::WholeAnchors(d) >> a_index & 1u)
 					return d;
 			return kDeclared;
 		}
@@ -491,7 +466,7 @@ namespace FrameAnchors
 				return;
 			std::vector<std::uint32_t> epochs;
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if ((a_stages >> d & 1u) && a_state.declaredEpochs[d])
+				if (a_stages >> d & 1u)
 					epochs.push_back(EpochOfDeclared(d));
 			if (!epochs.empty())
 				RenderGraph::Builds::Ask({ .epochs = std::move(epochs), .structural = a_structural }, fmt::format("frame anchors: {}", a_reason));
@@ -555,16 +530,6 @@ namespace FrameAnchors
 			if (a_segment == static_cast<std::uint32_t>(declared.segment))
 				return &declared.names;
 		return nullptr;
-	}
-
-	bool IsUnusedSegment(std::uint32_t a_segment)
-	{
-		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (a_segment == static_cast<std::uint32_t>(declaredInfo[d].segment)) {
-				const auto& state = Anchors();
-				return !state.frozen || !state.declaredEpochs[d];
-			}
-		return false;
 	}
 
 	bool Register(ClientDesc a_client, const std::source_location& a_where)
@@ -694,20 +659,12 @@ namespace FrameAnchors
 		return left == 0;
 	}
 
-	void AddToFrame(std::vector<std::uint32_t>& a_epochs)
+	std::vector<std::uint32_t> EpochOrder()
 	{
-		auto& state = Anchors();
-		state.frozen = true;
-		// Each stage's epoch goes before the first one that runs after it in the frame.
-		for (std::uint32_t d = 0; d < kDeclared; ++d) {
-			state.declaredEpochs[d] = true;
-			const auto segment = static_cast<std::uint32_t>(declaredInfo[d].segment);
-			const std::uint32_t epoch = RenderGraphRuntime::EpochOf(declaredInfo[d].segment);
-			if (std::ranges::find(a_epochs, epoch) != a_epochs.end())
-				continue;
-			const auto after = std::ranges::find_if(a_epochs, [&](std::uint32_t a_epoch) { return RankOf(a_epoch) > RankOf(segment); });
-			a_epochs.insert(after, epoch);
-		}
+		std::vector<std::uint32_t> epochs;
+		for (const auto segment : Table::Timeline())
+			epochs.push_back(RenderGraphRuntime::EpochOf(segment));
+		return epochs;
 	}
 
 	void Attach(org::GraphHost& a_host)
@@ -720,7 +677,7 @@ namespace FrameAnchors
 		});
 		std::string anchors;
 		for (std::uint32_t i = 0; i < kAnchors; ++i) {
-			const auto d = DeclaredOfAnchor(state, i);
+			const auto d = DeclaredOfAnchor(i);
 			anchors += fmt::format("{}{} ({})", anchors.empty() ? "" : ", ", kAnchorNames[i],
 				d < kDeclared ? fmt::format("the {}, epoch {}", declaredInfo[d].names.label, EpochOfDeclared(d)) : std::string("shared by stages"));
 		}

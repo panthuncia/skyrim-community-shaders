@@ -18,6 +18,8 @@
 #include "TDM/TrueDirectionalMovementAPI.h"
 #include "Utils/Setting.h"
 
+#include <optional>
+
 struct PhysicalLens;
 
 namespace CinematicCamera
@@ -172,38 +174,41 @@ namespace CinematicCamera
 		/** @brief A reference's focus point: an actor's head, else its position. Game thread (the snapshot capture). */
 		RE::NiPoint3 GetReferenceFocusPosition(RE::TESObjectREFR* a_ref);
 
+		/** @brief A focus point as the render frame's drawn camera sees it. */
+		struct Seen
+		{
+			bool projected = false;  // it is on screen, at coord
+			float2 coord = { 0.5f, 0.5f };
+			float distance = 0.0f;  // game units from the camera
+		};
+		/** @brief Null without a point or a drawn camera. Render owner. */
+		static std::optional<Seen> See(const std::optional<RE::NiPoint3>& a_point);
+
+		/** @brief Where a frame focuses: on the surface at uv, or at a fixed distance. */
+		struct Focus
+		{
+			bool automatic = false;
+			float2 uv = { 0.5f, 0.5f };
+			float manualM = 10.0f;
+
+			/** @brief Focuses on the point: on the surface there while it is on screen, else at its distance. */
+			void On(const Seen& a_seen);
+		};
 		/**
-		* @brief A focus point as the render frame's drawn camera sees it: its distance in game units, and its screen coordinate when it is
-		* on screen. False, nothing written, without a drawn camera. Render owner.
-		 */
-		static bool DrawnFocus(const RE::NiPoint3& a_point, bool& a_projected, float2& a_coord, float& a_distance);
+		* @brief The Cinematic Camera's focus. a_target is its Target mode's point and a_player RaceMenu's, which wins. A point that is not
+		* seen changes nothing. Render owner.
+		*/
+		static Focus Resolve(const PhysicalCameraState& a_camera, const std::optional<RE::NiPoint3>& a_target, const std::optional<RE::NiPoint3>& a_player);
 
 		// Target selection with the existing priority: console pick (when
 		// allowed), TDM lock, dialogue speaker. Updates a_currentRef for UI.
 		RE::TESObjectREFR* FindTarget(bool a_allowConsoleSelection, uint& a_currentRef);
 
-		struct TargetFocusResult
-		{
-			bool hasTarget = false;  // a target (or held history) is available
-			bool projected = false;  // target visible on screen -> autofocus at coord
-			float2 focusCoord = { 0.5f, 0.5f };
-			float distanceM = 10.0f;
-			bool hasPoint = false;  // point is the target's focus point
-			RE::NiPoint3 point{};
-
-			/** @brief Measured from the drawn camera (DrawnFocus). Render owner. */
-			TargetFocusResult Drawn() const;
-
-			bool operator==(const TargetFocusResult&) const = default;
-		};
-
-		// The Target focus mode's point. When the target is lost, the last valid point is held. With no history the caller falls back to its
-		// manual distance. Game thread (the capture).
-		TargetFocusResult ResolveTarget(bool a_allowConsoleSelection, uint& a_currentRef);
+		// The Target focus mode's point. When the target is lost, the last valid point is held. Game thread (the capture).
+		std::optional<RE::NiPoint3> ResolveTarget(bool a_allowConsoleSelection, uint& a_currentRef);
 
 	private:
-		bool hasValidHistory = false;
-		RE::NiPoint3 historyPoint{};
+		std::optional<RE::NiPoint3> lastPoint;
 	};
 
 	struct Controller

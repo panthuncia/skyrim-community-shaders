@@ -5,7 +5,6 @@
 
 #	include "Features/RemoteControl/GpuCountersBackend.h"
 
-#	include "RenderGraph/BuildManager.h"
 #	include "RenderGraph/Native/NativeInterop.h"
 #	include "Utils/Format.h"
 
@@ -519,18 +518,14 @@ namespace GpuCounters::detail
 
 			void AskRebuild()
 			{
-				builds.clear();
-				for (std::size_t i = 0; i < host->GraphCount(); ++i)
-					if (host->GraphAt(i))
-						builds.emplace_back(host->EpochAt(i), host->BuildGeneration(host->EpochAt(i)));
-				RenderGraph::Builds::Ask({ .all = true }, "Intel GPU counters");
+				rebuild.Ask(*host, "Intel GPU counters");
 				phaseFrame = frame;
 			}
 
 			// Since AskRebuild.
 			bool Rebuilt() const
 			{
-				return std::ranges::all_of(builds, [&](const auto& a_build) { return host->BuildGeneration(a_build.first) > a_build.second; });
+				return rebuild.Done(*host);
 			}
 
 			// Whether the graph was rebuilt without queries and the frame slots that ran the old recordings have come round.
@@ -676,8 +671,8 @@ namespace GpuCounters::detail
 			Phase phase = Phase::Idle;
 			bool locked = false;
 			std::uint64_t frame = 0, phaseFrame = 0, dueFrame = 0;
-			std::vector<std::pair<std::uint32_t, std::uint64_t>> builds;  // per epoch with a graph, its build at AskRebuild
-			std::map<std::string, Row> rows;                              // by pass name
+			WholeRebuild rebuild;
+			std::map<std::string, Row> rows;  // by pass name
 		};
 	}
 

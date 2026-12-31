@@ -123,9 +123,8 @@ namespace SceneRenderer::Extensions
 		// One value covering what a revision's requirements read, to decide if a revision can be reused. Each family contributes its row
 		// count if it reports one, and otherwise its stamp.
 		std::uint64_t RequirementsWitness() const;
-		// The publication's copy. Each family is kept if unchanged, replayed if only marks moved it, and otherwise copied. Returns the kept
-		// and replayed families as a bit per registration.
-		std::uint32_t Publish(const TableFamilies& a_from, bool a_replayable, std::array<std::uint64_t, kTableFamilySlots>& a_kept);
+		// The publication's copy. Each family is kept if unchanged, replayed if only marks moved it, and otherwise copied.
+		void Publish(const TableFamilies& a_from, bool a_replayable);
 		std::uint64_t StampOf(std::uint32_t a_family) const { return a_family < entries.size() ? entries[a_family].stamp : 0; }
 		// Scene lane, live tables. Trims each journaled family's journal to the content epoch its commit hook last reported sent. Forces no
 		// publication, because a trim changes no row and ForEachRun skips runs the holder already has.
@@ -148,6 +147,4 @@ namespace SceneRenderer::Extensions
 	void TableFamilySent(Api::TableFamilyId a_id, std::uint64_t a_contentEpoch);
 	// Render thread, per revision. The rows that resources sized by a_family must hold, or 0.
 	std::uint32_t TableFamilyRows(const TableFamilies& a_tables, Api::TableFamilyId a_family);
-	// How many publications replayed a_family's marked rows since the last call.
-	std::uint64_t TakeTableFamilyReplays(std::uint32_t a_family);
 }

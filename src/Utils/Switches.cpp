@@ -19,47 +19,12 @@ namespace Switches
 {
 	namespace
 	{
-		constexpr const char* kFileName = "CommunityShaders-DCLF.ini";
-
 		std::string Trimmed(std::string a_text)
 		{
 			while (!a_text.empty() && (a_text.back() == '\r' || a_text.back() == ' ' || a_text.back() == '\t'))
 				a_text.pop_back();
 			const auto first = a_text.find_first_not_of(" \t");
 			return first == std::string::npos ? std::string() : a_text.substr(first);
-		}
-
-		/** @brief Calls a_line(name, value) for each NAME=value line; blank lines and lines starting with a_comments are skipped. */
-		template <class Line>
-		void ReadLines(const std::filesystem::path& a_path, std::string_view a_comments, Line&& a_line)
-		{
-			std::ifstream stream(a_path);
-			if (!stream)
-				return;
-			std::string line;
-			while (std::getline(stream, line)) {
-				line = Trimmed(std::move(line));
-				if (line.empty() || a_comments.find(line.front()) != std::string_view::npos)
-					continue;
-				const auto equals = line.find('=');
-				if (equals == std::string::npos)
-					continue;
-				auto name = Trimmed(line.substr(0, equals));
-				if (!name.empty())
-					a_line(std::move(name), Trimmed(line.substr(equals + 1)));
-			}
-		}
-
-		/** @brief The switches file, read once, on first use. */
-		const std::map<std::string, std::string, std::less<>>& File()
-		{
-			static const auto file = [] {
-				std::map<std::string, std::string, std::less<>> values;
-				if (const auto directory = Directory(); !directory.empty())
-					ReadLines(directory / kFileName, ";#", [&](std::string a_name, std::string a_value) { values[std::move(a_name)] = std::move(a_value); });
-				return values;
-			}();
-			return file;
 		}
 
 		/** @brief The variable's whole value as UTF-8, however long. nullopt when unset; an empty value is set. */
@@ -86,17 +51,55 @@ namespace Switches
 			return std::nullopt;
 		}
 
-		/** @brief Sets a variable for Win32 and for the C runtime, whose std::getenv reads a copy of its own. */
-		void WriteEnvironment(const std::string& a_name, const std::string& a_value)
+		/** @brief Sets a variable for the C runtime, whose std::getenv reads a copy of its own, and for Win32. a_value is UTF-8. */
+		void WriteEnvironment(const std::string& a_name, std::string_view a_value)
 		{
-			SetEnvironmentVariableA(a_name.c_str(), a_value.c_str());
-			_putenv_s(a_name.c_str(), a_value.c_str());
+			const std::wstring name(a_name.begin(), a_name.end());  // switch names are ASCII
+			const auto value = stl::utf8_to_utf16(a_value).value_or(std::wstring());
+			_wputenv_s(name.c_str(), value.c_str());
+			// Second, as the C runtime removes a variable that gets an empty value.
+			SetEnvironmentVariableW(name.c_str(), value.c_str());
+		}
+
+		bool InEnvironment(const std::string& a_name)
+		{
+			return GetEnvironmentVariableA(a_name.c_str(), nullptr, 0) != 0;
+		}
+
+		/** @brief Writes a file's variables into the environment, except those that are set already. Returns every name in the file. */
+		std::vector<std::string> ApplyFile(const char* a_file)
+		{
+			std::vector<std::string> names;
+			const auto directory = Directory();
+			if (directory.empty())
+				return names;
+			std::ifstream stream(directory / a_file);
+			std::string line;
+			while (std::getline(stream, line)) {
+				line = Trimmed(std::move(line));
+				const auto equals = line.find('=');
+				if (line.starts_with('#') || line.starts_with(';') || equals == std::string::npos)
+					continue;
+				auto name = Trimmed(line.substr(0, equals));
+				if (name.empty())
+					continue;
+				const auto value = Trimmed(line.substr(equals + 1));
+				if (InEnvironment(name)) {
+					logger::info("[Switches] {} is already set; ignoring {}'s value", name, a_file);
+				} else {
+					WriteEnvironment(name, value);
+					logger::info("[Switches] {}={} (from {})", name, value, a_file);
+				}
+				names.push_back(std::move(name));
+			}
+			return names;
 		}
 
 		struct State
 		{
 			std::mutex mutex;
 			std::map<std::string, std::optional<std::string>, std::less<>> values;  // every switch read or set, as first read
+			std::vector<std::string> iniNames;
 		};
 
 		State& Get()
@@ -115,9 +118,6 @@ namespace Switches
 		std::string name(a_name);
 		SwitchRegistry::NoteRead(name);
 		auto value = ReadEnvironment(name);
-		if (!value)
-			if (const auto found = File().find(name); found != File().end())
-				value = found->second;
 #if defined(CS_RELEASE_PROFILE)
 		if (const auto* row = SwitchRegistry::Find(name); value && row && row->kind == SwitchRegistry::Kind::Test) {
 			logger::warn("[Switches] {} is a test switch, which Release builds ignore", name);
@@ -184,7 +184,7 @@ namespace Switches
 		std::scoped_lock lock(state.mutex);
 		std::string name(a_name);
 		SwitchRegistry::NoteRead(name);
-		WriteEnvironment(name, std::string(a_value));
+		WriteEnvironment(name, a_value);
 		state.values.insert_or_assign(std::move(name), std::string(a_value));
 	}
 
@@ -199,7 +199,7 @@ namespace Switches
 
 	bool SetUnlessInEnvironment(std::string_view a_name, std::string_view a_value)
 	{
-		if (GetEnvironmentVariableA(std::string(a_name).c_str(), nullptr, 0) != 0)
+		if (InEnvironment(std::string(a_name)))
 			return false;
 		Set(a_name, a_value);
 		return true;
@@ -219,22 +219,21 @@ namespace Switches
 			for (const auto& [name, value] : state.values)
 				logger::error("[Switches] {} was read before CommunityShaders.env", name);
 		}
-		const auto directory = Directory();
-		if (directory.empty())
-			return;
-		ReadLines(directory / "CommunityShaders.env", "#", [](std::string a_name, std::string a_value) {
-			if (SetUnlessInEnvironment(a_name, a_value))
-				logger::info("[Switches] {}={} (from CommunityShaders.env)", a_name, a_value);
-			else
-				logger::info("[Switches] {} is already set by the environment; ignoring CommunityShaders.env's value", a_name);
-		});
+		ApplyFile("CommunityShaders.env");
 	}
 
-	std::vector<std::string> FileNames()
+	void ApplyIniFile()
 	{
-		std::vector<std::string> names;
-		for (const auto& [name, value] : File())
-			names.push_back(name);
-		return names;
+		auto names = ApplyFile("CommunityShaders-DCLF.ini");
+		auto& state = Get();
+		std::scoped_lock lock(state.mutex);
+		state.iniNames = std::move(names);
+	}
+
+	std::vector<std::string> IniNames()
+	{
+		auto& state = Get();
+		std::scoped_lock lock(state.mutex);
+		return state.iniNames;
 	}
 }

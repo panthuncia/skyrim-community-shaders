@@ -1,6 +1,5 @@
 // The game half captures a slice of tracked objects live, and the next pass compares it with the mirror after its events. A differing
-// field is "evented" when an event without values named the object since its last capture, "late" when the next batch names it, and
-// "missed" when nothing does: no hook sees its writer.
+// field that the next batch does not write either is an offender: no hook sees its writer.
 
 #if !defined(CS_NO_DCLF_DIAGNOSTICS)
 
@@ -8,18 +7,17 @@
 #	include "SceneRenderer/EngineAccess/SceneClock.h"
 #	include "Utils/Zones.h"
 
+#	include <ORGModuleServices/Async/LatestSlot.h>
+
 #	include "Features/DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #	include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"
 #	include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#	include "SceneRenderer/Extensions/Registry.h"
 #	include "SceneRenderer/Extensions/Views.h"
 #	include "SceneRenderer/Observe/Hooks.h"
 #	include "SceneRenderer/Observe/Observation.h"
 #	include "SceneRenderer/Scene/Coordinator/Internal.h"
 
 #	include <fmt/ranges.h>
-
-#	include <numeric>
 
 namespace DCLF::Diagnostics
 {
@@ -46,36 +44,26 @@ namespace DCLF::Diagnostics
 		/** @brief The coordinator's, but for what passes to and from the game half. */
 		struct MirrorParityState
 		{
-			// The next slice's position and the frame it was asked in, then what events named: in this pass, and since the last check.
+			// The next slice's position and the frame it was asked in, then the fields that updates wrote since the last check.
 			std::size_t probeCursor = 0;
 			std::uint32_t probeFrame = ~0u;
 			std::unique_ptr<MirrorProbe> batchProbe, probe;
-			SceneMirror::KeySet passKeys, eventKeys;
 			SceneMirror::FieldMap eventFields;
 			// To the game half, one slice at a time, and back.
 			RenderGraph::Frame::EventQueue<std::shared_ptr<MirrorProbeRequest>, 16> probeRequests;
-			::RenderGraph::Frame::LatestSlot<MirrorProbe, ::RenderGraph::Frame::WholeValue> probePosted;
+			org::async::LatestSlot<MirrorProbe> probePosted;
 			std::atomic<bool> probeAsked{ false };
 			struct Pending
 			{
 				std::uint8_t type = 0;
 				std::uint32_t fields = 0;
 				std::string what;
-				std::uint32_t flagBits = 0;  // for a node, the flag bits that differ
-				std::uint32_t owner = 0;     // MirrorProbe::owners
+				std::uint32_t owner = 0;  // MirrorProbe::owners
 			};
 			ankerl::unordered_dense::map<std::uintptr_t, Pending> pending;  // by SceneMirror::Key
-			// Objects an event named since their last capture. A field differing on one of them has a hook.
-			SceneMirror::KeySet named;
-			struct Tally
-			{
-				std::uint64_t probes = 0, checked = 0, absent = 0;
-				MirrorCounts evented{}, late{}, missed{};
-				std::string firstAbsent, firstMissed, firstEvented;
-				// Per type and field, the first missed object. Per node flag bit, how often it differed.
-				std::array<std::array<std::string, SceneMirror::kMaxFields>, SceneMirror::kTypes> firstMissedBy;
-				std::array<std::uint64_t, 32> flagBitsMissed{}, flagBitsEvented{};
-			} tally;
+			// Since the last report.
+			std::uint64_t probes = 0, checked = 0, absent = 0, missed = 0;
+			std::string firstAbsent;
 		};
 
 		MirrorParityState& MirrorState()
@@ -84,49 +72,25 @@ namespace DCLF::Diagnostics
 			return state;
 		}
 
-		/** @brief Settles the last probe's pending differences as late or missed first. */
+		/** @brief Settles the last probe's pending differences first. */
 		void Check(const SceneMirror& a_mirror, const MirrorProbe& a_probe)
 		{
 			auto& m = MirrorState();
-			auto& t = m.tally;
 			auto& pending = m.pending;
-			auto& named = m.named;
-			for (auto& [pendingKey, p] : pending) {
-				const void* key = reinterpret_cast<const void*>(pendingKey & ~std::uintptr_t(7));
+			for (const auto& [pendingKey, p] : pending) {
 				const auto fields = m.eventFields.find(pendingKey);
-				const bool late = m.eventKeys.contains(key) || (fields != m.eventFields.end() && (fields->second & p.fields) == p.fields);
-				auto& into = late ? t.late[p.type] : t.missed[p.type];
-				for (std::uint32_t f = 0; f < SceneMirror::kMaxFields; ++f)
-					if (p.fields & (1u << f)) {
-						++into[f];
-						if (!late && t.firstMissedBy[p.type][f].empty()) {
-							t.firstMissedBy[p.type][f] = p.what;
-							// A property or alpha has no name, so name a geometry that uses it.
-							if (p.type == 2 || p.type == 3)
-								for (const auto& [geometryKey, geometry] : V::mirrorGeometries(a_mirror))
-									if (p.type == 2 ? (geometry.property == key || geometry.layerProperty == key) : geometry.alpha == key) {
-										const auto* node = a_mirror.Node(geometryKey);
-										t.firstMissedBy[p.type][f] += fmt::format(" (geometry {} '{}')", geometryKey, node ? node->name.c_str() : "");
-										break;
-									}
-						}
-					}
-				if (late)
-					continue;
-				for (std::uint32_t b = 0; b < 32; ++b)
-					t.flagBitsMissed[b] += (p.flagBits >> b) & 1u;
-				if (PlayerParity::Active())
-					PlayerParity::NoteMissed(key, p.owner, p.type, p.fields, p.what);
-				if (t.firstMissed.empty())
-					t.firstMissed = std::move(p.what);
+				if (fields != m.eventFields.end() && (fields->second & p.fields) == p.fields)
+					continue;  // an event came late
+				++m.missed;
+				PlayerParity::NoteMissed(reinterpret_cast<const void*>(pendingKey & ~std::uintptr_t(7)), p.owner, p.type, p.fields, p.what);
 			}
 			pending.clear();
-			++t.probes;
-			auto compare = [&](std::uint8_t a_type, const auto& a_live, const auto* a_mirror, auto a_fields, const char* a_name, std::uint32_t a_flagBits) {
-				++t.checked;
+			++m.probes;
+			auto compare = [&](std::uint8_t a_type, const auto& a_live, const auto* a_mirror, auto a_fields, const char* a_name) {
+				++m.checked;
 				if (!a_mirror) {
-					if (t.absent++ == 0)
-						t.firstAbsent = fmt::format("{} {} '{}'", SceneMirror::kTypeNames[a_type], a_live.key, a_name ? a_name : "");
+					if (m.absent++ == 0)
+						m.firstAbsent = fmt::format("{} {} '{}'", SceneMirror::kTypeNames[a_type], a_live.key, a_name ? a_name : "");
 					return;
 				}
 				std::uint32_t differ = a_mirror->Differ(a_live);
@@ -137,18 +101,16 @@ namespace DCLF::Diagnostics
 				std::string what = fmt::format("{} {} '{}': {}", SceneMirror::kTypeNames[a_type], a_live.key, a_name ? a_name : "", a_fields(differ));
 				if constexpr (std::is_same_v<std::decay_t<decltype(a_live)>, SceneCapture::NodeRecord>) {
 					if (differ & (SceneCapture::NodeRecord::kFadeNear | SceneCapture::NodeRecord::kFadeFar | SceneCapture::NodeRecord::kFadeType))
-						what += fmt::format(" (near {} -> {}, far {} -> {}, type {} -> {}; captured frame {} thread {}, updated frame {}, probed frame {})", a_mirror->fadeNear,
-							a_live.fadeNear, a_mirror->fadeFar, a_live.fadeFar, a_mirror->fadeType, a_live.fadeType, a_mirror->capturedFrame, a_mirror->thread,
-							a_mirror->updatedFrame, a_live.capturedFrame);
+						what += fmt::format(" (near {} -> {}, far {} -> {}, type {} -> {}; capture {})", a_mirror->fadeNear,
+							a_live.fadeNear, a_mirror->fadeFar, a_live.fadeFar, a_mirror->fadeType, a_live.fadeType, a_mirror->sequence);
 					if (differ & SceneCapture::NodeRecord::kFlags)
 						what += fmt::format(" (flags {:#x} -> {:#x})", a_mirror->flags, a_live.flags);
 					if (differ & (SceneCapture::NodeRecord::kFadeCurrent | SceneCapture::NodeRecord::kFadeLevel | SceneCapture::NodeRecord::kFadeDoor))
-						what += fmt::format(" (current fade {} -> {}, LOD level {} -> {}, screen door {} -> {}; captured frame {} thread {}, updated frame {}, probed frame {})",
-							a_mirror->currentFade, a_live.currentFade, a_mirror->fadeLevel, a_live.fadeLevel, a_mirror->fadeDoor, a_live.fadeDoor, a_mirror->capturedFrame,
-							a_mirror->thread, a_mirror->updatedFrame, a_live.capturedFrame);
+						what += fmt::format(" (current fade {} -> {}, LOD level {} -> {}, screen door {} -> {}; capture {})",
+							a_mirror->currentFade, a_live.currentFade, a_mirror->fadeLevel, a_live.fadeLevel, a_mirror->fadeDoor, a_live.fadeDoor, a_mirror->sequence);
 					if (differ & (SceneCapture::NodeRecord::kBody | SceneCapture::NodeRecord::kFade109))
-						what += fmt::format(" (body {} -> {}, +0x109 {:#x} -> {:#x}; captured frame {} thread {}, updated frame {})", a_mirror->body, a_live.body, a_mirror->fade109,
-							a_live.fade109, a_mirror->capturedFrame, a_mirror->thread, a_mirror->updatedFrame);
+						what += fmt::format(" (body {} -> {}, +0x109 {:#x} -> {:#x}; capture {})", a_mirror->body, a_live.body, a_mirror->fade109,
+							a_live.fade109, a_mirror->sequence);
 				}
 				if constexpr (std::is_same_v<std::decay_t<decltype(a_live)>, SceneCapture::AlphaRecord>)
 					what += fmt::format(" (flags {:#x} -> {:#x}, threshold {} -> {})", a_mirror->flags, a_live.flags, a_mirror->threshold, a_live.threshold);
@@ -161,65 +123,30 @@ namespace DCLF::Diagnostics
 							writer,
 							a_mirror->writtenFrame, SceneRenderer::SceneClock::Step(),
 							SceneCapture::NextSequence());
-					if (differ & (SceneCapture::PropertyRecord::kAlphaValue | SceneCapture::PropertyRecord::kProjected | SceneCapture::PropertyRecord::kLandBlend))
-						what += fmt::format(" (alpha {} -> {}, projected [{}] -> [{}], land blend [{}] -> [{}]; captured frame {} thread {}, last written by {} at frame {}; now frame {})",
-							a_mirror->alpha, a_live.alpha, fmt::join(a_mirror->projected, " "), fmt::join(a_live.projected, " "), fmt::join(a_mirror->landBlend, " "),
+					if (differ & (SceneCapture::PropertyRecord::kProjected | SceneCapture::PropertyRecord::kLandBlend))
+						what += fmt::format(" (projected [{}] -> [{}], land blend [{}] -> [{}]; captured frame {} thread {}, last written by {} at frame {}; now frame {})",
+							fmt::join(a_mirror->projected, " "), fmt::join(a_live.projected, " "), fmt::join(a_mirror->landBlend, " "),
 							fmt::join(a_live.landBlend, " "), a_mirror->capturedFrame, a_mirror->thread, writer,
 							a_mirror->writtenFrame, SceneRenderer::SceneClock::Step());
-				}
-				if (named.contains(a_live.key)) {
-					for (std::uint32_t b = 0; b < 32; ++b)
-						t.flagBitsEvented[b] += (a_flagBits >> b) & 1u;
-					for (std::uint32_t f = 0; f < SceneMirror::kMaxFields; ++f)
-						if (differ & (1u << f))
-							++t.evented[a_type][f];
-					if (t.firstEvented.empty())
-						t.firstEvented = what;
-					return;
 				}
 				auto& p = pending[reinterpret_cast<std::uintptr_t>(a_live.key) | a_type];
 				p.type = a_type;
 				p.fields |= differ;
-				p.flagBits |= a_flagBits;
 				if (const auto owner = a_probe.owners.find(a_live.key); owner != a_probe.owners.end())
 					p.owner = owner->second;
 				if (p.what.empty())
 					p.what = what;
 			};
-			for (const auto& n : a_probe.records.nodes) {
-				const auto* mirrored = a_mirror.Node(n.key);
-				compare(0, n, mirrored, SceneMirror::Fields<SceneCapture::NodeRecord>, n.name.c_str(), mirrored ? (mirrored->flags ^ n.flags) : 0u);
-			}
+			for (const auto& n : a_probe.records.nodes)
+				compare(0, n, a_mirror.Node(n.key), SceneMirror::Fields<SceneCapture::NodeRecord>, n.name.c_str());
 			for (const auto& g : a_probe.records.geometries) {
 				const auto* node = a_mirror.Node(g.key);
-				compare(1, g, a_mirror.Geometry(g.key), SceneMirror::Fields<SceneCapture::GeometryRecord>, node ? node->name.c_str() : nullptr, 0u);
+				compare(1, g, a_mirror.Geometry(g.key), SceneMirror::Fields<SceneCapture::GeometryRecord>, node ? node->name.c_str() : nullptr);
 			}
 			for (const auto& p : a_probe.records.properties)
-				compare(2, p, a_mirror.Property(p.key), SceneMirror::Fields<SceneCapture::PropertyRecord>, nullptr, 0u);
+				compare(2, p, a_mirror.Property(p.key), SceneMirror::Fields<SceneCapture::PropertyRecord>, nullptr);
 			for (const auto& a : a_probe.records.alphas)
-				compare(3, a, a_mirror.Alpha(a.key), SceneMirror::Fields<SceneCapture::AlphaRecord>, nullptr, 0u);
-		}
-
-		void OnCaptureApplied(const MirrorCaptureApplied& a_event)
-		{
-			auto& named = MirrorState().named;
-			const auto forget = [&named](const auto& a_records) {
-				for (const auto& record : a_records)
-					named.erase(record.key);
-			};
-			forget(a_event.records.nodes);
-			forget(a_event.records.geometries);
-			forget(a_event.records.properties);
-			forget(a_event.records.alphas);
-		}
-
-		void OnDetached(const MirrorDetached& a_event)
-		{
-			auto& named = MirrorState().named;
-			for (const auto* geometry : a_event.geometries)
-				named.erase(geometry);
-			for (const void* node : a_event.nodes)
-				named.erase(node);
+				compare(3, a, a_mirror.Alpha(a.key), SceneMirror::Fields<SceneCapture::AlphaRecord>, nullptr);
 		}
 
 		void OnUpdateApplied(const MirrorUpdateApplied& a_event)
@@ -235,14 +162,9 @@ namespace DCLF::Diagnostics
 			m.batchProbe = m.probePosted.Take();
 		}
 
-		void OnEventsApplied(const MirrorEventsApplied& a_event)
+		void OnEventsApplied(const MirrorEventsApplied&)
 		{
 			auto& m = MirrorState();
-			const auto engineChannels = Extensions::RegisteredEngineChannels();
-			for (std::size_t k = 0; k < a_event.channelKeys.size(); ++k)
-				if (engineChannels[k].namesKeys)
-					for (const void* key : a_event.channelKeys[k])
-						m.passKeys.insert(key);
 			if (m.batchProbe)
 				m.probe = std::move(m.batchProbe);
 		}
@@ -277,27 +199,16 @@ namespace DCLF::Diagnostics
 			// The monitor just turned on, so what was kept is stale.
 			if (PlayerParity::TakeReset()) {
 				m.pending.clear();
-				m.named.clear();
 				m.probe.reset();
 				m.batchProbe.reset();
 				(void)m.probePosted.Take();
 				m.probeAsked.store(false, std::memory_order_release);
-				m.passKeys.clear();
-				m.eventKeys.clear();
 				m.eventFields.clear();
 				return;
 			}
-			// In every pass, since a capture in a later one clears a name. An event names many objects outside the world.
-			const auto& mirror = V::mirror(Scene::Coordinator::Get());
-			for (const void* key : m.passKeys)
-				if (mirror.Recorded(key))
-					m.named.insert(key);
-			m.eventKeys.insert(m.passKeys.begin(), m.passKeys.end());
-			m.passKeys.clear();
 			if (m.probe) {
 				DCLF_ZONE("CS.DCLF.Scene.MirrorParity");
-				Check(mirror, *m.probe);
-				m.eventKeys.clear();
+				Check(V::mirror(Scene::Coordinator::Get()), *m.probe);
 				m.eventFields.clear();
 				// The next slice starts with what this one left out.
 				const auto count = V::tracked(Scene::Coordinator::Get()).size();
@@ -307,15 +218,14 @@ namespace DCLF::Diagnostics
 				PlayerParity::NoteCheck();
 			}
 			// Most passes bring no probe. Their events still explain a difference that waits for the next check.
-			if (m.pending.empty()) {
-				m.eventKeys.clear();
+			if (m.pending.empty())
 				m.eventFields.clear();
-			}
 			PostProbeRequest(Scene::Coordinator::Get());
 		}
 
 		void OnProbePoint(const On<ScenePoint::MirrorProbePoint>&)
 		{
+			PlayerParity::TakeRequest();
 			PlayerParity::NameOffenders();
 			auto& m = MirrorState();
 			// The newest slice alone.
@@ -378,45 +288,22 @@ namespace DCLF::Diagnostics
 
 	std::string TakeMirrorParityLines()
 	{
-		auto& t = MirrorState().tally;
-		if (!t.probes)
+		auto& m = MirrorState();
+		if (!Observe().parity || !m.probes)
 			return {};
-		std::uint64_t missed = 0;
-		for (const auto& type : t.missed)
-			missed = std::accumulate(type.begin(), type.end(), missed);
-		auto text = fmt::format("[DCLF] mirror parity: {} probes, {} records compared, {} absent from the mirror; {}; {}; {}{}{}{}{}\n", t.probes, t.checked, t.absent,
-			MirrorFieldCounts("evented (an event without values):", t.evented), MirrorFieldCounts("late:", t.late), MirrorFieldCounts("missed (no event):", t.missed),
-			t.absent || missed ? " <- MIRROR" : " <- OK", t.firstAbsent.empty() ? "" : "; first absent: " + t.firstAbsent,
-			t.firstMissed.empty() ? "" : "; first missed: " + t.firstMissed, t.firstEvented.empty() ? "" : "; first evented: " + t.firstEvented);
-		std::string bits;
-		for (std::uint32_t b = 0; b < 32; ++b)
-			if (t.flagBitsMissed[b] || t.flagBitsEvented[b])
-				bits += fmt::format("{}bit {} {}/{}", bits.empty() ? "" : ", ", b, t.flagBitsMissed[b], t.flagBitsEvented[b]);
-		if (!bits.empty())
-			text += fmt::format("[DCLF] mirror parity, node flag bits that differed (missed/evented): {}\n", bits);
-		for (std::size_t type = 0; type < SceneMirror::kTypes; ++type)
-			for (std::uint32_t f = 0; f < SceneMirror::kMaxFields; ++f)
-				if (!t.firstMissedBy[type][f].empty())
-					text += fmt::format("[DCLF] mirror parity, first missed {} field {}: {}\n", SceneMirror::kTypeNames[type], f, t.firstMissedBy[type][f]);
-		t = {};
-		return text;
+		const auto probes = std::exchange(m.probes, 0), checked = std::exchange(m.checked, 0), absent = std::exchange(m.absent, 0), missed = std::exchange(m.missed, 0);
+		const auto first = std::exchange(m.firstAbsent, {});
+		return fmt::format("[DCLF] mirror parity: {} probes, {} records compared; {} absent from the mirror{}{}; {} changes with no event, by the {} offenders logged so far{}\n",
+			probes, checked, absent, absent ? ", first " : "", first, missed, PlayerParity::Current()->entries.size(), absent || missed ? " <- MIRROR" : " <- OK");
 	}
 
 	void InstallMirrorParity()
 	{
-		// Without CS_DCLF_PARITY the probe is the compatibility monitor's, and runs while the player has that on.
-		const auto subscribe = []<class Event>(void (*a_observer)(const Event&)) {
-			if (Observe().parity)
-				Subscribe<Event>(a_observer);
-			else
-				SubscribeSwitchable<Event>(a_observer);
-		};
-		subscribe(OnCaptureApplied);
-		subscribe(OnDetached);
-		subscribe(OnUpdateApplied);
-		subscribe(OnEventsCollecting);
-		subscribe(OnEventsApplied);
-		subscribe(OnCheckPoint);
+		Arm* const arm = &PlayerParity::Monitor();
+		Subscribe(OnUpdateApplied, arm);
+		Subscribe(OnEventsCollecting, arm);
+		Subscribe(OnEventsApplied, arm);
+		Subscribe<On<ScenePoint::MirrorCheckPoint>>(OnCheckPoint, arm);
 		// Always on, so a slice asked for just before the monitor went off still lets go of its geometries.
 		Subscribe<On<ScenePoint::MirrorProbePoint>>(OnProbePoint);
 	}

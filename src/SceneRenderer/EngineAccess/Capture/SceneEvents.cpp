@@ -5,6 +5,7 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/EffectDataShapes.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
+#include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
 #include "SceneRenderer/EngineAccess/Capture/MapScene.h"
 #include "SceneRenderer/EngineAccess/Capture/MeshReleaseWatch.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
@@ -14,6 +15,8 @@
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneValueLane.h"
+#include "SceneRenderer/Gpu/TexcoordWrites.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
@@ -27,22 +30,6 @@
 
 namespace SceneRenderer::Scene
 {
-	// SWF_MOVE_*, SceneWriterFramework's own writers. The features' come after them (ReserveMoveWriter).
-	static constexpr std::size_t kEngineMoveWriters = SWF_MOVE_DIRECT_UPDATE + 1;
-
-	constinit std::array<std::string_view, Extensions::kMoveWriterSlots> moveWriterNames = [] {
-		std::array<std::string_view, Extensions::kMoveWriterSlots> names{};
-		names[SWF_MOVE_ANIMATION_GRAPH_PLACE] = "animation";
-		names[SWF_MOVE_REFERENCE_3D_POSITION] = "reference 3D position";
-		names[SWF_MOVE_GRAPH_ANIMATION] = "graph animation";
-		names[SWF_MOVE_SELECTIVE_UPDATE] = "update pass";
-		names[SWF_MOVE_PROJECTILE_3D] = "projectile 3D";
-		names[SWF_MOVE_ANIMATION_START] = "animation start";
-		names[SWF_MOVE_DIRECT_UPDATE] = "direct update";
-		return names;
-	}();
-	static_assert(kEngineMoveWriters == 7, "a new SWF_MOVE_* writer needs its name above");
-
 	// Each handler takes the values it compares into scratch on PRE and pushes on POST, on the writer's thread.
 	namespace
 	{
@@ -74,10 +61,8 @@ namespace SceneRenderer::Scene
 			}
 			const float before = FloatOf(a_scratch[0]);
 			const auto door = static_cast<std::uint8_t>(a_scratch[1]);
-			if (CurrentFade(fade) != before || fade->GetRuntimeData().unk154 != door || FadeFlags(fade) != a_scratch[2]) {
+			if (CurrentFade(fade) != before || fade->GetRuntimeData().unk154 != door || FadeFlags(fade) != a_scratch[2])
 				PushNodeUpdate(fade, SceneCapture::NodeRecord::kFadeCurrent | SceneCapture::NodeRecord::kFadeDoor);
-				ScenePublish::NoteFade(fade);
-			}
 		}
 
 		/** @brief AE 105487, the only writer of the fade node's LOD level (+0x152 & 0xF). */
@@ -87,10 +72,8 @@ namespace SceneRenderer::Scene
 			const std::uint8_t level = fade->GetRuntimeData().unk152 & 0xF;
 			if (IsPre(a_event))
 				a_scratch[0] = level;
-			else if (level != a_scratch[0]) {
+			else if (level != a_scratch[0])
 				PushNodeUpdate(fade, SceneCapture::NodeRecord::kFadeLevel);
-				ScenePublish::NoteFade(fade);
-			}
 		}
 
 		// Sky::SetColor (AE 26238) writes a weather-blend colour in place, and external emittance may point at it.
@@ -103,7 +86,7 @@ namespace SceneRenderer::Scene
 			if (IsPre(a_event))
 				std::memcpy(a_scratch, colour, sizeof(RE::NiColor));
 			else if (std::memcmp(a_scratch, colour, sizeof(RE::NiColor)) != 0) {
-				ScenePublish::PublishEmittance(colour);
+				ScenePublish::ValueLane::PublishEmittance(colour);
 				emittanceEvents.Push(colour);
 			}
 		}
@@ -118,7 +101,7 @@ namespace SceneRenderer::Scene
 			thread_local std::vector<const RE::NiColor*> changed;
 			if (!IsPre(a_event)) {
 				for (const auto* colour : changed) {
-					ScenePublish::PublishEmittance(colour);
+					ScenePublish::ValueLane::PublishEmittance(colour);
 					emittanceEvents.Push(colour);
 				}
 				changed.clear();
@@ -160,7 +143,7 @@ namespace SceneRenderer::Scene
 			const auto port = static_cast<std::uint8_t>(a_scratch[3]);
 			const auto emissiveOf = port ? Extensions::MaterialPorts()[port].emissiveOf : nullptr;
 			if (property && property->emissiveColor != before) {
-				ScenePublish::PublishShading(property);
+				ScenePublish::ValueLane::PublishShading(property);
 				PushPropertyChange(property, SceneCapture::PropertyRecord::kEmissive);
 			} else if (emissiveOf && emissiveOf(*shaderProperty) != before) {
 				PushPropertyChange(shaderProperty, SceneCapture::PropertyRecord::kEmissive);
@@ -225,7 +208,7 @@ namespace SceneRenderer::Scene
 		{
 			if (!a_skin)
 				return;
-			SceneTracker::Get().PushWritten([&] {
+			SceneTracker::Get().PushWritten(a_skin, [&] {
 				SceneCapture::GeometryRecord record;
 				record.skin = a_skin;
 				record.shown = SkinMesh::ShownOf(*a_skin);
@@ -397,10 +380,8 @@ namespace SceneRenderer::Scene
 		void PushReferenceFadeType(RE::TESObjectREFR* a_reference)
 		{
 			auto* root = a_reference ? a_reference->Get3D() : nullptr;
-			if (auto* fade = root ? root->AsFadeNode() : nullptr) {
+			if (auto* fade = root ? root->AsFadeNode() : nullptr)
 				PushNodeUpdate(fade, SceneCapture::NodeRecord::kFadeType);
-				ScenePublish::NoteFade(fade);
-			}
 		}
 		// Papyrus Disable, and Enable (AE 56492), which resets a LOD type of 9 inline on the VM thread, as Disable set it.
 		void OnReferenceFade(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
@@ -422,7 +403,7 @@ namespace SceneRenderer::Scene
 		void OnPropertiesSetFlag(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			if (auto* geometry = GeometryArg(a_event, 0)) {
-				ScenePublish::PublishShading(geometry->GetGeometryRuntimeData().shaderProperty.get());
+				ScenePublish::ValueLane::PublishShading(geometry->GetGeometryRuntimeData().shaderProperty.get());
 				PushPropertyUpdate(geometry->GetGeometryRuntimeData().shaderProperty.get(),
 					SceneCapture::PropertyRecord::kFlags | SceneCapture::PropertyRecord::kMaterialOther);
 			}
@@ -446,7 +427,6 @@ namespace SceneRenderer::Scene
 		void OnFadeSetLodType(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushNodeUpdate(Arg<RE::BSFadeNode*>(a_event, 0), SceneCapture::NodeRecord::kFadeType);
-			ScenePublish::NoteFade(Arg<RE::BSFadeNode*>(a_event, 0));
 		}
 
 		// BSLightingShaderProperty::GetRenderPasses (slot 0x2A).
@@ -461,7 +441,7 @@ namespace SceneRenderer::Scene
 			}
 			// Non-member records shade with these.
 			if (Bits(property->specularLODFade) != a_scratch[0] || Bits(property->envmapLODFade) != a_scratch[1] || Bits(property->alpha) != a_scratch[2]) {
-				ScenePublish::PublishShading(property);
+				ScenePublish::ValueLane::PublishShading(property);
 				lodFadeEvents.Push(property);
 			}
 			if (Bits(property->alpha) != a_scratch[2])
@@ -478,9 +458,8 @@ namespace SceneRenderer::Scene
 			}
 			if (Bits(property->alpha) == a_scratch[0])
 				return;
-			ScenePublish::PublishShading(property);
+			ScenePublish::ValueLane::PublishShading(property);
 			lodFadeEvents.Push(property);
-			PushPropertyUpdate(property, SceneCapture::PropertyRecord::kAlphaValue);
 		}
 
 		// BSShaderProperty::SetFlags (AE 105540).
@@ -490,7 +469,7 @@ namespace SceneRenderer::Scene
 			if (IsPre(a_event))
 				a_scratch[0] = property->flags.underlying();
 			else if (property->flags.underlying() != a_scratch[0]) {
-				ScenePublish::PublishShading(property);
+				ScenePublish::ValueLane::PublishShading(property);
 				// The glints follow kVertexLighting.
 				PushPropertyChange(property, SceneCapture::PropertyRecord::kFlags | SceneCapture::PropertyRecord::kMaterialOther);
 				MaterialWrites::NoteSetterWrite(property, nullptr);
@@ -510,7 +489,7 @@ namespace SceneRenderer::Scene
 				SceneCapture::HoldSequence("a material swap's capture", nullptr, [&] {
 					if (SceneCapture::CapturesMaterial(*property))
 						MaterialPort::PushCaptureOf(*property, property->material);
-					ScenePublish::PublishShading(property);
+					ScenePublish::ValueLane::PublishShading(property);
 					PushPropertyChange(property, SceneCapture::PropertyRecord::kMaterial | SceneCapture::PropertyRecord::kMaterialAlpha |
 													 SceneCapture::PropertyRecord::kMaterialOther);
 				});
@@ -527,7 +506,7 @@ namespace SceneRenderer::Scene
 			if (IsPre(a_event))
 				a_scratch[0] = Bits(material ? material->materialAlpha : 0.0f);
 			else if (material && Bits(material->materialAlpha) != a_scratch[0]) {
-				ScenePublish::PublishShading(property);
+				ScenePublish::ValueLane::PublishShading(property);
 				PushPropertyChange(property, SceneCapture::PropertyRecord::kMaterialAlpha);
 			}
 		}
@@ -557,11 +536,14 @@ namespace SceneRenderer::Scene
 			const auto& event = *reinterpret_cast<const SWF_MovedEvent*>(a_event);
 			PushMove(event.key);
 			WriterPublish::OnMoved(event.key, event.writer, event.keyKind);
-			if (event.writer < kEngineMoveWriters)
-				CountMove(event.writer);
 		}
 
-		// A plugin's scene write made through SWF: a property swapped on a geometry, or an alpha property's flags.
+		void OnHidden(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		{
+			PushHiddenUpdate(reinterpret_cast<const SWF_HiddenEvent*>(a_event)->object);
+		}
+
+		// A plugin's scene write made through SWF: a property swapped on a geometry, an alpha property's flags, or a hidden bit.
 		void OnSceneWrite(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& write = *reinterpret_cast<const SWF_SceneWriteEvent*>(a_event);
@@ -570,6 +552,8 @@ namespace SceneRenderer::Scene
 					PushLeafUpdate(*geometry);
 			} else if (write.kind == SWF_WRITE_ALPHA_FLAGS) {
 				PushAlphaChange(static_cast<const RE::NiAlphaProperty*>(write.object), SceneCapture::AlphaRecord::kFlags);
+			} else if (write.kind == SWF_WRITE_HIDDEN) {
+				PushHiddenUpdate(write.object);
 			}
 		}
 
@@ -583,7 +567,7 @@ namespace SceneRenderer::Scene
 					MaterialWrites::NoteWritten(a_property->material);
 					MaterialWrites::NoteShading(a_property);
 				}
-				ScenePublish::PublishShading(a_property);
+				ScenePublish::ValueLane::PublishShading(a_property);
 				PushPropertyChange(a_property, (1u << SceneCapture::PropertyRecord::kFieldCount) - 1);
 			});
 		}
@@ -597,7 +581,7 @@ namespace SceneRenderer::Scene
 				PushSwitch(a_switch);
 		}
 
-		// The report's bits something follows, here or in HiddenStores, FadeEvents and FaceSnapshots.
+		// The report's bits something follows, here or in FadeEvents and FaceSnapshots.
 		constexpr SWF_Fields kFollowedFields = SWF_FIELD_HIDDEN | SWF_FIELD_TRANSFORM | SWF_FIELD_FADE | SWF_FIELD_SWITCH_INDEX | SWF_FIELD_CHILDREN |
 		                                       SWF_FIELD_PROPERTIES | SWF_FIELD_SHADER_FLAGS | SWF_FIELD_MATERIAL | SWF_FIELD_SKIN | SWF_FIELD_MESH;
 
@@ -644,16 +628,17 @@ namespace SceneRenderer::Scene
 			if ((fields & SWF_FIELD_SWITCH_INDEX) && netimmerse_cast<RE::NiSwitchNode*>(node))
 				PushSwitchIndex(node);
 			if (fields & SWF_FIELD_FADE)
-				if (auto* fade = node->AsFadeNode()) {
+				if (auto* fade = node->AsFadeNode())
 					PushNodeUpdate(fade, SceneCapture::NodeRecord::kFadeCurrent | SceneCapture::NodeRecord::kFadeDoor);
-					ScenePublish::NoteFade(fade);
-				}
 			// Rewritten in place, such as a reorder: read again as after the engine closes their gaps.
 			if (fields & SWF_FIELD_CHILDREN)
 				if (auto* parent = node->AsNode()) {
 					LoadedCapture::NoteWrite(parent);
 					ScenePublish::NoteSlots(*parent);
 				}
+			// Write sends no event for a bit the object already holds.
+			if (fields & SWF_FIELD_HIDDEN)
+				PushHiddenUpdate(node);
 		}
 
 		// NiSwitchNode's own child edits (its NiNode slots 0x35, 0x37-0x3C).
@@ -769,14 +754,13 @@ namespace SceneRenderer::Scene
 		const auto& event = *reinterpret_cast<const SWF_FadeResetEvent*>(a_event);
 		const auto* node = static_cast<const RE::NiAVObject*>(event.node);
 		if (node) {
-			SceneTracker::Get().PushWritten([&] {
+			SceneTracker::Get().PushWritten(node, [&] {
 				// The record takes the faded-in bit the store will leave.
 				auto record = SceneCapture::CaptureNodeFields(*node, SceneCapture::NodeRecord::kFadeCurrent);
 				record.fadeFlags = (record.fadeFlags & ~Engine::kFlagFadedIn) | (event.value >= 1.0f ? Engine::kFlagFadedIn : 0u);
 				return SceneCapture::Update{ SceneCapture::NodeRecord::kFadeCurrent, std::move(record) };
 			});
 		}
-		ScenePublish::NoteFade(event.node);
 	}
 
 	void OnSwitchIndex(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
@@ -784,16 +768,16 @@ namespace SceneRenderer::Scene
 		PushSwitchIndex(static_cast<RE::NiAVObject*>(const_cast<void*>(reinterpret_cast<const SWF_SwitchIndexEvent*>(a_event)->node)));
 	}
 
-	void PushHiddenUpdate(const void* a_object, std::uint32_t a_site)
+	void PushHiddenUpdate(const void* a_object)
 	{
 		// The mirror's bit and the hidden event in one update, so both land in the same batch.
-		SceneTracker::Get().PushWritten([&] {
+		SceneTracker::Get().PushWritten(a_object, [&] {
 			SceneCapture::Update update{ SceneCapture::NodeRecord::kHidden, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(a_object), SceneCapture::NodeRecord::kHidden) };
-			update.hiddenSite = a_site;
+			update.hiddenEvent = true;
 			return update;
 		});
 		if (a_object)
-			GeometryRoots::NoteHidden(*static_cast<const RE::NiAVObject*>(a_object), a_site);  // lifetime-ok: the hook's object
+			GeometryRoots::NoteHidden(*static_cast<const RE::NiAVObject*>(a_object));  // lifetime-ok: the hook's object
 	}
 
 	void InstallSceneEvents()
@@ -801,6 +785,7 @@ namespace SceneRenderer::Scene
 		// PostPostLoad required these families before any hook was written.
 		for (const auto& call : kCalls)
 			SceneWriter::FollowCall(call.hook, call.handler, call.phases);
+		SceneWriter::Follow(SWF_EVENT_HIDDEN, &OnHidden);
 		SceneWriter::Follow(SWF_EVENT_SWITCH_INDEX, &OnSwitchIndex);
 		SceneWriter::Follow(SWF_EVENT_FADE_RESET, &OnFadeReset);
 		SceneWriter::Follow(SWF_EVENT_SWITCH_STRUCTURAL, &OnSwitchStructural);
@@ -808,9 +793,11 @@ namespace SceneRenderer::Scene
 		SceneWriter::Follow(SWF_EVENT_WRITTEN, &OnWritten);
 		// Animation, 3D positions, ragdolls, the cells' update passes and projectiles.
 		SceneWriter::Follow(SWF_EVENT_MOVED, &OnMoved);
+		HiddenSweep::Install();
 		logger::info("[DCLF] scene events subscribed to SceneWriterFramework ({} engine calls: fades, property flags, materials and material alpha, LOD fades, emittance, Havok node transforms, controllers) and its moves",
 			std::size(kCalls));
-		// The material controllers and Animated cell object update.
+		// The texture transform controllers, then Animated cell object update.
+		TexcoordWrites::SubscribeWriters();
 		WriterPublish::SubscribeObjectWriters();
 		ScenePublish::SubscribeWriters();
 		// RaceMenu's skin partition swaps and XPMF's mesh swaps, which no writer reports.
@@ -825,23 +812,18 @@ namespace SceneRenderer::Extensions
 
 	void PushStacked(Api::EngineChannelId a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named)
 	{
-		const auto channels = RegisteredEngineChannels();
-		const bool wakes = a_channel.index < channels.size() && channels[a_channel.index].wake == Api::WakeSource::Pass;
-		SceneTracker::Get().PushStacked(a_channel.index, a_token, a_pinned, a_named, wakes);
+		SceneTracker::Get().PushStacked(a_channel.index, a_token, a_pinned, a_named);
 	}
 
-	void WakeChannel(Api::EngineChannelId a_channel)
+	void WakeComponents()
 	{
-		const auto channels = RegisteredEngineChannels();
-		if (a_channel.index < channels.size() && channels[a_channel.index].wake == Api::WakeSource::Pass)
-			WakeScenePass(SceneWake::Channel);
+		WakeScenePass(SceneWake::Channel);
 	}
 
-	void PushReservedHidden(const RE::NiAVObject* a_object, std::uint32_t a_site)
+	void PushReservedHidden(const RE::NiAVObject* a_object)
 	{
-		// A feature's own stores as events, on its reserved site.
 		if (a_object)
-			Scene::PushHiddenUpdate(a_object, a_site);
+			Scene::PushHiddenUpdate(a_object);
 	}
 
 	void PushRangesUpdate(const RE::BSGeometry* a_geometry)
@@ -854,33 +836,11 @@ namespace SceneRenderer::Extensions
 		Scene::PushGeometryUpdate(a_geometry, SceneCapture::GeometryRecord::kRenderer);
 	}
 
-	namespace
-	{
-		// Copied, because Scene::moveWriterNames views them. Written on the main thread at PostPostLoad.
-		std::array<std::string, kMoveWriterSlots> reservedMoveWriterNames;
-	}
-
-	Api::MoveWriterId ReserveMoveWriter(std::string_view a_name)
-	{
-		if (a_name.empty())
-			::RenderGraph::Fatal("Drawcall Limit Fix", "a move writer was reserved without a name");
-		for (std::uint32_t slot = 0; slot < kMoveWriterSlots; ++slot) {
-			if (!Scene::moveWriterNames[slot].empty())
-				continue;
-			reservedMoveWriterNames[slot] = a_name;
-			Scene::moveWriterNames[slot] = reservedMoveWriterNames[slot];
-			return { slot };
-		}
-		::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the move writer {} is past Extensions::kMoveWriterSlots", a_name));
-	}
-
-	void PushReservedMove(Api::MoveWriterId a_writer, const void* a_key, Api::MoveReach a_reach)
+	void PushReservedMove(const void* a_key, Api::MoveReach a_reach)
 	{
 		if (a_reach != Api::MoveReach::Placements)
 			Scene::PushMove(a_key);
 		// The object family publishes the movers it names.
-		if (a_reach != Api::MoveReach::ScenePass)
-			WriterPublish::OnReservedMove(a_key);
-		Scene::CountMove(a_writer.index);
+		WriterPublish::OnReservedMove(a_key);
 	}
 }

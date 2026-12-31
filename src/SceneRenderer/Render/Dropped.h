@@ -7,8 +7,11 @@
 
 namespace SceneRenderer
 {
-	/** @brief Any thread. a_reason must be a fixed phrase without the object's name, since the counters key on it. */
-	void NoteDropped(std::string_view a_family, std::string_view a_reason, std::string_view a_name);
+	/**
+	 * @brief Any thread. a_reason must be a fixed phrase without the object's name, since the counters key on it. a_hidden names an object
+	 * that nobody misses yet: it is counted apart and is no error.
+	 */
+	void NoteDropped(std::string_view a_family, std::string_view a_reason, std::string_view a_name, bool a_hidden = false);
 
 	/** @brief What came of an object that a path was given to draw. Returning this keeps a path from leaving an object out in silence. */
 	class [[nodiscard]] Placement
@@ -26,7 +29,6 @@ namespace SceneRenderer
 		}
 
 		bool IsDrawn() const { return kind == Kind::Drawn; }
-		bool IsNotMissed() const { return kind == Kind::NotMissed; }
 
 	private:
 		enum class Kind : std::uint8_t

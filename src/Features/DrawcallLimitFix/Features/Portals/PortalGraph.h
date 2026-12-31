@@ -1,7 +1,7 @@
 #pragma once
 
-// A copy of the portal graph the main walk reads, so a walk can run on any thread with any camera (PortalViews::WalkCopy). Build takes
-// it on the game thread before its walk, and the main context carries it to the render side.
+// A copy of the portal graph, which every walk reads (PortalWalk), so a walk can run on any thread with any camera. PortalViews::Build
+// takes it on the game thread before its walk, and the main context carries it to the render side.
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapePorts.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -26,8 +26,6 @@ namespace DCLF::Portals
 	public:
 		enum class Kind : std::uint8_t
 		{
-			Graph,
-			Array,
 			Room,
 			MultiBound,
 			Shape,  // a multibound's shape; its Bound says which
@@ -36,18 +34,21 @@ namespace DCLF::Portals
 			Box,
 		};
 
-		const void* graph = nullptr;
-		// In the walk's numbering (PortalViews' roomList and sharedNodes).
-		std::vector<const void*> rooms;
+		using EdgeFlags = ankerl::unordered_dense::map<const void*, std::array<std::uint8_t, 4>>;
+
+		const void* graph = nullptr;     // the engine's, a key
+		std::vector<const void*> rooms;  // the graph's list. Program 1 + i is room i's
+		/** @brief A portal shared node, with the rooms of the first portal found with it (null: unbound space). */
 		struct Shared
 		{
 			const void* node = nullptr;
 			std::array<const void*, 2> rooms{};
 			bool operator==(const Shared&) const = default;
 		};
-		std::vector<Shared> shared;
+		std::vector<Shared> shared;             // once each: the graph's portals', then each room's
+		std::vector<const void*> alwaysRender;  // the graph's list: placed references that touch two or more portals
 		// The shapes' edge flags as the engine walk found them: they persist across walks, and the walk reads and writes them.
-		ankerl::unordered_dense::map<const void*, std::array<std::uint8_t, 4>> edgeFlags;
+		EdgeFlags edgeFlags;
 
 		/** @brief An object the copy lacks reads as zeros. */
 		const std::byte* Bytes(const void* a_object) const;
@@ -60,18 +61,14 @@ namespace DCLF::Portals
 		/** @brief BSMultiBoundRoom::QPointWithin (AE 75890): the room's multibound, or one joined to it, holds the point. */
 		bool RoomHolds(const void* a_room, const float a_point[3]) const;
 
-		std::size_t Objects() const { return objects.size(); }
-		std::size_t Size() const { return arena.size(); }
-
-		/** @brief Game thread, in Build, after the room and shared node indexes. */
-		static std::shared_ptr<const GraphCopy> Take(const void* a_graph, std::span<const void* const> a_rooms,
-			std::span<const Shared> a_shared, const ankerl::unordered_dense::map<const void*, std::array<std::uint8_t, 4>>& a_edgeFlags);
+		/** @brief Copies the engine's graph. Game thread. */
+		static std::shared_ptr<const GraphCopy> Take(const void* a_graph, EdgeFlags a_edgeFlags);
 
 	private:
 		struct Entry
 		{
 			std::uint32_t offset = 0;
-			Kind kind = Kind::Graph;
+			Kind kind = Kind::Room;
 			PortalShapes::Ports::Bound bound = PortalShapes::Ports::Bound::None;
 		};
 		struct Range

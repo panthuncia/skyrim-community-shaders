@@ -2,8 +2,6 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// A family no feature takes has no entry, so its passes and requirements are left out.
-
 #include "SceneRenderer/Api/DrawFamilies.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
@@ -15,7 +13,6 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <string>
 #include <vector>
 
 namespace org::services
@@ -31,6 +28,8 @@ namespace org
 
 namespace SceneRenderer
 {
+	struct FamilyBuild;
+
 	namespace Draws
 	{
 		struct SceneBuffers;
@@ -47,6 +46,7 @@ namespace SceneRenderer::Api
 		std::uint32_t frame = 0;
 		Draws::SceneBuffers* scene = nullptr;  // null during serve
 		DrawFamily family = DrawFamily::Count;
+		FamilyBuild* build = nullptr;  // for decide, which Pipelines fills
 		// Set by Pipelines when the family can draw something and is waiting for it.
 		bool* waits = nullptr;
 		// Set by decide when the family has nothing to draw, so leaving it out leaves nothing missing.
@@ -164,33 +164,20 @@ namespace SceneRenderer::Extensions
 		std::uint32_t rowInFace = 0, headerInFace = 0;
 	};
 
-	struct DrawFamilyEntry
-	{
-		bool taken = false;
-		Api::DrawFamilyContribution contribution;
-		std::string colourRange;
-		std::string name, label, keyName, sourcePath;
-		std::string rowName, listName;
-		DrawFamilyFaceLayout faceLayout;
-	};
-	using DrawFamilySet = std::array<DrawFamilyEntry, kDrawFamilies>;
+	using DrawFamilySet = std::array<Api::DrawFamilyContribution, kDrawFamilies>;
 
-	void ResolveDrawFamilies(const std::array<Api::DrawFamilyContribution, kDrawFamilies>& a_registered);
+	// Fatal if a family is missing.
+	void ResolveDrawFamilies(const DrawFamilySet& a_registered);
 	const DrawFamilySet& DrawFamilies();
-	inline const DrawFamilyEntry& DrawFamilyOf(Api::DrawFamily a_family) { return DrawFamilies()[static_cast<std::size_t>(a_family)]; }
+	inline const Api::DrawFamilyContribution& DrawFamilyOf(Api::DrawFamily a_family) { return DrawFamilies()[static_cast<std::size_t>(a_family)]; }
 	// Whether the family writes IDs in the Z-prepass, in a raster pass of its own, and its feature's resolve pass is its colour.
-	inline bool Resolves(std::size_t a_family) { return DrawFamilies()[a_family].contribution.program.build == Api::DrawFamilyBuild::VisibilityThenResolve; }
+	inline bool Resolves(std::size_t a_family) { return DrawFamilies()[a_family].program.build == Api::DrawFamilyBuild::VisibilityThenResolve; }
 	// The family whose program uses a_shaderType, or Count.
 	Api::DrawFamily DrawFamilyOfShader(std::uint8_t a_shaderType);
+	const DrawFamilyFaceLayout& DrawFamilyFacePlace(std::size_t a_family);
 	// Bytes of a trees view's face latch values, rounded to 256.
 	std::uint32_t DrawFamilyFaceBytes();
-	// Whether a_family is taken and its object class is DCLF's.
-	bool DrawFamilyOn(Api::DrawFamily a_family);
-	inline bool DrawFamilyHasFaces(Api::DrawFamily a_family)
-	{
-		const auto& entry = DrawFamilyOf(a_family);
-		return entry.taken && entry.contribution.faces.face;
-	}
+	inline bool DrawFamilyHasFaces(Api::DrawFamily a_family) { return DrawFamilyOf(a_family).faces.face; }
 
 	// Render thread, at the frame requests, in family order.
 	void ServeDrawFamilies(std::uint32_t a_frame);

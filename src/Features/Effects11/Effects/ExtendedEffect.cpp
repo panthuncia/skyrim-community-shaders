@@ -293,7 +293,7 @@ void ExtendedEffect::ParseWeatherValue(const WeatherValues& values, const Weathe
 		parseComponent(item, c);
 }
 
-const WeatherManager::WeatherEntry* ExtendedEffect::WeatherEntryForEdit(size_t index, uint32_t weatherID) const
+std::shared_ptr<const WeatherManager::WeatherEntry> ExtendedEffect::WeatherEntryForEdit(size_t index, uint32_t weatherID) const
 {
 	const auto& uiVar = uiVariables[index];
 	// Must match ApplyWeatherBlending: with weather overrides off, edits belong to the base value
@@ -378,7 +378,7 @@ void ExtendedEffect::SyncWeatherVarFromUI(size_t index, uint32_t weatherID)
 	if (uiVar.type != UIVariableType::Float && !isVector)
 		return;
 
-	auto* entry = WeatherEntryForEdit(index, weatherID);
+	const auto entry = WeatherEntryForEdit(index, weatherID);
 	std::string iniKey = GetVariableIniKey(uiVar);
 	if (!entry || iniKey.empty()) {
 		CaptureBaseValue(uiVar);

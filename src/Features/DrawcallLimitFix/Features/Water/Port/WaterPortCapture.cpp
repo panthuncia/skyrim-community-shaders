@@ -89,7 +89,7 @@ namespace DCLF::Features::Water::Port
 
 	void ReadGame(FrameInputs& f)
 	{
-		if (const auto* sm = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)) {
+		if (const auto* sm = CS_ENGINE_READ(ShaderManagerState, globals::game::smState)) {
 			f.invFrameBufferRange = sm->invFrameBufferRange;
 			// Not BSShaderManager::State's timerValues[0], which runs on a different clock.
 			if (const auto* timer = ReflectionTimer())
@@ -122,41 +122,27 @@ namespace DCLF::Features::Water::Port
 		f.ssrPerturbation = Read<float>(Address::kSsrPerturbation);
 		f.waterLighting = ReadArray<float, 4>(Address::kWaterLighting);
 		f.viewProjJittered = Read<bool>(Address::kViewProjJittered);
-		f.flowmapSize = Read<std::int32_t>(Address::kFlowmapSize);
-		f.meshFlowCellOffset = ReadArray<float, 2>(Address::kMeshFlowCellOffset);
-		f.displacementOffset = ReadArray<float, 4>(Address::kDisplacementOffset);
+		const auto mesh = ReadArray<float, 2>(Address::kDisplacementMesh);
+		f.displacementCell = { mesh[0] / 4096.0f, mesh[1] / 4096.0f };
 		f.waterLodRoot = Read<const RE::NiNode*>(Address::kWaterLOD);
 		f.cameraUnderwater = Read<bool>(Address::kCameraUnderwater);
 		f.waterEnabled = Read<bool>(Address::kWaterEnabled);
 		f.localMapPasses = Read<bool>(Address::kLocalMapPasses);
-		if (auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton())) {
-			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+		if (auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton())) {
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			auto* cell = player ? player->GetParentCell() : nullptr;
-			f.cubemapFixInterior = tes->interiorCell || (cell && cell->IsInteriorCell());
+			f.inInterior = tes->interiorCell || (cell && cell->IsInteriorCell());
 		}
-	}
-
-	namespace
-	{
-		void ReadHooks(FrameInputs& f)
-		{
-			f.linearLighting = globals::features::linearLighting.IsLinearLightingActive();
-			const auto uw = globals::features::unifiedWater.GetFlowRewrite();
-			f.unifiedWater = { uw.active, uw.width, uw.height, uw.offsetX, uw.offsetY };
-			f.mapMenuOpen = globals::state && globals::state->isMapMenuOpen;
-		}
+		f.unifiedWater = globals::features::unifiedWater.InUse();
 	}
 
 	void CaptureGame(Snapshot::Builder& a_builder)
 	{
 		GameBlock block;
 		ReadGame(block.inputs);
-		const auto hold = [](RE::NiSourceTexture* a_texture, Snapshot::EngineRef& a_held, ID3D11ShaderResourceView*& a_view) {
-			a_held = Snapshot::EngineRef(a_texture);
-			a_view = a_texture && a_texture->rendererTexture ? REX::W32::AsReal(a_texture->rendererTexture->resourceView) : nullptr;
-		};
-		hold(Read<RE::NiSourceTexture*>(Address::kWhiteTexture), block.white, block.whiteView);
-		hold(Read<RE::NiSourceTexture*>(Address::kFlowmapSource), block.flowMap, block.flowMapView);
+		auto* white = Read<RE::NiSourceTexture*>(Address::kWhiteTexture);
+		block.white = Snapshot::EngineRef(white);
+		block.whiteView = white && white->rendererTexture ? REX::W32::AsReal(white->rendererTexture->resourceView) : nullptr;
 		a_builder.Set(std::move(block));
 	}
 
@@ -187,20 +173,10 @@ namespace DCLF::Features::Water::Port
 		f.renderHeight = shapes.colours[RE::RENDER_TARGET::kMAIN].height;
 		f.eyePosition = f.posAdjust;
 		f.rawWater = ::RenderGraph::Engine::Native::WorldPass::RawWater();
-		ReadHooks(f);
-		return f;
-	}
-
-	FrameInputs CaptureGameFrame()
-	{
-		// Nothing here may read the render side, which renders snapshots of its own meanwhile.
-		const auto& building = Snapshot::Building();
-		const auto* block = building ? building->Block<GameBlock>() : nullptr;
-		FrameInputs f = block ? block->inputs : FrameInputs{};
-		if (!block)
-			ReadGame(f);
-		f.frame = globals::state ? globals::state->frameCount : 0;
-		ReadHooks(f);
+		f.linearLighting = globals::features::linearLighting.IsLinearLightingActive();
+		if (!f.inInterior)
+			f.flow = WaterFlowMap::Current();
+		f.mapMenuOpen = globals::state && globals::state->isMapMenuOpen;
 		return f;
 	}
 
@@ -209,10 +185,6 @@ namespace DCLF::Features::Water::Port
 		ObjectInputs o;
 		o.waterFlags = a_property.waterFlags.underlying();
 		o.stencilBit = a_property.unk8C;
-		o.cellX = a_property.cellX;
-		o.cellY = a_property.cellY;
-		o.flowX = a_property.flowX;
-		o.flowY = a_property.flowY;
 		o.plane = { a_property.plane.normal.x, a_property.plane.normal.y, a_property.plane.normal.z, a_property.plane.constant };
 		o.world = a_geometry.world;
 		o.localScale = a_geometry.local.scale;

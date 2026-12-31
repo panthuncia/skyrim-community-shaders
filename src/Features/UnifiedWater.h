@@ -1,11 +1,9 @@
 ﻿#pragma once
 #include "OverlayFeature.h"
 #include "Snapshot/FrameSnapshot.h"
-#include "UnifiedWater/Flowmap.h"
 #include "UnifiedWater/WaterCache.h"
 
 #include <atomic>
-#include <mutex>
 
 /** @brief Replaces distant water tiles with LOD0 water to eliminate water LOD mismatch. */
 struct UnifiedWater : OverlayFeature
@@ -28,17 +26,11 @@ struct UnifiedWater : OverlayFeature
 
 	virtual inline bool HasShaderDefine(RE::BSShader::Type) override { return true; }
 
-	struct FlowRewrite
-	{
-		bool active = false;  // an exterior worldspace is active and the flowmap exists
-		int32_t width = 0;
-		int32_t height = 0;
-		int32_t offsetX = 0;
-		int32_t offsetY = 0;
-	};
+	/** @brief Game thread. Whether its tiles draw the distant water of the current worldspace. */
+	bool InUse() const;
 
-	/** @brief Applied by DCLF's water port. */
-	FlowRewrite GetFlowRewrite() const;
+	/** @brief Main thread. A hash of the load order and this plugin's version, which the water files on disk are kept under. */
+	static uint64_t CacheIdentity();
 
 	/** @brief Hook that overrides water shader material parameters during water initialization. */
 	struct TESWaterSystem_InitializeWater_SetWaterShaderMaterialParams
@@ -82,7 +74,7 @@ struct UnifiedWater : OverlayFeature
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	/** @brief Hook that handles worldspace transitions to update water cache and flowmap state. */
+	/** @brief Hook that tracks whether an exterior worldspace is active. */
 	struct TES_SetWorldSpace
 	{
 		static void thunk(RE::TES* tes, RE::TESWorldSpace* worldSpace, bool isExterior);
@@ -96,27 +88,9 @@ struct UnifiedWater : OverlayFeature
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	/** @brief Hook that updates displacement mesh position for water surface animation. */
-	struct TESWaterSystem_UpdateDisplacementMeshPosition
-	{
-		static void thunk(RE::TESWaterSystem* waterSystem);
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	/** @brief Event handler that tracks menu open/close state for water rendering decisions. */
-	class MenuOpenCloseEventHandler : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
-	{
-	public:
-		/** @brief Processes menu open/close events to track map menu state. */
-		RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override;
-
-		/** @brief Registers the event handler with the game's UI event source. */
-		static bool Register();
-	};
-
 	virtual bool HasDebugSection() const override { return true; }
 
-	/** @brief Draws the Debug section (flowmap and water cache regeneration). */
+	/** @brief Draws the Debug section (flow map and water cache regeneration). */
 	virtual void DrawDebugSection() override;
 
 	/** @brief Draws the debug overlay showing water cache build progress. */
@@ -124,7 +98,7 @@ struct UnifiedWater : OverlayFeature
 	/** @brief Returns whether the overlay should be displayed. */
 	virtual bool IsOverlayVisible() const override;
 
-	/** @brief Handles post-data-load initialization including flowmap and cache setup. */
+	/** @brief Handles post-data-load initialization: the water mesh and the caches. */
 	virtual void DataLoaded() override;
 	virtual void FormsUnloading() override;
 	/** @brief Loads the water caches again, or builds them if the plugins changed, and waits for them. */
@@ -135,49 +109,19 @@ struct UnifiedWater : OverlayFeature
 	/** @brief Installs engine hooks for water mesh replacement and worldspace handling, and registers the capture. */
 	virtual void PostPostLoad() override;
 
-	struct Block
-	{
-		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::UnifiedWater;
-		bool exteriorActive = false;  // IsExteriorWorldspaceActive at the capture
-
-		bool operator==(const Block&) const = default;
-	};
-
-	/** @brief Game thread. Also updates the water LOD's cull flag. */
+	/** @brief Game thread, once an update: hides the engine's water LOD root in interiors. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 private:
 	std::atomic_bool waterDataReady{ false };
-	struct CacheBuildState
-	{
-		WaterCache::BuildProgressSnapshot progress{};
-		bool running = false;
-		bool failed = false;
-	};
-	std::mutex stagedCacheBuildMutex;
-	CacheBuildState stagedCacheBuild;
 	RE::NiPointer<RE::BSTriShape> waterMesh;
-	Flowmap* flowmap = nullptr;
-	WaterCache* waterCache = nullptr;
-	bool cachesIncomplete = false;  // FormsUnloading ended a build. Main thread.
+	WaterCache waterCache;
 
 	RE::NiNode** gWaterLOD = nullptr;
-	RE::NiPointer<RE::NiSourceTexture>* gFlowMapSourceTex = nullptr;
-	int32_t* gFlowMapSize = nullptr;
-	float4* gDisplacementCellTexCoordOffset = nullptr;
-	RE::NiPoint2* gDisplacementMeshPos = nullptr;
 
 	std::atomic_bool exteriorWorldspaceActive{ false };
-	std::atomic_bool mapMenuOpen{ false };
-	bool flowmapSettled = false;  // frames may read the flowmap in the slot. Main thread.
 
-	void SetFlowmapTex() const;
 	/** @brief Returns whether DataLoaded published validated water resources for hooks and shaders. */
 	bool IsWaterDataReady() const;
 	bool IsExteriorWorldspaceActive() const;
-	/** @brief IsExteriorWorldspaceActive as the adopted snapshot has it, for the render side. */
-	static bool FrameExteriorActive();
-	void UpdateWaterLODCull() const;
-	static bool LoadOrderChanged(uint64_t& hash);
-	static void PersistLoadOrderHash(uint64_t hash);
 };

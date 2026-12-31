@@ -11,15 +11,17 @@
  * @brief CS's `CS_*` switches, and the other variables CS reads by name (DXVK's, BasicRHI's), read once. Every switch read goes
  * through here; SwitchTable.h lists every name.
  *
- * A switch's value comes from the first of:
- * 1. the environment. CommunityShaders.env beside the log (ApplyEnvironmentFile) is written into it at load, before any switch
- *    is read;
- * 2. the switches file, `<Documents>\My Games\Skyrim Special Edition\SKSE\CommunityShaders-DCLF.ini` (`Skyrim Special Edition GOG` on the GOG build), a flat `NAME=value` file.
- *    Named after its first user, it holds every switch.
+ * Every switch is an environment variable. At load, before any switch is read, these are written into the environment, where BasicRHI, DXVK
+ * and the Vulkan loader read theirs. The first that sets a variable wins:
+ * 1. the environment the game was started with;
+ * 2. CommunityShaders.env;
+ * 3. a test configuration's [env];
+ * 4. CommunityShaders-DCLF.ini.
  *
- * The file exists because Mod Organizer 2 hands the game its own environment block, so switches exported by a launcher script never arrive.
+ * Both files lie beside the log, in `<Documents>\My Games\Skyrim Special Edition\SKSE` (`Skyrim Special Edition GOG` on the GOG build). They hold
+ * NAME=value lines, and comment lines that start with '#' or ';'. They exist because Mod Organizer 2 hands the game its own environment block, so switches exported by a launcher script never arrive.
  *
- * Release builds (CS_RELEASE_PROFILE) read a switch the table marks as a test (SwitchRegistry::Kind::Test) as unset.
+ * Release builds (CS_RELEASE_PROFILE) read a switch the table marks as a lab test (SwitchRegistry::Kind::Test) as unset, unless Set gave it.
  *
  * Each switch keeps the value it had when first read; only Set and SetForCS change it later. Any thread. Each call takes a lock, so keep a
  * hot-path switch in a local static.
@@ -61,15 +63,15 @@ namespace Switches
 	/** @brief Set, unless the real environment already has the variable (it wins): false then. */
 	bool SetUnlessInEnvironment(std::string_view a_name, std::string_view a_value);
 
-	/** @brief The directory the switches file lives in (the SKSE log directory), outside MO2's virtual file system. */
+	/** @brief The directory of the two files (the SKSE log directory), outside MO2's virtual file system. */
 	std::filesystem::path Directory();
 
-	/**
-	 * @brief SKSEPlugin_Load, first: writes CommunityShaders.env (NAME=value lines, '#' for comments) into the environment, where DXVK and the
-	 * Vulkan loader see it too. A variable the real environment already has wins.
-	 */
+	/** @brief SKSEPlugin_Load, first: CommunityShaders.env into the environment. */
 	void ApplyEnvironmentFile();
 
-	/** @brief Every name the switches file sets. */
-	std::vector<std::string> FileNames();
+	/** @brief SKSEPlugin_Load, after the test configuration: CommunityShaders-DCLF.ini into the environment. */
+	void ApplyIniFile();
+
+	/** @brief Every name in CommunityShaders-DCLF.ini. */
+	std::vector<std::string> IniNames();
 }

@@ -2,7 +2,6 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <cstring>
-#include <string>
 
 namespace DCLF::Features::Precipitation
 {
@@ -22,15 +21,10 @@ namespace DCLF::Features::Precipitation
 			RegisterNativeCapture();
 			logger::info("[DCLF] precipitation: the rain and snow are drawn at the EngineDraws anchor after the forward epoch");
 		}
-
-		std::string Status()
-		{
-			return PrecipitationDraws::Status();
-		}
 	}
 
 	Api::Feature Feature()
 	{
-		return { .name = "precipitation", .install = &Install, .status = &Status };
+		return { .name = "precipitation", .install = &Install };
 	}
 }

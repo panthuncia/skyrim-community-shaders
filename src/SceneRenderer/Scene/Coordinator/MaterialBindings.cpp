@@ -1,3 +1,4 @@
+#include "HeldBindingRules.h"
 #include "Internal.h"
 #include "Utils/Zones.h"
 
@@ -20,14 +21,12 @@ namespace SceneRenderer::Scene
 		if (mb.held.size() < tables.materials.size())
 			mb.held.resize(tables.materials.size(), 0);
 		const auto relocated = TakeRelocated(mb.relocationCursor);
-		// A rejection is written too. An owner's last release runs on the cleanup queue, never on this thread.
+		// A texture that is given up is written too: its binding is the empty texture. An owner's last release runs on the cleanup queue, never on
+		// this thread.
 		std::vector<std::uint32_t> waiting;
 		mb.replies.Drain([&](DCLF::GpuTextures::Reply&& a_reply) {
-			if (a_reply.cookie != mb.cookie) {
-				++mb.stats.stale;
+			if (a_reply.cookie != mb.cookie)
 				return;
-			}
-			++mb.stats.answered;
 			if (const auto it = mb.inFlight.find(a_reply.view); it != mb.inFlight.end()) {
 				for (const std::uint32_t slot : it->second)
 					mb.waiting.erase(std::pair{ a_reply.view, slot });
@@ -35,17 +34,13 @@ namespace SceneRenderer::Scene
 				mb.inFlight.erase(it);
 			}
 			// A move superseded the import meanwhile, so the waiting slots ask again.
-			if (a_reply.view && DCLF::GpuTextures::Superseded(a_reply.binding.owner.get())) {
-				++mb.stats.superseded;
+			if (a_reply.view && DCLF::GpuTextures::Superseded(a_reply.binding.owner.get()))
 				return;
-			}
 			if (a_reply.binding.owner) {
 				auto& cached = mb.cache[a_reply.view];
 				cached.owner = a_reply.binding.owner;
 				cached.index = a_reply.binding.index;
 				SweepExpired(mb.cache, mb.cacheSweep, [](const auto& a_cached) { return a_cached.owner.expired(); });
-			} else {
-				++mb.stats.rejected;
 			}
 			mb.arrived[a_reply.view] = std::move(a_reply.binding);
 		});
@@ -76,7 +71,7 @@ namespace SceneRenderer::Scene
 		{
 			ID3D11ShaderResourceView* view = nullptr;
 			DCLF::GpuTextures::Binding binding;
-			bool feature = false, clear = false;
+			bool feature = false, clear = false, cube = false;
 			std::uint32_t at = 0;
 		};
 
@@ -85,11 +80,10 @@ namespace SceneRenderer::Scene
 		Lookups::Material& entry;
 		bool wasResolved = entry.resolved;
 		const Lookups::MaterialOwners* owners = entry.bindingBlock.get();  // immutable
-		// Gathered first and applied together, so a material never draws a mix of its previous and new textures.
+		// Gathered first and taken together, so a material never draws a mix of its previous and new textures.
 		std::array<Change, kPixelTextureSlots + Extensions::kFeatureTextureSlots> changes{};
 		std::uint32_t count = 0;
 		bool pending = false;
-		bool holdable = true;  // every pending slot has a previous binding to keep drawing
 
 		const void* OwnerOf(bool a_feature, std::uint32_t a_at) const
 		{
@@ -111,7 +105,6 @@ namespace SceneRenderer::Scene
 			auto binding = !a_view && a_cube && fixed ? fixed->nullCube : self.MaterialViewBinding(a_view, a_sourceTag, slot);
 			if (binding.pending) {
 				pending = true;
-				holdable = holdable && bound;
 			} else if (a_view && !a_feature && fixed && binding.owner) {
 				// Some meshes name a file of another kind than the slot's: the Ebony Mail has a flat picture as its environment map. Such a read is
 				// undefined, so the slot reads zero, as in D3D11. It remembers no view, since the owner of a null binding is not a view's import.
@@ -121,23 +114,33 @@ namespace SceneRenderer::Scene
 					a_view = nullptr;
 				}
 			}
-			changes[count++] = { a_view, std::move(binding), a_feature, false, a_at };
+			changes[count++] = { a_view, std::move(binding), a_feature, false, a_cube, a_at };
 		}
 
 		void Clear(bool a_feature, std::uint32_t a_at)
 		{
 			if (IndexOf(a_feature, a_at) != Lookups::kNone || OwnerOf(a_feature, a_at) || SeenOf(a_feature, a_at))
-				changes[count++] = { nullptr, {}, a_feature, true, a_at };
+				changes[count++] = { nullptr, {}, a_feature, true, false, a_at };
 		}
 
-		/** @brief A resolved material that waits on views keeps its whole previous binding when each of their slots had one. */
-		bool Hold() const { return pending && holdable && wasResolved; }
+		/** @brief Its members draw it with what it has until every view is answered. */
+		bool Hold() const { return pending && wasResolved; }
 
 		/** @brief The owners that change go to a_next, marked in the moved masks. */
 		void Apply(bool& a_changed, bool& a_ownersChanged, Lookups::MaterialOwners& a_next, std::uint32_t& a_texturesMoved, std::uint32_t& a_featuresMoved)
 		{
 			for (std::uint32_t i = 0; i < count; ++i) {
 				auto& c = changes[i];
+				const auto step = HeldSlotStep(wasResolved, pending, c.clear || IndexOf(c.feature, c.at) != Lookups::kNone);
+				if (step == SlotStep::Keep)
+					continue;
+				if (step == SlotStep::Empty) {
+					// It remembers no view, so the slot asks again.
+					if (const auto& fixed = self.sharedBindings.fixed)
+						c = { nullptr, c.cube ? fixed->nullCube : fixed->null, c.feature, false, c.cube, c.at };
+					else
+						continue;
+				}
 				const void* owner = OwnerOf(c.feature, c.at);
 				auto& moved = c.feature ? a_featuresMoved : a_texturesMoved;
 				auto& nextOwner = c.feature ? a_next.features[c.at] : a_next.textures[c.at];
@@ -165,7 +168,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::FollowRelocatedTextures(const RelocatedTextures& a_relocated)
 	{
-		auto& mb = materialBindings;
 		const auto& [moved, complete] = a_relocated;
 		if (complete && moved.empty())
 			return;
@@ -177,7 +179,7 @@ namespace SceneRenderer::Scene
 				continue;
 			auto moves = [&](auto* a_view) { return a_view && views.contains(a_view); };
 			bool names = std::ranges::any_of(entry.views, moves) || std::ranges::any_of(entry.featureViews, moves);
-			// A null view's owner is the null descriptor, not an import. A view with no owner was rejected, and may be importable now.
+			// A null view's owner is the null descriptor, not an import. A view with no owner is still asked for.
 			if (!complete) {
 				const Lookups::MaterialOwners none;
 				const auto& block = entry.bindingBlock ? *entry.bindingBlock : none;
@@ -191,7 +193,6 @@ namespace SceneRenderer::Scene
 			}
 			if (!names)
 				continue;
-			++mb.stats.followed;
 			// An unused slot draws nothing, so it lets its bindings and the old storage go until used again.
 			if (slot < tables.materials.size() && tables.materialSlots.Alive(slot) && tables.MaterialUsed(slot))
 				ResolveMaterialBinding(slot, true);
@@ -241,35 +242,36 @@ namespace SceneRenderer::Scene
 			else
 				binder.Clear(true, f);
 		}
-		// It draws its previous binding whole until every view is answered. The answers so far are kept, or the cache would let them go.
-		if (binder.Hold()) {
+		const bool hold = binder.Hold();
+		if (hold) {
+			// The answers so far are kept, or the cache would let them go.
 			auto& kept = mb.heldAnswers[a_slot];
 			kept.clear();
 			for (std::uint32_t i = 0; i < binder.count; ++i)
 				if (binder.changes[i].binding.owner)
 					kept.push_back(binder.changes[i].binding.owner);
-			mb.held[a_slot] = 1;
-			return;
+		} else {
+			mb.heldAnswers.erase(a_slot);
 		}
-		mb.heldAnswers.erase(a_slot);
+		mb.held[a_slot] = hold;
 		bool ownersChanged = false;
 		Lookups::MaterialOwners next;  // the owners that change
 		std::uint32_t texturesMoved = 0, featuresMoved = 0;
 		binder.Apply(changed, ownersChanged, next, texturesMoved, featuresMoved);
-		const bool pending = binder.pending;
-		if (entry.resolved == pending) {
-			changed = true;
-			if (!pending)
-				++mb.stats.resolved;
+		if (hold) {
+			next.height = binder.owners ? binder.owners->height : nullptr;
+		} else {
+			const bool pending = binder.pending;
+			if (entry.resolved == pending)
+				changed = true;
+			entry.resolved = !pending;
+			entry.written = material.textureWritten;  // the record's, so a character-light pass's is not resolved again every pass
+			entry.recordVersion = tables.materialVersion[a_slot];
+			next.height = MaterialHeightBounds(a_slot, material, entry, binder.owners, next, texturesMoved);
+			if (next.height != (binder.owners ? binder.owners->height : nullptr))
+				changed = ownersChanged = true;
+			entry.heightBounds = next.height ? next.height->Ref() : RenderGraph::BufferRef{};
 		}
-		entry.resolved = !pending;
-		entry.written = material.textureWritten;  // the record's, so a character-light pass's is not resolved again every pass
-		entry.recordVersion = tables.materialVersion[a_slot];
-		mb.held[a_slot] = 0;
-		next.height = MaterialHeightBounds(a_slot, material, entry, binder.owners, next, texturesMoved);
-		if (next.height != (binder.owners ? binder.owners->height : nullptr))
-			changed = ownersChanged = true;
-		entry.heightBounds = next.height ? next.height->Ref() : RenderGraph::BufferRef{};
 		if (ownersChanged)
 			entry.bindingBlock = SealMaterialOwners(key.first, binder.owners, next, texturesMoved, featuresMoved);
 		if (changed)
@@ -283,8 +285,8 @@ namespace SceneRenderer::Scene
 			return nullptr;
 		const std::uint32_t t = a_material.heightSlot - 1u;
 		auto* view = a_entry.views[t];
-		// A null view's owner is the null descriptor, not an import.
-		if (!view || a_entry.textureIndex[t] == Lookups::kNone)
+		// A null view's owner is the null descriptor, not an import. The empty texture in place of one that is given up has no bounds.
+		if (!view || a_entry.textureIndex[t] == Lookups::kNone || a_entry.textureIndex[t] == lookups.nullTexture)
 			return nullptr;
 		static const std::shared_ptr<const void> kNoOwner;
 		const auto& owner = ((a_texturesMoved >> t) & 1) ? a_next.textures[t] : (a_held ? a_held->textures[t] : kNoOwner);
@@ -342,10 +344,8 @@ namespace SceneRenderer::Scene
 		if (!textures && !features)
 			return nullptr;
 		auto& shared = mb.sealed[a_material];
-		if (auto block = shared.lock(); block && block->textures == a_next.textures && block->features == a_next.features && block->height == a_next.height) {
-			++mb.work.sealShared;
+		if (auto block = shared.lock(); block && block->textures == a_next.textures && block->features == a_next.features && block->height == a_next.height)
 			return block;
-		}
 		std::vector<std::shared_ptr<const void>> list;
 		list.reserve(a_next.textures.size() + a_next.features.size() + 1);
 		list.insert(list.end(), a_next.textures.begin(), a_next.textures.end());
@@ -355,7 +355,6 @@ namespace SceneRenderer::Scene
 		a_next.lease = DCLF::GpuTextures::Get().Seal(std::move(list));
 		auto block = std::make_shared<const Lookups::MaterialOwners>(std::move(a_next));
 		shared = block;
-		++mb.work.sealed;
 		SweepExpired(mb.sealed, mb.sealedSweep, [](const auto& a_block) { return a_block.expired(); });
 		return block;
 	}
@@ -366,22 +365,16 @@ namespace SceneRenderer::Scene
 		if (const auto it = mb.arrived.find(a_view); it != mb.arrived.end())
 			return it->second;
 		if (const auto it = mb.cache.find(a_view); it != mb.cache.end()) {
-			if (auto owner = it->second.owner.lock(); owner && !(a_view && DCLF::GpuTextures::Superseded(owner.get()))) {
-				++mb.stats.cached;
+			if (auto owner = it->second.owner.lock(); owner && !(a_view && DCLF::GpuTextures::Superseded(owner.get())))
 				return { it->second.index, std::move(owner) };
-			}
 			mb.cache.erase(it);
 		}
 		// The material does not keep its textures' views alive, so the slot pins each view.
 		auto [waiters, asked] = mb.inFlight.try_emplace(a_view);
-		if (asked) {
+		if (asked)
 			DCLF::GpuTextures::Get().Request(a_view, a_sourceTag, mb.replies, mb.cookie);
-			++mb.stats.requested;
-		}
 		if (mb.waiting.emplace(a_view, a_slot).second)
 			waiters->second.push_back(a_slot);
-		else
-			++mb.work.waitersDeduped;
 		return { Lookups::kNone, {}, true };
 	}
 
@@ -396,7 +389,6 @@ namespace SceneRenderer::Scene
 			mb.held[a_slot] = 0;
 		mb.heldAnswers.erase(a_slot);
 		mb.MarkChanged(a_slot);
-		++mb.stats.retired;
 	}
 
 	void Coordinator::ResetMaterialBindings()
@@ -435,7 +427,6 @@ namespace SceneRenderer::Scene
 			lookups.materialVersions[slot] = version;
 			lookups.materialLog.Push(slot);
 		}
-		mb.stats.versioned += mb.changed.size();
 		mb.changed.clear();
 		// A reader behind the trim reads every pair again.
 		lookups.materialLog.Trim(kMaterialLogEntries);

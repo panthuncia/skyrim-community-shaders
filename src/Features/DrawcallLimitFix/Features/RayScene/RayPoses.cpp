@@ -33,34 +33,28 @@ namespace DCLF::Features::RayScene
 			       a_left.lowered == a_right.lowered && (a_left.skin == a_right.skin || *a_left.skin == *a_right.skin);
 		}
 
-		/** @brief The fade is measured from the tree's node. Its object is all that is known here, which has the node's place. */
-		bool PastWind(const DrawnChanges& a_changes, const PoseRun& a_poses, const PoseCandidate& a_body)
-		{
-			const auto* placement = a_changes.Placement(a_body.key.skin->slot);
-			if (!placement || !(placement->bound[3] >= 0.0f && placement->bound[3] < FLT_MAX))
-				return false;
-			const float origin[3] = { placement->world[3], placement->world[7], placement->world[11] };
-			// The rows' distance comes from an approximate root.
-			const float reach = a_poses.windReach * 1.01f;
-			return Distance(a_poses.windEye, origin) > reach && Distance(a_poses.windEye, placement->bound) - placement->bound[3] > reach;
-		}
-
-		bool InFullWind(const DrawnChanges& a_changes, const PoseRun& a_poses, const PoseCandidate& a_body)
-		{
-			const auto* placement = a_changes.Placement(a_body.key.skin->slot);
-			if (!placement || !(placement->bound[3] >= 0.0f && placement->bound[3] < FLT_MAX))
-				return false;
-			const float origin[3] = { placement->world[3], placement->world[7], placement->world[11] };
-			const float full = a_poses.windFadeStart * 0.99f;
-			return Distance(a_poses.windEye, origin) < full && Distance(a_poses.windEye, placement->bound) + placement->bound[3] < full;
-		}
-
-		/** @brief Trees that are not tree forms have the wind's shading too, and it holds them bent. */
-		bool ClockStands(const std::vector<std::uint32_t>& a_still, const DeformJob& a_job)
+		/** @brief Null when the job's listing is not the slot's newest. */
+		const TreeWind::ListedTree* TreeOf(const std::vector<TreeWind::ListedTree>* a_trees, const DeformJob& a_job)
 		{
 			// The entry is the tree's slot plus one.
-			const std::size_t row = 2 * (std::size_t(a_job.tree) - 1);
-			return a_job.tree && row + 1 < a_still.size() && (a_still[row] == a_job.generation || a_still[row + 1] == a_job.generation);
+			if (!a_trees || !a_job.tree || a_job.tree > a_trees->size())
+				return nullptr;
+			const auto& tree = (*a_trees)[a_job.tree - 1];
+			return tree.generation == a_job.generation ? &tree : nullptr;
+		}
+
+		/** @brief What the wind rows' entry of a tree changes with. */
+		std::uint64_t WindKeyOf(const PoseRun& a_poses, const TreeWind::ListedTree& a_tree, std::uint64_t a_counts)
+		{
+			// TreeWindCS takes the distance from an approximate root, which is less than this share off.
+			constexpr float kRootError = 0.002f;
+			const float distance = Distance(a_poses.windEye, a_tree.position.data());
+			if (distance > a_poses.windReach * (1.0f + kRootError))
+				return PoseKey::kRest;
+			// Trees that are not tree forms have the wind's shading too, and it holds them bent.
+			if (!a_tree.clockStands)
+				return a_counts;
+			return distance < a_poses.windFadeStart * (1.0f - kRootError) ? PoseKey::kConstant : PoseKey::kFades | a_poses.windFades;
 		}
 
 		/** @brief The nearest a_body can be to the eye. 0 while it is not known. */
@@ -94,14 +88,6 @@ namespace DCLF::Features::RayScene
 			if ((skin.boneRows || skin.lowers) && a_changes.PlacementSince(skin.slot, pose.values))
 				return true;
 			return skin.boneRows && (a_changes.PalettesSince(a_body.job.boneFirst, skin.boneRows, pose.values) || EyeLeft(a_changes, a_poses, a_body));
-		}
-
-		/** @brief How large a_body looks, times the runs since its pose was made. */
-		float Urgency(const DrawnChanges& a_changes, const PoseRun& a_poses, const PoseCandidate& a_body)
-		{
-			const auto* placement = a_changes.Placement(a_body.key.skin->slot);
-			const float radius = placement && placement->bound[3] >= 0.0f && placement->bound[3] < FLT_MAX ? placement->bound[3] : 0.0f;
-			return (radius + 1.0f) / (NearestOf(a_changes, a_poses, a_body) + 1.0f) * static_cast<float>(a_poses.stamp - a_body.pose->posed);
 		}
 
 		/** @brief Adds the job to the last wave or a new one. */
@@ -161,15 +147,17 @@ namespace DCLF::Features::RayScene
 		using namespace PoseChoice;
 		// A refit keeps the tree of the pose it was built in, which serves another pose worse. So each run builds one refitted structure anew.
 		const PoseCandidate* oldest = nullptr;
-		const auto still = TreeWind::StillListings();
+		const auto trees = TreeWind::ListedTrees();
 		for (auto& body : a_poses.candidates) {
 			auto& pose = *body.pose;
 			// Dead trees have the wind's shading, but no vertex that takes any of it.
-			if (body.key.skin->sways && (pose.swayWeight.load(std::memory_order_relaxed) == 0.0f || (body.key.wind >= PoseKey::kCounts && PastWind(a_changes, a_poses, body)))) {
+			if (body.key.skin->sways && pose.swayWeight.load(std::memory_order_relaxed) == 0.0f)
 				body.key.wind = PoseKey::kRest;
+			else if (body.key.wind >= PoseKey::kCounts)
+				if (const auto* tree = TreeOf(trees.get(), body.job))
+					body.key.wind = WindKeyOf(a_poses, *tree, body.key.wind);
+			if (body.key.wind == PoseKey::kRest)
 				body.key.listing = 0;
-			} else if (body.key.wind >= PoseKey::kCounts && still && ClockStands(*still, body.job))
-				body.key.wind = InFullWind(a_changes, a_poses, body) ? PoseKey::kConstant : PoseKey::kFades | a_poses.windFades;
 			// A run that is not recorded by now may still be let go. Posing the object again costs less than waiting to know.
 			if (pose.run) {
 				pose.held = pose.held && pose.run->recorded.load(std::memory_order_acquire);
@@ -178,41 +166,13 @@ namespace DCLF::Features::RayScene
 			if (body.proven && pose.refit && (!oldest || pose.built < oldest->pose->built))
 				oldest = &body;
 		}
-		// When there are more than the run takes, those that look smallest and waited least wait. They grow more urgent, so none waits forever.
-		std::vector<std::pair<float, std::uint32_t>> due;
-		std::vector<std::uint8_t> late(a_poses.candidates.size()), changed(a_poses.candidates.size());
-		std::uint64_t wanted = 0;
-		for (std::uint32_t i = 0; i < a_poses.candidates.size(); ++i) {
-			const auto& body = a_poses.candidates[i];
-			changed[i] = !body.proven || Changed(a_changes, a_poses, body);
-			if (!changed[i])
-				continue;
-			wanted += body.key.skin->indexCount / 3;
-			due.emplace_back(FLT_MAX, i);
-		}
-		if (wanted > a_poses.mostTriangles) {
-			for (auto& [urgency, i] : due)
-				if (a_poses.candidates[i].proven)
-					urgency = Urgency(a_changes, a_poses, a_poses.candidates[i]);
-			std::sort(due.begin(), due.end(), [](const auto& a_left, const auto& a_right) { return a_left.first != a_right.first ? a_left.first > a_right.first : a_left.second < a_right.second; });
-			std::uint64_t taken = 0;
-			for (const auto& [urgency, i] : due) {
-				taken += a_poses.candidates[i].key.skin->indexCount / 3;
-				late[i] = a_poses.candidates[i].proven && taken > a_poses.mostTriangles && &due.front().second != &i;
-			}
-		}
 		std::uint64_t scratch = 0;
 		std::uint32_t wave = 0;
-		for (std::uint32_t i = 0; i < a_poses.candidates.size(); ++i) {
-			const auto& body = a_poses.candidates[i];
+		for (const auto& body : a_poses.candidates) {
 			auto& pose = *body.pose;
-			if (!changed[i]) {
+			if (body.proven && !Changed(a_changes, a_poses, body)) {
 				if (&body == oldest)
 					AppendBuild(a_poses, body, false, scratch, wave);
-				continue;
-			}
-			if (late[i]) {
-				a_poses.late = true;
 				continue;
 			}
 			AppendJobs(a_poses.deforms, body);

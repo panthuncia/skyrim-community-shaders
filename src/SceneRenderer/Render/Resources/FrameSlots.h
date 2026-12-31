@@ -1,6 +1,7 @@
 #pragma once
 #include "RenderGraph/BufferRef.h"
 #include "RenderGraph/BufferRefs.h"
+#include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Render/Main/FrameLayout.h"
 #include "SceneRenderer/Render/Resources/FrameTextureTables.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
@@ -61,6 +62,10 @@ namespace SceneRenderer::Draws
 	// Core's frame constant rows, 16 bytes each, follow from c17.
 	constexpr std::uint64_t FrameConstantRowOffset(std::uint32_t a_row) { return std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes + std::uint64_t(a_row) * 16; }
 	static_assert(sizeof(FrameFog) == 3 * 16);
+	// Lighting's frame rows: VS b13 c8 and PS b13 c22 (Lighting.hlsl).
+	constexpr std::uint64_t kLightingFrameVertexOffset = FrameSlotOffset(false, kFrameFogRegister) + sizeof(FrameFog) + kExtrasFrameVertexBytes;
+	constexpr std::uint64_t kLightingFramePixelOffset = FrameConstantRowOffset(Extensions::kFrameConstantRowsEnd);
+	static_assert(kLightingFrameVertexOffset % kFrameSlotBytes == 8 * 16 && kLightingFramePixelOffset % kFrameSlotBytes == 22 * 16);
 
 	/** @brief Calls a_visit(pixel, register, block) for each pass-wide block, in ordinal order. */
 	template <class F>
@@ -170,6 +175,14 @@ namespace SceneRenderer::Draws
 		a_words[kFramePushTextures] = table->first;
 		a_hold = std::move(table);
 	}
+
+	/** @brief The main frame constants' push words, for draw passes outside IndirectDraws. */
+	std::array<std::uint32_t, kFramePushWords> MainFramePushWords(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews* a_blocks);
+	/** @brief The main camera's frame push block in the shadow views' layout, with the zeroed shared light block as the zero block. */
+	void MainShadowLayoutPush(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, std::uint32_t (&a_out)[kShadowPushWords]);
+	/** @brief D3D12's form of MainShadowLayoutPush's words 4-13, read by ref and by view. Leaves words 0-3. */
+	void MainShadowLayoutViews(RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews& a_blocks, std::uint32_t (&a_out)[kShadowPushWords]);
+	std::uint64_t LodFadeFrameAddress(std::uint64_t a_frameConstants);
 
 	/** @brief The blocks packed into the frame slots for one epoch. */
 	struct FrameBlocks

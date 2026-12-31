@@ -8,8 +8,8 @@
 #include <vector>
 
 /**
- * @brief The log's account of the memory file textures take. It ends with what the allocator holds beyond the textures it lists, so memory
- * left behind shows up as a number of its own.
+ * @brief The log's account of the memory file textures take: the windows and why each has its size, windows that something still holds after
+ * their texture let go of them, and the files the engine loaded whole.
  */
 namespace TextureStreaming::Report
 {

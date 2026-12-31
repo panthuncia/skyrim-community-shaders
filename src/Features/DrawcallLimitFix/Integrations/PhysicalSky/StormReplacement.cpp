@@ -9,10 +9,9 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
+#include "SceneRenderer/Extensions/HeldEntries.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-
-#include <ankerl/unordered_dense.h>
 
 #include <memory>
 #include <span>
@@ -30,9 +29,9 @@ namespace DCLF::Integrations::PhysicalSky::StormReplacement
 
 		struct State
 		{
-			std::shared_ptr<const Replacement> replacement;                    // null without a storm
-			ankerl::unordered_dense::map<std::uint32_t, const void*> heldOut;  // by slot, the geometry held out of the drawn set
-			bool logged = false;                                               // the log's last line says that objects are held out
+			std::shared_ptr<const Replacement> replacement;  // null without a storm
+			Extensions::HeldEntries heldOut;
+			bool logged = false;  // the log's last line says that objects are held out
 		};
 
 		std::shared_ptr<void> MakeState() { return std::make_shared<State>(); }
@@ -48,53 +47,22 @@ namespace DCLF::Integrations::PhysicalSky::StormReplacement
 			return property && !property->sourcePath.empty() && a_replacement.NamesTexture(property->sourcePath.c_str());
 		}
 
-		/** @brief Holds a_geometry out of the drawn set. An entry that already has a veto is its owner's until that lets go (Settle). */
-		void Hold(const Api::CoordinatorComponentContext& a_context, const void* a_geometry)
-		{
-			if (a_context.TrackedStateOf(a_geometry).veto)
-				return;
-			a_context.SetEntryVeto(a_geometry, Api::kVetoHold);
-			a_context.Requeue(a_geometry, Api::kRequeueSlots);
-		}
-
-		void Release(const Api::CoordinatorComponentContext& a_context, const void* a_geometry)
-		{
-			if (a_context.TrackedStateOf(a_geometry).veto != Api::kVetoHold)
-				return;
-			a_context.SetEntryVeto(a_geometry, 0);
-			a_context.Requeue(a_geometry, Api::kRequeueSlots);
-		}
-
 		void Left(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot)
 		{
-			auto& state = a_context.State<State>();
-			const auto it = state.heldOut.find(a_slot);
-			if (it == state.heldOut.end())
-				return;
-			Release(a_context, it->second);
-			state.heldOut.erase(it);
-			a_context.SetCommitLive(!state.heldOut.empty());
+			a_context.State<State>().heldOut.Release(a_context, a_slot);
 		}
 
 		void Judge(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot)
 		{
 			auto& state = a_context.State<State>();
-			if (!state.replacement && state.heldOut.empty())
+			if (!state.replacement && !state.heldOut.Count())
 				return;
 			// A layer is held out with its base geometry's entry.
 			const void* geometry = state.replacement && !a_context.LayerSlot(a_slot) ? a_context.ObjectGeometry(a_slot) : nullptr;
-			if (!geometry || !Replaces(*state.replacement, a_context.Mirror(), geometry)) {
-				Left(a_context, a_slot);
-				return;
-			}
-			if (const auto it = state.heldOut.find(a_slot); it != state.heldOut.end()) {
-				if (it->second == geometry)
-					return;
-				Left(a_context, a_slot);
-			}
-			state.heldOut.emplace(a_slot, geometry);
-			a_context.SetCommitLive(true);
-			Hold(a_context, geometry);
+			if (geometry && Replaces(*state.replacement, a_context.Mirror(), geometry))
+				state.heldOut.Hold(a_context, a_slot, geometry);
+			else
+				state.heldOut.Release(a_context, a_slot);
 		}
 
 		/** @brief Another replacement, or none: every resident is judged again, once. Objects that come later are judged as they do. */
@@ -116,30 +84,24 @@ namespace DCLF::Integrations::PhysicalSky::StormReplacement
 		/** @brief An LOD gate or a particle light that let go of an object dropped its veto: the hold goes back. */
 		void Settle(const Api::CoordinatorComponentContext& a_context, bool)
 		{
-			for (const auto& [slot, geometry] : a_context.State<State>().heldOut)
-				if (!a_context.TrackedStateOf(geometry).veto)
-					a_context.SetEntryVeto(geometry, Api::kVetoHold);
+			a_context.State<State>().heldOut.Settle(a_context);
 		}
 
 		void Published(const Api::CoordinatorComponentContext& a_context)
 		{
 			auto& state = a_context.State<State>();
-			const bool any = !state.heldOut.empty();
+			const bool any = state.heldOut.Count() != 0;
 			if (std::exchange(state.logged, any) == any)
 				return;
 			if (any)
-				logger::info("[DCLF] Physical Sky's storms replace {} objects, which are not drawn", state.heldOut.size());
+				logger::info("[DCLF] Physical Sky's storms replace {} objects, which are not drawn", state.heldOut.Count());
 			else
 				logger::info("[DCLF] Physical Sky's storms replace no object any more");
 		}
 
 		void Reset(const Api::CoordinatorComponentContext& a_context)
 		{
-			auto& state = a_context.State<State>();
-			for (const auto& [slot, geometry] : state.heldOut)
-				Release(a_context, geometry);
-			state.heldOut.clear();
-			a_context.SetCommitLive(false);
+			a_context.State<State>().heldOut.Clear(a_context);
 		}
 
 		std::size_t Drain(Api::KeySink& a_sink) { return changes.Drain(a_sink); }
@@ -149,10 +111,7 @@ namespace DCLF::Integrations::PhysicalSky::StormReplacement
 
 	void Register(Api::InstallContext& a_context)
 	{
-		channel = a_context.RegisterEngineChannel({ .name = "storm replacement",
-			.kind = Api::ChannelKind::Keys,
-			.apply = Api::ChannelApply::AfterSwitches,
-			.drain = &Drain });
+		channel = a_context.RegisterEngineChannel({ .name = "storm replacement", .drain = &Drain });
 		a_context.RegisterCoordinatorComponent({ .name = "storm replacement",
 			.make = &MakeState,
 			.residency = { .resident = &Judge, .left = &Left },

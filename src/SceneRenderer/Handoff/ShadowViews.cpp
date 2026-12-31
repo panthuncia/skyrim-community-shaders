@@ -1,37 +1,19 @@
 #include "SceneRenderer/Handoff/ShadowViews.h"
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Extensions/ShadowViews.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <algorithm>
-#include <bit>
 
 #include "Deferred.h"
-
-#include "RE/B/BSShadowLight.h"
 
 namespace SceneRenderer
 {
 	namespace
 	{
-		constexpr Engine::Offset kShadowFreeMask{ { 391715 }, { 513748 } };   // RenderShadowmap's free target slices
-		constexpr Engine::Offset kVolumetricCopy{ { 391108 }, { 513334 } };   // 2 when the cascades take a volumetric lighting copy
-		constexpr Engine::Offset kFocusTargetBase{ { 255253 }, { 305513 } };  // the focus views' first slice in target 4
-
 		constexpr std::uint64_t Bit(std::uint32_t a_bit)
 		{
 			return std::uint64_t(1) << a_bit;
 		}
-	}
-
-	const char* ShadowRejectName(ShadowReject a_reason)
-	{
-		constexpr const char* kNames[] = { "eligible", "not-lighting", "faded", "refraction", "alpha-blended", "decal-no-zwrite", "no-cast-shadows", "decal-point-light", "layer", "lod", "lines" };
-		static_assert(std::size(kNames) == static_cast<std::size_t>(ShadowReject::Count));
-		const auto index = static_cast<std::size_t>(a_reason);
-		return index < std::size(kNames) ? kNames[index] : "?";
 	}
 
 	std::uint32_t UtilityShaderDecl(std::uint64_t a_flags)
@@ -160,211 +142,5 @@ namespace SceneRenderer
 		default:
 			return 0x4000;
 		}
-	}
-
-	static_assert(Extensions::kShadowViewKinds == ShadowViews::kKindCount && static_cast<std::size_t>(ShadowViews::Kind::Directional) == 0 &&
-				  static_cast<std::size_t>(ShadowViews::Kind::Frustum) == 1 && static_cast<std::size_t>(ShadowViews::Kind::Parabolic) == 2 &&
-				  static_cast<std::size_t>(ShadowViews::Kind::Other) == 3);
-
-	const char* ShadowViews::KindName(Kind a_kind)
-	{
-		constexpr const char* kNames[] = { "dir", "spot", "point", "other" };
-		static_assert(std::size(kNames) == kKindCount);
-		return kNames[static_cast<std::size_t>(a_kind)];
-	}
-
-	namespace
-	{
-		ShadowViews& RenderViews()
-		{
-			static ShadowViews views;
-			return views;
-		}
-	}
-
-	ShadowViews& ShadowViews::Get()
-	{
-		static ShadowViews gameViews;
-		return Scene::FrameView::InGameHalf() ? gameViews : RenderViews();
-	}
-
-	const ShadowViews& ShadowViews::Rendered()
-	{
-		return RenderViews();
-	}
-
-	LightSlotFrame& ShadowViews::LightSlots()
-	{
-		static LightSlotFrame frame;
-		return frame;
-	}
-
-	void ShadowViews::Clear()
-	{
-		views.clear();
-		captures.clear();
-		accumulatorToView.clear();
-		valid = false;
-		candidates = 0;
-		unrecorded = false;
-	}
-
-	void ShadowViews::AdoptList(const ShadowViews& a_list)
-	{
-		views = a_list.views;
-		captures.assign(views.size(), 0);
-		accumulatorToView = a_list.accumulatorToView;
-		valid = a_list.valid;
-		candidates = 0;
-		unrecorded = false;
-		drawable = true;
-		for (auto& view : views)
-			view.covered = view.drawn = false;
-	}
-
-	void ShadowViews::NoteDrawn(std::uint32_t a_id)
-	{
-		if (a_id < views.size())
-			views[a_id].drawn = true;
-	}
-
-	void ShadowViews::CoverAdopted()
-	{
-		// DCLF draws all its candidates or none (SetViewCapacity).
-		const auto& shadowViews = Extensions::ShadowViewsSet();
-		for (auto& view : views) {
-			const auto source = shadowViews.sourceOf[static_cast<std::size_t>(view.kind)][view.focus ? 1 : 0];
-			const bool candidate = !view.dropped && view.renderMode >= kFirstShadowMode && view.renderMode < kFirstShadowMode + kShadowModes &&
-			                       (source == Api::ShadowSource::Count || shadowViews.sources[static_cast<std::size_t>(source)].registered);
-			const bool wouldCover = candidate && candidates < viewCapacity;
-			view.covered = wouldCover && drawable;
-			unrecorded = unrecorded || (wouldCover && !drawable);
-			candidates += candidate ? 1u : 0u;
-		}
-	}
-
-	void ShadowViews::AddLightViews(RE::BSShadowLight& a_light, std::uint32_t a_focusCount)
-	{
-		auto* light = &a_light;
-		const Kind kind = light->GetIsDirectionalLight() ? Kind::Directional :
-		                  light->GetIsFrustumLight()     ? Kind::Frustum :
-		                  light->GetIsParabolicLight()   ? Kind::Parabolic :
-		                                                   Kind::Other;
-		auto& data = light->GetRuntimeData();
-		const auto add = [&](const RE::BSShadowLight::ShadowmapDescriptor& a_descriptor, std::uint32_t a_index, bool a_focus) {
-			// Made by the selection before the list is built (PrepareFocusAccumulators).
-			auto* accumulator = a_descriptor.shaderAccumulator.get();
-			if (accumulator)
-				accumulatorToView.try_emplace(accumulator, static_cast<std::uint32_t>(views.size()));
-			views.push_back({ .light = light,
-				.kind = kind,
-				.descriptor = a_index,
-				.focus = a_focus,
-				.renderMode = accumulator ? static_cast<std::uint32_t>(accumulator->GetRuntimeData().renderMode) : 0u });
-		};
-		for (std::uint32_t d = 0; d < data.shadowmapDescriptors.size(); ++d)
-			add(data.shadowmapDescriptors[d], d, false);
-		for (std::uint32_t d = 0; d < a_focusCount; ++d)
-			add(data.focusShadowmapDescriptors[d], d, true);
-	}
-
-	void ShadowViews::DropLight(const RE::BSShadowLight* a_light)
-	{
-		for (auto& view : views)
-			if (view.light == a_light)
-				view.dropped = true;
-	}
-
-	void ShadowViews::MoveSlice(const RE::BSShadowLight* a_light, std::uint32_t a_from, std::uint32_t a_to)
-	{
-		for (auto& view : views)
-			if (view.light == a_light && !view.focus && view.drawTarget == static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS) &&
-				view.drawSlice == a_from)
-				view.drawSlice = a_to;
-	}
-
-	void ShadowViews::Rebuild()
-	{
-		Clear();
-		// Without a selection this frame there are no views.
-		const auto* selection = LightSlots().Current(Scene::FrameView::Get().SceneStep());
-		if (!selection)
-			return;
-		for (const auto* selected : selection->slots) {
-			// The sun takes a slot per cascade but is drawn once. Other lights leave their extra slots null.
-			if (!selected || std::ranges::any_of(views, [&](const View& a_view) { return a_view.light == selected; }))
-				continue;
-			const bool focusHost = std::ranges::find(selection->focusHosts, selected) != selection->focusHosts.end();
-			AddLightViews(*const_cast<RE::BSShadowLight*>(selected), focusHost ? selection->focusCount : 0u);
-		}
-		PredictTargets();
-		captures.assign(views.size(), 0);
-		valid = true;
-	}
-
-	void ShadowViews::PredictTargets()
-	{
-		// The engine's targets: cascades go to target 2 at their index, after the volumetric copy (target 3) when AE 391108 is 2. Focus views go
-		// to target 4, as does a descriptor with target -1, at the free mask's lowest bit (RenderShadowmap AE 107604). Only a clearing
-		// descriptor binds, so a point light's hemisphere 1 draws into hemisphere 0's slice.
-		using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
-		const auto base = REL::Module::get().base();
-		std::uint32_t freeMask = *reinterpret_cast<const std::uint32_t*>(base + kShadowFreeMask);
-		const bool volumetric = *reinterpret_cast<const std::uint32_t*>(base + kVolumetricCopy) == 2;
-		const std::uint32_t focusBase = *reinterpret_cast<const std::uint32_t*>(base + kFocusTargetBase);
-		ankerl::unordered_dense::map<const RE::BSShadowLight*, std::uint32_t> firstTarget;
-		// By the last clearing draw.
-		bool bound = false;
-		std::uint32_t boundTarget = 0, boundSlice = 0;
-		const auto draw = [&](View& a_view, bool a_clear) {
-			if (!a_clear && bound) {
-				a_view.drawTarget = boundTarget;
-				a_view.drawSlice = boundSlice;
-			}
-			bound = true;
-			boundTarget = a_view.drawTarget;
-			boundSlice = a_view.drawSlice;
-		};
-		for (auto& view : views) {
-			auto& data = const_cast<RE::BSShadowLight*>(view.light)->GetRuntimeData();
-			if (view.focus) {
-				view.drawTarget = static_cast<std::uint32_t>(T::kSHADOWMAPS);
-				view.drawSlice = focusBase + view.descriptor;
-				draw(view, true);
-				continue;
-			}
-			if (view.descriptor >= data.shadowmapDescriptors.size())
-				continue;
-			const auto& descriptor = data.shadowmapDescriptors[view.descriptor];
-			if (view.kind == Kind::Directional) {
-				view.drawTarget = static_cast<std::uint32_t>(T::kSHADOWMAPS_ESRAM);
-				view.drawSlice = view.descriptor;
-				view.volumetricCopy = volumetric;
-			} else if (view.kind == Kind::Parabolic && view.descriptor == 1) {
-				const auto it = firstTarget.find(view.light);
-				view.drawTarget = it != firstTarget.end() ? it->second : static_cast<std::uint32_t>(descriptor.renderTarget);
-				view.drawSlice = descriptor.shadowmapIndex;
-			} else if (static_cast<std::int32_t>(descriptor.renderTarget) != -1) {
-				view.drawTarget = static_cast<std::uint32_t>(descriptor.renderTarget);
-				view.drawSlice = descriptor.shadowmapIndex;
-			} else {
-				std::uint32_t slice = 0;
-				if (freeMask) {
-					slice = static_cast<std::uint32_t>(std::countr_zero(freeMask));
-					freeMask &= ~(1u << slice);
-				}
-				view.drawTarget = static_cast<std::uint32_t>(T::kSHADOWMAPS);
-				view.drawSlice = slice;
-			}
-			if (view.descriptor == 0)
-				firstTarget.try_emplace(view.light, view.drawTarget);
-			draw(view, descriptor.clearRenderTarget);
-		}
-	}
-
-	std::uint32_t ShadowViews::ViewOfAccumulator(const void* a_accumulator) const
-	{
-		const auto it = accumulatorToView.find(a_accumulator);
-		return it == accumulatorToView.end() ? ~0u : it->second;
 	}
 }

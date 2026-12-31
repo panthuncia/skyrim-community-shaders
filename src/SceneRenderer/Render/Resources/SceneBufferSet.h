@@ -57,11 +57,11 @@ namespace SceneRenderer::Draws
 		static void Require(GrowthBuild& a_build, LatchHandle a_latch, std::uint32_t a_bytes, std::uint64_t a_layoutKey) { a_build.Require(a_latch, a_bytes, a_layoutKey); }
 		/** @brief The units a_buffer's newest ready version holds. */
 		std::uint64_t Units(const GrowthBuild& a_build, const Versioned& a_buffer) { return set.Units(a_build, a_buffer); }
+		/** @brief a_buffer's bytes once the growth a_build asks for is ready. */
+		std::uint64_t BytesAfter(const GrowthBuild& a_build, const Versioned& a_buffer) { return set.BytesAfter(a_build, a_buffer); }
 		/** @brief The most asked of a_buffer, at least what it holds. */
 		std::uint64_t Asked(const GrowthBuild& a_build, const Versioned& a_buffer) { return set.MostAsked(a_build, a_buffer); }
 		org::services::GrowableBufferSet& Set() { return set; }
-		/** @brief The report line, which resets its counters. Empty when nothing happened. */
-		std::string Report();
 		/** @brief Whether a shrink waits to be observed or named. */
 		bool ShrinkPending() const { return set.ShrinkPending(); }
 		/** @brief Whether buffers moved since the last seal, so the next one names their new addresses. */

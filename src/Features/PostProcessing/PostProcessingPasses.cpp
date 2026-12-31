@@ -38,7 +38,6 @@
 #include <format>
 #include <map>
 #include <mutex>
-#include <set>
 #include <span>
 #include <stdexcept>
 #include <unordered_map>
@@ -53,9 +52,13 @@ namespace PostChain
 		// After any earlier Tonemap client. The chain's images order its passes among themselves.
 		constexpr std::int32_t kOrderBase = 1000;
 		constexpr DXGI_FORMAT kInputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
-		// Every chain draw uses it, and the commit opens it on frames the chain runs.
-		constexpr std::uint32_t kDrawEntry = 0;
 	}
+
+	struct PlannedProgram
+	{
+		std::string key;
+		std::variant<RasterProgram::Desc, ComputeProgram::Desc> desc;
+	};
 
 	/** @brief The programs one chain plan lists, by key. Built on the programs lane, read by the build. */
 	struct ChainPrograms
@@ -67,13 +70,24 @@ namespace PostChain
 	/** @brief Immutable once registered. */
 	struct BuildState
 	{
+		const ChainPrograms* programs = nullptr;  // null in a listing, which has no latch, gate or passes either
+		std::vector<PlannedProgram> listed;       // in a listing: each program once
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
 		std::unique_ptr<RenderGraph::AnchorPasses::Builder> passes;  // until Take
 		std::vector<FrameAnchors::PassDesc> descs;
 		std::uint32_t latchUsed = 0;
-		std::uint32_t gateUsed = kDrawEntry + 1;
-		std::vector<std::pair<std::array<std::uint32_t, 3>, std::uint32_t>> fixed;  // a fixed dispatch size and its gate entry
+		std::uint32_t conditions = 1;  // the first is the default one
+		std::uint32_t gateUsed = 0;
+
+		/** @brief The gate entry of a condition's draws, or of its dispatches of one size. */
+		struct Entry
+		{
+			std::uint32_t condition;
+			std::optional<std::array<std::uint32_t, 3>> groups;  // none for the draws
+			std::uint32_t index;
+		};
+		std::vector<Entry> entries;
 		std::vector<std::unique_ptr<GraphResources::Texture2D>> images;
 		std::vector<std::shared_ptr<org::Resource>> registered;
 		std::vector<const GraphResources::Resource*> twins;  // declared, so alive for the session
@@ -84,7 +98,7 @@ namespace PostChain
 		Image current;
 		std::string failure;  // empty while the build is good
 
-		const std::string& Failure() const { return failure.empty() ? passes->Failure() : failure; }
+		const std::string& Failure() const { return failure.empty() && passes ? passes->Failure() : failure; }
 		bool Failed() const { return !Failure().empty(); }
 	};
 
@@ -92,18 +106,31 @@ namespace PostChain
 	{
 		std::vector<RenderGraph::AnchorPasses::Bind> Bases(const std::vector<Bind>& a_bindings) { return { a_bindings.begin(), a_bindings.end() }; }
 
-		std::string ProgramKey(std::string_view a_source, const std::wstring& a_entry, std::uint32_t a_words,
-			const std::vector<std::pair<std::string, std::string>>& a_defines)
+		std::string KeyOf(std::string_view a_source, const std::wstring& a_entry, std::uint32_t a_words, const std::vector<std::pair<std::wstring, std::wstring>>& a_defines)
 		{
 			std::string key = std::format("{}|{}|{}", a_source, Util::WStringToString(a_entry), a_words);
 			for (const auto& [name, value] : a_defines)
-				key += std::format("|{}={}", name, value);
+				key += std::format("|{}={}", Util::WStringToString(name), Util::WStringToString(value));
 			return key;
+		}
+
+		/** @brief a_key names the program by its desc, so equal keys are one program. */
+		template <class Desc, class Map>
+		typename Map::mapped_type TakeProgram(BuildState& a_state, Map ChainPrograms::* a_programs, std::string a_key, Desc a_desc)
+		{
+			if (!a_state.programs) {
+				if (std::ranges::find(a_state.listed, a_key, &PlannedProgram::key) == a_state.listed.end())
+					a_state.listed.push_back({ std::move(a_key), std::move(a_desc) });
+				return nullptr;
+			}
+			const auto& built = a_state.programs->*a_programs;
+			const auto found = built.find(a_key);
+			return found != built.end() ? found->second : nullptr;  // null fails the pass
 		}
 	}
 
-	Builder::Builder(BuildState& a_state, const ChainPrograms& a_programs, const Shape& a_shape, bool a_linear, Fusion a_fusion, std::string_view a_effect) :
-		ProgramSource(a_shape, a_linear, a_fusion), state(a_state), programs(a_programs), effect(a_effect) {}
+	Builder::Builder(BuildState& a_state, const Shape& a_shape, bool a_linear, Fusion a_fusion, std::string_view a_effect) :
+		state(a_state), shape(a_shape), linear(a_linear), fusion(a_fusion), effect(a_effect) {}
 
 	const Image& Builder::Current() const { return state.current; }
 
@@ -123,9 +150,10 @@ namespace PostChain
 		return CreateImage(a_name, a_format, a_bindFlags, shape.width, shape.height, a_mips);
 	}
 
-	Image Builder::CreateImage(std::string_view a_name, DXGI_FORMAT a_format, UINT a_bindFlags, UINT a_width, UINT a_height, UINT a_mips)
+	Image Builder::CreateImage(std::string_view a_name, DXGI_FORMAT a_format, UINT a_bindFlags, UINT a_width, UINT a_height, UINT a_mips,
+		UINT a_slices)
 	{
-		CD3D11_TEXTURE2D_DESC desc(a_format, a_width, a_height, 1, (std::max)(a_mips, 1u), D3D11_BIND_SHADER_RESOURCE | a_bindFlags);
+		CD3D11_TEXTURE2D_DESC desc(a_format, a_width, a_height, a_slices, a_mips, D3D11_BIND_SHADER_RESOURCE | a_bindFlags);
 		// Transient and not exported, so it aliases with the chain's other images.
 		auto texture = std::make_unique<GraphResources::Texture2D>(desc, std::string(a_name), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 		Image image{ texture->Graph(), a_format };
@@ -188,6 +216,8 @@ namespace PostChain
 		return offset;
 	}
 
+	Condition Builder::When() { return { state.conditions++ }; }
+
 	GateEntry Builder::Gate()
 	{
 		if (state.gateUsed >= kGateEntries) {
@@ -197,121 +227,83 @@ namespace PostChain
 		return { state.gateUsed++ };
 	}
 
-	std::optional<std::uint32_t> Builder::FixedEntry(const std::array<std::uint32_t, 3>& a_groups)
+	std::uint32_t Builder::EntryFor(Condition a_when, const std::optional<std::array<std::uint32_t, 3>>& a_groups)
 	{
-		// Dispatches of one size share an entry, opened once.
-		for (const auto& [groups, entry] : state.fixed) {
-			if (groups == a_groups)
-				return entry;
+		for (const auto& entry : state.entries) {
+			if (entry.condition == a_when.index && entry.groups == a_groups)
+				return entry.index;
 		}
-		const auto entry = Gate();
-		if (Failed())
-			return std::nullopt;
-		state.fixed.emplace_back(a_groups, entry.index);
-		return entry.index;
+		return state.entries.emplace_back(a_when.index, a_groups, Gate().index).index;
 	}
 
 	std::shared_ptr<const org::LatchBlock> Builder::LatchBlock() const { return state.latch; }
 
-	std::shared_ptr<const RenderGraph::RunGate> Builder::RunGate() const { return state.gate; }
-
-	std::shared_ptr<const RasterProgram> ProgramSource::Raster(std::string_view a_source, std::uint32_t a_words, std::vector<DXGI_FORMAT> a_targets,
-		std::vector<std::pair<std::string, std::string>> a_defines, std::wstring a_entry)
+	std::pair<std::shared_ptr<const RenderGraph::RunGate>, std::uint32_t> Builder::RunGate(Condition a_when)
 	{
-		std::vector<RasterProgram::Target> targets;
-		for (const auto format : a_targets)
-			targets.push_back({ .format = rhi::helpers::ToRHI(format) });
-		return RasterTargets(a_source, a_words, std::move(targets), std::move(a_defines), std::move(a_entry));
+		return { state.gate, EntryFor(a_when, std::array{ 1u, 1u, 1u }) };
 	}
 
-	std::shared_ptr<const RasterProgram> ProgramSource::RasterTargets(std::string_view a_source, std::uint32_t a_words, std::vector<RasterProgram::Target> a_targets,
-		std::vector<std::pair<std::string, std::string>> a_defines, std::wstring a_entry, std::string_view a_vertexSource, std::wstring a_vertexEntry)
+	std::shared_ptr<const ComputeProgram> Builder::Program(ComputeProgram::Desc a_desc)
 	{
-		auto key = ProgramKey(a_source, a_entry, a_words, a_defines);
-		if (!a_vertexSource.empty())
-			key += std::format("|vs:{}:{}", a_vertexSource, Util::WStringToString(a_vertexEntry));
-		for (const auto& target : a_targets) {
-			const auto& blend = target.blend;
-			key += std::format("|f{}", static_cast<int>(target.format));
-			if (blend.enable)
-				key += std::format("b{},{},{},{},{},{},{}", static_cast<int>(blend.srcColor), static_cast<int>(blend.dstColor), static_cast<int>(blend.colorOp),
-					static_cast<int>(blend.srcAlpha), static_cast<int>(blend.dstAlpha), static_cast<int>(blend.alphaOp), static_cast<int>(blend.writeMask));
-			else if (blend.writeMask != rhi::ColorWriteEnable::All)
-				key += std::format("m{}", static_cast<int>(blend.writeMask));
-		}
-		RasterProgram::Desc desc{};
-		desc.pixelSource = std::string(a_source);
-		desc.pixelEntry = std::move(a_entry);
-		if (!a_vertexSource.empty()) {
-			desc.vertexSource = std::string(a_vertexSource);
-			desc.vertexEntry = std::move(a_vertexEntry);
-		}
-		desc.constantWords = a_words;
-		desc.defines = RenderGraph::AnchorPasses::Defines(a_defines);
-		desc.targets = std::move(a_targets);
-		return TakeRaster(std::move(key), std::move(desc));
-	}
-
-	std::shared_ptr<const ComputeProgram> ProgramSource::Compute(std::string_view a_source, std::uint32_t a_words,
-		std::vector<std::pair<std::string, std::string>> a_defines, std::wstring a_entry)
-	{
-		auto key = ProgramKey(a_source, a_entry, a_words, a_defines);
-		ComputeProgram::Desc desc{ .source = std::string(a_source), .entry = std::move(a_entry), .constantWords = a_words, .defines = RenderGraph::AnchorPasses::Defines(a_defines) };
-		return TakeCompute(std::move(key), std::move(desc));
-	}
-
-	std::shared_ptr<const RasterProgram> Builder::TakeRaster(std::string a_key, RasterProgram::Desc a_desc)
-	{
-		if (const auto found = programs.raster.find(a_key); found != programs.raster.end() && found->second)
-			return found->second;
-		Fail(std::format("{} ({}) is not among the programs its Programs lists", a_desc.pixelSource, a_key));
-		return nullptr;
-	}
-
-	std::shared_ptr<const ComputeProgram> Builder::TakeCompute(std::string a_key, ComputeProgram::Desc a_desc)
-	{
-		if (const auto found = programs.compute.find(a_key); found != programs.compute.end() && found->second)
-			return found->second;
-		Fail(std::format("{} ({}) is not among the programs its Programs lists", a_desc.source, a_key));
-		return nullptr;
+		auto key = KeyOf(a_desc.source, a_desc.entry, a_desc.constantWords, a_desc.defines);
+		return TakeProgram(state, &ChainPrograms::compute, std::move(key), std::move(a_desc));
 	}
 
 	void Builder::Draw(FullscreenDraw a_draw)
 	{
+		auto bindings = Bases(a_draw.bindings);
+		const auto& blend = a_draw.blend;
+		RasterProgram::Desc desc{};
+		desc.pixelSource = a_draw.shader.source;
+		desc.pixelEntry = a_draw.shader.entry;
+		if (!a_draw.vertexEntry.empty()) {
+			desc.vertexSource = a_draw.shader.source;
+			desc.vertexEntry = a_draw.vertexEntry;
+		}
+		desc.constantWords = RenderGraph::AnchorPasses::WordCount(bindings);
+		desc.defines = RenderGraph::AnchorPasses::Defines(a_draw.shader.defines);
+		desc.targets.push_back({ .format = rhi::helpers::ToRHI(a_draw.target.format), .blend = blend });
+		auto key = std::format("{}|vs:{}|f{}|b{},{},{},{},{},{},{},{}", KeyOf(desc.pixelSource, desc.pixelEntry, desc.constantWords, desc.defines),
+			Util::WStringToString(a_draw.vertexEntry), static_cast<int>(a_draw.target.format), blend.enable, static_cast<int>(blend.srcColor),
+			static_cast<int>(blend.dstColor), static_cast<int>(blend.colorOp), static_cast<int>(blend.srcAlpha), static_cast<int>(blend.dstAlpha),
+			static_cast<int>(blend.alphaOp), static_cast<int>(blend.writeMask));
+		auto program = TakeProgram(state, &ChainPrograms::raster, std::move(key), std::move(desc));
+		if (!state.passes)
+			return;
 		state.passes->Add(RenderGraph::AnchorPasses::Draw{ .name = Step(a_draw.name),
-			.program = std::move(a_draw.program),
-			.bindings = Bases(a_draw.bindings),
+			.program = std::move(program),
+			.bindings = std::move(bindings),
 			.target = a_draw.target.graph,
 			.mip = a_draw.target.mip,
 			.slice = a_draw.slice,
 			.load = a_draw.load,
-			.gate = a_draw.gate ? a_draw.gate->index : kDrawEntry,
+			.gate = EntryFor(a_draw.when, std::nullopt),
 			.arguments = std::move(a_draw.arguments),
 			.argumentsOffset = a_draw.argumentsOffset });
 	}
 
 	void Builder::Dispatch(ComputeDispatch a_dispatch)
 	{
-		RenderGraph::AnchorPasses::Dispatch dispatch{ .name = Step(a_dispatch.name),
-			.program = std::move(a_dispatch.program),
-			.bindings = Bases(a_dispatch.bindings),
+		auto bindings = Bases(a_dispatch.bindings);
+		auto program = Program({ .source = a_dispatch.shader.source,
+			.entry = a_dispatch.shader.entry,
+			.constantWords = RenderGraph::AnchorPasses::WordCount(bindings),
+			.defines = RenderGraph::AnchorPasses::Defines(a_dispatch.shader.defines) });
+		if (!state.passes)
+			return;
+		state.passes->Add(RenderGraph::AnchorPasses::Dispatch{ .name = Step(a_dispatch.name),
+			.program = std::move(program),
+			.bindings = std::move(bindings),
 			.groups = a_dispatch.groups,
+			.gate = a_dispatch.gate ? a_dispatch.gate->index : EntryFor(a_dispatch.when, a_dispatch.groups),
 			.arguments = std::move(a_dispatch.arguments),
-			.argumentsOffset = a_dispatch.argumentsOffset };
-		if (a_dispatch.gate) {
-			dispatch.gate = a_dispatch.gate->index;
-		} else {
-			const auto entry = FixedEntry(a_dispatch.groups);
-			if (!entry)
-				return;
-			dispatch.gate = *entry;
-		}
-		state.passes->Add(std::move(dispatch));
+			.argumentsOffset = a_dispatch.argumentsOffset });
 	}
 
 	void Builder::Add(std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make)
 	{
-		state.passes->Add(Step(a_name), a_kind, std::move(a_make));
+		if (state.passes)
+			state.passes->Add(Step(a_name), a_kind, std::move(a_make));
 	}
 
 	void Builder::Fail(std::string_view a_reason)
@@ -326,58 +318,48 @@ namespace PostChain
 
 	void CommitContext::WriteBytes(std::uint32_t a_offset, const void* a_data, std::size_t a_size) const
 	{
-		latch.Write(run, a_offset, std::span<const std::byte>(static_cast<const std::byte*>(a_data), a_size));
+		state.latch->Write(run, a_offset, std::span<const std::byte>(static_cast<const std::byte*>(a_data), a_size));
 	}
 
-	void CommitContext::Open(GateEntry a_entry, std::uint32_t a_x, std::uint32_t a_y, std::uint32_t a_z) const { gate.OpenDispatch(a_entry.index, a_x, a_y, a_z); }
+	void CommitContext::Open(Condition a_when) const
+	{
+		for (const auto& [condition, groups, index] : state.entries) {
+			if (condition != a_when.index)
+				continue;
+			if (groups)
+				state.gate->OpenDispatch(index, (*groups)[0], (*groups)[1], (*groups)[2]);
+			else
+				state.gate->OpenDraw(index);
+		}
+	}
+
+	void CommitContext::Open(GateEntry a_entry, std::uint32_t a_x, std::uint32_t a_y, std::uint32_t a_z) const { state.gate->OpenDispatch(a_entry.index, a_x, a_y, a_z); }
 
 	Image ImageOf(const GraphResources::Resource& a_twin, DXGI_FORMAT a_format) { return Image{ RenderGraph::AnchorPasses::TextureOf(a_twin), a_format }; }
 
-	std::shared_ptr<RunReadback> RunReadback::Create(std::string_view a_name, std::vector<std::uint32_t> a_parts)
+	std::shared_ptr<org::RunReadback> MakeReadback(std::string_view a_name, std::vector<std::uint32_t> a_parts)
 	{
-		return std::make_shared<RunReadback>(org::RunReadback::Create(a_name, std::move(a_parts), RenderGraph::FatalHandler(PostProcessingPasses::kName)));
+		return org::RunReadback::Create(a_name, std::move(a_parts), RenderGraph::FatalHandler(PostProcessingPasses::kName));
 	}
 
-	LatchRegion<org::RunReadback::Stamp> RunReadback::BuildStamp(Builder& a_builder)
-	{
-		const auto region = a_builder.Latch<org::RunReadback::Stamp>();
-		readback->Bind(a_builder.LatchBlock(), region.offset);
-		return region;
-	}
-
-	void RunReadback::AddBuffer(Builder& a_builder, std::string_view a_name, std::uint32_t a_part, std::shared_ptr<org::Resource> a_source)
+	void Builder::AddReadback(std::string_view a_name, const org::RunReadback& a_readback, std::uint32_t a_part, std::shared_ptr<org::Resource> a_source)
 	{
 		std::string why;
-		auto make = readback->BufferPass(a_part, std::move(a_source), why);
-		if (!make) {
-			a_builder.Fail(std::format("{}: {}", a_name, why));
-			return;
-		}
-		a_builder.Add(a_name, FrameAnchors::PassKind::Copy, std::move(make));
+		if (auto make = a_readback.BufferPass(a_part, std::move(a_source), why))
+			Add(a_name, FrameAnchors::PassKind::Copy, std::move(make));
+		else
+			Fail(std::format("{}: {}", a_name, why));
 	}
 
-	void RunReadback::AddTexture(Builder& a_builder, std::string_view a_name, std::uint32_t a_part, std::shared_ptr<org::Resource> a_source,
+	void Builder::AddReadback(std::string_view a_name, const org::RunReadback& a_readback, std::uint32_t a_part, std::shared_ptr<org::Resource> a_source,
 		std::uint32_t a_width, std::uint32_t a_height)
 	{
 		std::string why;
-		auto make = readback->TexturePass(a_part, std::move(a_source), a_width, a_height, why);
-		if (!make) {
-			a_builder.Fail(std::format("{}: {}", a_name, why));
-			return;
-		}
-		a_builder.Add(a_name, FrameAnchors::PassKind::Copy, std::move(make));
+		if (auto make = a_readback.TexturePass(a_part, std::move(a_source), a_width, a_height, why))
+			Add(a_name, FrameAnchors::PassKind::Copy, std::move(make));
+		else
+			Fail(std::format("{}: {}", a_name, why));
 	}
-
-	std::uint32_t RunReadback::Commit(const CommitContext& a_commit, const LatchRegion<org::RunReadback::Stamp>& a_stamp)
-	{
-		const auto value = readback->Commit(a_commit.Run());
-		a_commit.Write(a_stamp, org::RunReadback::Stamp{ .value = value });
-		return value;
-	}
-
-	void RunReadback::Executed() { readback->Executed(); }
-
-	std::vector<std::byte> RunReadback::Take(std::uint32_t a_part, std::uint32_t* a_stamp) { return readback->Take(a_part, a_stamp); }
 
 	FrameAnchors::Texture SceneMain()
 	{
@@ -421,28 +403,40 @@ namespace
 	static_assert(std::size(kChainSlots) == kSlots);
 
 	const char* StepName(Index a_index) { return kChainSlots[static_cast<std::size_t>(a_index)].step; }
-
-	// COPY_RESOURCES order.
-	struct CopyBlock
-	{
-		ShaderBindings::Handle texSrc;
-		ShaderBindings::Latch copy;
-	};
 }
 
 namespace
 {
-	/** @brief What BeforeTonemap finds that is no variable yet: the chain's order, its mode and each effect's Update words. */
+	/** @brief What BeforeTonemap finds that is no variable yet: the effects that are on, the chain's mode and each effect's Update words. */
 	struct ChainSeen
 	{
 		std::vector<Index> order;
-		bool single = false;  // the scene is in kMAIN and only there: the world chain's build, which no other scene runs
-		bool linear = false;  // linear lighting: the scene is stored pre-exposed
-		PostChain::Fusion fusion = PostChain::Fusion::None;
-		std::vector<std::vector<std::uint64_t>> words;  // per effect in order, what its Update appended
+		bool single = false;                                   // the scene is in kMAIN and only there: the world chain's build, which no other scene runs
+		bool linear = false;                                   // linear lighting: the scene is stored pre-exposed
+		bool gradesByLut = true;                               // Color Grading's Skip LUT is off
+		std::array<std::vector<std::uint64_t>, kSlots> words;  // by slot, what the effect's Update appended
 
 		bool operator==(const ChainSeen&) const = default;
 	};
+
+	/**
+	* @brief How Composite ends a chain with a_order. With linear lighting it ends with Color Grading's LUT, or, with no grading and nothing
+	* after it, with the output conversion. Color Grading then only bakes its LUT, so it moves before Composite, which reads it.
+	*/
+	PostChain::Fusion Fuse(const ChainSeen& a_seen, std::vector<Index>& a_order)
+	{
+		using PostChain::Fusion;
+		const auto composite = std::ranges::find(a_order, Index::Composite);
+		if (!a_seen.linear || composite == a_order.end())
+			return Fusion::None;
+		const auto grading = std::ranges::find(a_order, Index::ColorGrading);
+		if (grading == a_order.end())
+			return composite + 1 == a_order.end() ? Fusion::Converted : Fusion::None;
+		if (!a_seen.gradesByLut)
+			return Fusion::None;
+		std::rotate(composite, grading, grading + 1);
+		return a_order.back() == Index::Composite ? Fusion::GradedLast : Fusion::Graded;
+	}
 
 	/** @brief Not Impl's: the ImageSpace steps are declared on it (PostsScene) before the feature sets up. */
 	RenderGraph::Frame::Observed<ChainSeen>& ObservedChain()
@@ -451,40 +445,41 @@ namespace
 		return observed;
 	}
 
-	/** @brief Whether a_seen's chain leaves its result in ImageSpace::PostedScene. Under linear lighting a last Composite always draws. */
-	bool PostsSceneOf(const ChainSeen& a_seen)
+	/** @brief Whether the chain leaves its result in ImageSpace::PostedScene. Under linear lighting a last Composite always draws. */
+	bool PostsSceneOf(bool a_single, PostChain::Fusion a_fusion)
 	{
 		using PostChain::Fusion;
-		return a_seen.single && a_seen.linear && (a_seen.fusion == Fusion::GradedLast || a_seen.fusion == Fusion::Converted) &&
-		       RenderGraph::Engine::ImageSpace::PostedScene();
+		return a_single && (a_fusion == Fusion::GradedLast || a_fusion == Fusion::Converted) && RenderGraph::Engine::ImageSpace::PostedScene();
 	}
 
-	/** @brief The chain's key: what it observed, the main targets' shape, and per effect in its order what Key read from the revision. */
+	/** @brief One effect of a chain: what its Key read from the revision, and its Update words. */
+	struct EffectWords
+	{
+		Index index;
+		std::vector<std::uint64_t> key, observed;
+
+		bool operator==(const EffectWords&) const = default;
+	};
+
+	/** @brief The chain's key: its effects in draw order, its mode and the main targets' shape. */
 	struct ChainKey
 	{
-		ChainSeen observed;
+		std::vector<EffectWords> effects;
+		PostChain::Fusion fusion = PostChain::Fusion::None;
+		bool single = false, linear = false;  // as in ChainSeen
 		PostChain::Shape shape;
-		// The engine's slots are stable for the session, so they follow from observed.single and are not compared.
+		// The engine's slots are stable for the session, so they follow from single and are not compared.
 		FrameAnchors::Texture main;
 		bool worldAtDisplaySize = false;  // which depth the effects read (Targets::DisplayFill::SceneDepth)
-		std::vector<std::vector<std::uint64_t>> effects;
-		std::uint64_t generation = 0;  // ClearShaderCache's count, so a reload builds again
+		std::uint64_t generation = 0;     // ClearShaderCache's count, so a reload builds again
 		// The programs the plan of this key lists, built on the programs lane. Follows from the rest, so it is not compared.
 		std::shared_ptr<const PostChain::ChainPrograms> programs;
 
 		friend bool operator==(const ChainKey& a_left, const ChainKey& a_right)
 		{
-			return a_left.observed == a_right.observed && a_left.shape == a_right.shape && a_left.worldAtDisplaySize == a_right.worldAtDisplaySize &&
-			       a_left.effects == a_right.effects && a_left.generation == a_right.generation;
+			return a_left.effects == a_right.effects && a_left.fusion == a_right.fusion && a_left.single == a_right.single && a_left.linear == a_right.linear &&
+			       a_left.shape == a_right.shape && a_left.worldAtDisplaySize == a_right.worldAtDisplaySize && a_left.generation == a_right.generation;
 		}
-	};
-
-	using ProgramDesc = std::variant<RasterProgram::Desc, ComputeProgram::Desc>;
-
-	struct PlannedProgram
-	{
-		std::string key;
-		ProgramDesc desc;
 	};
 
 	/** @brief The chain's declared program: every program one chain key's build asks for. Equal keys are one plan. */
@@ -492,7 +487,7 @@ namespace
 	{
 		std::uint64_t generation = 0;
 		std::vector<std::string> keys;  // sorted
-		std::shared_ptr<const std::vector<PlannedProgram>> programs;
+		std::shared_ptr<const std::vector<PostChain::PlannedProgram>> programs;
 
 		friend bool operator==(const ProgramPlanKey& a_left, const ProgramPlanKey& a_right)
 		{
@@ -507,51 +502,7 @@ namespace
 	};
 
 	/** @brief Render thread. Resolved descs by key: the common defines read State, so they are resolved here, never on the lane. */
-	using ResolvedPrograms = std::unordered_map<std::string, ProgramDesc>;
-
-	/** @brief Effect::Programs' source: it lists each program once and records what effects publish. Render thread. */
-	class ProgramPlan final : public PostChain::ProgramSource
-	{
-	public:
-		ProgramPlan(const PostChain::Shape& a_shape, bool a_linear, PostChain::Fusion a_fusion, ResolvedPrograms& a_resolved) :
-			ProgramSource(a_shape, a_linear, a_fusion), resolved(a_resolved) {}
-
-		bool Published(std::string_view a_name) const override { return published.find(a_name) != published.end(); }
-		void Publishes(std::string_view a_name) override { published.emplace(a_name); }
-
-		std::vector<PlannedProgram> programs;
-
-	protected:
-		std::shared_ptr<const RasterProgram> TakeRaster(std::string a_key, RasterProgram::Desc a_desc) override
-		{
-			Add(std::move(a_key), std::move(a_desc));
-			return nullptr;
-		}
-
-		std::shared_ptr<const ComputeProgram> TakeCompute(std::string a_key, ComputeProgram::Desc a_desc) override
-		{
-			Add(std::move(a_key), std::move(a_desc));
-			return nullptr;
-		}
-
-	private:
-		template <class Desc>
-		void Add(std::string a_key, Desc a_desc)
-		{
-			if (!seen.insert(a_key).second)
-				return;
-			auto found = resolved.find(a_key);
-			if (found == resolved.end()) {
-				RenderGraph::Programs::ResolveDefines(a_desc);
-				found = resolved.emplace(a_key, std::move(a_desc)).first;
-			}
-			programs.push_back({ std::move(a_key), found->second });
-		}
-
-		ResolvedPrograms& resolved;
-		std::set<std::string, std::less<>> seen;
-		std::set<std::string, std::less<>> published;
-	};
+	using ResolvedPrograms = std::unordered_map<std::string, decltype(PostChain::PlannedProgram::desc)>;
 
 	/** @brief One build of the chain. Its registration holds it, so a frame whose schedule holds it commits it. */
 	struct ChainBuild
@@ -563,7 +514,7 @@ namespace
 		std::optional<PostChain::LatchRegion<PostProcessing::CopyCB>> input, output;
 		bool single = false;  // ChainSeen::single
 		// A chain whose result is in ImageSpace::PostedScene: its copy into kMAIN, for a frame whose tonemap reads kMAIN.
-		std::optional<PostChain::GateEntry> postedToMain;
+		std::optional<PostChain::Condition> postedToMain;
 		PostChain::LatchRegion<PostProcessing::CopyCB> postedCopy;
 	};
 }
@@ -601,8 +552,6 @@ struct PostProcessingPasses::Impl
 
 	// Empty means on the graph. Logged when it changes.
 	std::optional<std::string> reason;
-	// The effects the graph ran last frame. Logged when one joins or leaves.
-	std::vector<Index> members;
 
 	void SetRunning()
 	{
@@ -618,23 +567,6 @@ struct PostProcessingPasses::Impl
 			return;
 		logger::info("[ORG] Post Processing: no chain runs this frame: {}", a_why);
 		reason = a_why;
-		SetMembers({});
-	}
-
-	void SetMembers(const std::vector<Index>& a_members)
-	{
-		auto& pp = globals::features::postProcessing;
-		const auto name = [&](Index a_index) {
-			const auto& feature = pp.pipeline[static_cast<std::size_t>(a_index)];
-			return feature ? feature->GetType() : std::string(StepName(a_index));
-		};
-		for (const auto index : a_members)
-			if (std::ranges::find(members, index) == members.end())
-				logger::info("[ORG] Post Processing: {} joins the graph chain", name(index));
-		for (const auto index : members)
-			if (std::ranges::find(a_members, index) == a_members.end())
-				logger::info("[ORG] Post Processing: {} leaves the graph chain", name(index));
-		members = a_members;
 	}
 
 	void Declare()
@@ -670,7 +602,7 @@ struct PostProcessingPasses::Impl
 		const auto mainIndex = static_cast<std::uint32_t>(RE::RENDER_TARGETS::kMAIN);
 		const auto mainCopyIndex = static_cast<std::uint32_t>(RE::RENDER_TARGETS::kMAIN_COPY);
 		auto& pp = globals::features::postProcessing;
-		ChainKey key{ .observed = *seen, .generation = GenerationOf(a_values) };
+		ChainKey key{ .single = seen->single, .linear = seen->linear, .generation = GenerationOf(a_values) };
 		// The chain draws at the display size. The main targets' formats are fixed for the session.
 		const auto extent = a_values.Get(RenderGraph::Frame::Vars::DisplaySize());
 		key.shape.width = extent.width;
@@ -681,10 +613,18 @@ struct PostProcessingPasses::Impl
 		key.worldAtDisplaySize = Targets::DisplayFill::WorldAtDisplaySize(a_values);
 		// kMAIN_COPY is a world target at the render size and the chain's image is the display's, so it gets no output and is not read:
 		// scenes after the upscale draw into kMAIN.
-		for (const auto index : seen->order) {
+		auto order = seen->order;
+		// The revision that turns an effect off takes its textures down to one texel, and the tonemap sees the change only later. The camera
+		// can turn Auto Exposure on without its setting, and Composite follows the others. Neither has such a texture.
+		std::erase_if(order, [&](Index a_index) {
+			const auto& effect = *pp.pipeline[static_cast<std::size_t>(a_index)];
+			return a_index != Index::AutoExposure && !effect.IsAutoEnabled() && !a_values.Get(effect.enabled);
+		});
+		key.fusion = Fuse(*seen, order);
+		for (const auto index : order) {
 			const auto slot = static_cast<std::size_t>(index);
-			auto& words = key.effects.emplace_back();
-			effects[slot]->Key(a_values, *pp.pipeline[slot], words);
+			auto& words = key.effects.emplace_back(EffectWords{ .index = index, .observed = seen->words[slot] });
+			effects[slot]->Key(a_values, *pp.pipeline[slot], words.key);
 		}
 		return key;
 	}
@@ -702,22 +642,18 @@ struct PostProcessingPasses::Impl
 		const auto key = KeyFor(a_values);
 		if (!key)
 			return plan;
-		const auto& shape = key->shape;
-		ProgramPlan source(shape, key->observed.linear, key->observed.fusion, resolved);
-		// As Rebuild: the input copy, the effects in order, then the output copy.
-		source.Raster(PostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { PostChain::kInputFormat });
-		for (std::size_t i = 0; i < key->observed.order.size(); ++i) {
-			const auto slot = static_cast<std::size_t>(key->observed.order[i]);
-			effects[slot]->Programs(source, { .key = key->effects[i], .observed = key->observed.words[i] });
-		}
-		// Fusion::Converted's Composite writes kMAIN itself, or PostedScene, which a menu's tonemap needs copied. GradedLast's writes kMAIN
-		// only where it does not read it, which the build knows.
-		if (key->observed.fusion != PostChain::Fusion::Converted || PostsSceneOf(key->observed))
-			source.Raster(PostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { shape.mainFormat });
-		for (const auto& program : source.programs)
+		auto programs = std::move(Assemble(*key, nullptr)->state->listed);
+		for (auto& program : programs) {
+			auto found = resolved.find(program.key);
+			if (found == resolved.end()) {
+				std::visit([](auto& a_desc) { RenderGraph::Programs::ResolveDefines(a_desc); }, program.desc);
+				found = resolved.emplace(program.key, program.desc).first;
+			}
+			program.desc = found->second;
 			plan.keys.push_back(program.key);
+		}
 		std::ranges::sort(plan.keys);
-		plan.programs = std::make_shared<const std::vector<PlannedProgram>>(std::move(source.programs));
+		plan.programs = std::make_shared<const std::vector<PostChain::PlannedProgram>>(std::move(programs));
 		return plan;
 	}
 
@@ -773,52 +709,40 @@ struct PostProcessingPasses::Impl
 		return key;
 	}
 
-	/** @brief The make function: builds the chain for a_key. Null is fatal (Frame/Declare.h), so the reason is logged first. */
-	std::shared_ptr<ChainBuild> Make(const ChainKey& a_key, FrameAnchors::ClientDesc& a_client)
-	{
-		try {
-			return Rebuild(a_key, a_client);
-		} catch (const std::exception& e) {
-			logger::critical("[ORG] Post Processing: the chain could not be built: {}", e.what());
-			return nullptr;
-		}
-	}
-
-	/** @brief The build and its registration in a_client. Throws the reason when it fails. */
-	std::shared_ptr<ChainBuild> Rebuild(const ChainKey& a_key, FrameAnchors::ClientDesc& a_client)
-	{
+	/** @brief The chain of a_key: the input copy, the effects in order, the output copy. Without programs it is a listing (PostChain::Builder). */
+	std::shared_ptr<ChainBuild> Assemble(const ChainKey& a_key, const PostChain::ChainPrograms* a_programs)
+	try {
 		const auto& shape = a_key.shape;
 		const PostChain::Image main{ a_key.main, shape.mainFormat };
-		const auto& order = a_key.observed.order;
-		const bool linearKey = a_key.observed.linear;
-		const auto fusion = a_key.observed.fusion;
-		const auto& programSet = *a_key.programs;
+		const auto fusion = a_key.fusion;
 		auto next = std::make_shared<PostChain::BuildState>();
-		next->latch = RenderGraph::MakeLatch("cs.pp.latch", PostChain::kLatchBytes);
-		next->gate = RenderGraph::RunGate::Create("cs.pp.gate", PostChain::kGateEntries);
-		next->passes = std::make_unique<RenderGraph::AnchorPasses::Builder>(FrameAnchors::Anchor::Tonemap, PostChain::kClientId, PostChain::kOrderBase,
-			next->latch, next->gate);
+		if (a_programs) {
+			next->programs = a_programs;
+			next->latch = RenderGraph::MakeLatch("cs.pp.latch", PostChain::kLatchBytes);
+			next->gate = RenderGraph::RunGate::Create("cs.pp.gate", PostChain::kGateEntries);
+			next->passes = std::make_unique<RenderGraph::AnchorPasses::Builder>(FrameAnchors::Anchor::Tonemap, PostChain::kClientId, PostChain::kOrderBase,
+				next->latch, next->gate);
+		}
 		next->main = main;
-		if (PostsSceneOf(a_key.observed)) {
+		if (PostsSceneOf(a_key.single, fusion)) {
 			const auto* scene = RenderGraph::Engine::ImageSpace::PostedScene();
 			next->posted = { RenderGraph::AnchorPasses::TextureOf(*scene), shape.mainFormat };
 			next->twins.push_back(scene);
 		}
 		auto build = std::make_shared<ChainBuild>();
 		build->state = next;
-		build->order = order;
-		build->single = a_key.observed.single;
+		build->single = a_key.single;
 
-		const auto builderFor = [&](std::string_view a_step) { return PostChain::Builder(*next, programSet, shape, linearKey, fusion, a_step); };
+		const auto builderFor = [&](std::string_view a_step) { return PostChain::Builder(*next, shape, a_key.linear, fusion, a_step); };
 		// A copy.ps draw, and its constants. A real copy has no run gate, so it would run on frames the chain does not.
 		const auto copy = [](PostChain::Builder& a_builder, const char* a_name, const PostChain::Image& a_source, const PostChain::Image& a_target,
-							  std::optional<PostChain::GateEntry> a_gate = {}) {
+							  PostChain::Condition a_when = {}) {
 			const auto constants = a_builder.Latch<PostProcessing::CopyCB>();
 			a_builder.Draw({ .name = a_name,
-				.program = a_builder.Raster(PostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { a_target.format }),
+				.shader = { PostChain::kCopyShader },
 				.bindings = { Bind::Srv(a_source), Bind::Latch(constants) },
 				.target = a_target,
-				.gate = a_gate });
+				.when = a_when });
 			return constants;
 		};
 
@@ -832,21 +756,23 @@ struct PostProcessingPasses::Impl
 		// With linear lighting the input conversion is the identity, so where the scene is always in kMAIN the effects read it there. It is
 		// copied only when no effect makes an image of its own before a draw that writes kMAIN.
 		next->current = main;
-		bool readsMain = build->single && linearKey;
+		bool readsMain = a_key.single && a_key.linear;
 		if (!readsMain)
 			copyInput();
 		const auto depth = RenderGraph::Engine::Targets::DisplayFill::SceneDepth(a_key.worldAtDisplaySize);
-		for (std::size_t i = 0; i < order.size(); ++i) {
+		const auto motion = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR));
+		if (!motion)
+			throw std::runtime_error("the motion vectors cannot be imported");
+		for (const auto& [index, key, observed] : a_key.effects) {
 			if (next->Failed())
 				break;
-			const auto index = order[i];
-			const auto slot = static_cast<std::size_t>(index);
 			if (readsMain && index == Index::Composite && fusion == PostChain::Fusion::Converted && !next->posted) {
 				copyInput();
 				readsMain = false;
 			}
 			auto builder = builderFor(StepName(index));
-			build->runs.push_back(effects[slot]->BuildRun(builder, { .key = a_key.effects[i], .observed = a_key.observed.words[i], .depth = depth }));
+			build->order.push_back(index);
+			build->runs.push_back(effects[static_cast<std::size_t>(index)]->BuildRun(builder, { .key = key, .observed = observed, .depth = depth, .motion = motion }));
 			readsMain = readsMain && builder.ReadsMain();
 		}
 		if (readsMain)
@@ -856,8 +782,8 @@ struct PostProcessingPasses::Impl
 		if (auto builder = builderFor("output"); !builder.ReadsMain()) {
 			if (next->posted) {
 				// The world's tonemap reads the result where it is. A menu's reads kMAIN.
-				build->postedToMain = builder.Gate();
-				build->postedCopy = copy(builder, "main", next->posted, main, build->postedToMain);
+				build->postedToMain = builder.When();
+				build->postedCopy = copy(builder, "main", next->posted, main, *build->postedToMain);
 			} else {
 				build->output = copy(builder, "main", builder.Current(), main);
 			}
@@ -865,20 +791,22 @@ struct PostProcessingPasses::Impl
 
 		if (next->Failed())
 			throw std::runtime_error(next->Failure());
+		return build;
+	} catch (const std::exception& e) {
+		RenderGraph::Fatal(PostProcessingPasses::kName, fmt::format("the chain could not be built: {}", e.what()));
+	}
+
+	/** @brief The make function: the build and its registration in a_client. */
+	std::shared_ptr<ChainBuild> Make(const ChainKey& a_key, FrameAnchors::ClientDesc& a_client)
+	{
+		auto build = Assemble(a_key, a_key.programs.get());
+		const auto& next = build->state;
 		next->descs = next->passes->Take();
-		// The post stage is recorded ahead and its recording is submitted again, so every pass must give a revision.
-		// A pass without one makes the stage's recording fatal at its first frame, so name it here.
-		for (const auto& desc : next->descs) {
-			const auto pass = desc.make ? desc.make() : nullptr;
-			std::uint64_t revision = 0;
-			if (!pass || !pass->RevisionHash(revision))
-				throw std::runtime_error(std::format("{} gives no revision, so a kept recording cannot hold it", desc.name));
-		}
+		next->programs = nullptr;  // the passes hold theirs
 
 		a_client.id = PostChain::kClientId;
 		a_client.passes = next->descs;
 		a_client.sharedConstants = next->passes->ReadsSharedConstants();
-		a_client.gates = { next->gate };
 		a_client.registerResources = [next](org::RenderGraph& a_graph) {
 			for (const auto& image : next->images)
 				image->Register(a_graph);
@@ -899,23 +827,20 @@ struct PostProcessingPasses::Impl
 		};
 		a_client.active = [this] { return readyBuild != nullptr; };
 		std::string steps = "input";
-		for (const auto index : order)
+		for (const auto index : build->order)
 			steps += std::format(", {}", StepName(index));
-		if (fusion != PostChain::Fusion::None)
-			steps += PostChain::Grades(fusion) ? " (composite grades)" : " (composite converts into kMAIN)";
+		if (a_key.fusion != PostChain::Fusion::None)
+			steps += PostChain::Grades(a_key.fusion) ? " (composite grades)" : " (composite converts into kMAIN)";
 		logger::info("[ORG] Post Processing: chain {} built for the next revision ({}, output; {} passes, {} programs, {}x{})", ++buildGeneration, steps,
-			next->descs.size(), programSet.raster.size() + programSet.compute.size(), shape.width, shape.height);
+			next->descs.size(), a_key.programs->raster.size() + a_key.programs->compute.size(), a_key.shape.width, a_key.shape.height);
 		return build;
 	}
 
 	void Commit(const ChainBuild& a_build)
 	{
 		auto& pp = globals::features::postProcessing;
-		const auto& gate = *a_build.state->gate;
-		const PostChain::CommitContext commit(*a_build.state->latch, RenderGraph::RunGate::Current(), gate, displaySize);
-		gate.OpenDraw(PostChain::kDrawEntry);
-		for (const auto& [groups, entry] : a_build.state->fixed)
-			gate.OpenDispatch(entry, groups[0], groups[1], groups[2]);
+		const PostChain::CommitContext commit(*a_build.state, RenderGraph::RunGate::Current(), displaySize);
+		commit.Open(PostChain::Condition{});
 		if (a_build.input)
 			commit.Write(*a_build.input, PostProcessing::CopyCB{ .gamma = linear ? 1.0f : Util::ColorSpace::GAME_GAMMA });
 		for (std::size_t i = 0; i < a_build.order.size(); ++i) {
@@ -929,7 +854,7 @@ struct PostProcessingPasses::Impl
 		posted = a_build.postedToMain && readsPosted;
 		if (a_build.postedToMain && !posted) {
 			commit.Write(a_build.postedCopy, PostProcessing::CopyCB{});
-			gate.OpenDraw(a_build.postedToMain->index);
+			commit.Open(*a_build.postedToMain);
 		}
 		ran = true;
 	}
@@ -1008,15 +933,6 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 	auto& pp = globals::features::postProcessing;
 	auto* state = globals::state;
 	const bool linear = globals::features::linearLighting.IsLinearLightingActive();
-	if (linear && state->IsMainOrLoadingMenuOpen()) {
-		s.SetSkipped("a menu frame under linear lighting");
-		return;
-	}
-	if (pp.bypass && !linear) {
-		s.SetSkipped("Post Processing is bypassed");
-		return;
-	}
-	// Effects11 owns the tonemap.
 	if (state->GetTonemapOwner() != State::TonemapOwner::kPostProcessing) {
 		s.SetSkipped("Post Processing does not own the tonemap");
 		return;
@@ -1029,25 +945,12 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 	if (!exposureResolved)
 		std::erase_if(order, [&](Index a_index) { return a_index == Index::ColorGrading || pp.pipeline[static_cast<std::size_t>(a_index)]->DrawAfterColorGrading(); });
 
-	// With linear lighting Composite ends with Color Grading's LUT, or, with no grading and nothing after it,
-	// with the output conversion into kMAIN. Color Grading then only bakes its LUT, so it builds before Composite, which reads it.
-	auto fusion = PostChain::Fusion::None;
-	if (const auto composite = std::ranges::find(order, Index::Composite); linear && composite != order.end()) {
-		if (const auto grading = std::ranges::find(order, Index::ColorGrading); grading != order.end()) {
-			if (!pp.GetPipelineFeature<ColorGrading>(Index::ColorGrading)->settings.skipLUT) {
-				std::rotate(composite, grading, grading + 1);
-				fusion = order.back() == Index::Composite ? PostChain::Fusion::GradedLast : PostChain::Fusion::Graded;
-			}
-		} else if (composite + 1 == order.end())
-			fusion = PostChain::Fusion::Converted;
-	}
-
-	ChainSeen seen{ .order = order };
+	if (const auto display = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::DisplaySize()); !display.width || !display.height)
+		Fatal("the display size is not known");
+	ChainSeen seen;
 	for (const auto index : order) {
 		const auto slot = static_cast<std::size_t>(index);
-		auto& feature = *pp.pipeline[slot];
-		if (const char* why = s.effects[slot]->Update(feature, seen.words.emplace_back()))
-			Fatal(std::format("{}: {}", feature.GetType(), why));
+		s.effects[slot]->Update(*pp.pipeline[slot], seen.words[slot]);
 	}
 
 	// kMAIN is read and written back, and nothing reads kMAIN_COPY after it. Without linear lighting the menus' scenes run this chain too,
@@ -1059,7 +962,8 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 		Fatal("kMAIN has no slot");
 	seen.single = single;
 	seen.linear = linear;
-	seen.fusion = fusion;
+	seen.gradesByLut = !pp.GetPipelineFeature<ColorGrading>(Index::ColorGrading)->settings.skipLUT;
+	seen.order = std::move(order);
 	s.displaySize = Util::DisplaySize();
 
 	ObservedChain().Observe(seen);
@@ -1085,7 +989,6 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 	s.exposureResolved = !linear || colorGraded || draws(Index::Composite);
 	s.readyBuild = build;
 	s.SetRunning();
-	s.SetMembers(build->order);
 }
 
 bool PostProcessingPasses::Ran() const
@@ -1096,7 +999,11 @@ bool PostProcessingPasses::Ran() const
 bool PostProcessingPasses::PostsScene(const RenderGraph::Frame::Inputs& a_values)
 {
 	const auto* seen = ObservedChain().Get(a_values);
-	return seen && PostsSceneOf(*seen);
+	if (!seen)
+		return false;
+	// A revision that turns an effect off can post a frame before this says so. The chain then copies the result into kMAIN.
+	auto order = seen->order;
+	return PostsSceneOf(seen->single, Fuse(*seen, order));
 }
 
 RenderGraph::Frame::Dependency PostProcessingPasses::PostsSceneDependency()

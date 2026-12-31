@@ -8,6 +8,8 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RE/N/NiTransform.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -31,6 +33,9 @@ namespace DCLF::Portals
 		return view.valid;
 	}
 
+	/** @brief The bytes a walk reads from an NiCamera (PortalWalk), for a_view. */
+	std::array<std::byte, 0x188> CameraBytes(const ::Snapshot::CameraView& a_view);
+
 	/** @brief The main programs walked at one drawn camera. */
 	struct DrawnWalk
 	{
@@ -38,15 +43,12 @@ namespace DCLF::Portals
 		std::vector<std::uint32_t> words;   // its encoding, in the context's numbering, the drawn camera's planes in the header
 		std::vector<std::int32_t> reached;  // the rooms the walk reached, as graph room indexes (-1: not in the graph's list)
 		bool unbound = false;               // it reached unbound space
-		double ms = 0.0;
 	};
 
 	/**
-	 * @brief The frame's main programs, from a walk of its context's graph copy at the drawn camera. Null without a copy or a valid view.
+	 * @brief The frame's main programs, from a walk of its context's graph copy at the drawn camera. Null without a copy or a valid view: the
+	 * culls then use the frustum alone.
 	 * One walk per context and camera, shared by every caller. Render owner.
 	 */
 	std::shared_ptr<const DrawnWalk> DrawnPrograms();
-
-	/** @brief Replaces a_words with DrawnPrograms' words. False, unchanged, without them. Render owner. */
-	bool UseDrawnPrograms(std::vector<std::uint32_t>& a_words);
 }

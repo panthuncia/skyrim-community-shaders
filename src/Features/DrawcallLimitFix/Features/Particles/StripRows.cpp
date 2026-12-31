@@ -5,8 +5,6 @@
 #include "SceneRenderer/Extensions/PaletteRows.h"
 #include "SceneRenderer/Extensions/QuadPattern.h"
 
-#include <cstring>
-
 namespace DCLF::Features::Particles
 {
 	namespace
@@ -18,31 +16,10 @@ namespace DCLF::Features::Particles
 			return Extensions::QuadPatternSource(a_source.units * 2, a_source);
 		}
 
-		void BeginStripRun(const Api::PaletteRowsRun& a_run)
-		{
-			auto& snapshots = ParticleSnapshots::Strips();
-			for (auto& item : a_run.items)
-				item.state = snapshots.Follow(item.geometry);
-		}
-
 		void SampleStripChunk(const Api::PaletteRowsChunk& a_chunk)
 		{
-			auto& snapshots = ParticleSnapshots::Strips();
-			for (auto& write : a_chunk.writes) {
-				ParticleSnapshots::Expanded expanded;
-				snapshots.CopyStrips(*static_cast<ParticleSnapshots::Record*>(write.state), write.rows / ParticleSnapshots::kRowsPerStripPoint, write.palette, expanded);
-				if (!expanded.snapshot)
-					continue;
-				std::memcpy(write.world, expanded.world, sizeof(write.world));
-				std::memcpy(write.bound, expanded.bound, sizeof(write.bound));
-				write.placed = true;
-				write.blends = !expanded.worldSpace;
-			}
-		}
-
-		void EndStripRun(const Api::PaletteRowsRun&)
-		{
-			ParticleSnapshots::Strips().EndRun();
+			for (auto& write : a_chunk.writes)
+				ParticleSnapshots::CopyStrips(write);
 		}
 	}
 
@@ -52,8 +29,8 @@ namespace DCLF::Features::Particles
 			.itemClass = Api::FrameValueItemClass::ParticleStrips,
 			.rule = ParticleSnapshots::kStripBlockRule,
 			.geometrySource = &StripGeometrySource,
-			.beginRun = &BeginStripRun,
+			.beginRun = &BeginSnapshotRun<ParticleSnapshots::stripSnapshots>,
 			.sampleChunk = &SampleStripChunk,
-			.endRun = &EndStripRun });
+			.endRun = &EndSnapshotRun<ParticleSnapshots::stripSnapshots> });
 	}
 }

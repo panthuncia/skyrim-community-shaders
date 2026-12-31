@@ -33,13 +33,16 @@ namespace SceneRenderer::Draws
 		a_latch.cullEye[3] = CullPlaneMargin(a_eye.x, a_eye.y, a_eye.z);
 	}
 
-	// MainPayload::objectState values besides the Skip reasons.
-	constexpr std::uint8_t kObjectStateDrawable = 0xF0;
-	constexpr std::uint8_t kObjectStateDecal = 0xF1;
+	// MainPayload::objectState values.
+	constexpr std::uint8_t kObjectStateDrawable = 0;
+	constexpr std::uint8_t kObjectStateDecal = 1;
+	constexpr std::uint8_t kObjectStateUnbound = 2;     // no bindings, so only its shadow is drawn or nothing
+	constexpr std::uint8_t kObjectStateWaiting = 3;     // bound but not in the set
+	constexpr std::uint8_t kObjectStateUndrawable = 4;  // in the set, and the build could not draw it
 	constexpr std::uint8_t kObjectStateAbsent = 0xFF;
 
 	/** @brief The scene's index pool, made by whichever extension sets up first. Null, logged, when it cannot be created. */
-	std::shared_ptr<IndexPool> EnsureIndexPool(SceneBuffers& a_scene, rhi::Device a_device);
+	std::shared_ptr<IndexPool> EnsureIndexPool(SceneBuffers& a_scene);
 
 	/** @brief Brings the index pool up to the sealed tables. The first commit of a frame to draw from it writes the copy dispatch. Returns the
 	 * copy count. */
@@ -98,13 +101,6 @@ namespace SceneRenderer::Draws
 		a_latch.materialRowsHi = static_cast<std::uint32_t>(materialRows >> 32);
 		a_latch.pipelineRowsLo = static_cast<std::uint32_t>(pipelineRows);
 		a_latch.pipelineRowsHi = static_cast<std::uint32_t>(pipelineRows >> 32);
-		a_latch.materialRowsRef = a_payload[PayloadPart::MaterialRows].ref;
-		// The frame's copy of animated rows, read instead of the installed ones.
-		const auto animatedRows = PassAnimatedRows();
-		a_latch.animatedRowsLo = static_cast<std::uint32_t>(animatedRows.address);
-		a_latch.animatedRowsHi = static_cast<std::uint32_t>(animatedRows.address >> 32);
-		a_latch.animatedRowsRef = animatedRows.ref;
-		a_latch.animatedRowsCount = animatedRows.address ? animatedRows.count : 0u;
 		const auto frameRows = PassFrameRows();
 		a_latch.frameRowsRef = frameRows.ref;
 		a_latch.frameRowsCount = frameRows.ref ? frameRows.count : 0u;
@@ -116,19 +112,17 @@ namespace SceneRenderer::Draws
 		a_latch.geometriesIndex = a_payload[PayloadPart::Geometries].srvIndex;
 		a_latch.materialRowsLo = static_cast<std::uint32_t>(shadowRows);
 		a_latch.materialRowsHi = static_cast<std::uint32_t>(shadowRows >> 32);
-		a_latch.materialRowsRef = a_payload[PayloadPart::ShadowRows].ref;
 		a_latch.pipelineRowsLo = a_latch.pipelineRowsHi = 0;
 	}
 	/** @brief Slots added since the map was made get kNoBucket. */
-	inline void WriteBucketMap(const org::LatchBlock& a_latch, std::string_view a_what, const org::RunRef& a_run, std::uint32_t a_offset, std::span<const std::uint32_t> a_map,
-		std::uint32_t a_slots)
+	inline void WriteBucketMap(const org::LatchBlock& a_latch, const org::RunRef& a_run, std::uint32_t a_offset, std::span<const std::uint32_t> a_map, std::uint32_t a_slots)
 	{
 		if (!a_map.empty())
-			LatchWrite(a_latch, a_what, a_run, a_offset, std::as_bytes(a_map));
+			a_latch.Write(a_run, a_offset, std::as_bytes(a_map));
 		if (a_slots <= a_map.size())
 			return;
 		static thread_local std::vector<std::uint32_t> none;
 		none.assign(a_slots - a_map.size(), kNoBucket);
-		LatchWrite(a_latch, a_what, a_run, a_offset + static_cast<std::uint32_t>(a_map.size() * sizeof(std::uint32_t)), std::as_bytes(std::span(none)));
+		a_latch.Write(a_run, a_offset + static_cast<std::uint32_t>(a_map.size() * sizeof(std::uint32_t)), std::as_bytes(std::span(none)));
 	}
 }

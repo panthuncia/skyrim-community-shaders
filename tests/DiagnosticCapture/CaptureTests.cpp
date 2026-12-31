@@ -71,7 +71,6 @@ namespace
 		bool leak = false;
 		bool settlesLate = false;
 		int polls = 0;  // Presents a poll before the window takes
-		std::size_t bytes = 2;
 	};
 
 	class Tester final : public Contributor
@@ -118,7 +117,7 @@ namespace
 		void Write(Writer& a_writer) override
 		{
 			Fault("Write");
-			a_writer.Text(name + ".txt", std::string(behaviour.bytes, 'x'));
+			a_writer.Text(name + ".txt", "xx");
 		}
 
 	private:
@@ -136,9 +135,9 @@ namespace
 	/** @brief The sections that throw, by the call they do it in. */
 	constexpr std::pair<const char*, const char*> kFaulty[]{ { "bad begin", "Begin" }, { "bad poll", "Poll" }, { "bad sample", "Sample" }, { "bad end", "End" }, { "bad write", "Write" } };
 
-	void Add(std::string a_name, Stage a_stage, Behaviour a_behaviour = {}, int a_order = 0, Perturbs a_perturbs = Perturbs::No)
+	void Add(std::string a_name, Stage a_stage, Behaviour a_behaviour = {}, int a_order = 0)
 	{
-		Register({ .name = a_name, .stage = a_stage, .perturbs = a_perturbs, .maxBytes = 100, .deadline = 200ms, .order = a_order },
+		Register({ .name = a_name, .stage = a_stage, .deadline = 200ms, .order = a_order },
 			std::make_unique<Tester>(a_name, std::move(a_behaviour)));
 	}
 
@@ -207,11 +206,10 @@ namespace
 		Check(StartsWith(sections, "bad job job", "failed: fault"), "a throw in a job is noted");
 		Check(StartsWith(sections, "never", "timed out"), "a section that never finishes is noted");
 		Check(StartsWith(sections, "never priming", "timed out"), "a section that never finishes before the window is noted");
-		Check(StartsWith(sections, "large.txt", "left out"), "a file over the limit is noted");
 		Check(StartsWith(sections, "late.txt", "ok"), "a section that settles at its deadline is written");
 		Check(StartsWith(sections, "good.txt", "ok") && files.at("good.txt") == "xx", "the good section's file is written");
 		Check(files.contains("good-job.txt"), "a job's file is written");
-		Check(!files.contains("large.txt") && !files.contains("never.txt"), "a dropped section writes nothing");
+		Check(!files.contains("never.txt"), "a dropped section writes nothing");
 		Check(files.at("path.txt").find("%USERPROFILE%") != std::string::npos, "the profile path is redacted");
 		Check(files.at("ring.txt") == "ring", "the ring's file is written");
 		Check(files.contains("start/snap.txt") && files.contains("end/snap.txt"), "the snapshots are written");
@@ -414,10 +412,9 @@ int main(int a_argc, char** a_argv)
 
 	Add("good", Stage::Window);
 	Add("played", Stage::AsPlayed, { .polls = 3 });
-	Add("second", Stage::Contents, { .polls = 3 }, 5, Perturbs::Yes);
-	Add("first", Stage::Contents, { .polls = 3 }, 1, Perturbs::Yes);
+	Add("second", Stage::Contents, { .polls = 3 }, 5);
+	Add("first", Stage::Contents, { .polls = 3 }, 1);
 	Add("finish", Stage::Finish);
-	Add("large", Stage::Window, { .bytes = 101 });
 	for (const auto& [name, call] : kFaulty)
 		Add(name, Stage::Window, { .throwIn = call });
 	Add("bad job", Stage::Window, { .throwIn = "Job" });

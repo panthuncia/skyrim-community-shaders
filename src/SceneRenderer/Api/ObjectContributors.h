@@ -4,7 +4,7 @@
 
 #include "SceneRenderer/Api/ClassifyInputs.h"
 #include "SceneRenderer/Api/EntryRanges.h"
-#include "SceneRenderer/Api/Settings.h"
+#include "SceneRenderer/Api/RegistrationId.h"
 
 #include <array>
 #include <cstddef>
@@ -15,6 +15,8 @@
 
 namespace RE
 {
+	class BSFadeNode;
+	class BSGeometry;
 	class BSShaderProperty;
 	class NiNode;
 	class TESObjectREFR;
@@ -22,7 +24,6 @@ namespace RE
 
 namespace SceneRenderer::Api
 {
-	class ShadingDerivation;
 	class LightingJoinView;
 	class MaterialPortCapture;
 	class MaterialPortDerivation;
@@ -44,6 +45,8 @@ namespace SceneRenderer::Api
 		ObjectExtras extras = ObjectExtras::None;
 	};
 
+	using CategoryRootId = RegistrationId<struct CategoryRootTag>;
+
 	/** @brief Bits of a mirrored node's kind, equal to the capture's. LeafAnim is a node SetupGeometry's tree animation reads. */
 	inline constexpr std::uint32_t kMirroredKindNode = 1u << 1;
 	inline constexpr std::uint32_t kMirroredKindTree = 1u << 8;
@@ -53,14 +56,12 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief An engine geometry type whose objects the feature ports.
 	 *
-	 * - ported: false only when the contribution sets just the entry rule.
-	 * - propertyFlags: limits the objects to Lighting properties with any of these flags. 0 means every object of the type.
-	 * - rootClass: an ObjectClass, or 0xFF. Objects under that class's category root are the type's too, such as DynDOLOD's tree LOD
-	 *   shapes in object LOD blocks. They never cast or occlude.
+	 * - categoryRoot: the type's objects under this root never cast or occlude, whatever their property flags, such as DynDOLOD's tree LOD
+	 *   shapes in object LOD blocks.
 	 * - itemClass: the FrameValues class of its skinless objects that have a palette block.
 	 * - moves: its objects change every frame without events, so they are placed every frame.
 	 * - entry: the entry class its objects get under a parent of parentKind. holdsParent keeps that parent alive as the entry's source.
-	 * - ranges, copy, paletteUnits: on the capturing thread in a copy group member, once per record capture. They give the index ranges to
+	 * - ranges, copy, paletteUnits: on the capturing thread, once per record capture. They give the index ranges to
 	 *   draw, what the feature keeps of the renderer data (GeometryRecord::copy) and the palette units needed. A geometry that outgrows
 	 *   its block asks for a new capture with Extensions::PushPaletteUnitsUpdate.
 	 */
@@ -75,73 +76,13 @@ namespace SceneRenderer::Api
 		};
 
 		std::uint8_t geometryType = 0xFF;
-		bool ported = false;
-		std::uint64_t propertyFlags = 0;
-		std::uint8_t rootClass = 0xFF;
+		CategoryRootId categoryRoot;
 		FrameValueItemClass itemClass{};
 		bool moves = false;
 		EntryRule entry;
 		void (*ranges)(const void* a_geometry, std::vector<EntryRange>& a_out) = nullptr;
 		std::shared_ptr<const GeometryCopy> (*copy)(const void* a_geometry) = nullptr;
 		std::uint32_t (*paletteUnits)(const void* a_geometry) = nullptr;
-	};
-
-	/** @brief An engine parent class whose leaves need a parent contribution to be drawn. */
-	enum class EngineParent : std::uint8_t
-	{
-		Billboard,  // NiBillboardNode. Its OnVisible turns it to face each culling camera.
-		Switch,     // NiSwitchNode. Its OnVisible culls all but the selected child.
-		Actor,      // A node whose reference is an actor.
-		Count,
-	};
-
-	enum class ParentLeaves : std::uint8_t
-	{
-		// Every leaf but particle systems. Its row, and a skin's palette, are turned to the drawn camera.
-		TurnedShapes,
-		ParticleSystems,
-		// Every leaf, drawn only in the frames where each switch selects its branch.
-		SelectedLeaves,
-		AllLeaves,
-		Count,
-	};
-
-	struct ParentContribution
-	{
-		EngineParent parent = EngineParent::Billboard;
-		ParentLeaves leaves = ParentLeaves::TurnedShapes;
-	};
-
-	/** @brief An object class that is drawn only once a feature takes it. */
-	enum class ObjectClass : std::uint8_t
-	{
-		// Decals (accumulation hints 2 and 3) and the opaque effects drawn through the opaque decal group.
-		Decal,
-		// The layers of a multi-index shape and the MultiIndexSparkle technique.
-		Layer,
-		// Object LOD sub-index shapes under TES::lodLandRoot, drawn by their visible segments.
-		LodObjects,
-		// Terrain LOD land block shapes under TES::lodLandRoot.
-		LodTerrain,
-		// Tree LOD instance groups, drawn from mirrored instance records as the TreeInstances draw family.
-		TreeLod,
-		Effect,
-		// Drawn through the opaque decal group without its bias.
-		OpaqueEffect,
-		// Shapes with a single-partition NiSkinInstance.
-		Skinned,
-		// Skins with several partitions, or a BSDismemberSkinInstance.
-		SkinPartitions,
-		// Blended objects. This class gates the whole forward epoch.
-		Forward,
-		// Refraction objects, drawn into the refraction normals.
-		Refraction,
-		// Grass instance shapes, drawn from mirrored instance records as the Grass draw family.
-		Grass,
-		Water,
-		// Particle shader geometry under the shader effects' particle root (BSParticleShaderProperty without an emitter).
-		ParticleShader,
-		Count,
 	};
 
 	class CategoryRootSink
@@ -155,14 +96,16 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief Makes an object class DCLF's. categoryRoot or categoryRoots gives the engine roots its objects live under, called once per game
-	 * update on the game thread. A root that moves or goes away must also leave the list.
+	 * @brief The engine roots a feature's objects live under, asked once per game update on the game thread. A root that moves or goes away must
+	 * also leave the list.
+	 *
+	 * - root: one root, or null for none now. A geometry type can name it by the registration's id.
+	 * - gather: any number of roots.
 	 */
-	struct ObjectClassContribution
+	struct CategoryRootsContribution
 	{
-		ObjectClass objectClass = ObjectClass::Count;
-		RE::NiNode* (*categoryRoot)() = nullptr;
-		void (*categoryRoots)(CategoryRootSink& a_sink) = nullptr;
+		RE::NiNode* (*root)() = nullptr;
+		void (*gather)(CategoryRootSink& a_sink) = nullptr;
 	};
 
 	class UnheldRootSink
@@ -190,15 +133,13 @@ namespace SceneRenderer::Api
 		void (*gather)(UnheldRootSink& a_sink) = nullptr;
 	};
 
-	/**
-	 * @brief A geometry class that draws a parentless node of its own, such as a mesh particle system's node of meshes. The node joins,
-	 * leaves and hides with the geometry, which must keep the same node while it is in the world. The feature reports the node's moves.
-	 */
-	struct GeometryRootContribution
-	{
-		const void* (*rtti)() = nullptr;
-		RE::NiNode* (*rootOf)(const RE::BSGeometry& a_geometry) = nullptr;
-	};
+	// A geometry class that draws a parentless node of its own: a mesh particle system's node of meshes. The node joins, leaves and hides with
+	// the geometry, which must keep the same node while it is in the world. Features/Particles defines both and reports the node's moves.
+
+	/** @brief The class, as records and GetRTTI have it. */
+	const void* GeometryRootClass();
+	/** @brief The node a_geometry, which must be of that class, draws. May be null. */
+	RE::NiNode* GeometryRootOf(const RE::BSGeometry& a_geometry);
 
 	/**
 	 * @brief An engine geometry that no Lighting or Effect entry draws. propertyRtti is null without a property. rootName is its category
@@ -227,53 +168,24 @@ namespace SceneRenderer::Api
 		None,
 		// An NPC's face shape or one under any other node. Its positions come from its dynamic data, not its buffers.
 		DynamicShape,
-		// Includes carried items. An entry can be both this and DynamicShape.
+		// An actor's, with its carried items (Extensions::ActorOwned). An entry can be both this and DynamicShape.
 		ActorOwned,
 		Count,
-	};
-
-	/**
-	 * @brief An owner class: the tracked entries whose leaf's reference has form type ownerFormType.
-	 *
-	 * - everyFrame: the records change without events, such as an actor's equipment, so they are rebuilt every frame.
-	 * - ownMotion: the entries move with nothing on their chain to say so, such as an actor's skeleton. Needs everyFrame.
-	 * - published: the members are listed each frame for shading fields that name the class.
-	 */
-	struct EntryClassContribution
-	{
-		EntryClass entryClass = EntryClass::None;
-		std::string_view name;
-		std::uint8_t ownerFormType = 0;
-		bool everyFrame = false;
-		bool ownMotion = false;
-		bool published = false;
 	};
 
 	/** @brief Size of the feature block in the shading row and object record, as in DCLFObjects.hlsli. */
 	inline constexpr std::uint32_t kShadingBlockWords = 8;
 
-	struct ShadingVariable
-	{
-		std::uint32_t variable = 0;
-		std::uint8_t firstWord = 0, floats = 0;
-	};
+	// The per-object values that BSLightingShader::SetupGeometry derives for a tree: its parameters and wind timers. Features/TreeWind defines
+	// both.
 
+	/** @brief Whether an object with these property flags has them. */
+	bool DerivesShading(std::uint64_t a_propertyFlags);
 	/**
-	 * @brief Per-object values SetupGeometry derives for the feature's property, such as tree parameters and wind timers.
-	 *
-	 * - derive: writes the zero-filled block, once per sampled property with the flags.
-	 * - objectFlags, blockWords, vsVariables: one contribution owns the feature block. Objects with any of objectFlags draw vsVariables
-	 *   (static storage) from it instead of the pipeline template.
+	 * @brief Writes them to the zero-filled block, once per sampled property. a_fadeNode is the property's while it is alive
+	 * (Lifetime::FadeNodeOf), a copy of it, or null.
 	 */
-	struct ShadingContribution
-	{
-		std::string_view name;
-		std::uint64_t propertyFlags = 0;  // BSShaderProperty::EShaderPropertyFlag bits
-		void (*derive)(const ShadingDerivation& a_derivation) = nullptr;
-		std::uint32_t objectFlags = 0;
-		std::uint32_t blockWords = 0;
-		std::span<const ShadingVariable> vsVariables;
-	};
+	void DeriveShading(const RE::BSFadeNode* a_fadeNode, std::span<float, kShadingBlockWords> a_block);
 
 	struct FrameGlobalsSlot
 	{
@@ -292,6 +204,8 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief A port's constants for one stage, indexed as the engine shader's Setup functions write them.
 	 * Each variable is 4 floats except the `sized` ones. `scratch` variables are never read and share one region.
+	 * `names` and `places` are the shader's: each variable's name and its first float in its block, by the shader's packoffset. 0 also means
+	 * undeclared, except for a group's `first`. A shader that declares no constant blocks has neither.
 	 */
 	struct MaterialStageSpace
 	{
@@ -301,6 +215,7 @@ namespace SceneRenderer::Api
 		std::uint64_t groups[3]{};
 		std::uint32_t first[3]{};
 		std::span<const std::string_view> names;
+		std::span<const std::uint8_t> places;
 	};
 
 	struct MaterialPortRules
@@ -316,16 +231,15 @@ namespace SceneRenderer::Api
 		std::uint32_t materialAlpha = ~0u;
 		bool techniqueRows = true;          // false: keys read technique row 0
 		bool rawPermutation = false;        // permutation is the raw VS and PS bits with no feature bits
-		bool signatureComponents = true;    // false: no signature-sourced components
 		bool emissiveAlwaysListed = false;  // emissive colour is listed whatever the property flags
 		bool particleGeometry = false;      // particle geometry leaves with this property belong to this port
 		// The port's "material" is the property itself: Core keys and holds the property (materialVtable is the property's vtable), takes no
-		// material database lock and lets go of it through the engine lane (EngineReleases).
+		// material database lock and lets go of it through Snapshot::Retire.
 		bool propertySnapshot = false;
 	};
 
-	/** @brief A material row has this many places, so grow both together. */
-	inline constexpr std::size_t kMaxMaterialFrameVariables = 4;
+	/** @brief The places a material's frame row has after its texture transform. Grow DCLFMaterialFrameRow (Common/DCLFObjects.hlsli) with it. */
+	inline constexpr std::size_t kMaxMaterialFrameVariables = 3;
 
 	/** @brief The float at `source`, times the float at `scale` unless it is kNoScale. */
 	struct MaterialFrameComponent
@@ -339,6 +253,7 @@ namespace SceneRenderer::Api
 	 * @brief A record variable read from the live material each frame, like TexcoordOffset. Writes that touch only bytes [first, end)
 	 * need no record rewrite. `alternate` applies under a pass descriptor with any of alternateBits. A workingColour variable's rgb is
 	 * converted by Linear Lighting to its working space, except under a pass descriptor with any of workingColourExceptBits.
+	 * The components of one that `wraps` repeat every whole unit, so a scroll's loop back is no jump.
 	 */
 	struct MaterialFrameVariable
 	{
@@ -350,20 +265,37 @@ namespace SceneRenderer::Api
 		std::array<MaterialFrameComponent, 4> alternate{};
 		bool workingColour = false;
 		std::uint32_t workingColourExceptBits = 0;
-		const std::array<MaterialFrameComponent, 4>& ComponentsFor(std::uint32_t a_passDescriptor) const
+		bool wraps = false;
+
+		/**
+		 * @brief The value under a pass descriptor. a_read returns the material's float at an offset, and a_toWorking converts an rgb in
+		 * place, or leaves it as it is while Linear Lighting is off.
+		 */
+		template <class Read, class ToWorking>
+		std::array<float, 4> Value(std::uint32_t a_passDescriptor, const Read& a_read, const ToWorking& a_toWorking) const
 		{
-			return (a_passDescriptor & alternateBits) ? alternate : components;
+			const auto& from = (a_passDescriptor & alternateBits) ? alternate : components;
+			std::array<float, 4> value;
+			for (std::size_t c = 0; c < value.size(); ++c)
+				value[c] = a_read(from[c].source);
+			// Linear Lighting converts the colour before the scale, as its upload hook does.
+			if (workingColour && !(a_passDescriptor & workingColourExceptBits))
+				a_toWorking(value.data());
+			for (std::size_t c = 0; c < value.size(); ++c)
+				if (from[c].scale != MaterialFrameComponent::kNoScale)
+					value[c] *= a_read(from[c].scale);
+			return value;
 		}
-		bool WorkingColourFor(std::uint32_t a_passDescriptor) const { return workingColour && !(a_passDescriptor & workingColourExceptBits); }
 	};
 
 	/**
 	 * @brief Ports an engine shader other than Lighting.
 	 *
+	 * - kind: MaterialRecord::kind of its materials, below Extensions::kMaterialKinds. No two ports share one, and 0 is Lighting.
 	 * - textureFields: offsets of the NiSourceTexture fields in the material.
 	 * - vs, ps: at most 64 variables per stage.
 	 * - frameVariables: at most kMaxMaterialFrameVariables, in static storage.
-	 * - capture: runs in a copy group member or under the engine call that holds the property.
+	 * - capture: runs on the capturing thread, while something holds the property.
 	 * - derive, evaluate, shading: pure. evaluate returns false for a material the port does not cover.
 	 * - emissiveOf: the colour the emissive points at after SetExternalEmittance. Any thread. Null if it is never re-pointed.
 	 * - colourOf: a colour of the material that a feature follows per property (LightingShadingInputs::portColour). Runs in the write
@@ -371,9 +303,9 @@ namespace SceneRenderer::Api
 	 */
 	struct MaterialPortContribution
 	{
+		std::uint8_t kind = 0;
 		std::string_view name;
 		std::uint8_t shaderType = 0xFF;
-		ObjectClass objectClass = ObjectClass::Count;
 		const void* (*propertyRtti)() = nullptr;
 		const void* (*materialVtable)() = nullptr;
 		std::uint32_t materialBytes = 0;
@@ -385,8 +317,6 @@ namespace SceneRenderer::Api
 		void (*derive)(MaterialPortDerivation& a_derivation) = nullptr;
 		bool (*evaluate)(MaterialPortEvaluation& a_evaluation) = nullptr;
 		void (*shading)(MaterialPortShading& a_shading) = nullptr;
-		std::uint32_t (*variants)(const MaterialPortDerivation& a_derivation) = nullptr;
-		std::span<const std::string_view> variantNames;
 		const void* (*emissiveOf)(const RE::BSShaderProperty& a_property) = nullptr;
 		void (*colourOf)(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial& a_material, float (&a_colour)[4]) = nullptr;
 	};
@@ -401,7 +331,7 @@ namespace SceneRenderer::Api
 	using GeometryExtraId = RegistrationId<struct GeometryExtraTag>;
 
 	/**
-	 * @brief A per-reference engine fact a join rule reads, captured with the node's record in a copy group member: a bit (sample) or a
+	 * @brief A per-reference engine fact a join rule reads, captured with the node's record: a bit (sample) or a
 	 * small value of width bits. `none` and `noneValue` are for a node without a reference.
 	 */
 	struct ReferenceFact
@@ -426,13 +356,12 @@ namespace SceneRenderer::Api
 		bool ports = false;  // also for the properties a material port draws, such as the Effect shader's
 	};
 
-	/** @brief A per-object flag a feature's Lighting hook sets, carried as an object flag and a record flag. applies runs per join. */
-	struct LightingObjectFlag
-	{
-		std::uint32_t objectFlag = 0;
-		std::uint32_t recordFlag = 0;
-		bool (*applies)(const LightingJoinView& a_view) = nullptr;
-	};
+	// What one integration's Lighting hook decides per object. Integrations/SubsurfaceScattering defines both.
+
+	/** @brief Per join. The object flags its hook sets. */
+	std::uint32_t LightingObjectFlagsOf(const LightingJoinView& a_view);
+	/** @brief The record flags that go with a_objectFlags. */
+	std::uint32_t LightingRecordFlagsOf(std::uint32_t a_objectFlags);
 
 	/**
 	 * @brief A bit of SceneTables::featureBits, the second per-object word, set by a Lighting join rule. applies runs per join.
@@ -452,27 +381,33 @@ namespace SceneRenderer::Api
 		bool ports = false;  // also asked of objects a material port draws, whose view holds only the property bits with ports
 	};
 
-	/** @brief The 3 spare bits of a Lighting key. permutation maps their value to bits of the permutation's extraFeatureDescriptor. */
-	struct LightingKeyBits
-	{
-		std::uint32_t (*keyBits)(const LightingJoinView& a_view) = nullptr;
-		std::uint32_t (*permutation)(std::uint32_t a_keyBits) = nullptr;
-	};
+	// The spare bits of a Lighting key. Integrations/ExtendedTranslucency defines both.
+
+	/** @brief Per join. At most Extensions::kLightingKeySpareBits bits. */
+	std::uint32_t LightingKeyBitsOf(const LightingJoinView& a_view);
+	/** @brief Per new pipeline key. The bits of the permutation's extraFeatureDescriptor for a_keyBits. */
+	std::uint32_t LightingKeyPermutation(std::uint32_t a_keyBits);
+
+	/** @brief Per join. The unused w of a ProjectedUV object's colour row (ProjectedUVParams2). Pure. Integrations/TruePBR defines it. */
+	float ProjectedValueOf(const LightingJoinView& a_view);
 
 	/**
-	 * @brief What a feature's Lighting hooks change in the pass descriptor, as TruePBR's do.
+	 * @brief What TruePBR's Lighting hooks change in the pass descriptor.
 	 *
-	 * - pixelKeep: pixel split bits to keep. ORed across registrations.
+	 * - pixelKeep: pixel split bits to keep.
 	 * - pixelMoveFrom, pixelMoveTo: replaces one bit in the pixel descriptor, for a flag whose pixel bit means something else in a pass.
 	 * - rawWhen, rawSet, rawFlip: a raw technique with any rawWhen bit gains rawSet, then flips rawFlip.
-	 * - derivePass: pure. The pass descriptor as the feature's GetRenderPasses hook would leave it.
-	 * Only one registration may set the move, and one the raw rule.
 	 */
 	struct LightingPassRules
 	{
 		std::uint32_t pixelKeep = 0;
 		std::uint32_t pixelMoveFrom = 0, pixelMoveTo = 0;
 		std::uint32_t rawWhen = 0, rawSet = 0, rawFlip = 0;
-		std::uint32_t (*derivePass)(std::uint32_t a_pass, const LightingJoinView& a_view) = nullptr;
 	};
+
+	// Integrations/TruePBR defines both.
+
+	const LightingPassRules& LightingPassRule();
+	/** @brief Per derive. Pure. The pass descriptor as TruePBR's GetRenderPasses hook would leave it. */
+	std::uint32_t DeriveLightingPass(std::uint32_t a_pass, const LightingJoinView& a_view);
 }

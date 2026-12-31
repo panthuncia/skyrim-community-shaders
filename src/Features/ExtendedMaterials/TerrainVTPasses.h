@@ -11,14 +11,17 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
+
+class TerrainPages;
 
 /**
  * @brief Extended Materials' terrain virtual texture and LOD terrain data on the render graph.
  *
  * TerrainPages decides on a lane what to show and bake; this port owns the GPU side. Drawcall Limit Fix draws a page's loaded land
  * into a layer of LandTarget after its depth pass. The rest runs in two clients:
- * - cs.emat.terrain-vt, at Prepass, before the main pass samples the pages: the uploads, then each page's LOD land background in a
+ * - cs.emat.terrain-vt, at Prepass, before the main pass samples the pages: the uploads, then the pages' LOD land backgrounds in a
  *   row of scratch tiles, the row's encoding with the loaded land over it, and a copy of each encoded tile into the pool.
  * - cs.emat.terrain-vt.feedback, at DeferredPasses: marks the pages the scene depth needs and reads them back (TakeFeedback).
  * Render thread. Any failure is fatal.
@@ -60,7 +63,7 @@ public:
 		std::uint32_t* TableEntry(std::uint32_t a_mip, std::uint32_t a_x, std::uint32_t a_y) const;
 	};
 
-	/** @brief Collects writes and stages them. One thread at a time, any thread. */
+	/** @brief Puts writes into staging memory. One thread at a time, any thread, after Setup. */
 	class Writes
 	{
 	public:
@@ -77,27 +80,23 @@ public:
 		void Reserve(std::uint64_t a_bytes, std::uint32_t a_count);
 		/** @brief Whether a reserved region is free. */
 		bool CanStage() const;
-		/** @brief The writes since the last call, or null without any. Allocates when they don't fit a free reserved region. */
-		std::shared_ptr<const Upload> Stage();
+		/** @brief The writes since the last call, or null without any. */
+		std::shared_ptr<const Upload> Stage() { return std::exchange(open, nullptr); }
 
 	private:
-		struct Pending
-		{
-			Target target;
-			std::uint32_t mip, slice, x, y, width, height, rows, rowBytes;
-			std::vector<std::byte> bytes;
-		};
 		struct Reserved
 		{
 			RenderGraph::Staging region;
 			std::shared_ptr<std::atomic<bool>> busy;
 		};
 		RenderGraph::Staging TakeReserved(std::uint64_t a_bytes);
+		/** @brief The offset of a_bytes more in the open upload. The first write takes a free reserved region. Allocates when there is none, or it is full. */
+		std::uint64_t Place(std::uint64_t a_bytes);
 
 		std::vector<Reserved> reserved;
-		std::vector<Pending> pending;
-		std::vector<std::byte> constants;
-		bool constantsDirty = false;
+		std::shared_ptr<Upload> open;
+		std::uint64_t used = 0;            // of open's region
+		std::vector<std::byte> constants;  // the last written
 	};
 
 	/** @brief A page to bake: its world rectangle with the border, and its pool tile. */
@@ -121,11 +120,8 @@ public:
 	 * A new count comes with new pool textures, which hold no page. After Setup.
 	 */
 	std::uint32_t TileRows() const;
-	/** @brief Once TileRows changed: notes the new textures' bytes. */
-	void PoolChanged();
-
-	/** @brief At SetupResources while Extended Materials' EnableTerrainVT is on. */
-	void Setup();
+	/** @brief At SetupResources while Extended Materials' EnableTerrainVT is on. a_pages gives each run its work. */
+	void Setup(TerrainPages& a_pages);
 
 	/**
 	 * @brief The array Drawcall Limit Fix draws a frame's loaded land into: kTileTexels square, a layer per scratch tile, in
@@ -134,21 +130,8 @@ public:
 	const GraphResources::Texture2D* LandTarget() const;
 	static constexpr DXGI_FORMAT kLandFormat = DXGI_FORMAT_R32G32B32A32_UINT;
 
-	/**
-	 * @brief At setup: who gives a run its work. a_ground gives the LOD terrain's uploads at the EarlyPrepass anchor, ahead of the depth
-	 * pass, a_work the page table's uploads and the bakes at Prepass. The other two tell that the work is submitted; a dropped stage
-	 * never does.
-	 */
-	using GroundSource = std::vector<std::shared_ptr<const Upload>> (*)();
-	using WorkSource = Work (*)();
-	using SourceDone = void (*)();
-	void SetSources(GroundSource a_ground, SourceDone a_groundDone, WorkSource a_work, SourceDone a_workDone);
-
 	/** @brief a_on: this frame has land to page. */
 	void SetFeedback(bool a_on);
-
-	/** @brief A commit's land programs sample the pages. The health line fails without any. */
-	void NoteRead();
 
 	/** @brief Drops the feedback of every run committed so far: after a worldspace change it names the previous world's pages. */
 	void DropFeedback();

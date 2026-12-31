@@ -8,7 +8,6 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/EntryRanges.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "Snapshot/CopyGroup.h"
 
 namespace DCLF::LodSegments
 {
@@ -42,7 +41,6 @@ namespace DCLF::LodSegments
 	 */
 	inline void DrawnRanges(const void* a_shape, std::vector<Api::EntryRange>& a_out, bool a_land = false)
 	{
-		Snapshot::CopyGroup::Touch("LodSegments::DrawnRanges");
 		a_out.clear();
 		auto add = [&](std::uint32_t a_first, std::uint32_t a_triangles, const void* a_key) {
 			if (!a_triangles)

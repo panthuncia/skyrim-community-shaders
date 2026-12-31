@@ -11,9 +11,7 @@
 
 SubsurfaceScattering::SubsurfaceScattering()
 {
-	settings.EnableCharacterLighting.Bind(CS::SettingRegistry::Declare("SubsurfaceScattering.EnableCharacterLighting"));
-	settings.CharacterLightingStrength.Bind(CS::SettingRegistry::Declare("SubsurfaceScattering.CharacterLightingStrength"));
-	settings.SSMode.Bind(CS::SettingRegistry::Declare("SubsurfaceScattering.SSMode"));
+	CS_BIND_SETTINGS("SubsurfaceScattering", settings, EnableCharacterLighting, CharacterLightingStrength, SSMode);
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SubsurfaceScattering::DiffusionProfile,
@@ -268,7 +266,7 @@ void SubsurfaceScattering::SkinRects::Add(Util::ScreenRect a_rect, std::size_t a
 
 SubsurfaceScattering::SkinRects SubsurfaceScattering::FrameSkinRects(int a_mode) const
 {
-	if (!validMaterials || !skinRects)
+	if (!skinRects)
 		return {};
 	// Burley reads only skin. The separable blur also reads around it: an offset of its kernel is 2 * offset * radius units wide at the
 	// pixel's depth, and longer upwards by the aspect ratio.
@@ -283,21 +281,16 @@ SubsurfaceScattering::SkinRects SubsurfaceScattering::FrameSkinRects(int a_mode)
 
 void SubsurfaceScattering::SetupResources()
 {
-	auto main = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
+	auto main = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
 	D3D11_TEXTURE2D_DESC texDesc{};
 	REX::W32::AsReal(main.texture)->GetDesc(&texDesc);
 	texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 	SubsurfaceScatteringPasses::Get().Setup(texDesc);
 }
 
-void SubsurfaceScattering::AfterDeferredPasses()
-{
-	validMaterials = false;
-}
-
 void SubsurfaceScattering::ApplyCharacterLight(bool a_enabled, float a_strength)
 {
-	auto shaderManager = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+	auto shaderManager = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 	shaderManager->characterLightEnabled = a_enabled;
 	if (shaderManager->characterLightEnabled) {
 		if (CharacterLightingStrengthOriginal == -1.0f) {

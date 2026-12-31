@@ -58,9 +58,6 @@ namespace SceneRenderer::Family
 	/** @brief Main thread, once, after every feature's SetupResources. */
 	void RunSetups();
 
-	/** @brief Once a render frame, from the first family batch: the buffer registry drops dead entries, with or without grass and tree LOD. */
-	void BeginBatch();
-
 	/** @brief Any thread. RenderGraph::FrameClock::BeginFrame's count, which moves at each Renderer::Begin. */
 	std::uint32_t RenderFrame();
 
@@ -214,15 +211,14 @@ namespace SceneRenderer::Family
 		/** @brief Render thread, at setup. For the main depth, lists its display pair twin under its id. */
 		void AddEngineAfterUpscale(RE::RENDER_TARGET_DEPTHSTENCIL a_target);
 
-		/** @brief Graph build. Returns the declared ids for Prepare to check. */
-		Extensions::DeclaredReads Declare(org::RenderPassBuilder& a_builder);
+		/** @brief Graph build. */
+		void Declare(org::RenderPassBuilder& a_builder);
 
 		/** @brief Render thread. On Graph, a_index gets the id's bindless index. */
 		InputResult Resolve(std::string_view a_id, std::uint32_t& a_index) const;
 
+		/** @brief The listed ids for a log line, and those that nothing publishes yet. */
 		std::string Describe() const;
-
-		std::string Unregistered() const;
 
 	private:
 		std::vector<std::string> ids;
@@ -249,22 +245,21 @@ namespace SceneRenderer::Family
 	/** @brief kInvalid without a sampler for the modes. */
 	std::uint32_t SlotSampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode, Owners& a_owners);
 
-	struct Header
-	{
-		std::string publishedId;                            // read by its index
-		std::uint32_t index = DCLF::GpuTextures::kInvalid;  // otherwise a D3D11 view's import or the null view
-	};
+	/**
+	 * @brief Render thread. The published id that PS t<a_register> of the main view's colour draws reads (Api/FrameBindings.h), or empty for the
+	 * null view. Fatal when nothing is registered.
+	 */
+	std::string_view HeaderId(std::uint32_t a_register);
+
+	/** @brief How a client reads a published id: false, with a_why set, when it cannot (Client::Reader). */
+	using PublishedReader = std::function<bool(std::string_view a_id, std::uint32_t& a_index, std::string& a_why)>;
 
 	/**
-	 * @brief Render thread. Resolves PS t<a_register> as the main view's colour draws read it (Api/FrameBindings.h). Fatal when nothing is
-	 * registered. False when a texture could not be imported or the device has no null view. a_view is for a failure's message.
+	 * @brief Render thread. The index of each of a_registers: HeaderId's texture, read by a_read, or the null view of its kind. False, reported as a_batch's, when one
+	 * cannot be read.
 	 */
-	bool ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
-		Util::Outcome* a_failure = nullptr, ID3D11ShaderResourceView** a_view = nullptr);
-
-	/** @brief As a header would read a_view: a published id, an import, or the null view of a_kind when a_view is null. */
-	bool ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
-		Util::Outcome* a_failure = nullptr);
+	bool ResolveHeaders(std::span<const std::uint32_t> a_registers, std::span<const DCLF::GpuTextures::ViewKind> a_kinds, std::span<std::uint32_t> a_indices,
+		const PublishedReader& a_read, RefusalLog& a_refusals, std::string_view a_batch);
 
 	/**
 	 * @brief The leases and imports of every family's batches in this render frame and the one before. The registries hold them weakly, so
@@ -283,8 +278,8 @@ namespace SceneRenderer::Family
 		static std::size_t Held();
 	};
 
-	/** @brief Runs a_anchor for a client whose latched draws are ready. Anything but a submitted run is a tap error, without a retry. */
-	bool RunClient(std::string_view a_family, std::string_view a_client, FrameAnchors::Anchor a_anchor, bool& a_pending);
+	/** @brief Taps a client whose latched draws are ready. Anything but a submitted run is a tap error, without a retry. */
+	bool RunClient(std::string_view a_family, std::string_view a_client);
 
 	/**
 	 * @brief Whether the graph draws a client's batch now: a revision registered it, an open stage holds it and its schedule has it on.

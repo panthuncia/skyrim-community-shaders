@@ -11,6 +11,7 @@
 
 namespace org::services
 {
+	class LatchedUploads;
 	class NamedVersions;
 }
 
@@ -21,7 +22,7 @@ namespace SceneRenderer
 	{
 		struct SceneBuffers;
 		class CommitUploads;
-		class LatchedUploads;
+		using LatchedUploads = org::services::LatchedUploads;
 		struct PendingView;
 	}
 }
@@ -47,8 +48,8 @@ namespace SceneRenderer::Api
 		RenderGraph::BufferRef materialRows;  // the installed payload's material rows. Null for the shadow commit.
 											  // Owns every texture and sampler the material rows name, so a hook whose results outlive this commit's execution keeps it with
 		// them. Null for the shadow commit.
-		std::shared_ptr<const void> payload;
-		std::span<const Api::VertexStreamRow> streamRows;  // that payload's, which the commit uploaded as far as the version holds them
+		std::shared_ptr<const void> descriptors;
+		std::span<const Api::VertexStreamRow> streamRows;  // the installed payload's, which the commit uploaded as far as the version holds them
 	};
 }
 

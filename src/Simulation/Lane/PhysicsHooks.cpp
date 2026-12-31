@@ -3,16 +3,18 @@
 #include "Snapshot/Holders.h"
 
 #include "Compat/Compat.h"
+#include "Compat/ImprovedCamera.h"
 #include "Compat/Precision.h"
 
 #include "EnginePorts/MainTick.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Simulation/Lane/Lane.h"
-#include "Simulation/Lane/PhysicsLease.h"
 
 #include <atomic>
+#include <bit>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -45,27 +47,20 @@ namespace Simulation::Physics
 					--t_stepDepth;
 					return result;
 				}
+				// A warm start belongs to a load, whose thread the main thread may wait for, so it never waits for the main thread.
 				const bool warm = (a_flags & 1) != 0;
-				const bool tailStep = !warm && !::FrameAnchors::IsMainThread() && Lane::TailOutstanding();
-				if (tailStep)
+				const bool besideMain = !warm && !::FrameAnchors::IsMainThread();
+				if (besideMain)
 					AcquireStep();
 				t_inStep = true;
-				g_stepThread.store(::GetCurrentThreadId(), std::memory_order_release);
-				// The tail's step reads its time through the lane's caves, so the globals stay the main passes'.
-				if (tailStep)
-					g_time.valid.store(false, std::memory_order_relaxed);
-				else if (!warm)
-					RestoreStepTime();
 				ApplySet();
-				if (tailStep)
+				if (besideMain)
 					Lane::StepProperBegins();
 				const auto result = func(a_world, a_flags, a_c, a_d);
-				g_stepThread.store(0, std::memory_order_release);
-				::WakeByAddressAll(&g_stepThread);
 				t_inStep = false;
 				--t_stepDepth;
-				if (tailStep) {
-					EndStepHold();
+				if (besideMain) {
+					ReleaseStep();
 					Lane::StepProperEnds();
 				}
 				return result;
@@ -95,7 +90,6 @@ namespace Simulation::Physics
 			}
 			if (entries.empty())
 				return;
-			// A body that left its world since is not driven.
 			for (auto& entry : entries)
 				if (WorldOf(entry.body))
 					Drive::func(entry.body, entry.position, entry.rotation);
@@ -134,6 +128,22 @@ namespace Simulation::Physics
 		};
 	}
 
+	namespace
+	{
+		// The tick's Player3D reads the player's controller and bodies, and its equip queue adds bodies.
+		std::optional<WorldHold> g_tickHold;
+
+		constexpr int kMinCpus = 8;
+
+		int ProcessCpus()
+		{
+			DWORD_PTR processMask = 0, systemMask = 0;
+			// 0 for a process with threads in several processor groups, which has more than 64 CPUs.
+			(void)::GetProcessAffinityMask(::GetCurrentProcess(), &processMask, &systemMask);
+			return processMask ? std::popcount(static_cast<std::uint64_t>(processMask)) : static_cast<int>(::GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
+		}
+	}
+
 	void AtJoin()
 	{
 		if (const auto listener = g_drainPending.exchange(0, std::memory_order_acq_rel))
@@ -142,8 +152,6 @@ namespace Simulation::Physics
 
 	void Install()
 	{
-		// Before the lane, so the lease's tick wait runs before the lane's Player3D.
-		PhysicsLease::Install();
 		g_stepTime = reinterpret_cast<float*>(REL::RelocationID(512261, 389089).address());
 		g_stepSize = reinterpret_cast<float*>(REL::RelocationID(512263, 389091).address());
 		g_carry = reinterpret_cast<float*>(REL::RelocationID(525047, 411517).address());
@@ -160,12 +168,12 @@ namespace Simulation::Physics
 		if (!ok)
 			RenderGraph::Fatal("Havok split", "a Havok hook could not be installed");
 		// Before the lane's sync point, since the pass's kind is still this pass's there.
-		RenderGraph::Engine::MainTick::AddFirst("the Havok split's tick front", AtTickFront);
-		RenderGraph::Engine::MainTick::Add("the Havok split's tick end", AtTickEnd);
+		RenderGraph::Engine::MainTick::AddFirst("the Havok split's tick front", [] { g_tickHold.emplace(); });
+		RenderGraph::Engine::MainTick::Add("the Havok split's tick end", [] { g_tickHold.reset(); });
 		RenderGraph::Engine::MainTick::AddIdle("the Havok input set's release", [] { ReleaseApplied(); });
 		g_installed = true;
 		logger::info(
-			"[Physics] Havok split: keyframed drives and the lane step's time go through the input set; an overlapped lane step runs "
+			"[Physics] Havok split: keyframed drives go through the input set; an overlapped lane step runs "
 			"its Havok step in the tail, started after the next player phase");
 	}
 
@@ -179,20 +187,15 @@ namespace Simulation::Physics
 		};
 		logger::info("[Physics] iSimType:HAVOK {}, iNumThreads:HAVOK {}, bUseWorldLock:HAVOK {}", setting("iSimType:HAVOK"), setting("iNumThreads:HAVOK"),
 			RE::GetINISetting("bUseWorldLock:HAVOK") ? (RE::GetINISetting("bUseWorldLock:HAVOK")->GetBool() ? "1" : "0") : "?");
-		PhysicsLease::OnDataLoaded();
-		// Plugins that use the Havok world from their own threads or hooks and were not checked against a step beside the main passes.
-		std::string loaded;
-		for (const auto mod : Compat::UncheckedHavokMods()) {
-			if (Compat::IsLoaded(mod))
-				loaded += (loaded.empty() ? "" : ", ") + std::string(Compat::Name(mod));
-		}
+		Compat::ImprovedCamera::HoldHavokStep();
 		// Precision runs beside the step only through its compat hooks (Compat/Precision.h).
-		if (Compat::IsLoaded(Compat::Mod::Precision) && !Compat::Precision::Install())
-			loaded += std::string(loaded.empty() ? "" : ", ") + "Precision (its compat hooks are not in)";
-		g_tailStep.store(loaded.empty(), std::memory_order_release);
-		if (loaded.empty())
-			logger::info("[Physics] no unchecked Havok plugin is loaded: an overlapped lane step runs its Havok step in the tail");
-		else
-			logger::warn("[Physics] {} use the Havok world and are not checked against a step beside the main passes: every lane step runs inside its pass, which costs frame time", loaded);
+		const bool precision = !Compat::IsLoaded(Compat::Mod::Precision) || Compat::Precision::Install();
+		if (!precision)
+			logger::warn("[Physics] Precision's compat hooks are not in: every lane step runs inside its pass, which costs frame time");
+		// With few CPUs the tail takes them from the main, render and copy group threads, and the main rate falls (by about a quarter at 4 CPUs).
+		const int cpus = ProcessCpus();
+		if (cpus < kMinCpus)
+			logger::info("[Physics] {} CPUs (fewer than {}): every lane step runs inside its pass", cpus, kMinCpus);
+		g_tailStep.store(precision && cpus >= kMinCpus, std::memory_order_release);
 	}
 }

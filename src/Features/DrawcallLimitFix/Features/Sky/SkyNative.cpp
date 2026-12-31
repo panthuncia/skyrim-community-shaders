@@ -6,6 +6,7 @@
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
+#include "Features/DrawcallLimitFix/Features/Sky/SkyModes.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/Family/EngineModes.h"
@@ -20,9 +21,9 @@
 #include "Snapshot/GameCamera.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Publication.h"
-#include "Snapshot/ShadowCameras.h"
 #include "Utils/Zones.h"
 
+#include "Deferred.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/CloudShadows.h"
@@ -42,6 +43,8 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <optional>
+#include <utility>
 
 namespace DCLF::Features::Sky::Native
 {
@@ -86,175 +89,20 @@ namespace DCLF::Features::Sky::Native
 		constexpr std::size_t kWorld = 0x7C;
 		constexpr std::size_t kPreviousWorld = 0xB0;
 
-		/** @brief The raw techniques, as Sky.hlsl's defines name them. */
-		namespace Technique
-		{
-			enum : std::uint32_t
-			{
-				kSunOcclude,
-				kSunGlare,
-				kMoonAndStarsMask,
-				kStars,
-				kClouds,
-				kCloudsLerp,
-				kCloudsFade,
-				kTexture,
-				kSky
-			};
-		}
-
-		// The sky batch's pass ids, in its draw order.
-		constexpr std::uint32_t kFirstPass = 0x5C00005D;
-		constexpr std::uint32_t kSkyPass = 0x5C00005E;
-		constexpr std::uint32_t kMoonAndStarsMaskPass = 0x5C00005F;
-		constexpr std::uint32_t kStarsPass = 0x5C000060;
-		constexpr std::uint32_t kTexturePass = 0x5C000061;
-		constexpr std::uint32_t kCloudsPass = 0x5C000062;
-		constexpr std::uint32_t kCloudsLerpPass = 0x5C000063;
-		constexpr std::uint32_t kCloudsFadePass = 0x5C000064;
-		constexpr std::uint32_t kLastPass = kCloudsFadePass;
-
-		/** @brief The switch of BSSkyShader::SetupTechnique. */
-		std::uint32_t TechniqueOf(std::uint32_t a_pass)
-		{
-			switch (a_pass) {
-			case kSkyPass:
-				return Technique::kSky;
-			case kGlarePass:
-				return Technique::kSunGlare;
-			case kMoonAndStarsMaskPass:
-				return Technique::kMoonAndStarsMask;
-			case kStarsPass:
-				return Technique::kStars;
-			case kTexturePass:
-				return Technique::kTexture;
-			case kCloudsPass:
-				return Technique::kClouds;
-			case kCloudsLerpPass:
-				return Technique::kCloudsLerp;
-			case kCloudsFadePass:
-				return Technique::kCloudsFade;
-			default:
-				return Technique::kSunOcclude;
-			}
-		}
-
-		/** @brief Which of t0-t2 a technique samples. */
-		std::array<bool, 3> TexturesOf(std::uint32_t a_technique)
+		/** @brief A technique's place in the sky batch's draw order, which is the order of the engine's pass ids (0x5C00005E to 0x5C000061). */
+		std::uint32_t BatchRank(std::uint32_t a_technique)
 		{
 			switch (a_technique) {
-			case Technique::kSunGlare:
-				return { true, false, true };
-			case Technique::kMoonAndStarsMask:
-			case Technique::kStars:
-			case Technique::kClouds:
-			case Technique::kCloudsFade:
-			case Technique::kTexture:
-				return { true, false, false };
-			case Technique::kCloudsLerp:
-				return { true, true, false };
 			case Technique::kSky:
-				return { false, false, true };
+				return 0;
+			case Technique::kMoonAndStarsMask:
+				return 1;
+			case Technique::kStars:
+				return 2;
 			default:
-				return { false, false, false };
+				return 3;
 			}
 		}
-
-		/** @brief The render state modes a sky draw depends on, as the engine sets them pass by pass. */
-		struct Modes
-		{
-			std::uint32_t depth = 0, stencil = 0, fill = 0, cull = 0, depthBias = 0, scissor = 0;
-			std::uint32_t blend = 0, alphaToCoverage = 0, write = 0, blendExtra = 0;
-			bool alphaTest = false;
-
-			/** @brief The modes of the RenderWorld point in scope (WorldPass::Scope). */
-			static Modes AtPoint()
-			{
-				const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
-				Modes m;
-				m.depth = world.depthMode;
-				m.cull = Family::Mode::kCullBack;
-				m.write = Family::Mode::kWriteOpaque;
-				m.alphaTest = world.alphaTest;
-				return m;
-			}
-
-			void Setup(std::uint32_t a_technique)
-			{
-				depth = Family::Mode::kDepthTest;
-				switch (a_technique) {
-				case Technique::kSunOcclude:
-					write = Family::Mode::kWriteNothing;
-					break;
-				case Technique::kSunGlare:
-					depth = Family::Mode::kDepthOff;
-					blend = Family::Mode::kBlendAdditive;
-					write = Family::Mode::kWriteBlended;
-					break;
-				case Technique::kMoonAndStarsMask:
-					alphaTest = true;
-					write = Family::Mode::kWriteNothing;
-					depth = Family::Mode::kDepthTestWrite;
-					depthBias = 3;
-					break;
-				case Technique::kStars:
-					blend = Family::Mode::kBlendAdditive;
-					break;
-				case Technique::kClouds:
-				case Technique::kCloudsLerp:
-				case Technique::kCloudsFade:
-				case Technique::kTexture:
-					blend = Family::Mode::kBlendAlpha;
-					depthBias = 2;
-					break;
-				case Technique::kSky:
-					blend = Family::Mode::kBlendAlpha;
-					break;
-				default:
-					break;
-				}
-			}
-
-			/** @brief BSSkyShader::RestoreTechnique (SE 100637). */
-			void Restore()
-			{
-				blend = Family::Mode::kBlendOff;
-				write = Family::Mode::kWriteOpaque;
-				depth = Family::Mode::kDepthTestWrite;
-				alphaTest = false;
-				depthBias = 0;
-			}
-
-			/** @brief RenderBatches' group step for a sub-group (SubGroupOf). A face keeps its cull mode. */
-			void Group(std::uint32_t a_sub, bool a_face)
-			{
-				if (!a_face)
-					cull = (a_sub == 2 || a_sub == 3) ? Family::Mode::kCullNone : Family::Mode::kCullBack;
-				alphaTest = a_sub == 1 || a_sub == 3 || a_sub == 4;
-				alphaToCoverage = 0;
-			}
-
-			/** @brief The shadow state the engine's face render leaves at its sky batch. Its render flags (8) keep the cull mode for every pass. */
-			static Modes FaceBatch()
-			{
-				Modes m;
-				m.depth = Family::Mode::kDepthTestWrite;
-				m.stencil = 2;
-				m.cull = 2;
-				m.write = Family::Mode::kWriteOpaque;
-				m.alphaTest = true;
-				return m;
-			}
-
-			/** @brief At a face's cloud group: the batch's last technique restored, then write mode 11. */
-			static Modes FaceClouds()
-			{
-				Modes m = FaceBatch();
-				m.Restore();
-				m.write = Family::Mode::kWriteBlended;
-				return m;
-			}
-		};
 
 		void Transpose(const std::array<float, 16>& a_in, float* a_out)
 		{
@@ -268,16 +116,16 @@ namespace DCLF::Features::Sky::Native
 		{
 			float vParams = 0.0f;
 			std::array<float, 2 * kCloudLayers> cloudOffsets{};
-			std::array<float, 12> skyColours{};                  // the atmosphere's BlendColor
-			ID3D11ShaderResourceView* defaultView = nullptr;     // t0 of SunOcclude and Stars without a base texture
-			ID3D11ShaderResourceView* whiteView = nullptr;       // t0 of the others without one
-			ID3D11ShaderResourceView* noiseView = nullptr;       // t2, the noise gradient
-			double gameTime = 0.0;                               // the ticket's snapshot's (FrameSnapshot::gameTime)
+			std::array<float, 12> skyColours{};               // the atmosphere's BlendColor
+			ID3D11ShaderResourceView* defaultView = nullptr;  // t0 of Stars without a base texture
+			ID3D11ShaderResourceView* whiteView = nullptr;    // t0 of the others without one
+			ID3D11ShaderResourceView* noiseView = nullptr;    // t2, the noise gradient
+			double gameTime = 0.0;                            // the ticket's snapshot's (FrameSnapshot::gameTime)
 
 			static SkyGlobals Take()
 			{
 				SkyGlobals out;
-				CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
+				CS_ENGINE_READ_MARK(ShaderManagerState);
 				out.vParams = Engine::Global<float>(Address::kVParams);
 				std::memcpy(out.cloudOffsets.data(), reinterpret_cast<const void*>(REL::Offset(Address::kCloudOffsets).address()), sizeof(out.cloudOffsets));
 				std::memcpy(out.skyColours.data(), reinterpret_cast<const void*>(REL::Offset(Address::kSkyColours).address()), sizeof(out.skyColours));
@@ -287,6 +135,49 @@ namespace DCLF::Features::Sky::Native
 				return out;
 			}
 		};
+
+		/** @brief A pass's t0-t2. A used one can still have no view. */
+		struct Textures
+		{
+			std::array<ID3D11ShaderResourceView*, 3> views{};
+			std::array<bool, 3> used{};
+		};
+
+		Textures TexturesOf(std::uint32_t a_technique, const PassObject& a_object, const SkyGlobals& a_sky)
+		{
+			Textures out;
+			const auto use = [&](std::size_t a_slot, ID3D11ShaderResourceView* a_view) {
+				out.views[a_slot] = a_view;
+				out.used[a_slot] = true;
+			};
+			const auto baseOr = [&](ID3D11ShaderResourceView* a_fallback) { return a_object.hasBase ? a_object.baseView.get() : a_fallback; };
+			const auto blendOr = [&](ID3D11ShaderResourceView* a_fallback) { return a_object.hasBlend ? a_object.blendView.get() : a_fallback; };
+			switch (a_technique) {
+			case Technique::kSunOcclude:
+				break;
+			case Technique::kSky:
+				use(2, a_sky.noiseView);
+				break;
+			case Technique::kSunGlare:
+				use(0, baseOr(a_sky.whiteView));
+				use(2, a_sky.noiseView);
+				break;
+			case Technique::kStars:
+				use(0, baseOr(a_sky.defaultView));
+				break;
+			case Technique::kCloudsLerp:
+				use(0, baseOr(a_sky.whiteView));
+				use(1, blendOr(baseOr(nullptr)));
+				break;
+			case Technique::kCloudsFade:
+				use(0, a_object.fadeSecond ? blendOr(a_sky.whiteView) : baseOr(a_sky.whiteView));
+				break;
+			default:
+				use(0, baseOr(a_sky.whiteView));
+				break;
+			}
+			return out;
+		}
 
 		/** @brief The globals the frame's ticket took, or null before the first ticket. */
 		const SkyGlobals* TicketGlobals();
@@ -319,14 +210,13 @@ namespace DCLF::Features::Sky::Native
 			SkyGlobals sky;
 			float skyScale = 0.0f, alphaRef = 0.0f;
 			Family::Viewport viewport;
-			std::uint32_t reflection = 0;
-			RE::NiFrustum frustum;           // for a soft effect's depth range
 			const FaceView* face = nullptr;  // for an effect's FrameBuffer rows
 
 			/** @brief What a main view, sun or glare draw reads, at its RenderWorld point (WorldPass). */
 			Frame(const BatchInputs& a_inputs, const SkyGlobals& a_sky) :
-				Frame(a_inputs, a_sky, Snapshot::FrameCamera::View().frustum)
+				inputs(a_inputs), sky(a_sky), skyScale(a_sky.vParams * SkyBrightness())
 			{
+				Anchor();
 				// The sun's query is unjittered.
 				const auto& block = a_inputs.view == View::Sun ? Snapshot::FrameCamera::Post() : Snapshot::FrameCamera::Main();
 				const auto eyes = Snapshot::FrameCamera::EyesOf(block);
@@ -339,19 +229,18 @@ namespace DCLF::Features::Sky::Native
 
 			/** @brief A face, with the values the engine's face render would hold at its sky batch. SetCameraData leaves its previous posAdjust zero. */
 			Frame(const FaceView& a_view, const BatchInputs& a_inputs, const SkyGlobals& a_sky) :
-				Frame(a_inputs, a_sky, a_view.frustum)
+				inputs(a_inputs), sky(a_sky), skyScale(a_sky.vParams * SkyBrightness())
 			{
-				posAdjust = eye = a_view.eye;
-				viewProj = a_view.viewProj;
+				Anchor();
+				posAdjust = eye = a_view.world.translate;
+				viewProj = a_view.camera.viewProj;
 				face = &a_view;
 				viewport.rect = a_view.rect;
 				alphaRef = kFaceAlphaRef;
-				reflection = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::IsReflections);
 			}
 
 		private:
-			Frame(const BatchInputs& a_inputs, const SkyGlobals& a_sky, const RE::NiFrustum& a_frustum) :
-				inputs(a_inputs), sky(a_sky), skyScale(a_sky.vParams * SkyBrightness()), frustum(a_frustum)
+			void Anchor()
 			{
 				// The game placed the sky objects around its own camera. A face can wait for a later frame than the update that placed its eye, and
 				// the dome is only a few hundred units wide, so without this a walking step would turn the clouds by degrees.
@@ -442,6 +331,13 @@ namespace DCLF::Features::Sky::Native
 			return &s_slots.entries.emplace_back(std::move(slots));
 		}
 
+		/** @brief The main view's sky is drawn in the deferred pass. */
+		ID3D11BlendState* BlendOf(View a_view, const Modes& a_modes)
+		{
+			const auto stateOf = a_view == View::Main ? &Deferred::BlendState : &Pipeline::EngineBlendState;
+			return stateOf(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
+		}
+
 		/** @brief One pass's draw. a_cloudLayers is the last face layer drawn when the pass is in the cloud group, else null. */
 		PassResult BuildPass(const Frame& a_frame, const PassObject& a_object, std::uint32_t a_technique, const Modes& a_modes, std::int32_t* a_cloudLayers, Draw& a_draw,
 			Family::Owners& a_owners, std::string& a_why)
@@ -468,14 +364,15 @@ namespace DCLF::Features::Sky::Native
 				cloud.layer = cloudShadows.CloudLayerOfDraw(type, a_object.geometry);
 				cloud.occlusion = inputs.view == View::Face && cloud.layer >= 0;
 			}
-			const bool selfShadow = inputs.view == View::Main && cloud.layer >= 0;
+			const bool layers = cloud.layer >= 0 && CloudShadowsPasses::HasLayers();
+			const bool selfShadow = inputs.view == View::Main && layers;
 
 			std::uint32_t vertexDescriptor = a_technique;
 			std::uint32_t pixelDescriptor = a_technique;
-			state->ModifyShaderLookup(shader, vertexDescriptor, pixelDescriptor);
+			state->ModifyShaderLookup(shader, vertexDescriptor, pixelDescriptor, inputs.view == View::Main);
 			a_draw.stencilRef = kStencilRef;
 			auto* depthStencil = Pipeline::EngineDepthStencilState(a_modes.depth, a_modes.stencil);
-			auto* blend = Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
+			auto* blend = BlendOf(inputs.view, a_modes);
 			auto* raster = Pipeline::EngineRasterState(a_modes.fill, a_modes.cull, a_modes.depthBias, a_modes.scissor);
 			if (!depthStencil) {
 				a_why = "a state with no description";
@@ -490,7 +387,7 @@ namespace DCLF::Features::Sky::Native
 					0u };
 				programInputs.depthFormat = cloud.occlusion ? 0u : inputs.depthFormat;
 			}
-			if (const auto* cached = s_programs.Find(SkyDraws::ProgramEpoch(), programInputs)) {
+			if (const auto* cached = s_programs.Find(SkyDraws::Programs().Epoch(), programInputs)) {
 				a_draw.key = cached->key;
 				a_draw.program = cached->program;
 				a_draw.occlusionProgram = cached->occlusionProgram;
@@ -508,15 +405,15 @@ namespace DCLF::Features::Sky::Native
 				a_draw.key.colourFormats = programInputs.colourFormats;
 				a_draw.key.depthFormat = programInputs.depthFormat;
 				bool building = false;
-				a_draw.program = SkyDraws::Program(a_draw.key, &building);
+				a_draw.program = SkyDraws::Programs().Get(a_draw.key, &building);
 				if (!a_draw.program) {
 					a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 					return building ? PassResult::LeftOut : PassResult::Failed;
 				}
-				if (cloud.occlusion) {
+				if (cloud.occlusion && layers) {
 					auto occlusionKey = a_draw.key;
 					occlusionKey.maskedTargets = 1;
-					a_draw.occlusionProgram = SkyDraws::Program(occlusionKey, &building);
+					a_draw.occlusionProgram = SkyDraws::Programs().Get(occlusionKey, &building);
 					if (!a_draw.occlusionProgram) {
 						a_why = building ? Family::kProgramBuilding : "its occlusion program cannot be built";
 						return building ? PassResult::LeftOut : PassResult::Failed;
@@ -586,55 +483,29 @@ namespace DCLF::Features::Sky::Native
 			// The MoonAndStarsMask and SunOcclude pixel shaders declare no PParams, and Sky.hlsl does not read it there.
 			c.pParams[1] = type == 6 || type == 1 || a_technique == Technique::kMoonAndStarsMask || a_technique == Technique::kSunOcclude ? 0.0f : a_frame.skyScale;
 
-			const auto& sky = a_frame.sky;
-			const auto baseOr = [&](ID3D11ShaderResourceView* a_fallback) { return a_object.hasBase ? a_object.baseView.get() : a_fallback; };
-			std::array<ID3D11ShaderResourceView*, 3> textures{};
-			switch (a_technique) {
-			case Technique::kSunOcclude:
-			case Technique::kStars:
-				textures[0] = baseOr(sky.defaultView);
-				break;
-			case Technique::kCloudsFade:
-				if (a_object.fadeSecond)
-					textures[0] = a_object.hasBlend ? a_object.blendView.get() : sky.whiteView;
-				else
-					textures[0] = baseOr(sky.whiteView);
-				break;
-			default:
-				textures[0] = baseOr(sky.whiteView);
-				if (a_technique == Technique::kCloudsLerp)
-					textures[1] = a_object.hasBlend ? a_object.blendView.get() : baseOr(nullptr);
-				break;
-			}
-			textures[2] = sky.noiseView;
-			const auto used = TexturesOf(a_technique);
-			std::array<ID3D11ShaderResourceView*, 3> views{};
-			for (std::uint32_t t = 0; t < 3; ++t)
-				views[t] = used[t] ? textures[t] : nullptr;
 			bool streaming = false;
-			auto* slots = SlotsOf(views, used, a_why, streaming);
+			const auto textures = TexturesOf(a_technique, a_object, a_frame.sky);
+			auto* slots = SlotsOf(textures.views, textures.used, a_why, streaming);
 			if (!slots)
 				return streaming ? PassResult::LeftOut : PassResult::Failed;
 			std::copy(slots->textures.begin(), slots->textures.end(), c.textures);
 			std::copy(slots->samplers.begin(), slots->samplers.end(), c.samplers);
 			if (std::exchange(slots->build, a_frame.build) != a_frame.build)
 				a_owners.insert(a_owners.end(), slots->owners.begin(), slots->owners.end());
-			// t26: a main pass cloud layer reads its own layer's occlusion, anything else the occlusion cubemap.
+			// t26: with Physical Sky a main pass cloud layer reads the clouds up to its layer, anything else the occlusion cubemap.
 			c.textures[3] = kSelfShadowFromOcclusion;
 			if (selfShadow) {
-				const auto layer = cloud.layer;
-				const auto id = CloudShadowsPasses::PublishedLayerId(layer);
-				if (id.empty()) {
-					a_why = "a cloud layer with no occlusion texture";
-					return PassResult::Failed;
-				}
-				if (SkyDraws::ReadPublished(View::Main, id, c.textures[3]) != Family::InputResult::Graph) {
+				const auto layer = cloudShadows.SelfShadowLayer(cloud.layer);
+				if (layer < 0) {
+					// No shadow until the faces hold clouds.
+					c.textures[3] = GpuTextures::Get().NullIndex(GpuTextures::ViewKind::Cube);
+				} else if (const auto id = CloudShadowsPasses::PublishedLayerId(layer); SkyDraws::Clients().ReadPublished(id, c.textures[3], View::Main) != Family::InputResult::Graph) {
 					a_why = std::format("a cloud layer whose occlusion '{}' its client cannot read", id);
 					return PassResult::Failed;
 				}
 			}
 			c.alphaTestRef = a_modes.alphaTest ? a_frame.alphaRef : 0.0f;
-			c.extraShaderDescriptor = state->permutationData.ExtraShaderDescriptor | a_frame.reflection;
+			c.extraShaderDescriptor = state->permutationData.ExtraShaderDescriptor;
 			c.physSky = inputs.physSky;
 			a_draw.viewport = a_frame.viewport;
 			return PassResult::Drawn;
@@ -672,8 +543,6 @@ namespace DCLF::Features::Sky::Native
 		out.blendValue = Engine::At<float>(a_property, kBlendValue);
 		out.cloudLayer = Engine::At<std::uint16_t>(a_property, kCloudLayer);
 		out.twoSided = (Engine::At<std::uint64_t>(a_property, 0x38) & 0x1000000000ull) != 0;
-		const auto* alpha = Engine::At<const std::byte*>(a_geometry, 0x120);
-		out.alphaTest = alpha && ((Engine::At<std::uint16_t>(alpha, 0x30) >> 9) & 1u);
 		const void* base = Engine::At<const void*>(a_property, kBaseTexture);
 		const void* blend = Engine::At<const void*>(a_property, kBlendTexture);
 		// A layer only the new weather has holds the null texture as its base and fades in with its second one. The property's own flag for
@@ -700,17 +569,6 @@ namespace DCLF::Features::Sky::Native
 		{
 			return TakePass(a_geometry, a_geometry ? Engine::At<const RE::BSShaderProperty*>(a_geometry, 0x128) : nullptr, Engine::Global<const RE::BSShader*>(Address::kSkyShader));
 		}
-
-		/** @brief The modes at the cloud group. FinishAccumulating sets write mode 11 after the batch, which ended with its last technique restored. */
-		Modes CloudModes(Modes a_atBatch, bool a_batchDrew)
-		{
-			if (a_batchDrew) {
-				a_atBatch.Restore();
-				a_atBatch.alphaToCoverage = 0;
-			}
-			a_atBatch.write = Family::Mode::kWriteBlended;
-			return a_atBatch;
-		}
 	}
 
 	PassResult BuildSun(const PassObject& a_object, const BatchInputs& a_inputs, Draw& a_draw, Family::Owners& a_owners, std::string& a_why)
@@ -726,57 +584,38 @@ namespace DCLF::Features::Sky::Native
 		const auto& camera = Snapshot::FrameCamera::Main().data;
 		frame.eye = { camera.CameraPosAdjust.x, camera.CameraPosAdjust.y, camera.CameraPosAdjust.z };
 		// RenderPassImmediately(pass, 2, no alpha test): SetupTechnique has no case for pass id 2, so it stays at raw technique 0.
-		Modes modes = Modes::AtPoint();
-		modes.alphaTest = false;
-		modes.Setup(Technique::kSunOcclude);
-		// SetupGeometry: the sun blends additively.
-		modes.blend = Family::Mode::kBlendAdditive;
-		return BuildPass(frame, a_object, Technique::kSunOcclude, modes, nullptr, a_draw, a_owners, a_why);
+		return BuildPass(frame, a_object, Technique::kSunOcclude, ModesOf(Technique::kSunOcclude, false, false, false), nullptr, a_draw, a_owners, a_why);
 	}
 
 	namespace
 	{
-		/** @brief A sky pass the engine's cull would register. */
-		struct FacePass
-		{
-			const PassObject* object = nullptr;
-			std::uint32_t passId = 0;
-			std::uint32_t sub = 0;                      // the batch sub-group (FindTechniqueGroup), or the cloud list
-			std::int32_t billboard = -1;                // index in RootObjects::billboards, or -1
-			const RE::NiTransform* relative = nullptr;  // to that billboard
-		};
-
-		/** @brief GetRenderPasses' pass id for a sky object type (AE 107438). */
-		std::uint32_t PassIdOf(const RE::BSShaderProperty* a_property, std::uint32_t a_type)
+		/** @brief The technique of the pass GetRenderPasses makes for a sky object type (AE 107438). */
+		std::uint32_t TechniqueOf(const RE::BSShaderProperty* a_property, std::uint32_t a_type)
 		{
 			switch (a_type) {
 			case 1:
-				return kGlarePass;
+				return Technique::kSunGlare;
 			case 3:
 				if (Engine::At<float>(a_property, kBlendValue) <= 0.0f)
-					return kCloudsPass;
+					return Technique::kClouds;
 				// CloudsFade when the base or the blend texture is the null texture, else CloudsLerp.
 				return Engine::At<const void*>(a_property, kBaseTexture) == Engine::Global<const void*>(Address::kNullTexture) ||
 				               Engine::At<const void*>(a_property, kBlendTexture) == Engine::Global<const void*>(Address::kNullTexture) ?
-				           kCloudsFadePass :
-				           kCloudsLerpPass;
+				           Technique::kCloudsFade :
+				           Technique::kCloudsLerp;
 			case 5:
-				return kStarsPass;
+				return Technique::kStars;
 			case 7:
-				return kMoonAndStarsMaskPass;
+				return Technique::kMoonAndStarsMask;
 			case 2:
 			case 4:
-				return kSkyPass;
+				return Technique::kSky;
 			default:
-				return kTexturePass;
+				return Technique::kTexture;
 			}
 		}
 
-		bool IsCloudPass(std::uint32_t a_passId)
-		{
-			const auto technique = TechniqueOf(a_passId);
-			return technique >= Technique::kClouds && technique <= Technique::kCloudsFade;
-		}
+		bool IsClouds(std::uint32_t a_technique) { return a_technique >= Technique::kClouds && a_technique <= Technique::kCloudsFade; }
 
 		/** @brief FindTechniqueGroup's sub-group (SE 100866): 4 for property flag bit 54, else two-sided (bit 36) and alpha test. */
 		std::uint32_t SubGroupOf(const RE::BSGeometry* a_geometry, const RE::BSShaderProperty* a_property)
@@ -806,19 +645,6 @@ namespace DCLF::Features::Sky::Native
 			RE::NiTransform node = a_node.base;
 			node.rotate = PlacementRows::TurnedRotation(a_node.base.rotate, a_node.base.translate, a_node.mode, a_camera);
 			return node * a_relative;
-		}
-
-		/** @brief a_object turned to a_camera when it hangs below a billboard. The turn counts as no motion. a_out holds the copy. */
-		const PassObject& Turned(const PassObject& a_object, const Billboard* a_billboard, const RE::NiTransform& a_relative, const Viewer& a_camera, PassObject& a_out)
-		{
-			if (!a_billboard)
-				return a_object;
-			a_out = a_object;
-			const auto world = TurnedWorld(*a_billboard, a_relative, a_camera);
-			static_assert(sizeof(RE::NiTransform) == sizeof(a_out.world));
-			std::memcpy(a_out.world.data(), &world, sizeof(world));
-			a_out.previousWorld = a_out.world;
-			return a_out;
 		}
 
 		namespace Scenes = ::DCLF::Features::MenuViews::Scenes;
@@ -916,56 +742,73 @@ namespace DCLF::Features::Sky::Native
 				out->sourceAlpha = ::LinearLighting::DecodesSourceAlpha(a_property.flags.underlying(), alpha->alphaFlags);
 			}
 			// Procedural Aurora hides the weather's aurora model and Effects11 grades it through this bit.
-			if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky); sky && sky->auroraRoot)
+			if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky); sky && sky->auroraRoot)
 				for (const RE::NiAVObject* node = &a_geometry; node && !out->aurora; node = node->parent)  // lifetime-ok: the main thread, on an object of the sky
 					out->aurora = node == sky->auroraRoot.get();
 			return out;
 		}
 
-		/** @brief One object under the sky root, in the cull's pre-order. Hidden objects are left out with their subtrees. */
-		struct RootObject
+		/** @brief A sky object's draw. */
+		struct RootPass
 		{
-			enum class Kind : std::uint8_t
-			{
-				Node,    // its children follow, up to end
-				Pass,    // a sky object with a pass
-				Effect,  // a geometry with another shader (a sky-object effect)
-				None     // a geometry with no property or no pass
-			};
-			Kind kind = Kind::None;
-			bool always = false;    // kAlwaysDraw: skips its own bound test
-			std::uint32_t end = 0;  // the index past its subtree
-			RE::NiBound bound;
 			// Held, since the draw is built after the capture.
 			RE::NiPointer<RE::BSGeometry> geometry;
 			RE::NiPointer<RE::BSShaderProperty> property;
-			PassObject pass;
-			std::uint32_t passId = 0;
-			std::uint32_t sub = 0;
-			std::string name;  // Effect: for the refusal
-			std::shared_ptr<const SkyEffect> effect;
+			PassObject object;
+			std::uint32_t technique = 0;
+			std::uint32_t sub = 0;  // the batch's sub-group (SubGroupOf)
+
+			/** @brief The modes RenderBatches' group step gives the sub-group. */
+			bool SubTwoSided() const { return sub == 2 || sub == 3; }
+			bool SubAlphaTest() const { return sub == 1 || sub == 3 || sub == 4; }
+
 			// The nearest billboard above it (an index in RootObjects::billboards, or -1), and its transform relative to that.
 			std::int32_t billboard = -1;
 			RE::NiTransform relative;
 		};
 
-		/** @brief The sky as taken once per game update (TicketPart::SkyRoot). */
+		/** @brief A geometry under the sky root with another shader. */
+		struct RootEffect
+		{
+			std::string name;  // for the refusal
+			std::shared_ptr<const SkyEffect> effect;
+			std::int32_t billboard = -1;  // as RootPass's
+			RE::NiTransform relative;
+		};
+
+		/** @brief The sky as taken once per game update (TicketPart::SkyRoot), without hidden objects. The lists are in the engine's draw order. */
 		struct RootObjects
 		{
-			bool shown = false;  // the sky has a root, objects' first entry, and it is not hidden
-			std::vector<RootObject> objects;
+			std::vector<RootPass> batch;      // by technique, sub-group and newest first
+			std::vector<RootEffect> effects;  // geometry group 13's hint 0x12: newest first
+			std::vector<RootPass> clouds;     // its hint 0x11: as registered
+			std::optional<RootPass> glare;    // none while Sun::Update hides its node: the sun is occluded or below the horizon
+			std::optional<RootPass> sun;      // the query geometry
 			std::vector<Billboard> billboards;
 			SkyGlobals globals;
 			const RE::BSShader* effectShader = nullptr;  // the engine's BSEffectShader
-			PassObject sun;                              // the query geometry; not drawable without one
-			std::int32_t sunBillboard = -1;
-			RE::NiTransform sunRelative;
 
 			const Billboard* BillboardAt(std::int32_t a_index) const
 			{
 				return a_index >= 0 ? &billboards[a_index] : nullptr;
 			}
+			/** @brief While the sky has no root or hides it, as in an interior. */
+			bool Empty() const { return batch.empty() && effects.empty() && clouds.empty(); }
 		};
+
+		/** @brief a_pass's object, turned to a_camera when it hangs below a billboard. The turn counts as no motion. a_out holds the copy. */
+		const PassObject& Turned(const RootObjects& a_root, const RootPass& a_pass, const Viewer& a_camera, PassObject& a_out)
+		{
+			const auto* billboard = a_root.BillboardAt(a_pass.billboard);
+			if (!billboard)
+				return a_pass.object;
+			a_out = a_pass.object;
+			const auto world = TurnedWorld(*billboard, a_pass.relative, a_camera);
+			static_assert(sizeof(RE::NiTransform) == sizeof(a_out.world));
+			std::memcpy(a_out.world.data(), &world, sizeof(world));
+			a_out.previousWorld = a_out.world;
+			return a_out;
+		}
 
 		/** @brief The nearest billboard node above a_object, or null, and a_object's transform relative to it. Reads the engine. */
 		const RE::NiNode* BillboardAbove(const RE::NiAVObject* a_object, RE::NiTransform& a_relative)
@@ -1022,23 +865,15 @@ namespace DCLF::Features::Sky::Native
 			return &presenting.globals;
 		}
 
-		/** @brief Appends a_object's subtree in pre-order. a_billboard and a_relative are as in RootObject. */
-		void Flatten(RE::NiAVObject* a_object, RootObjects& a_out, std::int32_t a_billboard, const RE::NiTransform& a_relative)
+		/**
+		 * @brief Adds a_object's subtree to the lists, in the cull's pre-order. a_billboard and a_relative are as in RootPass. Under the glare's own
+		 * node only the glare counts.
+		 */
+		void Flatten(RE::NiAVObject* a_object, RootObjects& a_out, std::int32_t a_billboard, const RE::NiTransform& a_relative, bool a_glareOnly)
 		{
-			if (!a_object)
+			if (!a_object || a_object->GetFlags().all(RE::NiAVObject::Flag::kHidden))
 				return;
-			const auto flags = a_object->GetFlags();
-			if (flags.all(RE::NiAVObject::Flag::kHidden))
-				return;
-			auto& objects = a_out.objects;
-			const auto index = objects.size();
-			{
-				auto& entry = objects.emplace_back();
-				entry.always = flags.all(RE::NiAVObject::Flag::kAlwaysDraw);
-				entry.bound = a_object->worldBound;
-			}
 			if (auto* node = a_object->AsNode()) {
-				objects[index].kind = RootObject::Kind::Node;
 				std::int32_t billboard = a_billboard;
 				RE::NiTransform relative = a_relative;
 				if (netimmerse_cast<RE::NiBillboardNode*>(node)) {
@@ -1048,37 +883,50 @@ namespace DCLF::Features::Sky::Native
 				}
 				for (auto& child : node->GetChildren())
 					if (child)
-						Flatten(child.get(), a_out, billboard, billboard >= 0 ? relative * child->local : relative);
-				objects[index].end = static_cast<std::uint32_t>(objects.size());
+						Flatten(child.get(), a_out, billboard, billboard >= 0 ? relative * child->local : relative, a_glareOnly);
 				return;
 			}
-			auto& entry = objects[index];
-			entry.billboard = a_billboard;
-			entry.relative = a_relative;
-			entry.end = static_cast<std::uint32_t>(index + 1);
 			auto* geometry = a_object->AsGeometry();
 			auto* property = geometry ? geometry->GetGeometryRuntimeData().shaderProperty.get() : nullptr;
 			if (!property)
 				return;
-			// An object that one of Physical Sky's storms replaces is captured without a pass, so it is not drawn. This covers the sky
-			// root's objects only. The scene leaves out the world's (Integrations/PhysicalSky/StormReplacement.h).
+			// An object that one of Physical Sky's storms replaces is not drawn. This covers the sky root's objects only. The scene leaves out the
+			// world's (Integrations/PhysicalSky/StormReplacement.h).
 			if (globals::features::physicalSky.IsReplacedSkyGeometry(geometry))
 				return;
 			if (!netimmerse_cast<RE::BSSkyShaderProperty*>(property)) {
-				entry.kind = RootObject::Kind::Effect;
-				entry.name = geometry->name.c_str();
-				entry.effect = TakeEffect(*geometry, *property);
+				if (!a_glareOnly)
+					a_out.effects.push_back({ geometry->name.c_str(), TakeEffect(*geometry, *property), a_billboard, a_relative });
 				return;
 			}
-			const auto passId = PassIdOf(property, Engine::At<std::uint32_t>(property, kSkyObjectType));
-			if (!passId)
+			const auto technique = TechniqueOf(property, Engine::At<std::uint32_t>(property, kSkyObjectType));
+			const bool glare = technique == Technique::kSunGlare;
+			if (glare ? a_out.glare.has_value() : a_glareOnly)
 				return;
-			entry.kind = RootObject::Kind::Pass;
-			entry.geometry.reset(geometry);
-			entry.property.reset(property);
-			entry.pass = TakePass(geometry, property, Engine::Global<const RE::BSShader*>(Address::kSkyShader));
-			entry.passId = passId;
-			entry.sub = IsCloudPass(passId) ? 0u : SubGroupOf(geometry, property);
+			auto& pass = glare ? a_out.glare.emplace() : (IsClouds(technique) ? a_out.clouds : a_out.batch).emplace_back();
+			pass.geometry.reset(geometry);
+			pass.property.reset(property);
+			pass.object = TakePass(geometry, property, Engine::Global<const RE::BSShader*>(Address::kSkyShader));
+			pass.technique = technique;
+			pass.sub = SubGroupOf(geometry, property);
+			pass.billboard = a_billboard;
+			pass.relative = a_relative;
+		}
+
+		/** @brief The sun's query geometry, under its billboard. */
+		void TakeSun(RootObjects& a_out)
+		{
+			auto* geometry = SunQueryGeometryNow();
+			auto object = TakeSunPass(geometry);
+			if (!object.drawable)
+				return;
+			auto& sun = a_out.sun.emplace();
+			sun.geometry.reset(geometry);
+			sun.object = std::move(object);
+			if (const auto* node = BillboardAbove(geometry, sun.relative)) {
+				sun.billboard = static_cast<std::int32_t>(a_out.billboards.size());
+				a_out.billboards.push_back(TakeBillboard(*node));
+			}
 		}
 
 		std::shared_ptr<const void> CaptureRootObjects()
@@ -1088,114 +936,19 @@ namespace DCLF::Features::Sky::Native
 			out->effectShader = Engine::Global<const RE::BSShader*>(Effects::Address::kEffectShader);
 			if (const auto& building = Snapshot::Building())
 				out->globals.gameTime = building->gameTime;
-			out->sun = TakeSunPass(SunQueryGeometryNow());
-			if (const auto* node = BillboardAbove(SunQueryGeometryNow(), out->sunRelative)) {
-				out->sunBillboard = static_cast<std::int32_t>(out->billboards.size());
-				out->billboards.push_back(TakeBillboard(*node));
-			}
-			auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
+			TakeSun(*out);
+			auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 			if (!sky || !sky->root)
 				return out;
-			CS_ENGINE_READ_MARK(Scene, CapturePoint);
-			Flatten(sky->root.get(), *out, -1, RE::NiTransform());
-			out->shown = !out->objects.empty();
-			// The sun glare's node is not under the sky root (Main::RenderFirstPersonView culls it on its own), so its subtree follows the root's.
+			CS_ENGINE_READ_MARK(Scene);
+			Flatten(sky->root.get(), *out, -1, RE::NiTransform(), false);
+			// The sun glare's node is not under the sky root (Main::RenderFirstPersonView culls it on its own).
 			if (auto* sun = sky->sun; sun && sun->sunGlareNode)
-				Flatten(sun->sunGlareNode.get(), *out, -1, RE::NiTransform());
+				Flatten(sun->sunGlareNode.get(), *out, -1, RE::NiTransform(), true);
+			std::ranges::reverse(out->batch);
+			std::ranges::stable_sort(out->batch, {}, [](const RootPass& a_pass) { return std::pair{ BatchRank(a_pass.technique), a_pass.sub }; });
+			std::ranges::reverse(out->effects);
 			return out;
-		}
-
-		/** @brief What the cull of the sky root registers, in registration order. */
-		struct FaceCull
-		{
-			const ShadowCameras::Planes* planes = nullptr;
-			const std::vector<RootObject>* objects = nullptr;
-			std::vector<FacePass> passes;
-			std::vector<const RootObject*> effects;
-			// The main camera's cull registers every sky object that is not hidden, whatever its bound.
-			bool noBounds = false;
-
-			/** @brief An always-drawn object skips only its own bound test. */
-			void Visit(std::uint32_t a_index, bool a_always)
-			{
-				const auto& object = (*objects)[a_index];
-				const bool always = a_always || object.always;
-				if (!always && !noBounds && Family::Outside(object.bound, *planes))
-					return;
-				switch (object.kind) {
-				case RootObject::Kind::Node:
-					for (auto child = a_index + 1; child < object.end; child = (*objects)[child].end)
-						Visit(child, false);
-					break;
-				case RootObject::Kind::Effect:
-					effects.push_back(&object);
-					break;
-				case RootObject::Kind::Pass:
-					passes.push_back({ &object.pass, object.passId, object.sub, object.billboard, &object.relative });
-					break;
-				case RootObject::Kind::None:
-					break;
-				}
-			}
-		};
-
-		/** @brief The draw order: the batch by technique, sub-group and newest first, then the clouds as registered. */
-		void Order(const std::vector<FacePass>& a_registered, std::vector<FacePass>& a_batch, std::vector<FacePass>& a_clouds)
-		{
-			a_batch.clear();
-			a_clouds.clear();
-			for (const auto& pass : a_registered)
-				if (IsCloudPass(pass.passId))
-					a_clouds.push_back(pass);
-			for (std::uint32_t passId = kFirstPass; passId <= kLastPass; ++passId) {
-				if (IsCloudPass(passId))
-					continue;
-				for (std::uint32_t sub = 0; sub < 5; ++sub)
-					for (auto it = a_registered.rbegin(); it != a_registered.rend(); ++it)
-						if (it->passId == passId && it->sub == sub)
-							a_batch.push_back(*it);
-			}
-		}
-
-		const PassObject& ObjectOf(const FacePass& a_pass, const Viewer& a_camera, PassObject& a_turned)
-		{
-			const auto* billboard = TicketRoot()->BillboardAt(a_pass.billboard);
-			return Turned(*a_pass.object, billboard, *a_pass.relative, a_camera, a_turned);
-		}
-
-		/**
-		 * @brief The passes the engine's cull would register, in its draw order: the sky batch, then geometry group 13, which holds the effects
-		 * (hint 0x12, newest first) and the cloud layers (hint 0x11, in registration order). Empty while the sky has no root or hides it, as in
-		 * an interior. False, with a_why, without the ticket's part.
-		 */
-		bool RootPasses(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world, bool a_face, std::vector<FacePass>& a_batch,
-			std::vector<const RootObject*>& a_effects, std::vector<FacePass>& a_clouds, std::string& a_why)
-		{
-			DCLF_ZONE("CS.DCLF.Sky.Native.RootPasses");
-			const auto* root = TicketRoot();
-			if (!root) {
-				a_why = "the frame's ticket holds no sky root";
-				return false;
-			}
-			a_batch.clear();
-			a_effects.clear();
-			a_clouds.clear();
-			if (!root->shown)
-				return true;
-			ShadowCameras::Planes planes;
-			ShadowCameras::FrustumPlanes(a_frustum, a_world, planes);
-			// Kept between calls. Render thread.
-			static FaceCull cull;
-			cull.planes = &planes;
-			cull.objects = &root->objects;
-			cull.passes.clear();
-			cull.effects.clear();
-			cull.noBounds = !a_face;
-			// TESWaterReflections::Update holds the sky root always drawn while it renders the faces (AE 32160).
-			cull.Visit(0, a_face);
-			a_effects.assign(cull.effects.rbegin(), cull.effects.rend());
-			Order(cull.passes, a_batch, a_clouds);
-			return true;
 		}
 	}
 
@@ -1236,7 +989,7 @@ namespace DCLF::Features::Sky::Native
 		}
 
 		/** @brief A sky-object effect's draw, as BSEffectShader's Setup functions and RenderPassImmediately make it. a_modes is the pass's state. */
-		PassResult BuildEffect(const Frame& a_frame, const RootObject& a_object, const Modes& a_modes, const Viewer& a_camera, Draw& a_draw,
+		PassResult BuildEffect(const Frame& a_frame, const RootEffect& a_object, const Modes& a_modes, const Viewer& a_camera, Draw& a_draw,
 			Family::Owners& a_owners, std::string& a_why)
 		{
 			namespace EF = Effects::EffectFlag;
@@ -1249,7 +1002,7 @@ namespace DCLF::Features::Sky::Native
 			const auto& inputs = a_frame.inputs;
 			const bool main = inputs.view == View::Main;
 			Scenes::Native::EffectFacts facts = effect.facts;
-			// The main view's sky is drawn inside CS's deferred pass (State::ModifyShaderLookup).
+			// As State::ModifyShaderLookup does for the deferred pass.
 			if (main)
 				facts.pixel |= EF::Deferred;
 			if (const auto* billboard = root->BillboardAt(a_object.billboard)) {
@@ -1267,7 +1020,6 @@ namespace DCLF::Features::Sky::Native
 			const auto& frameGlobals = FrameGlobals::Current();
 			in.technique = frameGlobals.technique;
 			in.material = frameGlobals.material;
-			in.camera.frustum = a_frame.frustum;
 			Scenes::Native::EffectResult result;
 			if (!Scenes::Native::ComputeEffect(in, facts, result, a_why))
 				return PassResult::Failed;
@@ -1276,7 +1028,7 @@ namespace DCLF::Features::Sky::Native
 			a_draw.key.defineStage = Family::DefineStage::Pixel;
 			a_draw.stencilRef = kStencilRef;
 			auto* depthStencil = Pipeline::EngineDepthStencilState(a_modes.depth, a_modes.stencil);
-			auto* blend = Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
+			auto* blend = BlendOf(inputs.view, a_modes);
 			auto* raster = Pipeline::EngineRasterState(a_modes.fill, a_modes.cull, a_modes.depthBias, a_modes.scissor);
 			if (!depthStencil || !Family::DescribeStates(a_draw.key, blend, depthStencil, raster)) {
 				a_why = "a state with no description";
@@ -1288,7 +1040,7 @@ namespace DCLF::Features::Sky::Native
 				a_draw.key.colourFormats[0] = inputs.colourFormats[0];
 			a_draw.key.depthFormat = inputs.depthFormat;
 			bool building = false;
-			a_draw.program = SkyDraws::EffectProgram(a_draw.key, &building);
+			a_draw.program = SkyDraws::Effects().Get(a_draw.key, &building);
 			if (!a_draw.program) {
 				a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 				return building ? PassResult::LeftOut : PassResult::Failed;
@@ -1310,23 +1062,15 @@ namespace DCLF::Features::Sky::Native
 								   ~(static_cast<std::uint32_t>(Extra::SourceAlphaBlend) | static_cast<std::uint32_t>(Extra::ProjectedTextureIsSRGB) |
 									   static_cast<std::uint32_t>(Extra::IsAurora))) |
 			                   (linearOn && effect.sourceAlpha ? static_cast<std::uint32_t>(Extra::SourceAlphaBlend) : 0u) |
-			                   (effect.aurora ? static_cast<std::uint32_t>(Extra::IsAurora) : 0u) | a_frame.reflection;
+			                   (effect.aurora ? static_cast<std::uint32_t>(Extra::IsAurora) : 0u);
 			c.descriptors[3] = globals::state->permutationData.ExtraFeatureDescriptor;
 			c.effectRadius = effect.radius;
 			c.baseTextureIsWorking = 0;
 			c.renderToUI = 0;
 
 			// A slot the record leaves unwritten reads the null view.
-			auto null = GpuTextures::Get().NullOf(GpuTextures::ViewKind::Texture2D);
-			if (null.index == GpuTextures::kInvalid) {
-				a_why = "no null view";
-				return PassResult::Failed;
-			}
-			c.nullTexture = null.index;
-			if (null.owner)
-				a_owners.push_back(std::move(null.owner));
-			// A soft effect samples a depth copy, which a graph pass writes.
-			const auto read = [&](std::string_view a_id, std::uint32_t& a_index) { return SkyDraws::ReadPublished(inputs.view, a_id, a_index); };
+			c.nullTexture = GpuTextures::Get().NullIndex();
+			const auto read = SkyDraws::Clients().Reader(inputs.view);
 			for (std::uint32_t t = 0; t < Scenes::kEffectSlots; ++t) {
 				const bool written = t < Scenes::kEffectSlotsRead && ((result.record.textureWritten >> t) & 1);
 				const std::uint32_t filter = result.record.filterModes[t] == kUnwrittenFilterMode ? 0u : result.record.filterModes[t];
@@ -1338,8 +1082,8 @@ namespace DCLF::Features::Sky::Native
 
 			// FrameBuffer (b12).
 			float frame[Scenes::kFrameRows][4];
-			if (a_frame.face)
-				Scenes::Native::CameraFrameRows(a_frame.face->view, a_frame.face->proj, a_frame.face->viewProj, a_frame.face->eye, frame);
+			if (const auto* face = a_frame.face)
+				Scenes::Native::CameraFrameRows(face->camera.view, face->camera.proj, face->camera.viewProj, face->world.translate, frame);
 			else {
 				static_assert(sizeof(globals::FrameBuffer) == Scenes::kFrameBytes, "the per-frame block is 45 rows");
 				std::memcpy(frame, &Snapshot::FrameCamera::Main().data, Scenes::kFrameBytes);
@@ -1378,111 +1122,89 @@ namespace DCLF::Features::Sky::Native
 		}
 
 		/**
-		 * @brief Draws the batch as RenderBatches does, then group 13 as RenderPersistentPassList does, starting from a_groupModes. An object that
-		 * cannot be drawn doesn't stop the rest. a_why says why the last draw that waits for something was left out.
+		 * @brief Draws the batch as RenderBatches does, then group 13 as RenderPersistentPassList does. An object that cannot be drawn doesn't
+		 * stop the rest. a_why says why the last draw that waits for something was left out.
 		 */
-		void DrawRootPasses(const Frame& a_frame, const std::vector<FacePass>& a_batch, const std::vector<const RootObject*>& a_effects,
-			const std::vector<FacePass>& a_clouds, View a_view, Modes a_modes, Modes a_groupModes, const Viewer& a_camera, std::vector<Draw>& a_draws,
+		void DrawRoot(const Frame& a_frame, const RootObjects& a_root, View a_view, const Viewer& a_camera, std::vector<Draw>& a_draws,
 			Family::Owners& a_owners, std::string& a_why)
 		{
 			PassObject turned;
-			a_draws.reserve(a_batch.size() + a_effects.size() + a_clouds.size());
-			a_owners.reserve(a_owners.size() + 8 * (a_batch.size() + a_effects.size() + a_clouds.size()));
-			Modes modes = a_modes;
-			std::uint32_t current = UINT32_MAX;
-			const auto setTechnique = [&](std::uint32_t a_technique) {
-				if (a_technique == current)
-					return;
-				if (current != UINT32_MAX)
-					modes.Restore();
-				modes.Setup(a_technique);
-				current = a_technique;
+			const auto count = a_root.batch.size() + a_root.effects.size() + a_root.clouds.size();
+			a_draws.reserve(count);
+			a_owners.reserve(a_owners.size() + 8 * count);
+			const bool face = a_view == View::Face;
+			const auto drawList = [&](const std::vector<RootPass>& a_passes, bool a_clouds) {
+				bool firstTechnique = true;
+				std::int32_t lastLayer = -1;
+				for (std::size_t i = 0; i < a_passes.size(); ++i) {
+					const auto& pass = a_passes[i];
+					firstTechnique = firstTechnique && pass.technique == a_passes.front().technique;
+					const auto& object = Turned(a_root, pass, a_camera, turned);
+					// The clouds' list has no sub-groups, and their shaders do not test alpha.
+					const auto modes = ModesOf(pass.technique, face, a_clouds ? object.twoSided : pass.SubTwoSided(), !a_clouds && pass.SubAlphaTest(), firstTechnique);
+					std::string why;
+					const auto result = BuildPass(a_frame, object, pass.technique, modes, a_clouds ? &lastLayer : nullptr, a_draws.emplace_back(), a_owners, why);
+					Take(result, a_draws, a_view, pass.technique, std::move(why), a_why);
+				}
 			};
-			const auto draw = [&](const PassObject& a_object, std::int32_t* a_cloudLayers) {
-				std::string why;
-				const auto result = BuildPass(a_frame, a_object, current, modes, a_cloudLayers, a_draws.emplace_back(), a_owners, why);
-				Take(result, a_draws, a_view, current, std::move(why), a_why);
-			};
-			for (const auto& facePass : a_batch) {
-				modes.Group(facePass.sub, a_view == View::Face);
-				setTechnique(TechniqueOf(facePass.passId));
-				const auto& object = ObjectOf(facePass, a_camera, turned);
-				// SetupGeometry: the sun and the moons blend additively.
-				if (object.type == 0 || object.type == 6)
-					modes.blend = Family::Mode::kBlendAdditive;
-				draw(object, nullptr);
-			}
-			// The effects' states carry from pass to pass. The clouds' techniques set every state the effects change.
-			modes = a_groupModes;
-			for (const auto* object : a_effects) {
-				const auto& effect = *object->effect;
+			drawList(a_root.batch, false);
+			// The effects' states carry from pass to pass. The engine sets write mode 11 after the batch.
+			auto modes = ViewModes(face, false);
+			modes.depth = Family::Mode::kDepthTestWrite;
+			modes.write = Family::Mode::kWriteBlended;
+			for (const auto& object : a_root.effects) {
+				const auto& effect = *object.effect;
 				if (effect.nothing) {
-					(void)NothingToDraw().Report(object->name, effect.why);
+					(void)NothingToDraw().Report(object.name, effect.why);
 					continue;
 				}
 				if (!effect.drawable) {
-					EffectRefusals().Report(effect.waits ? PassResult::LeftOut : PassResult::Failed, object->name, effect.why);
+					EffectRefusals().Report(effect.waits ? PassResult::LeftOut : PassResult::Failed, object.name, effect.why);
 					continue;
 				}
-				EffectModes(effect, a_view == View::Face, modes);
+				EffectModes(effect, face, modes);
 				std::string why;
-				const auto result = BuildEffect(a_frame, *object, modes, a_camera, a_draws.emplace_back(), a_owners, why);
+				const auto result = BuildEffect(a_frame, object, modes, a_camera, a_draws.emplace_back(), a_owners, why);
 				if (result == PassResult::LeftOut) {
 					a_draws.pop_back();
 					LeftOut().Report(PassResult::LeftOut, std::format("a {} sky-object effect", a_view == View::Main ? "main" : "face"), why);
 					a_why = std::move(why);
 				} else if (result == PassResult::Failed) {
 					a_draws.pop_back();
-					EffectRefusals().Report(object->name, why);
+					EffectRefusals().Report(object.name, why);
 				} else {
 					// Once per view, so the log shows the path is in use.
 					static std::atomic<bool> loggedMain{ false }, loggedFace{ false };
 					auto& logged = a_view == View::Main ? loggedMain : loggedFace;
 					if (!logged.exchange(true, std::memory_order_relaxed))
 						logger::info("[DCLF] sky: draws sky-object effects in the {} ({} first)", a_view == View::Main ? "main view" : "reflection faces",
-							object->name);
+							object.name);
 				}
 			}
-			modes = a_groupModes;
-			current = UINT32_MAX;
-			std::int32_t lastLayer = -1;
-			for (const auto& facePass : a_clouds) {
-				const auto& object = ObjectOf(facePass, a_camera, turned);
-				if (a_view != View::Face)
-					modes.cull = object.twoSided ? Family::Mode::kCullNone : Family::Mode::kCullBack;
-				modes.alphaTest = object.alphaTest;
-				setTechnique(TechniqueOf(facePass.passId));
-				draw(object, &lastLayer);
-			}
+			drawList(a_root.clouds, true);
 		}
 
-		/** @brief The render frame's main camera (late look's turn of the snapshot's) as a world transform and frustum. False when it has none. */
-		bool MainCamera(RE::NiTransform& a_world, RE::NiFrustum& a_frustum)
+		/** @brief The ticket's sky. Null, with a_why, without the ticket's part. */
+		const RootObjects* RootToDraw(std::string& a_why)
 		{
-			const auto& view = Snapshot::FrameCamera::View();
-			if (!view.valid)
-				return false;
-			a_world.rotate = view.rotation;
-			a_world.translate = view.position;
-			a_world.scale = 1.0f;
-			a_frustum = view.frustum;
-			return true;
+			const auto* root = TicketRoot();
+			if (!root)
+				a_why = "the frame's ticket holds no sky root";
+			return root;
 		}
 	}
 
-	const PassObject* TicketSunPass(const Snapshot::EngineRef& a_geometry)
+	const PassObject* TicketSunPass()
 	{
 		const auto* root = TicketRoot();
-		if (!root || !root->sun.drawable || !a_geometry.Names(root->sun.geometry))
+		if (!root || !root->sun)
 			return nullptr;
-		// The query geometry hangs below the sun's billboard.
-		const auto* billboard = root->BillboardAt(root->sunBillboard);
 		const auto& view = Snapshot::FrameCamera::View();
-		if (!billboard || !view.valid)
-			return &root->sun;
+		if (!view.valid)
+			return &root->sun->object;
 		// Valid until the next call. Render thread.
 		static PassObject turned;
-		return &Turned(root->sun, billboard, root->sunRelative, Viewer::Of(view.rotation, view.position), turned);
+		return &Turned(*root, *root->sun, Viewer::Of(view.rotation, view.position), turned);
 	}
 
 	void RegisterRootCapture()
@@ -1494,24 +1216,17 @@ namespace DCLF::Features::Sky::Native
 	{
 		DCLF_ZONE("CS.DCLF.Sky.Native.BuildMain");
 		a_draws.clear();
-		RE::NiTransform world;
-		RE::NiFrustum frustum;
-		if (!MainCamera(world, frustum)) {
+		const auto& view = Snapshot::FrameCamera::View();
+		if (!view.valid) {
 			a_why = "the adopted snapshot has no main camera";
 			return false;
 		}
-		// Kept between frames. Render thread.
-		static std::vector<FacePass> batch, clouds;
-		static std::vector<const RootObject*> effects;
-		if (!RootPasses(frustum, world, false, batch, effects, clouds, a_why))
-			return false;
-		if (batch.empty() && effects.empty() && clouds.empty())
-			return true;
+		const auto* root = RootToDraw(a_why);
+		if (!root || root->Empty())
+			return root != nullptr;
 		Frame frame(a_inputs, *TicketGlobals());
-		frame.eye = world.translate;
-		const Modes atBatch = Modes::AtPoint();
-		DrawRootPasses(frame, batch, effects, clouds, View::Main, atBatch, CloudModes(atBatch, !batch.empty()), Viewer::Of(world.rotate, world.translate),
-			a_draws, a_owners, a_why);
+		frame.eye = view.position;
+		DrawRoot(frame, *root, View::Main, Viewer::Of(view.rotation, view.position), a_draws, a_owners, a_why);
 		return true;
 	}
 
@@ -1519,57 +1234,36 @@ namespace DCLF::Features::Sky::Native
 	{
 		DCLF_ZONE("CS.DCLF.Sky.Native.BuildFace");
 		a_draws.clear();
-		static std::vector<FacePass> batch, clouds;
-		static std::vector<const RootObject*> effects;
-		if (!RootPasses(a_view.frustum, a_view.world, true, batch, effects, clouds, a_why))
-			return false;
-		if (batch.empty() && effects.empty() && clouds.empty())
-			return true;
+		const auto* root = RootToDraw(a_why);
+		if (!root || root->Empty())
+			return root != nullptr;
 		const Frame frame(a_view, a_inputs, *TicketGlobals());
-		DrawRootPasses(frame, batch, effects, clouds, View::Face, Modes::FaceBatch(), Modes::FaceClouds(), Viewer::Of(a_view.world.rotate, a_view.eye),
-			a_draws, a_owners, a_why);
+		DrawRoot(frame, *root, View::Face, Viewer::Of(a_view.world.rotate, a_view.world.translate), a_draws, a_owners, a_why);
 		return true;
-	}
-
-	namespace
-	{
-		/** @brief The ticket's sun glare, or null. The capture leaves it out while Sun::Update hides its node (sun occluded or below the horizon). */
-		const RootObject* TicketGlare()
-		{
-			const auto* root = TicketRoot();
-			if (!root)
-				return nullptr;
-			const auto glare = std::ranges::find(root->objects, kGlarePass, &RootObject::passId);
-			return glare != root->objects.end() && glare->kind == RootObject::Kind::Pass ? &*glare : nullptr;
-		}
 	}
 
 	bool GlareVisible()
 	{
-		return TicketGlare() != nullptr;
+		const auto* root = TicketRoot();
+		return root && root->glare;
 	}
 
 	PassResult BuildGlare(const BatchInputs& a_inputs, Draw& a_draw, Family::Owners& a_owners, std::string& a_why)
 	{
 		DCLF_ZONE("CS.DCLF.Sky.Native.BuildGlare");
-		const auto* glare = TicketGlare();
-		if (!glare) {
+		const auto* root = TicketRoot();
+		if (!root || !root->glare) {
 			a_why = "the frame's ticket holds no visible sun glare";
 			return PassResult::Failed;
 		}
-		const auto* root = TicketRoot();
-		RE::NiTransform cameraWorld;
-		RE::NiFrustum frustum;
-		if (!MainCamera(cameraWorld, frustum)) {
+		const auto& view = Snapshot::FrameCamera::View();
+		if (!view.valid) {
 			a_why = "the adopted snapshot has no main camera";
 			return PassResult::Failed;
 		}
 		PassObject turned;
-		const auto& object = Turned(glare->pass, root->BillboardAt(glare->billboard), glare->relative, Viewer::Of(cameraWorld.rotate, cameraWorld.translate), turned);
-		// The group step's cull and alpha test for the glare's sub-group. The resolve functions leave the other modes at 0.
-		Modes modes;
-		modes.Group(glare->sub, false);
-		modes.Setup(TechniqueOf(kGlarePass));
-		return BuildPass(Frame(a_inputs, root->globals), object, TechniqueOf(kGlarePass), modes, nullptr, a_draw, a_owners, a_why);
+		const auto& object = Turned(*root, *root->glare, Viewer::Of(view.rotation, view.position), turned);
+		const auto modes = ModesOf(Technique::kSunGlare, false, root->glare->SubTwoSided(), root->glare->SubAlphaTest());
+		return BuildPass(Frame(a_inputs, root->globals), object, Technique::kSunGlare, modes, nullptr, a_draw, a_owners, a_why);
 	}
 }

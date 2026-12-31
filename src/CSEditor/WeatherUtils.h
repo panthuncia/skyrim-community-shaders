@@ -182,7 +182,7 @@ namespace WidgetFactory
 	template <typename WidgetType, typename FormType>
 	void PopulateWidgets(std::vector<std::unique_ptr<Widget>>& widgets)
 	{
-		auto dataHandler = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
+		auto dataHandler = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 		if (!dataHandler)
 			return;
 
@@ -207,7 +207,7 @@ namespace WidgetFactory
 	template <typename FormType>
 	void PopulateSimpleWidgets(std::vector<std::unique_ptr<Widget>>& widgets)
 	{
-		auto dataHandler = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
+		auto dataHandler = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton());
 		if (!dataHandler)
 			return;
 

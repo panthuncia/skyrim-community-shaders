@@ -21,6 +21,8 @@ namespace SceneRenderer::Scene
 {
 	/** @brief Main thread, PostPostLoad. */
 	void InstallSceneEvents();
+	/** @brief Detours the hair visibility function (SE 24220, AE 24724) after every plugin's kDataLoaded hooks. Main thread, at kDataLoaded. */
+	void InstallHairVisibility();
 
 	// What a push does:
 	// - Push...Update: a record's new values. What reads the changed fields follows it.
@@ -35,25 +37,25 @@ namespace SceneRenderer::Scene
 	inline void PushNodeUpdate(const RE::NiAVObject* a_node, std::uint32_t a_fields)
 	{
 		if (a_node)
-			SceneTracker::Get().PushWritten([&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureNodeFields(*a_node, a_fields) }; });
+			SceneTracker::Get().PushWritten(a_node, [&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureNodeFields(*a_node, a_fields) }; });
 	}
 
 	inline void PushPropertyUpdate(const RE::BSShaderProperty* a_property, std::uint32_t a_fields)
 	{
 		if (a_property)
-			SceneTracker::Get().PushWritten([&] { return SceneCapture::CapturePropertyFields(*a_property, a_fields); });
+			SceneTracker::Get().PushWritten(a_property, [&] { return SceneCapture::CapturePropertyFields(*a_property, a_fields); });
 	}
 
 	inline void PushAlphaUpdate(const RE::NiAlphaProperty* a_alpha, std::uint32_t a_fields)
 	{
 		if (a_alpha)
-			SceneTracker::Get().PushWritten([&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureAlpha(*a_alpha) }; });
+			SceneTracker::Get().PushWritten(a_alpha, [&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureAlpha(*a_alpha) }; });
 	}
 
 	inline void PushGeometryUpdate(const RE::BSGeometry* a_geometry, std::uint32_t a_fields)
 	{
 		if (a_geometry)
-			SceneTracker::Get().PushWritten(
+			SceneTracker::Get().PushWritten(a_geometry,
 				[&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureGeometry(*a_geometry, (a_fields & SceneCapture::GeometryRecord::kRenderer) != 0) }; });
 	}
 
@@ -142,18 +144,12 @@ namespace SceneRenderer::Scene
 		nodeEvents.Drain([&](RE::NiPointer<RE::NiAVObject>&& a_node) { a_out.push_back(std::move(a_node)); });
 	}
 
-	// A reference whose 3D an update pass moved, a category node with such a subtree, or a particle system with a new snapshot. Movers are
-	// placed every frame regardless: the keys gate the scene pass's light path and the roots the plan lists. The writers are the animation
+	// A reference whose 3D an update pass moved, or a category node with such a subtree. Movers are placed every frame regardless: the keys
+	// name the still roots the plan lists. The writers are the animation
 	// paths, Update3DPosition, the cells' update passes, Projectile::Update3D and features' reserved ones. Thousands a frame, so no wake.
 	inline RenderGraph::Frame::EventQueue<const void*> moveEvents;
-	// For the report.
-	inline std::array<std::atomic<std::uint64_t>, Extensions::kMoveWriterSlots> moveWriterCalls{};
-	// SceneWriterFramework's at their SWF_MOVE_* numbers, then the features'.
-	extern std::array<std::string_view, Extensions::kMoveWriterSlots> moveWriterNames;
-	inline void CountMove(std::size_t a_writer) { moveWriterCalls[a_writer].fetch_add(1, std::memory_order_relaxed); }
-
 	/** @brief On the storing thread after the store. One update carries the mirror's bit and the event, so both land in the same batch. */
-	void PushHiddenUpdate(const void* a_object, std::uint32_t a_site);
+	void PushHiddenUpdate(const void* a_object);
 
 	inline void PushMove(const void* a_key)
 	{

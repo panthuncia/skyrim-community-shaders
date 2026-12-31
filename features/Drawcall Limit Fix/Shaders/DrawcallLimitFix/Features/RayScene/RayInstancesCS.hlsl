@@ -23,21 +23,21 @@ cbuffer InstanceConstants : register(b0)
 	float3 Anchor;
 	uint FrameIndex;  // RWStructuredBuffer<uint>: FrameRow in RayStructures.h
 	uint ObjectCount;
-	uint StampOrSeeds;   // Begin: the run's stamp. Otherwise StructuredBuffer<FadeRootStatic>, two per root, or 0
-	uint Begin;          // 1: write the frame row, 0: write the instances
-	uint MeshesIndex;    // StructuredBuffer<Mesh>, by geometry
-	uint2 MaterialRows;  // refs: the installed material rows, and the frame's copy of the animated ones
-	uint2 AnimatedRows;
-	uint ObjectsOutIndex;  // RWStructuredBuffer<RaySceneObject>, by object slot
-	uint AnimatedCount;
-	uint TlasOrShading;    // Begin: the structure's descriptor, for the frame row. Otherwise StructuredBuffer<ShadingRow>, by object slot
-	uint ObjectsIndex;     // likewise: the objects' SRV
-	uint FadeRootsIndex;   // StructuredBuffer<FadeRootStatic>, or 0
-	uint FadeStatesIndex;  // StructuredBuffer<FadeNodeState>, by root: as the last frame left them. Or 0.
-	uint RangesIndex;      // for the frame row
-	uint PartsIndex;       // likewise
-	float4 FadeEye;        // the camera fades are measured from, and its LOD factor. 0: none was seen yet.
-	uint MapHides;         // 1: the world map hides the world, so no object of it is in the structure
+	uint StampOrSeeds;         // Begin: the run's stamp. Otherwise StructuredBuffer<FadeRootStatic>, two per root, or 0
+	uint Begin;                // 1: write the frame row, 0: write the instances
+	uint MeshesIndex;          // StructuredBuffer<Mesh>, by geometry
+	uint2 MaterialRows;        // the installed material rows' ref
+	uint MaterialFramesIndex;  // StructuredBuffer<MaterialFrameRow>, by material slot
+	uint ObjectsOutIndex;      // RWStructuredBuffer<RaySceneObject>, by object slot
+	uint TlasOrShading;        // Begin: the structure's descriptor, for the frame row. Otherwise StructuredBuffer<ShadingRow>, by object slot
+	uint ObjectsIndex;         // likewise: the objects' SRV
+	uint MapHides;             // the world map hides the world, so no object of it is in the structure
+	uint FadeRootsIndex;       // StructuredBuffer<FadeRootStatic>, or 0
+	uint FadeStatesIndex;      // StructuredBuffer<FadeNodeState>, by root: as the last frame left them. Or 0.
+	uint RangesIndex;          // for the frame row
+	uint PartsIndex;           // likewise
+	uint Padding;
+	float4 FadeEye;  // the camera fades are measured from, and its LOD factor. 0: none was seen yet.
 }
 
 // Must match SlotRow in RayRegistry.h.
@@ -50,13 +50,11 @@ struct Row
 	uint Swaying;        // the geometry's index plus one of a rigid tree's own mesh, or 0
 };
 
-// Must match MeshRow in RayRegistry.h.
-struct Mesh
+// Must match DCLFMaterialFrameRow in Common/DCLFObjects.hlsli.
+struct MaterialFrameRow
 {
-	uint2 Vertices, Indices;
-	uint Layout;
-	uint Ranges;
-	uint2 Padding;
+	float4 TexcoordOffset;
+	float4 Variables[3];
 };
 
 // Must match BindlessShading in LightingConstants.h.
@@ -81,13 +79,13 @@ static const uint kVertexAlpha = 1u << 23;         // Mirrors kMaterialVertexAlp
 static const uint kMaterialMapHidden = 1u << 22;   // Mirrors kMaterialMapHidden
 static const uint kMaterialSlotMask = 0x003FFFFF;  // Mirrors kMaterialSlotMask
 
-static const uint kMaterialRowBytes = 1024;  // Mirrors kMaterialRowBytes
-static const uint kMaterialRowTexcoord = 32;
+static const uint kMaterialRowBytes = 1024;                        // Mirrors kMaterialRowBytes
 static const uint kMaterialRowHeader = 768;                        // Mirrors kMaterialRowHeader
 static const uint kMaterialRowTextures = kMaterialRowHeader + 16;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, textures)
 static const uint kMaterialRowSamplers = kMaterialRowHeader + 80;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, samplers)
 
-// A root's state, or the seed that decides its first frame in view (BuildDrawsCS.hlsl, RootState).
+// A root's state, or the seed that decides its first frame in view, as BuildDrawsCS.hlsl's RootState. But a root that no update has reached
+// keeps its row's fade, since a ray may see it before the camera does.
 FadeNodeState RootState(uint a_root, FadeRootStatic a_row)
 {
 	StructuredBuffer<FadeNodeState> states = ResourceDescriptorHeap[FadeStatesIndex];
@@ -96,11 +94,9 @@ FadeNodeState RootState(uint a_root, FadeRootStatic a_row)
 		return state;
 	if (StampOrSeeds != 0) {
 		StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[StampOrSeeds];
-		uint count, stride;
-		seeds.GetDimensions(count, stride);
-		const uint at = 2u * a_root + ((a_row.Bits & (1u << 23)) != 0u ? 1u : 0u);
-		if (at < count && seeds[at].Generation == a_row.Generation)
-			return seeds[at].Initial;
+		FadeRootStatic seed;
+		if (FadeSeedOf(seeds, a_root, a_row, seed))
+			return seed.Initial;
 	}
 	return a_row.Initial;
 }
@@ -181,7 +177,7 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 		fading = fading && !fadedOut;
 		// In first person the frame hides the player's body from every view (kHiddenBoundRadius).
 		const bool hidden = placement.Bound.w < 0.0f;
-		const bool mapHidden = MapHides && (row.Material & kMaterialMapHidden);
+		const bool mapHidden = (row.Material & kMaterialMapHidden) && MapHides;
 		const bool shown = !mapHidden && (hidden || !fadedOut);
 		const bool cutout = (row.Geometry & kCutout) != 0, seeThrough = (row.Geometry & kSeeThrough) != 0;
 		const uint kind = (row.Geometry >> kSurfaceShift) & 7, surface = hidden ? kRaySceneSurfaceShadowOnly : kind;
@@ -195,21 +191,18 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 		object.Material = row.Material & kMaterialSlotMask;
 		object.AlphaRef = (row.Material >> 24) / 255.0f;
 		object.Ranges = mesh.Ranges;
-		// A row that a frame patch writes is read from the frame's copy, as the draws do (DCLFObjects.hlsli, DCLFSequenceRows).
 		object.Texcoord = float4(0.0f, 0.0f, 1.0f, 1.0f);
 		object.Texture = object.Sampler = object.Normal = object.NormalSampler = object.Padding = 0;
 		object.Opacity = 1.0f;
 		// A shadow caster has no material. The player's hidden body has.
 		if (kind != kRaySceneSurfaceShadowOnly) {
-			DeviceRef material = DeviceRefAdd(MaterialRows, object.Material * kMaterialRowBytes);
-			const uint animated = DeviceLoadUniform(uint, DeviceRefAdd(material, kMaterialRowHeader));
-			if (animated < AnimatedCount)
-				material = DeviceRefAdd(AnimatedRows, animated * kMaterialRowBytes);
+			const DeviceRef material = DeviceRefAdd(MaterialRows, object.Material * kMaterialRowBytes);
 			object.Texture = DeviceLoad(uint, DeviceRefAdd(material, kMaterialRowTextures));
 			object.Sampler = DeviceLoad(uint, DeviceRefAdd(material, kMaterialRowSamplers));
-			// PerMaterial of Lighting.hlsl and of Effect.hlsl.
-			if (kind != kRaySceneSurfaceWater)
-				object.Texcoord = asfloat(DeviceLoad(uint4, DeviceRefAdd(material, (row.Geometry & kEffect) ? 0 : kMaterialRowTexcoord)));
+			if (kind != kRaySceneSurfaceWater) {
+				StructuredBuffer<MaterialFrameRow> frames = ResourceDescriptorHeap[MaterialFramesIndex];
+				object.Texcoord = frames[object.Material].TexcoordOffset;
+			}
 			if (!(row.Geometry & kEffect) && kind != kRaySceneSurfaceWater) {
 				object.Normal = DeviceLoad(uint, DeviceRefAdd(material, kMaterialRowTextures + 4));
 				object.NormalSampler = DeviceLoad(uint, DeviceRefAdd(material, kMaterialRowSamplers + 4));
@@ -237,14 +230,10 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 			InterlockedAdd(frame[kSurfacesMissingWord + surface], 1);
 		}
 		if (shown && !waiting && any(structure)) {
-			float4 world[3];
 			[unroll] for (uint i = 0; i < 3; ++i)
-			{
-				world[i] = placement.World[i];
-				instance.Transform[i] = float4(world[i].xyz, world[i].w - Anchor[i]);
-			}
+				instance.Transform[i] = float4(placement.World[i].xyz, placement.World[i].w - Anchor[i]);
 			// Rays tell front from back in the mesh's own space, the rasterizer on the screen, so a mirrored object differs.
-			const bool mirrored = dot(world[0].xyz, cross(world[1].xyz, world[2].xyz)) < 0.0f;
+			const bool mirrored = dot(placement.World[0].xyz, cross(placement.World[1].xyz, placement.World[2].xyz)) < 0.0f;
 			uint flags = ((row.Geometry & kTwoSided) ? kInstanceCullDisable : 0) | (mirrored ? kInstanceFrontCounterClockwise : 0);
 			// Structures are built opaque, because objects with and without holes share them.
 			if (cutout || (seeThrough && object.Texture != 0))

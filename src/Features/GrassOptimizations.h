@@ -2,18 +2,16 @@
 
 #include "Feature.h"
 
-/** @brief The grass settings, which Drawcall Limit Fix's draws read (GrassShared::Settings). */
+#include <ORGModuleServices/Async/PublishedValue.h>
+
+/** @brief The grass settings, which Drawcall Limit Fix's draws read. */
 struct GrassOptimizations : Feature
 {
 public:
 	virtual inline std::string GetName() override { return "Grass Optimizations"; }
 	virtual std::string GetDisplayName() override { return T("feature.grass_optimizations.name", "Grass Optimizations"); }
 	virtual inline std::string GetShortName() override { return "GrassOptimizations"; }
-	virtual inline std::string_view GetShaderDefineName() override { return "GRASS_OPTIMIZATIONS"; }
 	virtual std::string_view GetCategory() const override { return FeatureCategories::kGrass; }
-
-	/** @brief Returns true only for the Grass shader type. */
-	bool HasShaderDefine(RE::BSShader::Type shaderType) override;
 
 	/** @brief Returns a description and list of key features for the UI summary. */
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override
@@ -25,6 +23,9 @@ public:
 				T("feature.grass_optimizations.key_feature_4", "Configurable render distance beyond the vanilla INI cap with density scaling"),
 				T("feature.grass_optimizations.key_feature_5", "Optional mesh-swap LOD and simplified shading for distant grass") } };
 	};
+
+	// Grass Collision fades the bend out by then (nearFactor in GrassCollision.hlsli) and takes no actor farther away.
+	static constexpr float kMaxCollisionDistance = 2048.0f;
 
 	struct Settings
 	{
@@ -51,12 +52,15 @@ public:
 	};
 
 	Settings settings;
+	/** @brief The settings the draws use. Null until the first load, and without this feature. Any thread. */
+	org::async::PublishedValue<const Settings> published;
+
+	/** @brief The game's own grass, for the draws while nothing is published. */
+	static Settings VanillaSettings();
 
 	/** @brief Draws the ImGui settings panel for grass optimizations configuration. */
 	virtual void DrawSettings() override;
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
 	virtual void RestoreDefaultSettings() override;
-
-	void PublishSettings();
 };

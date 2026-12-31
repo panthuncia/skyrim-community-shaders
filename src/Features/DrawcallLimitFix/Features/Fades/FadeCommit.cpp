@@ -2,6 +2,7 @@
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Tracy/Tracy.hpp>
+#include <Tracy/TracyC.h>
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
@@ -12,8 +13,6 @@
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
@@ -71,8 +70,6 @@ namespace DCLF::Features::Fades
 			Draws::SendWordRuns(stamped, [&](std::uint32_t a_first, std::uint32_t a_count) {
 				a_uploads(a_buffers.fadeAnimated, animatedWords.data() + a_first, std::size_t(a_count) * sizeof(std::uint32_t), std::uint64_t(a_first) * sizeof(std::uint32_t));
 			});
-			if (anim.varied)
-				Diagnostics::Notify(Diagnostics::FadeInputsVaried{ Scene::FrameView::Get().SceneStep() });
 		}
 
 		/**
@@ -123,7 +120,7 @@ namespace DCLF::Features::Fades
 				a_scene.fadeRootsFilled.Filled(roots, current);
 			}
 			a_scene.fadeRootCount = a_scene.FadeRootsContentEpoch(a_sealed) == current ? static_cast<std::uint32_t>(list.rows.size()) : 0u;
-			Extensions::TableFamilySent(Extensions::RootStatesFamily(), a_scene.FadeRootsContentEpoch(a_sealed));
+			Extensions::TableFamilySent(Api::RootStatesFamily(), a_scene.FadeRootsContentEpoch(a_sealed));
 		}
 
 		void UploadFadeFrame(const Draws::NamedVersions& a_sealed, FadeScene& a_scene, Draws::CommitUploads& a_uploads)
@@ -136,11 +133,8 @@ namespace DCLF::Features::Fades
 			a_uploads(a_scene.fadeFrameBuffer, &a_scene.fadeFrame, sizeof(FadeFrame), 0);
 		}
 
-		// Without a main cull input nothing reads them.
 		void UploadFadeRootPrograms(const Draws::NamedVersions& a_adopted, Draws::CommitUploads& a_uploads, FadeScene& a_buffers)
 		{
-			if (!Extensions::MainCullInput())
-				return;
 			auto programs = JudgedRootPrograms(Scene::FrameView::Get().GetTables());
 			const auto& version = a_adopted.Of(a_buffers.fadeRootPrograms);
 			auto& sent = a_buffers.fadeRootProgramsSent;

@@ -7,11 +7,8 @@ namespace DCLF::Features::TextureTransforms
 	{
 		void Install(Api::InstallContext& a_context)
 		{
-			RegisterPool(a_context);
-			RegisterPass(a_context);
+			RegisterRows(a_context);
 			RegisterProduct(a_context);
-			// So a capture or controller write that moved only these leaves the records as they are.
-			a_context.RegisterFrameVSVariablePatch();
 		}
 	}
 

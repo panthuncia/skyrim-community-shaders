@@ -1,15 +1,11 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
-#include "SceneRenderer/Render/Dropped.h"
 
 namespace SceneRenderer
 {
-	void DrawPipelines::RequestFamily(Api::DrawFamily a_family)
+	void DrawPipelines::UseFamily(Api::DrawFamily a_family, bool a_used)
 	{
-		const auto f = static_cast<std::size_t>(a_family);
-		if (impl->familyAsked[f].exchange(true, std::memory_order_acq_rel))
-			return;
-		impl->completions->familyRequest[f].store(true, std::memory_order_release);
-		WakePipelineLane();
+		if (impl->familyUsed[static_cast<std::size_t>(a_family)].exchange(a_used, std::memory_order_acq_rel) != a_used)
+			WakePipelineLane();
 	}
 
 	void DrawPipelines::SetFamilyInputs(Api::DrawFamily a_family, RE::BSShader& a_shader)
@@ -32,198 +28,45 @@ namespace SceneRenderer
 		return changed;
 	}
 
-	void DrawPipelines::Impl::TryRequestFamilies()
+	DrawPipelines::Impl::PipelineSpec DrawPipelines::Impl::FamilySpec(const FrameInput& a_input, const RE::BSShader& a_source, Api::DrawFamily a_family) const
 	{
-		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
-			TryRequestFamily(static_cast<Api::DrawFamily>(f));
-	}
-
-	void DrawPipelines::Impl::TakeFamilyRequests()
-	{
-		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
-			if (completions->familyRequest[f].exchange(false, std::memory_order_acq_rel)) {
-				lane.families[f].asked = true;
-				precompile.familyStartupOnly[f] = false;
-			}
-	}
-
-	void DrawPipelines::Impl::RetryFamilyPrograms(const ShaderPrograms::Finished& a_finished)
-	{
-		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
-			if (a_finished.drawFamilyForward[f])
-				lane.forward.RetryProgram(kDrawFamilyLaneSlots[f].forwardProgramId, [&](const auto& a_key) { TryRequestForward(a_key); });
-			if (a_finished.drawFamily[f])
-				TryRequestFamily(static_cast<Api::DrawFamily>(f));
-		}
-	}
-
-	void DrawPipelines::Impl::TryRequestFamily(Api::DrawFamily a_family)
-	{
-		const auto f = static_cast<std::size_t>(a_family);
-		auto& t = lane.families[f];
-		if (!t.asked || t.requested || t.built || t.failed)
-			return;
-		const auto& family = Extensions::DrawFamilyOf(a_family);
-		// Missing inputs arrive later: DrainLane retries each pass.
-		const auto* input = lane.input.get();
-		auto* const source = lane.drawFamilySource[f];
-		if (!input || !source || input->targets.colorCount == 0 || input->targets.depth == DXGI_FORMAT_UNKNOWN || !input->frontCCW || !input->states ||
-			!zLayout)
-			return;
-		// Made once with the layouts, so it never comes. Its creation logged why.
+		const auto& program = Extensions::DrawFamilyOf(a_family).program;
+		PipelineSpec spec;
+		spec.line = { DrawFamilyManifestTag(a_family), DrawFamilyManifestIdentity(a_input.targets, *a_input.frontCCW) };
+		spec.id = fmt::format("dclf.{}", program.keyName);
+		spec.what = fmt::format("{} (draw family), write mode {}", program.label, program.writeMode);
+		spec.shader = &a_source;
+		spec.programs = { ProgramId::DrawFamily(a_family) };
 		if (!FamilySignature(a_family)) {
-			t.failed = true;
-			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
-			lane.dirty = true;
-			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.label);
-			return;
+			spec.error = "its draw signature was not made";
+			return spec;
 		}
-		// Needs no engine state, so it compiles while that is still to come.
-		ProgramFailure programFailed;
-		const auto drawProgram = ShaderPrograms::Get().FindDrawFamily(a_family, *source, &programFailed);
-		if (programFailed.failed) {
-			if (precompile.familyStartupOnly[f])
-				return ForgetStartupFamily(f, ProgramFailureReason(programFailed));
-			FailProgram(programFailed);
+		std::string stateError;
+		const auto state = EngineStateOf(*a_input.states, std::uint32_t(program.writeMode) << kRasterWriteModeShift, stateError);
+		if (!stateError.empty()) {
+			spec.error = fmt::format("write mode {}'s state cannot be built: {}", program.writeMode, stateError);
+			return spec;
 		}
-		// The render thread is asked once for another write mode's blend state. If it is inexpressible, the family is not drawn.
-		const auto& program = family.contribution.program;
-		const std::uint32_t stateBits = std::uint32_t(program.writeMode) << kRasterWriteModeShift;
-		const EngineState* state = nullptr;
-		if (const auto liveState = input->states->find(stateBits); liveState != input->states->end()) {
-			state = &liveState->second;
-			precompile.familyRecordedBits[f] = ~0u;
-		} else if (const auto recorded = precompile.recordedStates.find(stateBits); recorded != precompile.recordedStates.end()) {
-			// The manifest's state, until the render thread reads the live one to check it against.
-			state = &recorded->second;
-			precompile.familyRecordedBits[f] = stateBits;
-		}
-		if (!state) {
-			if (lane.statesAsked.insert(stateBits).second)
-				completions->stateRequests.Push(stateBits);
-			return;
-		}
-		if (!state->valid) {
-			if (precompile.familyStartupOnly[f])
-				return ForgetStartupFamily(f, fmt::format("write mode {}'s state cannot be read", program.writeMode));
-			t.failed = true;
-			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
-			lane.dirty = true;
-			logger::warn("[DCLF] {}'s pipelines cannot be built: write mode {}'s state cannot be read; it {}", family.label, program.writeMode, LeftOutPhrase(false));
-			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.label);
-			return;
-		}
-		if (!drawProgram)
-			return;
-		const auto& inputTargets = input->targets;
-		const auto blend = state->blend;
-		auto manifestIdentity = DrawFamilyManifestIdentity(inputTargets, *input->frontCCW);
-		auto manifestInputs = EngineStateWords(stateBits, *state);
-		const std::string id = fmt::format("dclf.{}", family.keyName);
-		const auto build = [device = device, zLayout = zLayout->GetHandle(), formats = inputTargets, blend, frontCCW = *input->frontCCW, colours = program.colours,
-							   visibility = program.build == Api::DrawFamilyBuild::VisibilityThenResolve,
-							   label = std::string_view(family.label)](const ShaderPrograms::DrawProgram& a_program) {
-			const auto own = ProgramForBuild(a_program);
-			return BuildDrawFamily(device, zLayout, &own, colours, visibility, formats, blend, frontCCW, label);
+		spec.build = [device = device, zLayout = zLayout->GetHandle(), formats = a_input.targets, blend = state.blend, frontCCW = *a_input.frontCCW, colours = program.colours,
+						 visibility = program.build == Api::DrawFamilyBuild::VisibilityThenResolve, label = program.label](const ProgramList& a_programs) {
+			const auto own = a_programs.front()->ForBuild();
+			return BuildDrawFamily(device, zLayout, own, colours, visibility, formats, blend, frontCCW, label);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*source), *drawProgram, [a_family, shader = source](ShaderPrograms::Rebuilt<ShaderPrograms::DrawProgram> a_done) { ShaderPrograms::Get().RebuildDrawFamily(a_family, *shader, std::move(a_done)); }, build);
-		t.requested = true;
-		RequestBuild([build, drawProgram] { return build(*drawProgram); },
-			[completions = completions, f, live = std::move(live), manifestTag = DrawFamilyManifestTag(a_family),
-				manifestIdentity = std::move(manifestIdentity), manifestInputs = std::move(manifestInputs)](Artifact a_artifact) {
-				NoteBuild(a_artifact, manifestTag, manifestIdentity, manifestInputs);
-				completions->family[f].Push({ a_artifact, live });
-				WakePipelineLane();
-			});
-		t.counters.requested.fetch_add(1, std::memory_order_relaxed);
-		if (!precompile.listedFamilies[f])
-			logger::warn("[DCLF] on-demand pipeline build: {} (draw family), write mode {}", family.label, program.writeMode);
+		return spec;
 	}
 
-	void DrawPipelines::Impl::AdmitFamiliesAndForward()
-	{
-		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d) {
-			auto& t = lane.families[d];
-			const auto& family = Extensions::DrawFamilies()[d];
-			completions->family[d].Drain([&](FamilyDone&& a_done) {
-				lane.dirty = true;
-				if (!a_done.artifact) {
-					if (precompile.familyStartupOnly[d])
-						return ForgetStartupFamily(d, a_done.artifact.error);
-					t.failed = true;
-					t.counters.failed.fetch_add(1, std::memory_order_relaxed);
-					logger::warn("[DCLF] {}'s pipelines failed: {}; it {}", family.label, a_done.artifact.error, LeftOutPhrase(false));
-					NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.label);
-					return;
-				}
-				t.built = a_done.artifact.payload;
-				t.slot = RegisterLive(a_done.live, t.built);
-				t.counters.ready.fetch_add(1, std::memory_order_relaxed);
-				logger::info("[DCLF] {} pipelines ready", family.label);
-			});
-		}
-		completions->refraction.Drain([&](RefractionDone&& a_done) {
-			auto& r = a_done.lines ? lane.refractionLines : lane.refraction;
-			if (a_done.generation != r.generation || !r.requested || r.built)
-				return;  // built for earlier inputs
-			lane.dirty = true;
-			if (!a_done.artifact) {
-				if (!a_done.lines && precompile.refractionStartupOnly)
-					return ForgetStartupRefraction(a_done.artifact.error);
-				r.failed = true;
-				r.counters.failed.fetch_add(1, std::memory_order_relaxed);
-				logger::warn("[DCLF] the refraction pipeline{} failed: {}; its objects draw nothing", a_done.lines ? " of line lists" : "", a_done.artifact.error);
-				NoteDropped("pipelines", "the refraction pipeline cannot be built", "refraction");
-				return;
-			}
-			r.built = a_done.artifact.payload;
-			r.slot = RegisterLive(a_done.live, r.built);
-			r.counters.ready.fetch_add(1, std::memory_order_relaxed);
-			logger::info("[DCLF] refraction pipeline{} ready (Utility {:08X}, refraction normals format {})", a_done.lines ? " of line lists" : "", kRefractionTechnique,
-				static_cast<int>(a_done.format));
-			if (!a_done.lines)
-				TryRequestRefraction();  // it waits for this one
-		});
-		auto& f = lane.forward;
-		completions->forward.Drain([&](ForwardDone&& a_done) {
-			const auto found = f.entries.find(a_done.key);
-			if (found == f.entries.end())
-				return;
-			auto& entry = found->second;
-			(StartupOnly(a_done.key) ? lane.dirtyUnasked : lane.dirty) = true;
-			if (!a_done.artifact) {
-				precompile.forward.listWhenBuilt.erase(a_done.key);
-				if (StartupOnly(a_done.key))
-					return ForgetStartupKey(a_done.key, a_done.artifact.error);
-				entry.failed = true;
-				f.counters.failed.fetch_add(1, std::memory_order_relaxed);
-				if (f.loggedFailures++ < kMaxLoggedFailures)
-					logger::warn("[DCLF] forward pipeline VS {:08X} PS {:08X} flags {:X} failed: {}", a_done.key.vertexDescriptor, a_done.key.pixelDescriptor, a_done.key.flags,
-						a_done.artifact.error);
-				NoteDropped("pipelines", "a forward pipeline cannot be built", fmt::format("VS {:08X} PS {:08X} flags {:X}", a_done.key.vertexDescriptor, a_done.key.pixelDescriptor, a_done.key.flags));
-				return;
-			}
-			entry.built = a_done.artifact.payload;
-			entry.slot = RegisterLive(a_done.live, entry.built);
-			ListBuilt(precompile.forward.listWhenBuilt, a_done.key);
-			f.counters.ready.fetch_add(1, std::memory_order_relaxed);
-		});
-	}
-
-	org::services::PipelinePayload DrawPipelines::Impl::BuildDrawFamily(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::DrawProgram* a_program,
+	org::services::PipelinePayload DrawPipelines::Impl::BuildDrawFamily(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderProgram& a_program,
 		std::uint8_t a_colours, bool a_visibility, TargetFormats a_targets, rhi::BlendState a_blend, bool a_frontCCW, std::string_view a_label)
 	{
 		const bool second = a_colours == 2;
-		if (second != !a_program->vertex2.empty() || second != !a_program->pixel2.empty())
+		if (second != !a_program[StageRole::Vertex2].empty() || second != !a_program[StageRole::Pixel2].empty())
 			throw std::runtime_error(fmt::format("its program's second colour stages do not match its {} colour programs", a_colours));
-		auto stages = Parse<4>({ a_program->vertex, a_program->pixel, a_program->depthVertex, a_program->depthPixel });
-		for (std::size_t i = 0; i < stages.size(); ++i)
-			CheckPulledBindings(stages[i], i % 2 == 1);
-		if (second) {
-			const auto stages2 = Parse<2>({ a_program->vertex2, a_program->pixel2 });
-			CheckPulledBindings(stages2[0], false);
-			CheckPulledBindings(stages2[1], true);
-		}
+		for (const auto* stage : { &a_program[StageRole::Vertex], &a_program[StageRole::DepthVertex], &a_program[StageRole::Vertex2] })
+			if (!stage->empty())
+				CheckPulledBindings(stage->Reflection(), false);
+		for (const auto* stage : { &a_program[StageRole::Pixel], &a_program[StageRole::DepthPixel], &a_program[StageRole::Pixel2] })
+			if (!stage->empty())
+				CheckPulledBindings(stage->Reflection(), true);
 		struct Made
 		{
 			std::span<const std::byte> vertex;
@@ -232,8 +75,8 @@ namespace SceneRenderer
 			std::string_view name;
 		};
 		auto built = std::make_shared<FamilyBuilt>();
-		const std::array<Made, 3> made{ { { a_program->depthVertex, a_program->depthPixel, built->depth, "depth" },
-			{ a_program->vertex, a_program->pixel, built->colours[0], "colour" }, { a_program->vertex2, a_program->pixel2, built->colours[1], "colour 2" } } };
+		const std::array<Made, 3> made{ { { a_program[StageRole::DepthVertex], a_program[StageRole::DepthPixel], built->depth, "depth" },
+			{ a_program[StageRole::Vertex], a_program[StageRole::Pixel], built->colours[0], "colour" }, { a_program[StageRole::Vertex2], a_program[StageRole::Pixel2], built->colours[1], "colour 2" } } };
 		for (std::size_t p = 0; p < (second ? 3u : 2u); ++p) {
 			const bool colour = p > 0;
 			const bool resolve = colour && a_visibility;
@@ -266,7 +109,7 @@ namespace SceneRenderer
 			if (!a_catalog || !a_catalog->families[f].pipelines || !signature)
 				return false;
 			const auto* built = static_cast<const DrawPipelines::Impl::FamilyBuilt*>(a_catalog->families[f].pipelines.get());
-			const auto kind = Extensions::DrawFamilyOf(a_family).contribution.program.signature;
+			const auto kind = Extensions::DrawFamilyOf(a_family).program.signature;
 			const bool instanceWord = kind == Api::DrawFamilySignature::InstanceWordDrawIndexedInstanced;
 			a_out = FamilyPipelines{ built->depth->GetHandle(), built->colours[0]->GetHandle(), built->colours[1] ? built->colours[1]->GetHandle() : rhi::PipelineHandle{},
 				signature->GetHandle(), instanceWord && !impl.instanceWord ? 4u : 0u, built->frontCCW ? 1u : 0u };

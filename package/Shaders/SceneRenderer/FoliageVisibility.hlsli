@@ -1,6 +1,8 @@
 #ifndef __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__
 #define __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__
 
+#include "SceneRenderer/BuildDrawsLayout.hlsli"
+
 // DCLF's foliage visibility path: the main view's trees are drawn as IDs in the Z-prepass, and compute passes light the pixels from them.
 // Must match SceneRenderer/Render/Resources/FoliageLayout.h.
 
@@ -12,12 +14,12 @@ uint FoliageIdWord(uint a_number, uint a_vertex) { return kFoliageIdBit | (a_num
 uint FoliageNumberOf(uint a_id) { return (a_id >> 16) & (kFoliageNumbers - 1); }
 
 // A DrawSequence, so that the stages read it as any plain draw's. These replace its draw arguments.
-static const uint kFoliageRecordStride = 136;    // Mirrors sizeof(DrawSequence)
-static const uint kFoliageRecordObject = 116;    // Mirrors offsetof(DrawSequence, indexCount). The object's index, by which the colour segment knows the record as this frame's
-static const uint kFoliageRecordPose = 120;      // Mirrors offsetof(DrawSequence, instanceCount). The first group of its posed vertices
-static const uint kFoliageRecordVertices = 124;  // Mirrors offsetof(DrawSequence, firstIndex). The vertices of its buffer
-static const uint kFoliageRecordPoser = 128;     // Mirrors offsetof(DrawSequence, vertexOffset). The number of the draw that poses them. An object's draws of one buffer share them
-static const uint kFoliageRecordBucket = 132;    // Mirrors offsetof(DrawSequence, firstInstance). Its main bucket plus one, 0 until the colour segment has filled the record in
+static const uint kFoliageRecordStride = 112;    // Mirrors sizeof(DrawSequence)
+static const uint kFoliageRecordObject = 92;     // Mirrors offsetof(DrawSequence, indexCount). The object's index, by which the colour segment knows the record as this frame's
+static const uint kFoliageRecordPose = 96;       // Mirrors offsetof(DrawSequence, instanceCount). The first group of its posed vertices
+static const uint kFoliageRecordVertices = 100;  // Mirrors offsetof(DrawSequence, firstIndex). The vertices of its buffer
+static const uint kFoliageRecordPoser = 104;     // Mirrors offsetof(DrawSequence, vertexOffset). The number of the draw that poses them. An object's draws of one buffer share them
+static const uint kFoliageRecordBucket = 108;    // Mirrors offsetof(DrawSequence, firstInstance). Its main bucket plus one, 0 until the colour segment has filled the record in
 static const uint kFoliageNoObject = 0xFFFFFFFFu;
 
 static const uint kFoliagePoseGroup = 64;      // Mirrors FoliageLayout::kPoseGroupVertices
@@ -50,14 +52,5 @@ static const uint kFoliageListCursor = 20;  // the pixels placed so far
 static const uint kFoliagePoses = kFoliageLists + kFoliageNumbers * kFoliageListStride;  // Mirrors FoliageLayout::kPoses
 // Two words per lighting group: its first pixel in the pixel list, then its list with its pixels' count from bit 16.
 static const uint kFoliageLights = kFoliagePoses + kFoliagePoseGroups * 4;  // Mirrors FoliageLayout::kLights
-
-// Words of the draw count buffer (BuildDrawsCS).
-static const uint kCountFoliageNumbers = 212;     // Mirrors kCountFoliageNumbersWord * 4: numbers asked for
-static const uint kCountFoliagePoseGroups = 216;  // Mirrors kCountFoliagePoseGroupsWord * 4: pose groups asked for
-static const uint kCountFoliageRaster = 220;      // Mirrors kCountFoliageRasterWord * 4: objects drawn as before for want of room
-static const uint kCountFoliagePixels = 224;      // Mirrors kCountFoliagePixelsWord * 4: pixels listed
-static const uint kCountFoliageBadIds = 228;      // Mirrors kCountFoliageBadIdsWord * 4: IDs that name no draw or vertex. Must stay 0
-static const uint kCountFoliageUnlit = 232;       // Mirrors kCountFoliageUnlitWord * 4: IDs of draws the colour segment drew as before or not at all
-static const uint kCountFoliageBadId = 236;       // Mirrors kCountFoliageBadIdWord * 4: one of the IDs that name nothing: its words, the draws numbered, its draw's vertices
 
 #endif  // __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__

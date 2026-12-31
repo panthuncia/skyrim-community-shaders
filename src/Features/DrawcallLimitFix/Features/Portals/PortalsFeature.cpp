@@ -11,7 +11,6 @@
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Render/FrameDriver.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <atomic>
@@ -78,7 +77,7 @@ namespace DCLF::Features::Portals
 			/** @brief Whether to skip the walk. Main thread, at its first call. */
 			bool Decide(std::uintptr_t a_walk)
 			{
-				if (!Extensions::EntryOwnershipInstalled() || !RoomVisibility::Installed() || !Setup::func.address()) {
+				if (!Extensions::UpdateEntryInstalled() || !RoomVisibility::Installed() || !Setup::func.address()) {
 					logger::info("[DCLF] portals: the engine's main camera walk is kept (DCLF's room visibility is not in)");
 					return false;
 				}
@@ -105,7 +104,7 @@ namespace DCLF::Features::Portals
 				constexpr std::size_t kProcessEntry = 0x30190, kEntryCameraRoom = 0x30;
 				const auto& views = PortalViews::Get();
 				void* const entry = a_process ? Engine::At<void*>(static_cast<const std::byte*>(a_process), kProcessEntry) : nullptr;
-				if (!entry || !views.Current().valid)
+				if (!entry || !views.Walked())
 					return;
 				const void* const previous = Engine::At<const void*>(static_cast<const std::byte*>(entry), kEntryCameraRoom);
 				const void* const room = views.CameraRoom(previous);
@@ -116,33 +115,7 @@ namespace DCLF::Features::Portals
 			}
 		}
 
-		/** @brief The writers of a portal graph's rooms and always-render children, which Build reads. */
-		namespace GraphLists
-		{
-			/** @brief The only writers of the graph's rooms (+0x40) besides its destructor. */
-			template <int Writer>
-			struct RoomWrite
-			{
-				static void thunk(void* a_graph, void* a_room)
-				{
-					func(a_graph, a_room);
-					PortalViews::Get().NoteGraphLists();
-				}
-				static inline REL::Relocation<decltype(thunk)> func;
-			};
-
-			void OnGraphEvent(const SWF_EventHeader*, std::uintptr_t*, void*) { PortalViews::Get().NoteGraphLists(); }
-			void OnGraphDestroyed(const SWF_EventHeader*, std::uintptr_t*, void*) { PortalViews::Get().NoteGraphEnded(); }
-
-			void Install()
-			{
-				stl::detour_thunk<RoomWrite<0>>(REL::RelocationID(74405, 76129));  // AddRoom
-				stl::detour_thunk<RoomWrite<1>>(REL::RelocationID(74406, 76130));  // RemoveRoom
-				SceneWriter::Follow(SWF_EVENT_ALWAYS_RENDER, &OnGraphEvent);
-				// A new graph may have the address of one that went.
-				SceneWriter::FollowCall(SWF_HOOK_PORTAL_GRAPH_DESTROY, &OnGraphDestroyed, SWF_PHASE_POST);
-			}
-		}
+		void OnGraphDestroyed(const SWF_EventHeader*, std::uintptr_t*, void*) { PortalViews::Get().NoteGraphEnded(); }
 
 		/** @brief Main::Update's portal walk (AE 13408). DCLF's follows with the same camera, before the list build. */
 		struct PortalWalk
@@ -156,8 +129,8 @@ namespace DCLF::Features::Portals
 					return decided;
 				}();
 				func(a_tes, a_process);
-				// Only with the entry ownership installed (written once at PostPostLoad), which needs this thunk.
-				if (Extensions::EntryOwnershipInstalled())
+				// Only with the update entry installed (written once at PostPostLoad), which needs this thunk.
+				if (Extensions::UpdateEntryInstalled())
 					PortalViews::Get().Build();
 				if (skip)
 					EngineWalk::WriteCameraRoom(a_process);
@@ -185,44 +158,14 @@ namespace DCLF::Features::Portals
 			RoomVisibility::Preflight();
 		}
 
-		void Judge(Api::RootProgramsJudge& a_roots)
-		{
-			auto& portals = PortalViews::Get();
-			const std::size_t count = a_roots.Count();
-			thread_local std::vector<const void*> nodes;
-			thread_local std::vector<std::uint32_t> programs;
-			nodes.resize(count);
-			programs.resize(count);
-			for (std::size_t i = 0; i < count; ++i)
-				nodes[i] = a_roots.Root(i);
-			portals.ProgramsOf(nodes, programs);
-			for (std::size_t i = 0; i < count; ++i)
-				a_roots.Put(i, programs[i]);
-			portals.DumpJudgedRoots(a_roots);
-		}
-
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_UNIFORM_SCAN", .kind = Api::SwitchKind::Diagnostic, .description = "Evaluate portal batches with the diagnostic uniform instruction scan" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_DUMP", .kind = Api::SwitchKind::Diagnostic, .description = "1: log the main camera's portal walk every 300 walks: start rooms, portals, occluders, programs; 2: also one line per root with its room, and one line per room placement of a reference in an interior with rooms. A diagnostic capture writes one dump with every root to its portals.txt whatever this is set to" });
-			a_context.RegisterMainCullInput({ .name = "portals",
-				.noProgram = kPortalNoProgram,
-				.programsVersion = [] { return PortalViews::Get().ProgramsVersion(); },
-				.judge = &Judge,
-				.test = &PortalViews::Visible,
-				.programWords = [] { return PortalViews::Get().FramePrograms(); } });
 			RegisterTicketPart(TicketPart::Portals, []() -> std::shared_ptr<const void> { return PortalViews::Get().MainContext(); });
 			RegisterPrograms(a_context);
-			a_context.RegisterOwnedRootsObserver({ .updateEntry = &RoomVisibility::SetLive });
 			RoomVisibility::Install();
-			GraphLists::Install();
-			InstallRoomPlacementTrace();
+			// A new graph may have the address of one that went.
+			SceneWriter::FollowCall(SWF_HOOK_PORTAL_GRAPH_DESTROY, &OnGraphDestroyed, SWF_PHASE_POST);
 		}
-	}
-
-	bool EngineWalkKept()
-	{
-		return !EngineWalk::skip.load(std::memory_order_relaxed);
 	}
 
 	Api::Feature Feature()

@@ -8,11 +8,12 @@
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
-#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
+#include "SceneRenderer/Gpu/SceneValueLane.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 
@@ -89,8 +90,7 @@ namespace SceneRenderer
 
 		void StampWoken(SceneTracker::Event* a_event)
 		{
-			a_event->stampNs = Util::SteadyNowNs();
-			a_event->stampFrame = SceneRenderer::SceneClock::Step();
+			a_event->stampNs = Util::ClockNs();
 		}
 
 		void OnChildAttached(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
@@ -133,7 +133,7 @@ namespace SceneRenderer
 
 		void OnMultiBoundMoved(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
-			ScenePublish::NoteBound(*static_cast<const RE::NiAVObject*>(reinterpret_cast<const SWF_NodeEvent*>(a_event)->node));
+			ScenePublish::ValueLane::PublishNode(*static_cast<const RE::NiAVObject*>(reinterpret_cast<const SWF_NodeEvent*>(a_event)->node));
 		}
 
 		// Compared by the hooks, never dereferenced except for descendants' parent chains.
@@ -215,7 +215,7 @@ namespace SceneRenderer
 			source = SceneWake::Detach;
 			break;
 		case EventType::Updated:
-			if (a_event->update.hiddenSite != ~0u)
+			if (a_event->update.hiddenEvent)
 				source = SceneWake::Hidden;
 			else if (a_event->update.leaf)
 				source = SceneWake::Leaf;
@@ -227,8 +227,7 @@ namespace SceneRenderer
 				source = SceneWake::SwitchEvent;
 			break;
 		case EventType::Stacked:
-			if (a_event->stackedWakes)
-				source = SceneWake::Channel;
+			source = SceneWake::Channel;
 			break;
 		}
 		if (source != SceneWake::Count)
@@ -454,15 +453,13 @@ namespace SceneRenderer
 		Push(event);
 	}
 
-	void SceneTracker::PushStacked(std::uint32_t a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named,
-		bool a_wakes)
+	void SceneTracker::PushStacked(std::uint32_t a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named)
 	{
 		if (!a_token)
 			return;
 		auto* event = new Event{};
 		event->type = EventType::Stacked;
 		event->stackedChannel = a_channel;
-		event->stackedWakes = a_wakes;
 		event->stackedToken = a_token;
 		// Pinned while the pusher holds them, and released through the retire queue on the main thread. Named roots are keys only.
 		event->stackedPinned.reserve(a_pinned.size());
@@ -483,12 +480,11 @@ namespace SceneRenderer
 	{
 		if (!installed)
 			return;
-		LoadedCapture::NoteUpdate(a_update);
 		if (const auto* geometry = std::get_if<SceneCapture::GeometryRecord>(&a_update.record); geometry && (a_update.fields & SceneCapture::GeometryRecord::kSkin))
 			EndPartitionWatches(*geometry);
 		if (a_update.leaf)
 			EndPartitionWatches(*a_update.leaf);
-		if (a_update.hiddenSite != ~0u && watchedRoot.load(std::memory_order_acquire))
+		if (a_update.hiddenEvent && watchedRoot.load(std::memory_order_acquire))
 			// The stored object may be under construction with no parent yet.
 			if (const auto* record = std::get_if<SceneCapture::NodeRecord>(&a_update.record); record && subtreeMembers.Has(record->key))
 				SubtreeEvents().Push(SubtreeEvent{ static_cast<const RE::NiAVObject*>(record->key), (record->flags & 1u) ? SubtreeEvent::Kind::Hidden : SubtreeEvent::Kind::Shown });

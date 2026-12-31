@@ -1,11 +1,12 @@
 #include "RenderGraph/Native/D3D12Device.h"
+#include "Aftermath.h"
 
 #include "Compat/ReShade.h"
-#include "DxvkLoader.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/GraphSwitches.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/PipelineCache.h"
+#include "Utils/FileSystem.h"
 #include "Utils/Switches.h"
 
 #include <rhi.h>
@@ -14,8 +15,8 @@
 #include <rhi_shader_abi.h>
 
 #if defined(CS_ORG_HAS_D3D12)
-#	include "D3D12AgilityVersion.h"
 #	include <d3d12.h>
+#	include <directx12-agility/version.h>
 #	include <dxgi.h>
 #	include <winrt/base.h>
 #endif
@@ -31,8 +32,8 @@ namespace RenderGraph::Engine
 		constexpr std::uint32_t kResourceDescriptors = 1'000'000;
 		constexpr std::uint32_t kSamplerDescriptors = 2048;
 
-		// The D3D12SDKVersion of the D3D12Core.dll the package ships in SKSE/Plugins/CommunityShaders/D3D12 (cmake/RenderGraph.cmake).
-		constexpr UINT kShippedSdkVersion = CS_D3D12_AGILITY_VERSION;
+		// The D3D12SDKVersion of the D3D12Core.dll the package ships in SKSE/Plugins/CommunityShaders/D3D12 (cmake/ports/directx12-agility).
+		constexpr UINT kShippedSdkVersion = D3D12_AGILITY_SDK_VERSION;
 
 		/** @brief The runtime the D3D12 device is made on, chosen once per process (ResolveD3D12Runtime). */
 		struct RuntimeChoice
@@ -51,7 +52,7 @@ namespace RenderGraph::Engine
 
 		std::filesystem::path ShippedSdkDirectory()
 		{
-			const auto runtime = DxvkLoader::GetRuntimeDir();
+			const auto runtime = Util::PathHelpers::GetRuntimeDir();
 			return runtime.empty() ? std::filesystem::path("Data/SKSE/Plugins/CommunityShaders/D3D12") : runtime.parent_path() / "D3D12";
 		}
 
@@ -313,6 +314,7 @@ namespace RenderGraph::Engine
 		ci.enableDebugLabels = a_options.debugLabels;
 		// ReShade wraps the devices of D3D12CreateDevice, not a factory's, and draws nothing on a device it didn't wrap.
 		ci.d3d12DeviceFactory = runtime.factoryIsGlobal && Compat::ReShade::WrapsD3D12() ? nullptr : factory.get();
+		ci.d3d12DeviceCreated = &Aftermath::InitializeD3D12;
 		ci.streamlineHost = static_cast<const rhi::DeviceCreateInfo::StreamlineHost*>(a_options.streamlineHost);
 		const auto pipelineCache = PipelineCache::PathFor(rhi::Backend::D3D12);
 		ci.pipelineCachePath = pipelineCache.empty() ? nullptr : pipelineCache.c_str();

@@ -2,6 +2,7 @@
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Runtime/SceneGraph.h"
 #include "Utils/Zones.h"
 
 #include "RenderGraph/Async/Retirement.h"
@@ -22,12 +23,6 @@ namespace SceneRenderer::Draws
 		using org::services::BufferByteRange;
 
 		constexpr std::size_t Part(PayloadPart a_part) { return static_cast<std::size_t>(a_part); }
-
-		template <class T>
-		constexpr std::uint64_t Words(std::uint64_t a_elements)
-		{
-			return a_elements * sizeof(T) / 4;
-		}
 
 		// Inputs and geometries are 4-byte words, as the shaders read them. The latches name the row parts by address.
 		struct PartPool
@@ -55,8 +50,6 @@ namespace SceneRenderer::Draws
 		// One a frame in flight may bind, the newest version and the one being built. A build without a free one waits.
 		constexpr std::uint32_t kBackingsPerClass = RenderGraphRuntime::kGameFramesInFlight + 2;
 
-		constexpr std::uint64_t kNoTail = org::services::BufferChainSource::kNoTail;  // the part has no tails
-
 		/** @brief Tails are rows after the journalled ones, written whole into each version. */
 		constexpr bool Tailed(PayloadPart a_part) { return a_part == PayloadPart::Geometries || a_part == PayloadPart::Inputs; }
 
@@ -81,11 +74,8 @@ namespace SceneRenderer::Draws
 				desc.chains.push_back({ .name = fmt::format("cs.dclf.payload.{}", kPools[k].name), .stride = kPools[k].stride, .deviceAddress = kPools[k].deviceAddress, .tailed = Tailed(static_cast<PayloadPart>(k)) });
 			desc.makePool = MakePool;
 			// Built from its predecessor on the preparation pool.
-			desc.post = [](org::services::VersionedBufferBuildInput a_input, org::services::BufferChainBuilt a_built, org::services::BufferChainDone a_done) {
-				auto tag = std::make_shared<Runtime::PayloadPartTag>();
-				tag->built = std::move(a_built);
-				a_input.tag = std::move(tag);
-				return SceneScheduler::Graph().PostPayloadPart(std::move(a_input), std::move(a_done));
+			desc.post = [](org::services::VersionedBufferBuildInput a_input, org::services::BufferChainDone a_done) {
+				return Runtime::SceneGraph::Shared().PostPayloadPart(std::move(a_input), std::move(a_done));
 			};
 			// For its next Settle.
 			desc.wake = [] { WakeSnapshotBuilder(); };
@@ -118,181 +108,140 @@ namespace SceneRenderer::Draws
 			::RenderGraph::Fatal("DCLF scene payload", fmt::format("version {} of its {} failed: {}", a_version, PayloadPools::kPartNames[a_part], a_error));
 		}
 
-		/** @brief Geometries and Inputs count words. */
-		std::uint64_t RowsOf(const PayloadSource& a_source, PayloadPart a_part)
+		/** @brief Emits the row parts a buffer at a_contentEpoch lacks. */
+		template <class Emit>
+		void EmitMaterialRows(const KeptView<MaterialRow>& a_rows, std::uint64_t a_contentEpoch, Emit&& a_emit)
 		{
-			const auto units = a_source.units[Part(a_part)];
-			switch (a_part) {
-			case PayloadPart::Geometries:
-				return Words<GeometryDraw>(units);
-			case PayloadPart::Inputs:
-				return Words<DrawInput>(units);
-			default:
-				return units;
-			}
+			constexpr std::size_t kPartBytes = sizeof(MaterialRow) / kMaterialRowParts;
+			a_rows.changes.ForEachRun(a_contentEpoch, a_rows.Count() * kMaterialRowParts, [&](std::uint64_t a_first, std::uint64_t a_count) {
+				const auto begin = static_cast<std::size_t>(a_first) * kPartBytes, end = begin + static_cast<std::size_t>(a_count) * kPartBytes;
+				const std::size_t firstRow = begin / sizeof(MaterialRow), endRow = (end + sizeof(MaterialRow) - 1) / sizeof(MaterialRow);
+				a_rows.elements->ForEachSpan(firstRow, endRow - firstRow, [&](const MaterialRow* a_data, std::size_t a_rowCount, std::size_t a_row) {
+					const std::size_t spanBegin = a_row * sizeof(MaterialRow);
+					const std::size_t from = std::max(begin, spanBegin), to = std::min(end, spanBegin + a_rowCount * sizeof(MaterialRow));
+					a_emit(reinterpret_cast<const std::byte*>(a_data) + (from - spanBegin), to - from, from);
+				});
+			});
 		}
 
-		bool Present(const PayloadSource& a_source, PayloadPart a_part)
+		/** @brief A part's journalled elements. Rows after them are its tail. */
+		struct PartJournal
 		{
-			switch (a_part) {
-			case PayloadPart::MaterialRows:
-			case PayloadPart::PipelineRows:
-				return a_source.main != nullptr;
-			case PayloadPart::ShadowRows:
-				return a_source.shadow != nullptr;
-			default:
-				return true;
-			}
-		}
+			const ChangeJournal::Snapshot& changes;
+			std::uint64_t unitBytes;  // per journalled element
+			std::uint64_t count;
+		};
 
-		/** @brief In bytes, or kNoTail. */
-		std::uint64_t TailStartOf(const PayloadSource& a_source, PayloadPart a_part)
+		/** @brief a_part must be present. */
+		PartJournal JournalOf(const PayloadSource& a_source, PayloadPart a_part)
 		{
-			switch (a_part) {
-			case PayloadPart::Geometries:
-				return a_source.geometries->SlotCount() * sizeof(GeometryDraw);
-			case PayloadPart::Inputs:
-				return a_source.regionCount * sizeof(DrawInput);
-			default:
-				return kNoTail;
-			}
-		}
-
-		/** @brief 0 for a part that is not journalled and is written whole. */
-		std::uint64_t ContentEpochOf(const PayloadSource& a_source, PayloadPart a_part)
-		{
+			const auto of = []<class T>(const KeptView<T>& a_view) { return PartJournal{ a_view.changes, sizeof(T), a_view.Count() }; };
 			switch (a_part) {
 			case PayloadPart::Objects:
-				return a_source.views->objects.ContentEpoch();
+				return of(a_source.views->objects);
 			case PayloadPart::Extras:
-				return a_source.views->extras.ContentEpoch();
+				return { a_source.views->extras.changes, 16, a_source.views->extras.Rows() };
 			case PayloadPart::Geometries:
-				return a_source.geometries->ContentEpoch();
-			case PayloadPart::MaterialRows:
-				return a_source.main->body->materialRows.ContentEpoch();
-			case PayloadPart::PipelineRows:
-				return a_source.main->body->pipelineRows.ContentEpoch();
-			case PayloadPart::Inputs:
-				return a_source.region->ContentEpoch();
-			case PayloadPart::ShadowRows:
-				return a_source.shadow->materialRows.ContentEpoch();
-			default:
-				return 0;
-			}
-		}
-
-		/** @brief nullopt when the journal does not reach back to a_from. */
-		std::optional<std::vector<BufferByteRange>> RunsOf(const ChangeJournal::Snapshot& a_changes, std::uint64_t a_unitBytes, std::uint64_t a_count,
-			std::uint64_t a_from)
-		{
-			if (!a_changes.contentEpoch || !a_from || a_from < a_changes.floor || a_from > a_changes.contentEpoch)
-				return std::nullopt;
-			std::vector<BufferByteRange> out;
-			a_changes.ForEachRun(a_from, a_count, [&](std::uint64_t a_first, std::uint64_t a_run) { out.push_back({ a_first * a_unitBytes, a_run * a_unitBytes }); });
-			return out;
-		}
-
-		/** @brief What changed since a_from, or more. nullopt below the floor. */
-		std::optional<std::vector<BufferByteRange>> JournalRanges(const PayloadSource& a_source, PayloadPart a_part, std::uint64_t a_from)
-		{
-			switch (a_part) {
-			case PayloadPart::Objects:
-				return RunsOf(a_source.views->objects.changes, sizeof(BindlessObject), a_source.views->objects.Count(), a_from);
-			case PayloadPart::Extras:
-				return RunsOf(a_source.views->extras.changes, 16, a_source.views->extras.Rows(), a_from);
-			case PayloadPart::Geometries:
-				return RunsOf(a_source.geometries->slots.changes, sizeof(GeometryDraw), a_source.geometries->SlotCount(), a_from);
+				return of(a_source.geometries->slots);
 			case PayloadPart::MaterialRows:
 				{
-					const auto& rows = a_source.main->body->materialRows;
-					return RunsOf(rows.changes, sizeof(MaterialRow) / kMaterialRowParts, rows.Count() * kMaterialRowParts, a_from);
+					const auto& rows = a_source.main->materialRows;
+					return { rows.changes, sizeof(MaterialRow) / kMaterialRowParts, rows.Count() * kMaterialRowParts };
 				}
 			case PayloadPart::PipelineRows:
-				return RunsOf(a_source.main->body->pipelineRows.changes, sizeof(PipelineRow), a_source.main->body->pipelineRows.Count(), a_from);
+				return of(a_source.main->pipelineRows);
 			case PayloadPart::Inputs:
-				return RunsOf(a_source.region->changes, sizeof(DrawInput), a_source.region->Count(), a_from);
-			case PayloadPart::ShadowRows:
-				return RunsOf(a_source.shadow->materialRows.changes, sizeof(ShadowMaterialRow), a_source.shadow->materialRows.Count(), a_from);
-			default:
-				return std::nullopt;
+				return of(*a_source.region);
+			default:  // ShadowRows
+				return of(a_source.shadow->materialRows);
 			}
 		}
-
-		using DeltaWrite = org::services::ChainDeltaWrite;
-
-		/** @brief On the producer's thread: the journal's runs since a_from, then the tails whole. nullopt a_from means everything. */
-		void EmitDelta(PayloadPart a_part, const PayloadSource& a_source, std::optional<std::uint64_t> a_from, std::uint64_t a_version, std::uint64_t a_previous,
-			const DeltaWrite& a_write)
-		{
-			// Past every journal position.
-			const std::uint64_t from = a_from ? *a_from : ~std::uint64_t{ 0 };
-			const auto sink = [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { a_write(a_data, a_bytes, a_offset); };
-			switch (a_part) {
-			case PayloadPart::Objects:
-				a_source.views->objects.Emit(from, sink);
-				break;
-			case PayloadPart::Extras:
-				{
-					// For a diagnostic that checks the extras rows against the observer's mirror.
-					std::vector<float>* mirror = nullptr;
-					DCLF::Diagnostics::Notify(DCLF::Diagnostics::ExtrasSending{ a_version, a_previous, mirror });
-					EmitExtras(a_source.views->extras, from, mirror, sink);
-					DCLF::Diagnostics::Notify(DCLF::Diagnostics::ExtrasSent{ a_version, a_source.views->extras, a_source.views->tables.get() });
-					break;
-				}
-			case PayloadPart::Geometries:
-				{
-					const auto& geometries = *a_source.geometries;
-					geometries.slots.Emit(from, sink);
-					if (!geometries.streamRows.empty())
-						sink(geometries.streamRows.data(), geometries.streamRows.size() * sizeof(GeometryDraw), geometries.SlotCount() * sizeof(GeometryDraw));
-					break;
-				}
-			case PayloadPart::MaterialRows:
-				{
-					const auto& rows = a_source.main->body->materialRows;
-					EmitMainRowParts(rows, kMaterialRowParts, from, rows.Count(), sink);
-					break;
-				}
-			case PayloadPart::PipelineRows:
-				{
-					const auto& rows = a_source.main->body->pipelineRows;
-					EmitMainRows(rows, from, rows.Count(), sink);
-					break;
-				}
-			case PayloadPart::Inputs:
-				{
-					a_source.region->Emit(from, sink);
-					if (a_source.mainList && !a_source.mainList->empty())
-						sink(a_source.mainList->data(), a_source.mainList->size() * sizeof(DrawInput), a_source.mainInputsAt * sizeof(DrawInput));
-					if (a_source.shadowList && !a_source.shadowList->empty())
-						sink(a_source.shadowList->data(), a_source.shadowList->size() * sizeof(DrawInput), a_source.shadowInputsAt * sizeof(DrawInput));
-					break;
-				}
-			case PayloadPart::ShadowRows:
-				a_source.shadow->materialRows.Emit(from, sink);
-				break;
-			default:
-				break;
-			}
-		}
-
 	}
 
-	bool PayloadSource::Present(std::size_t a_part) const { return Draws::Present(*this, static_cast<PayloadPart>(a_part)); }
-	std::uint64_t PayloadSource::Elements(std::size_t a_part) const { return RowsOf(*this, static_cast<PayloadPart>(a_part)); }
-	std::uint64_t PayloadSource::ContentEpoch(std::size_t a_part) const { return ContentEpochOf(*this, static_cast<PayloadPart>(a_part)); }
-	std::uint64_t PayloadSource::TailStart(std::size_t a_part) const { return TailStartOf(*this, static_cast<PayloadPart>(a_part)); }
-
-	std::optional<std::vector<org::services::BufferByteRange>> PayloadSource::ChangedSince(std::size_t a_part, std::uint64_t a_epoch) const
+	bool PayloadSource::Present(std::size_t a_part) const
 	{
-		return JournalRanges(*this, static_cast<PayloadPart>(a_part), a_epoch);
+		switch (static_cast<PayloadPart>(a_part)) {
+		case PayloadPart::MaterialRows:
+		case PayloadPart::PipelineRows:
+			return main != nullptr;
+		case PayloadPart::ShadowRows:
+			return shadow != nullptr;
+		default:
+			return true;
+		}
+	}
+
+	std::uint64_t PayloadSource::Elements(std::size_t a_part) const
+	{
+		// Geometries and Inputs count words.
+		switch (static_cast<PayloadPart>(a_part)) {
+		case PayloadPart::Geometries:
+			return units[a_part] * sizeof(GeometryDraw) / 4;
+		case PayloadPart::Inputs:
+			return units[a_part] * sizeof(DrawInput) / 4;
+		default:
+			return units[a_part];
+		}
+	}
+
+	std::uint64_t PayloadSource::ContentEpoch(std::size_t a_part) const { return JournalOf(*this, static_cast<PayloadPart>(a_part)).changes.contentEpoch; }
+
+	std::uint64_t PayloadSource::TailStart(std::size_t a_part) const
+	{
+		const auto part = static_cast<PayloadPart>(a_part);
+		if (!Tailed(part))
+			return kNoTail;
+		const auto journal = JournalOf(*this, part);
+		return journal.count * journal.unitBytes;
+	}
+
+	std::optional<std::vector<BufferByteRange>> PayloadSource::ChangedSince(std::size_t a_part, std::uint64_t a_epoch) const
+	{
+		const auto [changes, unitBytes, count] = JournalOf(*this, static_cast<PayloadPart>(a_part));
+		if (!changes.contentEpoch || !a_epoch || a_epoch < changes.floor || a_epoch > changes.contentEpoch)
+			return std::nullopt;
+		std::vector<BufferByteRange> out;
+		changes.ForEachRun(a_epoch, count, [&](std::uint64_t a_first, std::uint64_t a_run) { out.push_back({ a_first * unitBytes, a_run * unitBytes }); });
+		return out;
 	}
 
 	void PayloadSource::EmitDelta(std::size_t a_part, std::optional<std::uint64_t> a_from, std::uint64_t a_version, std::uint64_t a_previous,
 		const org::services::ChainDeltaWrite& a_write) const
 	{
-		Draws::EmitDelta(static_cast<PayloadPart>(a_part), *this, a_from, a_version, a_previous, a_write);
+		// Without a_from, past every journal position, so everything goes.
+		const std::uint64_t from = a_from.value_or(~std::uint64_t{ 0 });
+		const auto sink = [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { a_write(a_data, a_bytes, a_offset); };
+		const auto tail = [&]<class T>(const std::vector<T>& a_rows) {
+			if (!a_rows.empty())
+				sink(a_rows.data(), a_rows.size() * sizeof(T), static_cast<std::size_t>(TailStart(a_part)));
+		};
+		switch (static_cast<PayloadPart>(a_part)) {
+		case PayloadPart::Objects:
+			views->objects.Emit(from, sink);
+			break;
+		case PayloadPart::Extras:
+			views->extras.Emit(from, sink);
+			DCLF::Diagnostics::Notify(DCLF::Diagnostics::ExtrasSent{ a_version, a_previous, from, views->extras, views->tables.get() });
+			break;
+		case PayloadPart::Geometries:
+			geometries->slots.Emit(from, sink);
+			tail(geometries->streamRows);
+			break;
+		case PayloadPart::MaterialRows:
+			EmitMaterialRows(main->materialRows, from, sink);
+			break;
+		case PayloadPart::PipelineRows:
+			main->pipelineRows.Emit(from, sink);
+			break;
+		case PayloadPart::Inputs:
+			region->Emit(from, sink);
+			if (shadowList)
+				tail(*shadowList);
+			break;
+		default:  // ShadowRows
+			shadow->materialRows.Emit(from, sink);
+			break;
+		}
 	}
 
 	namespace PayloadPools
@@ -309,23 +258,19 @@ namespace SceneRenderer::Draws
 			out->main = a_main;
 			out->shadow = a_shadow;
 			if (a_main)
-				out->products = a_main->body->products;
+				out->products = a_main->products;
 			// Both payloads share the geometry table.
-			out->geometries = a_main ? &a_main->body->geometryDraws : &a_shadow->geometries;
-			// The scene list is the region, then the main frame inputs, then the shadow inputs.
+			out->geometries = a_main ? &a_main->geometryDraws : &a_shadow->geometries;
+			// The scene list is the region, then the shadow frame inputs.
 			out->region = a_main ? &a_main->resident : &a_shadow->regionInputs;
-			out->mainList = a_main ? &a_main->body->inputList : nullptr;
 			out->shadowList = a_shadow ? &a_shadow->inputList : nullptr;
-			out->regionCount = out->region->Count();
-			out->mainInputsAt = out->regionCount;
-			out->shadowInputsAt = out->mainInputsAt + (out->mainList ? out->mainList->size() : 0);
 			auto& units = out->units;
 			units[Part(PayloadPart::Objects)] = a_views.objects.Count();
 			units[Part(PayloadPart::Extras)] = a_views.extras.Rows();
 			units[Part(PayloadPart::Geometries)] = out->geometries->Count();
-			units[Part(PayloadPart::MaterialRows)] = a_main ? a_main->body->materialRows.Count() : 0;
-			units[Part(PayloadPart::PipelineRows)] = a_main ? a_main->body->pipelineRows.Count() : 0;
-			units[Part(PayloadPart::Inputs)] = out->shadowInputsAt + (out->shadowList ? out->shadowList->size() : 0);
+			units[Part(PayloadPart::MaterialRows)] = a_main ? a_main->materialRows.Count() : 0;
+			units[Part(PayloadPart::PipelineRows)] = a_main ? a_main->pipelineRows.Count() : 0;
+			units[Part(PayloadPart::Inputs)] = out->region->Count() + (out->shadowList ? out->shadowList->size() : 0);
 			units[Part(PayloadPart::ShadowRows)] = a_shadow ? a_shadow->materialRows.Count() : 0;
 			auto& made = Parts().sourcesMade;
 			std::erase_if(made, [](const auto& a_source) { return a_source.expired(); });
@@ -369,13 +314,7 @@ namespace SceneRenderer::Draws
 			if (!Parts().chains.Finish(a_source, out->versions))
 				return nullptr;
 			out->units = a_source.units;
-			out->regionCount = a_source.regionCount;
-			out->mainInputsAt = a_source.mainInputsAt;
-			out->shadowInputsAt = a_source.shadowInputsAt;
-			out->main = a_source.main != nullptr;
-			out->shadow = a_source.shadow != nullptr;
 			out->products = a_source.products;
-			out->serial = a_source.serial;
 			return out;
 		}
 
@@ -410,12 +349,6 @@ namespace SceneRenderer::Draws
 				if (!a_out.parts[k].srvIndex)
 					return false;
 			}
-			a_out.regionCount = payload.regionCount;
-			a_out.mainInputsAt = payload.mainInputsAt;
-			a_out.shadowInputsAt = payload.shadowInputsAt;
-			a_out.main = payload.main;
-			a_out.shadow = payload.shadow;
-			a_out.serial = payload.serial;
 			return true;
 		}
 
@@ -437,15 +370,6 @@ namespace SceneRenderer::Draws
 		std::optional<std::uint64_t> OldestContentEpoch(PayloadPart a_part)
 		{
 			return Parts().chains.OldestContentEpoch(Part(a_part));
-		}
-
-		std::array<PartReport, kPayloadParts> TakeReport()
-		{
-			const auto reports = Parts().chains.TakeReport();
-			std::array<PartReport, kPayloadParts> out{};
-			for (std::size_t k = 0; k < kPayloadParts && k < reports.size(); ++k)
-				out[k] = reports[k];
-			return out;
 		}
 	}
 }

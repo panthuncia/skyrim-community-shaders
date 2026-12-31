@@ -1,18 +1,10 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
 
 namespace org
 {
 	class GraphHost;
-	class RecordingContext;
-}
-
-namespace org::services
-{
-	class LivePipelineSlot;
-	struct PipelineVersion;
 }
 
 /**
@@ -22,17 +14,11 @@ namespace org::services
 */
 namespace RenderGraph::PipelineVersions
 {
-	/** @brief Record time, any thread. The version of a_slot at the pin of a_recording's graph, or the newest for a graph no host built. */
-	std::shared_ptr<const org::services::PipelineVersion> VersionFor(const org::services::LivePipelineSlot& a_slot, const org::RecordingContext& a_recording);
-
 	/** @brief Before any graph is built: every graph build pins the generation it is made at. */
 	void Attach(org::GraphHost& a_host);
 
 	/** @brief Render owner, once at setup. Installs ShaderGeneration's input producer. */
 	void Install();
-
-	/** @brief Owner thread. The generation that build a_build of a_epoch pins. 0 when it is neither attached nor staged. */
-	std::uint64_t BuildPin(org::GraphHost& a_host, std::uint32_t a_epoch, std::uint64_t a_build);
 
 	/** @brief Any thread. 0 before the first reload's adoption. */
 	std::uint64_t Adopted();

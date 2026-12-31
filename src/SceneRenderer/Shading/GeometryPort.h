@@ -16,7 +16,7 @@ namespace SceneRenderer::GeometryPort
 {
 
 	/**
-	 * @brief What a pipeline's PerGeometry block takes per frame, as SetupGeometry (AE 107300) would compute it now. Sampled in the game half.
+	 * @brief What a PerGeometry block takes per frame, as SetupGeometry (AE 107300) would compute it now. Sampled in the game half.
 	 * Assumes Community Shaders' world-space patch at AE SetupGeometry+0x71, so the model-space branches never run.
 	 */
 	struct PipelineFrame
@@ -34,16 +34,8 @@ namespace SceneRenderer::GeometryPort
 		// PS SSRParams (16), xyz: the settings at AE 391427 and AE 391430, and the auxiliary-target switch AE 415095.
 		// The switch is 1 only inside the post-resolve-depth passes AE 106584 and AE 106588.
 		float ssrParams[3]{};
-		// VS WorldMapOverlayParameters (8) and PS WorldMapOverlayParametersPS (17) for WorldMap passes: AE 414639 and AE 414642.
-		float worldMapVS[4]{};
+		// PS WorldMapOverlayParametersPS (17) for WorldMap passes: AE 414642. The vertex stage takes the drawn eye, not WorldMapOverlayParameters.
 		float worldMapPS[4]{};
-		// PS AmbientSpecularTintAndFresnelPower (6) for AmbientSpecular passes, every True PBR pass among them: BSShaderManager::State+0xfc.
-		// Vanilla doesn't write it. SSE Engine Fixes patches that in around AE 107300 + 0xb1c, and ambientSpecularFix says so.
-		bool ambientSpecularFix = false;
-		float ambientSpecular[4]{};
-
-		/** @brief Whether both frames give every pipeline the same block in what a bindless draw reads. */
-		bool SamePipelineInputs(const PipelineFrame& a_other) const;
 	};
 
 	/** @brief The units of light colours. */
@@ -58,11 +50,8 @@ namespace SceneRenderer::GeometryPort
 	/** @brief Another scene's sun, such as a menu's. a_hdr, when given, scales DirLightColor in place of the ImageSpace manager's multiplier. */
 	PipelineFrame SamplePipelineFrame(const RE::BSLight* a_sun, const float* a_hdr = nullptr, Units a_units = Units::Scene);
 
-	/**
-	 * @brief What SetupGeometry writes for a pipeline's template pass with the sun alone. kUnwrittenBits mark the rest, per-object ones included.
-	 * a_forward: drawn in the engine's blended draw, where the auxiliary-target switch is 1 and the shader marks the TAA mask. False without a sun.
-	 */
-	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, const PipelineFrame& a_frame, GeometryConstants& a_out, bool a_forward = false);
+	/** @brief What SetupGeometry writes for a pipeline's template pass with the sun alone. kUnwrittenBits mark the rest, per-object ones included. False without a sun. */
+	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, const PipelineFrame& a_frame, GeometryConstants& a_out);
 
 	/** @brief a_frame has a sun. */
 	void WriteFrameLighting(const PipelineFrame& a_frame, std::array<float, 24>& a_out);

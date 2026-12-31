@@ -11,7 +11,8 @@
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Observe/SoleHolds.h"
-#include "SceneRenderer/Scene/Coordinator/Coordinator.h"  // NoteFadeRootUnmirrored
+#include "SceneRenderer/Render/Direct/Cull.h"
+#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -27,55 +28,13 @@ namespace SceneRenderer::Scene
 {
 	namespace
 	{
-		/** @brief Member slots per root. Removal swaps with the last entry. */
-		struct RootMembers
-		{
-			std::vector<std::vector<std::uint32_t>> lists;
-			std::vector<std::uint32_t> position;
-			void Add(std::uint32_t a_key, std::uint32_t a_slot)
-			{
-				if (lists.size() <= a_key)
-					lists.resize(std::size_t(a_key) + 1);
-				if (position.size() <= a_slot)
-					position.resize(std::size_t(a_slot) + 1, ~0u);
-				position[a_slot] = static_cast<std::uint32_t>(lists[a_key].size());
-				lists[a_key].push_back(a_slot);
-			}
-			void Remove(std::uint32_t a_key, std::uint32_t a_slot)
-			{
-				auto& list = lists[a_key];
-				const std::uint32_t at = position[a_slot];
-				const std::uint32_t moved = list.back();
-				list[at] = moved;
-				position[moved] = at;
-				list.pop_back();
-				position[a_slot] = ~0u;
-			}
-			std::uint32_t First(std::uint32_t a_key) const { return a_key < lists.size() && !lists[a_key].empty() ? lists[a_key].front() : ~0u; }
-			void Clear()
-			{
-				lists.clear();
-				position.clear();
-			}
-			/** @brief Remove's precondition. */
-			bool Has(std::uint32_t a_key, std::uint32_t a_slot) const
-			{
-				return a_key < lists.size() && a_slot < position.size() && position[a_slot] < lists[a_key].size() && lists[a_key][position[a_slot]] == a_slot;
-			}
-		};
-
 		struct FadeRootState
 		{
-			RootMembers members;
-			// As EntryOwnership posted them. It posts the whole set, and only on a change, so a table reset must keep it.
-			ankerl::unordered_dense::set<const void*> owned;
 			// By root slot. Retirement keeps the nodes alive while a published version still names the root.
 			std::vector<RE::NiPointer<RE::NiAVObject>> owners;
 			// Each tree root's key in fadeRootSwitch, by root slot.
 			std::vector<const void*> treeSwitch;
 		};
-
-		FadeRootState* liveState = nullptr;
 
 		struct LiveRoots
 		{
@@ -90,9 +49,7 @@ namespace SceneRenderer::Scene
 
 		std::shared_ptr<void> MakeComponent()
 		{
-			auto state = std::make_shared<FadeRootState>();
-			liveState = state.get();
-			return state;
+			return std::make_shared<FadeRootState>();
 		}
 
 		FadeRootStatic FadeRootFromMirror(const Api::CoordinatorComponentContext& a_context, const void* a_node)
@@ -101,11 +58,9 @@ namespace SceneRenderer::Scene
 			FadeRootStatic row;
 			const auto& mirror = a_context.Mirror();
 			const auto* node = mirror.Node(a_node);
-			if (!node) {
-				// The mirror lags by a frame, or the node is outside the world.
-				NoteFadeRootUnmirrored();
+			// The mirror lags by a frame, or the node is outside the world.
+			if (!node)
 				return row;
-			}
 			row.initial.currentFade = node->currentFade;
 			row.initial.flags = node->fadeFlags;
 			row.initial.levels = node->fadeLevel | (std::uint32_t(node->fadeType) << 8);
@@ -148,14 +103,7 @@ namespace SceneRenderer::Scene
 				return;
 			family.NoteWrite();
 			auto& state = a_context.State<FadeRootState>();
-			auto& members = state.members;
 			auto& current = family.objectRow[a_slot];
-			if (members.Has(current, a_slot))
-				members.Remove(current, a_slot);
-			if (current < roots.fadeRoots.size() && roots.fadeRoots[current].object == a_slot && roots.fadeRootRefs[current] > 1) {
-				roots.fadeRoots[current].object = members.First(current);
-				family.Mark(current);
-			}
 			if (current < roots.fadeRootRefs.size() && --roots.fadeRootRefs[current] == 0) {
 				const auto* node = static_cast<const RE::NiAVObject*>(roots.fadeRootNode[current]);
 				ForgetTreeSwitch(state, roots, current);
@@ -164,7 +112,7 @@ namespace SceneRenderer::Scene
 				if (current < state.owners.size())
 					a_context.HandBack(std::move(state.owners[current]));
 				roots.fadeRoots[current] = FadeRootStatic{};
-				a_context.tables.Retire(SceneTables::kRetiredFamilyRow, current, FadeRootFamilyId().index);
+				a_context.tables.Retire(LiveTables::kRetiredFamilyRow, current, FadeRootFamilyId().index);
 				family.Mark(current);
 			}
 			current = kNoFadeRoot;
@@ -201,8 +149,7 @@ namespace SceneRenderer::Scene
 			a_live.family.Mark(a_root);
 		}
 
-		std::uint32_t ListNewRoot(const Api::CoordinatorComponentContext& a_context, const LiveRoots& a_live, const void* a_node, std::uint32_t a_slot,
-			RE::NiPointer<RE::NiAVObject>&& a_owner)
+		std::uint32_t ListNewRoot(const Api::CoordinatorComponentContext& a_context, const LiveRoots& a_live, const void* a_node, RE::NiPointer<RE::NiAVObject>&& a_owner)
 		{
 			auto& [family, roots] = a_live;
 			auto& state = a_context.State<FadeRootState>();
@@ -218,9 +165,6 @@ namespace SceneRenderer::Scene
 			}
 			// The node's real values come from the seed in the frame that first draws this generation.
 			auto row = FadeRootFromMirror(a_context, a_node);
-			row.object = a_slot;
-			if (state.owned.contains(a_node))
-				row.bits |= kFadeRootEntryOwned;
 			roots.fadeRootNode[r] = a_node;
 			if (state.owners.size() <= r)
 				state.owners.resize(std::size_t(r) + 1);
@@ -265,37 +209,10 @@ namespace SceneRenderer::Scene
 				return;
 			auto [it, inserted] = roots.fadeRootIndex.try_emplace(node, 0u);
 			if (inserted)
-				it->second = ListNewRoot(a_context, live, node, a_slot, std::move(owner));
+				it->second = ListNewRoot(a_context, live, node, std::move(owner));
 			++roots.fadeRootRefs[it->second];
-			a_context.State<FadeRootState>().members.Add(it->second, a_slot);
 			family.objectRow[a_slot] = it->second;
 			MarkMapHidden(a_context, live, it->second, a_slot);
-		}
-
-		void MarkFadeRootOwned(const LiveRoots& a_live, const void* a_node, bool a_owned)
-		{
-			auto& [family, roots] = a_live;
-			const auto it = roots.fadeRootIndex.find(a_node);
-			if (it == roots.fadeRootIndex.end())
-				return;
-			auto& row = roots.fadeRoots[it->second];
-			row.bits = (row.bits & ~kFadeRootEntryOwned) | (a_owned ? kFadeRootEntryOwned : 0u);
-			family.Mark(it->second);
-		}
-
-		/** @brief a_roots is the full set of owned roots. */
-		void ApplyAdmitted(const Api::CoordinatorComponentContext& a_context, std::span<const void* const> a_roots)
-		{
-			const auto live = LiveRootsOf(a_context);
-			auto& state = a_context.State<FadeRootState>();
-			ankerl::unordered_dense::set<const void*> owned(a_roots.begin(), a_roots.end());
-			for (const auto* node : state.owned)
-				if (!owned.contains(node))
-					MarkFadeRootOwned(live, node, false);
-			for (const auto* node : owned)
-				if (!state.owned.contains(node))
-					MarkFadeRootOwned(live, node, true);
-			state.owned = std::move(owned);
 		}
 
 		/** @brief A placement snap. The new generation restarts the GPU state from the node. */
@@ -308,10 +225,8 @@ namespace SceneRenderer::Scene
 				return;
 			FollowTreeSwitch(a_context, live, a_node, it->second);
 			auto& row = roots.fadeRoots[it->second];
-			const std::uint32_t object = row.object;
-			const std::uint32_t kept = row.bits & (kFadeRootMapHidden | kFadeRootEntryOwned | kFadeRootSeedOdd);
+			const std::uint32_t kept = row.bits & (kFadeRootMapHidden | kFadeRootSeedOdd);
 			row = FadeRootFromMirror(a_context, a_node);
-			row.object = object;
 			row.bits |= kept;
 			RequestFadeSeed(a_context, roots, it->second, row);
 			family.Mark(it->second);
@@ -371,7 +286,6 @@ namespace SceneRenderer::Scene
 		{
 			auto& state = a_context.State<FadeRootState>();
 			a_context.HandBack(state.owners);
-			state.members.Clear();
 			state.treeSwitch.clear();
 		}
 
@@ -399,11 +313,6 @@ namespace SceneRenderer::Scene
 		a_out.rows = roots.fadeRoots;
 		a_out.nodes = roots.fadeRootNode;
 		a_out.index = &roots.fadeRootIndex;
-	}
-
-	std::size_t OwnedFadeRoots()
-	{
-		return liveState ? liveState->owned.size() : 0;
 	}
 
 	namespace
@@ -456,22 +365,10 @@ namespace SceneRenderer::Scene
 			for (const auto& owner : a_context.State<FadeRootState>().owners)
 				owners.Add(owner.get());
 			const auto& roots = LiveRootsOf(a_context).roots;
-			a_text += fmt::format("[DCLF] fade roots: {}; {} listed by node, {} rows ({} free)", owners.Text("owners"), roots.fadeRootIndex.size(), roots.fadeRoots.size(),
+			a_text += fmt::format("[DCLF] fade roots: {}; {} listed by node, {} rows ({} free)\n", owners.Text("owners"), roots.fadeRootIndex.size(), roots.fadeRoots.size(),
 				roots.fadeRootFree.size());
 		}
 
-		void FadeRootsGrowth(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
-		{
-			const auto& state = a_context.State<FadeRootState>();
-			const auto list = Extensions::RootListOf(a_context.tables);
-			const auto owners = std::ranges::count_if(state.owners, [](const auto& a_owner) { return a_owner != nullptr; });
-			const auto memberLists = std::ranges::count_if(state.members.lists, [](const auto& a_members) { return !a_members.empty(); });
-			a_text += fmt::format("fade roots rows {}\n", list.rows.size());
-			a_text += fmt::format("fade roots listed {}\n", list.index ? list.index->size() : 0u);
-			a_text += fmt::format("fade roots owned {}\n", state.owned.size());
-			a_text += fmt::format("fade roots owners {} (slots {})\n", owners, state.owners.size());
-			a_text += fmt::format("fade roots member lists {} (capacity {})\n", memberLists, state.members.lists.size());
-		}
 	}
 }
 
@@ -497,8 +394,7 @@ namespace DCLF::Features::Fades
 			.make = &Scene::MakeComponent,
 			.slots = { .written = &Scene::ListFadeRoot, .released = &Scene::UnlistFadeRoot },
 			.retirement = { .reset = &Scene::Reset },
-			.events = { .keys = &Scene::ApplyFadeKeys, .switched = &Scene::RefreshFadeRootSwitch, .admitted = &Scene::ApplyAdmitted } });
-		a_context.RegisterReportLines({ .name = "fade root owners", .point = Api::ReportPoint::SceneCoordinatorLastPass, .component = Scene::fadeRootComponent, .componentText = &Scene::OwnerLines });
-		a_context.RegisterReportLines({ .name = "fade roots", .point = Api::ReportPoint::CaptureGrowth, .component = Scene::fadeRootComponent, .componentText = &Scene::FadeRootsGrowth });
+			.events = { .keys = &Scene::ApplyFadeKeys, .switched = &Scene::RefreshFadeRootSwitch } });
+		a_context.RegisterReportLines({ .name = "fade root owners", .point = Api::ReportPoint::Coordinator, .component = Scene::fadeRootComponent, .componentText = &Scene::OwnerLines });
 	}
 }

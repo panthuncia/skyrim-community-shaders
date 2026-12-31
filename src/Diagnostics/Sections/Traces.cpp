@@ -1,26 +1,17 @@
-// The screenshot, and the traces that late look, motion and the UI keep while a capture records.
+// The screenshot, late look's state, and the trace that the UI keeps while a capture records.
 
 #include "SectionsInternal.h"
 
 #include "EnginePorts/Scaleform/UiTrace.h"
-#include "Features/CameraLatencyFix.h"
-#include "Features/CameraLatencyFix/InputTap.h"
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
-#include "Snapshot/MotionTrace.h"
 
 namespace Diagnostics::Sections
 {
 	namespace
 	{
-		namespace LateLook = CameraLatency::LateLook;
 		namespace UiTrace = RenderGraph::Engine::Scaleform::UiTrace;
-
-		std::string RowsState(std::uint64_t a_dropped)
-		{
-			return a_dropped ? fmt::format("ok, {} rows past capacity left out", a_dropped) : std::string("ok");
-		}
 
 		/** @brief The sections that disturb the frame wait for its file. */
 		class Screenshot final : public Capture::Contributor
@@ -34,7 +25,7 @@ namespace Diagnostics::Sections
 					return;
 				}
 				file = a_context.Folder() / "screenshot.png";
-				globals::features::screenshotFeature.RequestCapture(file, -1, a_context.Hold());
+				globals::features::screenshotFeature.RequestCapture(file, 0, -1, a_context.Hold());
 			}
 			bool Poll(Capture::Context& a_context) override { return !on || a_context.LastPoll() || !globals::features::screenshotFeature.ScriptedCapturesPending(); }
 			void Write(Capture::Writer& a_writer) override
@@ -51,46 +42,6 @@ namespace Diagnostics::Sections
 		private:
 			std::filesystem::path file;
 			bool on = false;
-		};
-
-		class LateLookTrace final : public Capture::Contributor
-		{
-		public:
-			void Begin(Capture::Context& a_context) override
-			{
-				files = {};
-				on = globals::features::cameraLatencyFix.loaded && CameraLatency::InputTap::Installed();
-				if (!on) {
-					for (const auto* name : { "start/late-look.txt", "end/late-look.txt" })
-						a_context.Note(name, "skipped: late look is not installed (Camera Latency Fix is off)");
-					return;
-				}
-				LateLook::BeginTrace();
-				files.push_back({ "start/late-look.txt", LateLook::Report(false) });
-			}
-			void End(Capture::Context&) override
-			{
-				if (!on)
-					return;
-				LateLook::LogStatsNow();
-				auto trace = LateLook::EndTrace();
-				files.push_back({ "end/late-look.txt", LateLook::Report(true) });
-				files.push_back({ "late-look/renders.csv", std::move(trace.renders), RowsState(trace.rendersDropped) });
-				files.push_back({ "late-look/applies.csv", std::move(trace.applies), RowsState(trace.appliesDropped) });
-				files.push_back({ "late-look/updates.csv", std::move(trace.updates), RowsState(trace.updatesDropped) });
-			}
-			void Cancel() override
-			{
-				files = {};
-				if (LateLook::Recording())
-					(void)LateLook::EndTrace();
-			}
-			bool Armed() const override { return LateLook::Recording(); }
-			void Write(Capture::Writer& a_writer) override { Capture::WriteFiles(a_writer, std::exchange(files, {})); }
-
-		private:
-			bool on = false;
-			Capture::Files files;
 		};
 
 		/** @brief ui/: every UI draw of the window's first Presents. */
@@ -130,28 +81,12 @@ namespace Diagnostics::Sections
 			}
 			bool on = false;
 		};
-
-		Capture::Files EndMotion(Capture::Context&)
-		{
-			auto trace = Snapshot::MotionTrace::End();
-			return { { "motion/updates.csv", std::move(trace.updates), RowsState(trace.updatesDropped) },
-				{ "motion/renders.csv", std::move(trace.renders), RowsState(trace.rendersDropped) },
-				{ "motion/firstperson.csv", std::move(trace.firstPerson), RowsState(trace.firstPersonDropped) } };
-		}
 	}
 
 	void RegisterTraces()
 	{
 		Capture::Register({ .name = "screenshot.png", .stage = Capture::Stage::AsPlayed }, std::make_unique<Screenshot>());
-		Capture::RegisterRecorder({ .name = "motion" },
-			{ .unavailable = [] { return Snapshot::MotionTrace::kBuilt ? std::string{} : "this build leaves the motion record out"; },
-				.begin = [](Capture::Context&) { Snapshot::MotionTrace::Begin(); },
-				.end = &EndMotion,
-				.cancel = [] {
-					if (Snapshot::MotionTrace::Recording())
-						(void)Snapshot::MotionTrace::End(); },
-				.armed = [] { return Snapshot::MotionTrace::Recording(); } });
-		Capture::Register({ .name = "late-look" }, std::make_unique<LateLookTrace>());
+		Capture::RegisterSnapshot("late-look.txt", Capture::Thread::Render, Capture::Moment::End, [](std::string_view) { return CameraLatency::LateLook::Report(); });
 		Capture::Register({ .name = "ui" }, std::make_unique<UiDraws>());
 	}
 }

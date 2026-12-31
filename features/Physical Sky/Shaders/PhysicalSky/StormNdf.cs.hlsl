@@ -15,15 +15,7 @@
 	X(EXTERN, uint, OutputSlice, 0)
 ORG_PUSH_BLOCK(STORM_NDF_RESOURCES(ORG_HANDLE))
 
-ORG_RESOURCE(LATCH, CloudStormData, Storm, 1)
-ORG_RESOURCE(SRV, Texture2D<float>, Pattern, 0)
-ORG_RESOURCE(SRV, Texture2D<float2>, BackHeight, 1)
-ORG_RESOURCE(SRV, Texture2D<float4>, BackModeling, 2)
-ORG_RESOURCE(SRV, Texture2D<float2>, CoreHeight, 3)
-ORG_RESOURCE(SRV, Texture2D<float4>, CoreModeling, 4)
-ORG_RESOURCE(SAMPLER, SamplerState, WrapSampler, 0)
-ORG_RESOURCE(UAV, RWTexture2DArray<float4>, Height, 0)
-ORG_RESOURCE(UAV, RWTexture2DArray<float4>, Modeling, 1)
+STORM_NDF_RESOURCES(ORG_RESOURCE)
 
 // The graph writes a whole-array view, so the push block names the instance's slice.
 #define STORM_OUTPUT_SLICE OrgHandle_OutputSlice

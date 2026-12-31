@@ -8,9 +8,6 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 
-#include <cstdint>
-#include <string>
-
 namespace DCLF::Features::Particles::MasterParticles
 {
 	/** @brief Main thread. */
@@ -18,7 +15,4 @@ namespace DCLF::Features::Particles::MasterParticles
 
 	/** @brief Main thread, at install. */
 	void Install(Api::InstallContext& a_context);
-
-	/** @brief Under CS_DCLF_STATS. */
-	void Lines(std::string& a_text);
 }

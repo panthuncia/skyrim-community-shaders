@@ -60,10 +60,10 @@ namespace RenderGraph::Engine
 		FxRuntime::Get().Prepare(fx);
 		if (globals::features::postProcessing.loaded)
 			PostProcessingPasses::Get().BeforeTonemap(targets);
-		FrameAnchors::Run({ .anchor = FrameAnchors::Anchor::Tonemap, .input = static_cast<std::int32_t>(a_input), .output = static_cast<std::int32_t>(a_output) });
+		FrameAnchors::Run(FrameAnchors::Anchor::Tonemap);
 
 		auto* state = globals::state;
-		if (state->GetTonemapOwner() == State::TonemapOwner::kEffects11 && globals::features::effects11.RenderTonemap())
+		if (state->GetTonemapOwner() == State::TonemapOwner::kEffects11 && globals::features::effects11.ReplacedTonemapperThisFrame())
 			return false;
 		state->PublishTonemapOwner();
 		return true;

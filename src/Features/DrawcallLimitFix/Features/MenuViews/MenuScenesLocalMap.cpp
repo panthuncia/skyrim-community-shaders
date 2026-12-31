@@ -1,10 +1,11 @@
 // The local map's scene for CS (LocalMapRenderer::Render, AE 16335, SE 16094): its camera and roots as the render reads
-// them, CS's visibility for its ortho camera (DCLF's SIMD sphere cull, no engine cull), and the pass each visible geometry makes.
+// them, CS's visibility for its ortho camera (a sphere cull, no engine cull), and the pass each visible geometry makes.
 
 #include "Compat/Compat.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
+#include "Features/DrawcallLimitFix/Features/MenuViews/SceneWalk.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Render/Direct/CullSimd.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Snapshot/ShadowCameras.h"
 
@@ -108,100 +109,17 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		a_out.clear();
 		ShadowCameras::Planes planes;
 		ShadowCameras::FrustumPlanes(const_cast<RE::NiCamera&>(a_camera).GetRuntimeData2().viewFrustum, a_camera.world, planes);
-		float active[6][4];
-		std::uint32_t planeCount = 0;
-		for (std::uint32_t i = 0; i < 6; ++i)
-			if (planes.mask & (1u << i)) {
-				for (std::uint32_t c = 0; c < 4; ++c)
-					active[planeCount][c] = planes.plane[i][c];
-				++planeCount;
-			}
-		static const auto wide = org::cpu::WideFrustum(Direct::Simd::Supported());
-		const auto hidden = [](const RE::NiAVObject* a_object) { return a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden); };
-
-		static const REL::Relocation<void (*)(RE::NiNode*, const RE::NiCamera*)> rotateToCamera{ RELOCATION_ID(69681, 71061) };
-		// The objects a visible node passes on: a switch node's active child, else every child; hidden ones are left out.
-		const auto children = [&](RE::NiNode& a_node, std::vector<RE::NiAVObject*>& a_out) {
-			if (auto* switchNode = netimmerse_cast<RE::NiSwitchNode*>(&a_node)) {
-				const auto index = switchNode->GetSwitchRuntimeData().index;
-				if (index >= 0 && static_cast<std::size_t>(index) < a_node.GetChildren().size())
-					if (auto* child = a_node.GetChildren()[static_cast<std::uint16_t>(index)].get(); child && !hidden(child))
-						a_out.push_back(child);
-				return;
-			}
-			// A billboard turns to the culling camera in its OnVisible (AE 71063), which places its children for the draws.
-			if (netimmerse_cast<RE::NiBillboardNode*>(&a_node))
-				rotateToCamera(&a_node, &a_camera);
-			for (auto& child : a_node.GetChildren())
-				if (child && !hidden(child.get()))
-					a_out.push_back(child.get());
-		};
-
-		// The process's own mode: every object outside hidden subtrees, in scene order.
-		// Scratch whose capacity carries over between renders (the render owner's).
-		thread_local std::vector<RE::NiAVObject*> level, next;
-		next.clear();
+		const SceneWalk walk{ .billboards = &a_camera };
+		const auto visit = [&](RE::BSGeometry& a_geometry, std::int32_t) { a_out.push_back(&a_geometry); };
 		for (const auto& root : a_roots) {
-			if (!root.object || root.cell || hidden(root.object))
+			if (!root.object)
 				continue;
-			level.assign(1, root.object);
-			while (!level.empty()) {
-				auto* object = level.back();
-				level.pop_back();
-				if (auto* geometry = object->AsGeometry())
-					a_out.push_back(geometry);
-				else if (auto* node = object->AsNode()) {
-					next.clear();
-					children(*node, next);
-					level.insert(level.end(), next.rbegin(), next.rend());
-				}
-			}
-		}
-
-		// The cell roots: the frustum from their children down, a level at a time.
-		level.clear();
-		for (const auto& root : a_roots) {
-			if (!root.object || !root.cell)
-				continue;
-			if (auto* geometry = root.object->AsGeometry())
+			if (!root.cell)
+				WalkScene(root.object, walk, [](const RE::NiAVObject&) { return true; }, visit);
+			else if (auto* geometry = root.object->AsGeometry())
 				a_out.push_back(geometry);
 			else if (auto* node = root.object->AsNode())
-				children(*node, level);
-		}
-		thread_local std::vector<float> x, y, z, r;
-		thread_local std::vector<std::uint8_t> pass;
-		while (!level.empty()) {
-			const auto count = static_cast<std::uint32_t>(level.size());
-			x.resize(count);
-			y.resize(count);
-			z.resize(count);
-			r.resize(count);
-			pass.assign(count, 0);
-			for (std::uint32_t i = 0; i < count; ++i) {
-				const auto& bound = level[i]->worldBound;
-				x[i] = bound.center.x;
-				y[i] = bound.center.y;
-				z[i] = bound.center.z;
-				r[i] = bound.radius;
-			}
-			const org::cpu::Spheres spheres{ x.data(), y.data(), z.data(), r.data() };
-			if (wide)
-				wide(spheres, count, active, planeCount, nullptr, pass.data());
-			else
-				org::cpu::FrustumSse(spheres, count, active, planeCount, pass.data());
-			next.clear();
-			for (std::uint32_t i = 0; i < count; ++i) {
-				if (!pass[i])
-					continue;
-				auto* object = level[i];
-				if (auto* geometry = object->AsGeometry()) {
-					a_out.push_back(geometry);
-					continue;
-				}
-				if (auto* node = object->AsNode())
-					children(*node, next);
-			}
-			std::swap(level, next);
+				WalkChildren(*node, walk, [&](const RE::NiAVObject& a_object) { return !Family::Outside(a_object.worldBound, planes); }, visit);
 		}
 	}
 
@@ -294,12 +212,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The water shader (GetRenderPasses' pass shader).
 		constexpr Engine::Offset kWaterShader{ { 415108 }, { 528163 } };
 
-		/** @brief Writes a port row group into latch rows: the floats the port wrote, zero elsewhere. */
+		/** @brief Writes a port row group into latch rows. */
 		template <std::size_t N>
 		void PutRows(const std::array<Water::Port::Row, N>& a_rows, float (*a_out)[4])
 		{
 			for (std::size_t r = 0; r < N; ++r)
-				std::ranges::copy(a_rows[r].OrZero(), a_out[r]);
+				std::ranges::copy(a_rows[r], a_out[r]);
 		}
 	}
 
@@ -340,8 +258,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The local map's pass: LOD with normal texture coordinates, +1 with vertex colours. The engine's local map passes carry
 		// no Reflections or Cubemap bit, whatever the property's flags 0x40 and 0x4000.
 		const std::uint32_t descriptor = 0x4802u + (((object.vertexDescLow >> 0x16) & 0x3Cu) ? 1u : 0u);
-		a_out.vertex = a_out.pixel = descriptor;
-		globals::state->ModifyShaderLookup(*shader, a_out.vertex, a_out.pixel);
+		std::uint32_t pixel = descriptor;
+		a_out.vertex = descriptor;
+		globals::state->ModifyShaderLookup(*shader, a_out.vertex, pixel);
 		const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, a_frame), Port::EvaluateMaterial(a_facts.material, a_frame), Port::EvaluateObject(object, descriptor, a_frame),
 			Port::EvaluateGeometry(object, a_frame));
 		auto& c = a_out.constants;
@@ -352,25 +271,16 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		PutRows(rows.psMaterial, c.psMaterial);
 		PutRows(rows.psGeometry, c.psGeometry);
 		// The local map's water draws find TextureProj (PS b2 c0-c3) zero; LOD's pixel stage reads none of it.
-		for (std::uint32_t r = 0; r < 4; ++r)
-			for (std::uint32_t i = 0; i < 4; ++i)
-				c.psGeometry[r][i] = 0.0f;
+		std::memset(c.psGeometry, 0, 4 * sizeof(c.psGeometry[0]));
 		// CS's permutation block, as its BeginTechnique hook sets it for the engine's draws.
 		const auto& permutation = globals::state->permutationData;
 		c.descriptors[0] = descriptor;
-		c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, a_out.pixel, State::GetRuntimePixelBits(*shader));
-		c.descriptors[2] = Port::ExtraShaderDescriptor(permutation.ExtraShaderDescriptor, a_frame);
+		c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, pixel, State::GetRuntimePixelBits(*shader));
+		c.descriptors[2] = permutation.ExtraShaderDescriptor;
 		c.descriptors[3] = permutation.ExtraFeatureDescriptor;
 		// The states: SetupGeometry's water stencil test (mode 30, reference 1) and depth test without write; the batch leaves no blend,
 		// colour writes (mode 1) and no culling.
-		a_out.state.blend = 0;
-		a_out.state.write = 1;
-		a_out.state.depth = 1;
-		a_out.state.cull = 0;
-		a_out.state.stencil = 30;
-		a_out.state.stencilRef = 1;
-		// The local map's descriptor carries no Reflections bit, so t3 stays null.
-		a_out.normals = { a_facts.normals, 3, 3 };
+		a_out.state = { .blend = 0, .write = 1, .depth = 1, .cull = 0, .stencil = 30, .stencilRef = 1 };
 		return true;
 	}
 }

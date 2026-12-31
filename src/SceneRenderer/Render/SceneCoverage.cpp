@@ -5,14 +5,12 @@
 #include "Utils/Zones.h"
 
 #include <ORGModuleServices/Async/PublishedValue.h>
-#include <atomic>
 #include <utility>
 
 namespace SceneRenderer::SceneCoverage
 {
 	namespace
 	{
-		std::atomic<bool> wanted{ false };
 		org::async::PublishedValue<const std::vector<const void*>> categories;
 
 		/** @brief The name of a geometry in the tree version being read, whose reader keeps the object alive. */
@@ -23,10 +21,6 @@ namespace SceneRenderer::SceneCoverage
 			return name ? name : "";
 		}
 	}
-
-	void Want(bool a_wanted) { wanted.store(a_wanted, std::memory_order_seq_cst); }
-
-	bool Wanted() { return wanted.load(std::memory_order_acquire); }
 
 	void SetCategories(std::vector<const void*> a_keys)
 	{
@@ -52,12 +46,8 @@ namespace SceneRenderer::SceneCoverage
 			toVisit.pop_back();
 			if (entry.Geometry()) {
 				++result.world;
-				if (a_tracked.contains(entry.key)) {
-				} else if (entry.link >= a_before) {
-					++result.later;
-				} else if (result.missing++ < a_samples) {
-					result.first.push_back({ entry.key, tree->OwnerOf(entry).formID, entry.link, NameOf(entry.key) });
-				}
+				if (entry.link < a_before && !a_tracked.contains(entry.key) && result.missing++ < a_samples)
+					result.first.push_back({ tree->OwnerOf(entry).formID, NameOf(entry.key) });
 			}
 			// A category can hang under another one.
 			for (auto at = entry.child; at != kNoEntry; at = tree->entries[at].next)

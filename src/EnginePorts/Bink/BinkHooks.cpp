@@ -52,7 +52,7 @@ namespace RenderGraph::Engine::Bink
 		/** @brief Renderer::Lock, at Renderer +0x2790 SE or +0x27F0 AE. The startup logo's thread holds it for the whole sequence. */
 		bool HoldsRendererLock()
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, RE::BSGraphics::Renderer::GetSingleton());
+			auto* renderer = CS_ENGINE_READ(Renderer, RE::BSGraphics::Renderer::GetSingleton());
 			if (!renderer)
 				return false;
 			const auto* lock = reinterpret_cast<const CRITICAL_SECTION*>(reinterpret_cast<const std::byte*>(renderer) + REL::Relocate(0x2790, 0x27F0));
@@ -258,7 +258,7 @@ namespace RenderGraph::Engine::Bink
 			static void thunk(const void* a_set)
 			{
 				auto* tick = t_tick;
-				// With HDR on the tiles go into the UI texture. The scene below is cleared for a tick that lags too, so it does not show through.
+				// With HDR on the tiles go into the UI texture. The composite leaves the scene out for a tick that lags too, so it does not show through.
 				if (auto& hdr = globals::features::hdrDisplay; hdr.loaded)
 					hdr.PrepareMovieDraw();
 				if (tick && tick->movie && !tick->lags && a_set == tick->set && Graph::Queue(tick->movie)) {
@@ -269,7 +269,7 @@ namespace RenderGraph::Engine::Bink
 					RefuseBinkTick("a tile draw outside a movie tick");
 				else if (tick->movie && !tick->lags) {
 					static Util::ReasonLog s_nothing("[ORG] Bink: a tick drew nothing");
-					s_nothing.Report("no decoded frame, or HDR's UI texture is not in the registration yet");
+					s_nothing.Report("no decoded frame");
 				}
 			}
 			static inline REL::Relocation<decltype(thunk)> func;

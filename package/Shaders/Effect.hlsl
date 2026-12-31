@@ -46,7 +46,7 @@ struct EffectOrgDraw
 	float4 VSGeometry[15];  // VS b2: World, PreviousWorld, MatProj, EyePosition (c12), PosAdjust, TexcoordOffsetMembrane
 #		define EFFECT_ORG_VS_GEOMETRY(a_row) EffectDraw.VSGeometry[a_row]
 #	endif
-	float4 PSTechnique[2];  // PS b0: CameraDataEffect, VPOSOffset and FilteringParam
+	float4 PSTechnique[2];  // PS b0: CameraDataEffect, VPOSOffset and FilteringParam, not read
 	float4 PSMaterial[3];   // PS b1: BaseColor, BaseColorScale, LightingInfluence
 	float4 PSGeometry[12];  // PS b2
 	uint4 Descriptors;      // vertex, pixel, extra and extra feature descriptors
@@ -97,9 +97,6 @@ static const uint DCLFObjectIndex = EffectDraw.ObjectRows.z;
 #endif
 
 #include "Common/ColorManagement.hlsli"
-#if !defined(DCLF_UNKEYED_DRAWS)
-#	define DCLF_KEYED_MATERIAL_ROWS  // the pulled mains shade one draw of a wave at a time
-#endif
 #include "Common/DCLFObjects.hlsli"
 #include "Common/FrameBuffer.hlsli"
 #include "Common/GBuffer.hlsli"
@@ -132,7 +129,7 @@ void DCLFDrawStatics(DeviceRef a_sequence)
 	const uint4 rows = DCLFSequenceRows(a_sequence);
 	DCLFObjectWord = DCLFSequenceObjectWord(a_sequence);
 	DCLFPipelineRowAddress = rows.xy;
-	DCLFMaterialRowAddress.ref = rows.zw;
+	DCLFMaterialRowAddress = rows.zw;
 	DCLFPerMaterialStatics();
 	DCLFPerGeometryStatics();
 	Permutation::VertexShaderDescriptor = DCLFPermutationVertexDescriptor();
@@ -277,9 +274,7 @@ cbuffer DCLFFrameFog : register(b13)
 
 cbuffer PerMaterial : register(b1)
 {
-	float4 TexcoordOffset : packoffset(c0);
 	float4 SoftMateralVSParams : packoffset(c1);
-	float4 FalloffData : packoffset(c2);
 };
 
 cbuffer PerGeometry : register(b2)
@@ -543,6 +538,10 @@ VS_OUTPUT DCLFShade(VS_INPUT input)
 
 	float4 texCoord = float4(0, 0, 1, 0);
 
+#	if !defined(EFFECT_ORG)
+	const DCLFMaterialFrameRow materialFrame = DCLFMaterialFrame();
+	const float4 TexcoordOffset = materialFrame.TexcoordOffset, FalloffData = materialFrame.Variables[0];
+#	endif
 #	if defined(MEMBRANE)
 	float4 texCoordOffset = TexcoordOffsetMembrane;
 #	else
@@ -784,7 +783,6 @@ static SamplerState SampGrayscaleSampler = SamplerDescriptorHeap[EffectDraw.Samp
 static Texture2D<float4> TexBaseSampler = ResourceDescriptorHeap[EffectDraw.Textures[0].x];
 static Texture2D<float4> TexNormalSampler = ResourceDescriptorHeap[EffectDraw.Textures[0].y];
 static Texture2D<float4> TexNoiseSampler = ResourceDescriptorHeap[EffectDraw.Textures[0].z];
-static Texture2D<float4> TexDepthSamplerEffect = ResourceDescriptorHeap[EffectDraw.Textures[0].w];
 static Texture2D<float4> TexGrayscaleSampler = ResourceDescriptorHeap[EffectDraw.Textures[1].x];
 #else
 SamplerState SampBaseSampler : register(s0);
@@ -796,7 +794,6 @@ SamplerState SampGrayscaleSampler : register(s4);
 Texture2D<float4> TexBaseSampler : register(t0);
 Texture2D<float4> TexNormalSampler : register(t1);
 Texture2D<float4> TexNoiseSampler : register(t2);
-Texture2D<float4> TexDepthSamplerEffect : register(t3);
 Texture2D<float4> TexGrayscaleSampler : register(t4);
 #endif
 
@@ -837,12 +834,8 @@ cbuffer DCLFFrameLighting : register(b13)
 {
 	uint4 DCLFViewBits : packoffset(c14);  // x: the view's bits; 0 for the main view
 	float4 DCLFEffectCamera : packoffset(c17);
-	// The Lighting variant's DLightColor: the sun light's colour (NiDirectionalLight +0x14c) times its fade and the HDR multiplier.
-	float4 DCLFEffectDLightColor : packoffset(c18);
 	// Blood's AlphaTestRef.yz: the weapon blood's two globals, AE 415167 and 415168.
 	float4 DCLFEffectBlood : packoffset(c19);
-	// DLightColor for a kCloudLOD property, whose light 0 is the scene's cloud light (AE 107784: ShadowSceneNode +0x208).
-	float4 DCLFEffectCloudLightColor : packoffset(c20);
 };
 static const float4 CameraDataEffect = DCLFEffectCamera;
 // The depth copy (kPOST_ZPREPASS_COPY) as a frame texture, so a material row does not hold a render target.
@@ -851,7 +844,6 @@ Texture2D<float4> DCLFEffectSoftDepth : register(t118);
 
 #	if defined(EFFECT_ORG)
 static float AlphaTestRefRS = EffectDraw.AlphaTestRefRS;
-static float4 CameraDataEffect = EffectDraw.PSTechnique[0];
 static float4 BaseColor = EffectDraw.PSMaterial[0];
 static float4 BaseColorScale = EffectDraw.PSMaterial[1];
 static float4 LightingInfluence = EffectDraw.PSMaterial[2];
@@ -863,7 +855,6 @@ static float4 PLightingRadiusInverseSquared = EffectDraw.PSGeometry[3];
 static float4 PLightColorR = EffectDraw.PSGeometry[4];
 static float4 PLightColorG = EffectDraw.PSGeometry[5];
 static float4 PLightColorB = EffectDraw.PSGeometry[6];
-static float4 DLightColor = EffectDraw.PSGeometry[7];
 static float4 PropertyColor = EffectDraw.PSGeometry[8];
 static float4 AlphaTestRef = EffectDraw.PSGeometry[9];
 static float4 MembraneRimColor = EffectDraw.PSGeometry[10];
@@ -871,8 +862,6 @@ static float4 MembraneVars = EffectDraw.PSGeometry[11];
 #	else
 cbuffer PerMaterial : register(b1)
 {
-	float4 BaseColor : packoffset(c0);
-	float4 BaseColorScale : packoffset(c1);
 	float4 LightingInfluence : packoffset(c2);
 };
 
@@ -890,18 +879,15 @@ cbuffer PerGeometry : register(b2)
 	float4 MembraneVars : packoffset(c11);
 };
 
-// PropertyColor is the property's emittance colour and the material's alpha times the object's fade. The shading row's MaterialData.w is 1
-// for a kCloudLOD property.
+// PropertyColor is the property's emittance colour and the material's alpha times the object's fade.
 #		if defined(DCLF_PULLED)
 static float AlphaTestRefRS;
 static float4 PropertyColor;
-static float4 DLightColor;
 static bool DCLFSuppressExternalEmittance;
 #		else
 static const float AlphaTestRefRS = DCLFObjects[DCLFObjectIndex].AlphaTestRef;
 static const float4 PropertyColor = float4(DCLFShading[DCLFObjectIndex].EmitColor.xyz,
 	DCLFShading[DCLFObjectIndex].MaterialData.z* DCLFAlphaFade(DCLFObjectIndex, (DCLFObjectWord & 0x40000000u) != 0));
-static const float4 DLightColor = DCLFShading[DCLFObjectIndex].MaterialData.w > 0.5 ? DCLFEffectCloudLightColor : DCLFEffectDLightColor;
 static const bool DCLFSuppressExternalEmittance = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordSuppressEmittance) != 0;
 #		endif
 #	endif  // EFFECT_ORG
@@ -1197,8 +1183,8 @@ PS_OUTPUT main(PS_INPUT input)
 	if (depth < viewDepthRange)
 		softMul = saturate(input.TexCoord0.w * (depth - input.Position.z) / (viewDepthRange - depth));
 #		else
-	depth = TexDepthSamplerEffect.Load(int3(input.Position.xy, 0)).x;
-	softMul = saturate(-input.TexCoord0.w + LightingInfluence.y / ((1 - depth) * CameraDataEffect.z + CameraDataEffect.y));
+	// A menu scene's own depth is the draw's depth target, so nothing fades here.
+	depth = 0;
 #		endif  // DCLF_BINDLESS
 #	endif
 
@@ -1267,6 +1253,10 @@ PS_OUTPUT main(PS_INPUT input)
 		}
 	}
 
+#	if !defined(EFFECT_ORG)
+	const DCLFMaterialFrameRow materialFrame = DCLFMaterialFrame();
+	const float4 BaseColor = materialFrame.Variables[1], BaseColorScale = materialFrame.Variables[2];
+#	endif
 #	if defined(MEMBRANE)
 	float4 baseColorMul = float4(1, 1, 1, 1);
 #	else
@@ -1376,7 +1366,7 @@ PS_OUTPUT main(PS_INPUT input)
 		return psout;
 	}
 #		endif
-#	elif defined(DCLF_BINDLESS_DRAW)
+#	elif defined(DCLF_BINDLESS)
 	// This draw's depth pass runs this same shader, so the alpha test is here. The reference is 0 without one.
 	if (alpha - AlphaTestRefRS < 0) {
 		discard;
@@ -1620,15 +1610,8 @@ PS_OUTPUT main(PS_INPUT input)
 	psout.Diffuse = finalColor;
 
 #	if defined(LIGHTING) && defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
-	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
-		if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 0) {
-			psout.Diffuse.xyz = Color::TurboColormap(0.0);
-		} else if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 1) {
-			psout.Diffuse.xyz = Color::TurboColormap(0.0);
-		} else {
-			psout.Diffuse.xyz = Color::TurboColormap((float)lightCount / MAX_CLUSTER_LIGHTS);
-		}
-	}
+	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation)
+		psout.Diffuse.xyz = Color::TurboColormap((float)lightCount / MAX_CLUSTER_LIGHTS);
 #	endif
 
 #	if defined(DEFERRED)
@@ -1712,7 +1695,6 @@ PS_OUTPUT DCLFPulledPixel(PS_INPUT input, uint a_instance)
 	AlphaTestRefRS = DCLFObjects[DCLFObjectIndex].AlphaTestRef;
 	PropertyColor = float4(DCLFShading[DCLFObjectIndex].EmitColor.xyz,
 		DCLFShading[DCLFObjectIndex].MaterialData.z * DCLFAlphaFade(DCLFObjectIndex, (DCLFObjectWord & 0x40000000u) != 0));
-	DLightColor = DCLFShading[DCLFObjectIndex].MaterialData.w > 0.5 ? DCLFEffectCloudLightColor : DCLFEffectDLightColor;
 	DCLFSuppressExternalEmittance = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordSuppressEmittance) != 0;
 	return DCLFShadePS(input);
 }

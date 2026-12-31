@@ -65,6 +65,7 @@ namespace RenderGraph::AnchorPasses
 			ConstantTable,
 			Step,
 			ConstantBuffer,
+			PerStep,
 		};
 
 		Kind kind = Kind::Handle;
@@ -78,6 +79,7 @@ namespace RenderGraph::AnchorPasses
 		std::shared_ptr<org::VersionedTexture> slot;
 		std::shared_ptr<org::VersionedBuffer> buffer;  // the same for a buffer
 		std::uint32_t stride = 0;                      // Latch and Constants: added to the offset for each of Dispatch::steps
+		std::vector<Bind> perStep;                     // PerStep: the entry of each step
 
 		bool operator==(const Bind&) const = default;
 
@@ -116,6 +118,13 @@ namespace RenderGraph::AnchorPasses
 		static Bind ConstantTable() { return { Kind::ConstantTable, nullptr, 0 }; }
 		/** @brief The dispatch's number among Dispatch::steps, as a PUSH entry. */
 		static Bind Step() { return { Kind::Step, nullptr, 0 }; }
+		/** @brief One Srv, Uav or Handle for each of Dispatch::steps, such as the views of a texture's mips. */
+		static Bind PerStep(std::vector<Bind> a_steps)
+		{
+			Bind bind{ Kind::PerStep };
+			bind.perStep = std::move(a_steps);
+			return bind;
+		}
 
 	private:
 		static Bind Of(Kind a_kind, const FrameAnchors::Texture& a_texture, std::uint32_t a_mip)
@@ -133,7 +142,7 @@ namespace RenderGraph::AnchorPasses
 		}
 	};
 
-	/** @brief A fullscreen raster pass into one target or mip. */
+	/** @brief A fullscreen raster pass into one target or mip, or into the depth alone when no target is given. */
 	struct Draw
 	{
 		std::string name;  // the pass is "<prefix>.<name>"
@@ -144,7 +153,7 @@ namespace RenderGraph::AnchorPasses
 		std::optional<std::uint32_t> slice;  // the one slice of an array target (its first mip)
 		// SV_Target1 and up: whole textures, with the same load op.
 		std::vector<FrameAnchors::Texture> extraTargets;
-		// The render area. With width and height 0, the whole target or mip of the version each preparation binds.
+		// The render area. With width and height 0, the whole target, mip or depth of the version each preparation binds.
 		RasterProgram::Viewport viewport;
 		rhi::LoadOp load = rhi::LoadOp::Load;
 		std::array<float, 4> clear{};       // with LoadOp::Clear
@@ -152,9 +161,11 @@ namespace RenderGraph::AnchorPasses
 		// Gated apart from the passes that read what it writes, so its writes are not guaranteed in a run (org MayNotWrite). The alias
 		// planners then keep a resource it writes first out of shared memory. Leave it off when the readers are gated with it.
 		bool mayNotWrite = false;
-		// Loaded and stored. Read-only unless the program's depth state writes depth or stencil.
+		// Stored after the draw. Read-only unless the program's depth state writes depth or stencil.
 		FrameAnchors::Texture depth;
 		bool depthReadOnly = true;
+		rhi::LoadOp depthLoad = rhi::LoadOp::Load;
+		bool clearStencil = false;           // with a depthLoad of Clear
 		std::uint32_t stencilReference = 0;  // for the stencil test and REPLACE
 		// The four indirect words, in a buffer a GPU pass wrote. The gate can't close such a draw, since a kept recording draws again
 		// with the counts it finds. So write zero counts on a run without it.
@@ -162,6 +173,9 @@ namespace RenderGraph::AnchorPasses
 		std::uint32_t argumentsOffset = 0;
 		// Read through the Bind::Table entry of bindings (see Dispatch::table).
 		std::vector<Bind> table;
+		// Another count than the fullscreen triangle's is for a draw with no gate and no arguments.
+		std::uint32_t vertexCount = 3;
+		std::optional<std::array<float, 4>> blendFactor;  // for a blend state that reads it
 	};
 
 	struct Dispatch
@@ -184,7 +198,7 @@ namespace RenderGraph::AnchorPasses
 		std::vector<Bind> table;
 	};
 
-	/** @brief Copies a texture's first mip into another of the same size and format. A gated copy is recorded at execution. */
+	/** @brief Copies a texture's first mips into another of the same size and format. A gated copy is recorded at execution. */
 	struct Copy
 	{
 		std::string name;
@@ -194,8 +208,9 @@ namespace RenderGraph::AnchorPasses
 		// The gate entry that leaves the copy out, for one that runs unless its run says otherwise.
 		std::optional<std::uint32_t> skipGate;
 		bool mayNotWrite = false;
-		std::uint32_t depth = 1;
+		std::uint32_t depth = 1;   // 0, with width and height 0: all of a volume, whose two versions then have one size
 		std::uint32_t slices = 1;  // of an array or cube, each copied in turn
+		std::uint32_t mips = 1;    // from the first, whose size is width and height
 	};
 
 	/**
@@ -270,7 +285,7 @@ namespace RenderGraph::AnchorPasses
 
 	private:
 		bool Check(std::string_view a_name, const std::vector<Bind>& a_bindings, std::uint32_t a_programWords, std::optional<std::uint32_t> a_gate,
-			const std::vector<Bind>& a_table = {});
+			const std::vector<Bind>& a_table = {}, std::uint32_t a_steps = 1);
 		void Push(std::string_view a_step, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make, bool a_atExecution = false);
 
 		FrameAnchors::Anchor anchor;
@@ -282,6 +297,9 @@ namespace RenderGraph::AnchorPasses
 		std::string failure;
 		bool sharedConstants = false;
 	};
+
+	/** @brief The words a_bindings take, for a program's constantWords. */
+	std::uint32_t WordCount(const std::vector<Bind>& a_bindings);
 
 	/** @brief Defines as programs take them. ASCII only. */
 	std::vector<std::pair<std::wstring, std::wstring>> Defines(const std::vector<std::pair<std::string, std::string>>& a_defines);

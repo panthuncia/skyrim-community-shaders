@@ -3,12 +3,10 @@
 #include <functional>
 
 #include "RenderGraph/Frame/FrameDescription.h"
+#include "RenderGraph/Frame/TapErrors.h"
 
 #include <cstdint>
-#include <source_location>
-#include <string>
 #include <string_view>
-#include <vector>
 
 /**
 * @brief The frame driver: builds each frame's description at Renderer::Begin and checks the declared frame's taps. The frame kind
@@ -80,60 +78,6 @@ namespace RenderGraph::Frame::Driver
 	/** @brief Before the first Begin, a main-menu frame with nothing declared. */
 	const Description& Current();
 
-	/** @brief Described in kTapErrors (FrameDriver.cpp), in this order. */
-	enum class TapError : std::uint8_t
-	{
-		NotDeclared,
-		Repeated,
-		NotInDescription,
-		Missing,
-		SlotMismatch,
-		StaleRecording,
-		HostSkipped,
-		HostMissing,
-		LostToBuild,
-		InstanceNotDeclared,
-		NoPass,
-		Refused,
-		Untappable,
-		Starved,
-		Unbacked,
-		NotExecuted,
-		OwnEpoch,
-		MissedSettingsWriter,
-		OutsideAdoption,
-		ClientInputChanged,
-		LateChange,
-		EngineDraw,
-		EngineWork,
-		Uncovered,
-		SceneMismatch,
-		DrawInputs,
-		Untaken,
-		Count
-	};
-
-	/** @brief "native Vulkan mode" or "native D3D12 mode". Any thread. */
-	const char* ModeName();
-
-	/** @brief "RenderGraph/FrameAnchors.cpp:1985": the path from src/ on, and the line. Any thread. */
-	std::string SiteOf(const std::source_location& a_where);
-
-	/**
-	* @brief The one place a mismatch between the schedule and the engine is handled. With MismatchFatal it stops the game. Otherwise it
-	* counts the error, logs the first of each kind and raises a warning, and the caller draws nothing.
-	*/
-	void NoteTapError(TapError a_error, SegmentId a_segment, std::string_view a_what, const std::source_location& a_where = std::source_location::current());
-
-	/** @brief GPU work reached an engine target with no memory. Any thread. */
-	void NoteUnbackedUse(std::string_view a_target, std::string_view a_what, const std::source_location& a_where = std::source_location::current());
-
-	/** @brief Shows a warning in the menu until the game exits, for a rule violation in builds where MismatchFatal is false. Any thread. */
-	void RaiseViolationWarning(std::string_view a_kind);
-
-	/** @brief This session's, in the order they first happened. Any thread. */
-	std::vector<std::string> ViolationWarnings();
-
 	/** @brief A segment's end tap fired this frame. False for a repeat. */
 	bool NoteTap(SegmentId a_segment, std::string_view a_tap);
 
@@ -145,7 +89,4 @@ namespace RenderGraph::Frame::Driver
 
 	/** @brief The running schedule leaves out a client's work: not drawn this frame if it may lag, else TapError::Untappable. */
 	void NoteStepLag(SegmentId a_segment, std::string_view a_client, std::string_view a_what);
-
-	/** @brief Whether a mismatch stops the game: in builds with CS_STOP_ON_MISMATCH (Dev-Fast and Debug), or by CS_ORG_MISMATCH_FATAL. */
-	bool MismatchFatal();
 }

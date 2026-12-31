@@ -2,7 +2,6 @@
 #include "SceneRenderer/Observe/PoseEvents.h"
 
 #include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 
 #include "Compat/Compat.h"
@@ -10,15 +9,15 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
-#include "SceneRenderer/Gpu/TexcoordRecords.h"
+#include "SceneRenderer/Gpu/SceneValueLane.h"
+#include "SceneRenderer/Gpu/TexcoordWrites.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
 #include "RenderGraph/FrameAnchors.h"
-#include "Scheduling/EngineJobs.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
+#include "Snapshot/Retire.h"
 #include "Utils/Switches.h"
 #include "Utils/WhileHeld.h"
 
@@ -98,12 +97,6 @@ namespace SceneRenderer::WriterPublish
 				const auto it = shard.actors.find(a_actor);
 				return it != shard.actors.end() ? it->second : nullptr;
 			}
-
-			constexpr std::size_t kReaders = static_cast<std::size_t>(ActorReader::kCount);
-			constexpr std::size_t kChecks = static_cast<std::size_t>(ReaderCheck::kCount);
-			constexpr std::array<const char*, kReaders> kReaderNames{ "grass-bodies", "wetness", "skin-surfaces", "skin-owners" };
-			constexpr std::array<const char*, kChecks> kCheckNames{ "no record", "from records" };
-			std::array<std::array<std::atomic<std::uint64_t>, kChecks>, kReaders> readerCounts{};
 
 			// Inside one of the actor family's own writers, whose root updates publish at the writer's end.
 			thread_local std::uint32_t t_inWriter = 0;
@@ -215,14 +208,20 @@ namespace SceneRenderer::WriterPublish
 				return bones * kRowsPerBone;
 			}
 
-			void Palette(const RE::BSGeometry& a_geometry, ActorRecord& a_record, ActorGeometry& a_out, const ActorGeometry* a_before)
+			/** @brief a_read: the rows this publish read already, or none. */
+			void Palette(const RE::BSGeometry& a_geometry, std::span<const std::array<float, 4>> a_read, ActorRecord& a_record, ActorGeometry& a_out, const ActorGeometry* a_before)
 			{
 				const auto at = static_cast<std::uint32_t>(a_record.palette.size());
-				a_out.paletteRows = AppendPalette(a_geometry, a_record.palette, a_out.bonesStale);
+				const auto& skin = *a_geometry.GetGeometryRuntimeData().skinInstance;
+				// A skin replaced since that read has its own bones.
+				if (skin.skinData && !a_read.empty() && a_read.size() == std::size_t(skin.skinData->GetBoneCount()) * kRowsPerBone) {
+					a_record.palette.insert(a_record.palette.end(), a_read.begin(), a_read.end());
+					a_out.paletteRows = static_cast<std::uint32_t>(a_read.size());
+				} else
+					a_out.paletteRows = AppendPalette(a_geometry, a_record.palette, a_out.bonesStale);
 				if (!a_out.paletteRows)
 					return;
 				a_out.paletteAt = at;
-				const auto& skin = *a_geometry.GetGeometryRuntimeData().skinInstance;
 				a_out.skinPartition = skin.skinPartition.get();
 				a_out.pivots = PivotsOf(*skin.skinData, a_before ? a_before->pivots : nullptr);
 			}
@@ -317,7 +316,6 @@ namespace SceneRenderer::WriterPublish
 			{
 				if (!a_actor || !g_transform)
 					return;
-				const Engine::LiveReads::HookScope hook;
 				auto record = std::make_shared<ActorRecord>();
 				record->actor = a_actor;
 				record->formID = a_actor->GetFormID();
@@ -331,17 +329,19 @@ namespace SceneRenderer::WriterPublish
 				record->laneStep = !reread ? Simulation::Publication::SealedStep() + 1 : previous ? previous->laneStep :
 				                                                                                    0;
 				const auto surface = g_surface.load(std::memory_order_acquire);
-				// The scene family's watched nodes under the actor (its root, fade and ordered nodes).
-				ScenePublish::PublishBounds(a_actor);
+				// Before the values are read, so that of two publishes the later one has seen both writes. Also before the look-up in the index, so that a
+				// geometry that leaves the index after it gets an order that isn't older than the record. One that comes back marks the actor dirty.
+				record->seq = g_seq.fetch_add(1, std::memory_order_acq_rel) + 1;
+				// The scene family's nodes and placements under the actor. The record takes the placements, which are its geometries' too.
+				static thread_local ScenePublish::PlacesRead t_read;
+				t_read.Clear();
+				ScenePublish::PublishBounds(a_actor, &t_read);
 				{
 					// Held while sampling: the movers keep their geometries alive until they leave the index.
 					const std::shared_lock guard(indexLock);
 					const auto it = index.find(a_actor);
 					if (it == index.end() || it->second.empty())
 						return;
-					// Before the values are read, so that of two publishes the later one has seen both writes. Under the lock, so that a geometry that leaves
-					// the index after this look-up gets an order that isn't older than the record.
-					record->seq = g_seq.fetch_add(1, std::memory_order_acq_rel) + 1;
 					// A geometry several sources keyed is sampled once, with rows if any source needs them. A source without a plan of the skin (a skin
 					// material slot) gives way to one with a plan, and a second differing plan is kept beside the first.
 					struct Sampled
@@ -385,14 +385,26 @@ namespace SceneRenderer::WriterPublish
 						geometry.rows = rows;
 						const auto* before = previous ? previous->Find(target) : nullptr;
 						if (rows) {
-							BindlessPlacement row;
-							geometry.turn = g_transform(*target, row, geometry.moving, geometry.drawnIsWorld);
-							std::memcpy(geometry.transform, &row, sizeof(geometry.transform));
+							std::span<const std::array<float, 4>> palette;
+							// The lane's tree may not have the geometry yet.
+							if (const auto read = t_read.places.find(target); read != t_read.places.end()) {
+								const auto& place = read->second;
+								std::ranges::copy(place.transform, geometry.transform);
+								geometry.turn = place.turn;
+								geometry.drawnIsWorld = place.drawnIsWorld;
+								palette = std::span(t_read.palettes).subspan(place.paletteAt, place.paletteRows);
+							} else {
+								BindlessPlacement row;
+								geometry.turn = g_transform(*target, row, geometry.drawnIsWorld);
+								std::memcpy(geometry.transform, &row, sizeof(geometry.transform));
+							}
+							const bool skinned = target->GetGeometryRuntimeData().skinInstance != nullptr;
 							// A geometry kept from the actor's earlier 3D names bones in that 3D's freed skeleton.
-							geometry.bonesStale = target->GetGeometryRuntimeData().skinInstance && !Engine::Lifetime::SkinBonesReadable(*target, *a_actor);
+							geometry.bonesStale = skinned && !Engine::Lifetime::SkinBonesReadable(*target, *a_actor);
 							if (!geometry.bonesStale) {
 								// An unbound bone marks it stale too: its skin is read again by the next publish.
-								Palette(*target, *record, geometry, before);
+								if (skinned)
+									Palette(*target, palette, *record, geometry, before);
 								if (!geometry.bonesStale)
 									SkinReplaced(*target, geometry, before, plannedPartition, plannedRows, otherPartition, otherRows);
 							}
@@ -412,7 +424,7 @@ namespace SceneRenderer::WriterPublish
 				Vitals(*a_actor, record->vitals);
 				if (const auto bodies = g_bodies.load(std::memory_order_acquire); bodies)
 					if (auto* actor = const_cast<RE::TESObjectREFR*>(a_actor)->As<RE::Actor>())
-						record->hasBodies = bodies(*actor, record->bodies);
+						bodies(*actor, record->bodies);
 				std::shared_ptr<const ActorRecord> published = std::move(record);
 				const bool main = FrameAnchors::IsMainThread() && !OfUnsealedStep(*published);
 				{
@@ -616,9 +628,8 @@ namespace SceneRenderer::WriterPublish
 						const auto it = index.find(record->actor);
 						if (it == index.end())
 							continue;
-						const auto& targets = it->second;
 						auto* actor = RE::TESForm::LookupByID<RE::Actor>(record->formID);
-						if (actor && static_cast<const RE::TESObjectREFR*>(actor) == record->actor && actor->Is3DLoaded() && BonesMoved(*record, *actor, targets))
+						if (actor && static_cast<const RE::TESObjectREFR*>(actor) == record->actor && actor->Is3DLoaded() && BonesMoved(*record, *actor, it->second))
 							t_moved.push_back(actor);
 					}
 				}
@@ -626,17 +637,7 @@ namespace SceneRenderer::WriterPublish
 				for (auto* actor : t_moved)
 					Publish(actor, ActorSource::Republish);
 				// It moves placed objects too, where a plugin asks it to: banners, curtains.
-				ScenePublish::PublishPhysicsSkins();
-			}
-
-			std::string Stats()
-			{
-				std::string out;
-				for (std::size_t r = 0; r < kReaders; ++r)
-					for (std::size_t k = 0; k < kChecks; ++k)
-						if (const auto n = readerCounts[r][k].load(std::memory_order_relaxed))
-							out += fmt::format("{}{} {} {}", out.empty() ? "" : ", ", kReaderNames[r], kCheckNames[k], n);
-				return out.empty() ? "no reads outside the frame values" : out;
+				ScenePublish::ValueLane::PublishPhysicsSkins();
 			}
 
 			// Actors whose body ran inside the tail writer's span on this thread. They publish at its end (Lane::SetAfterWriter), so the main thread's
@@ -695,7 +696,6 @@ namespace SceneRenderer::WriterPublish
 			{
 				if (!a_key || !Actors::g_transform)
 					return;
-				const Engine::LiveReads::HookScope hook;
 				auto& batch = t_batch;
 				batch.clear();
 				const bool main = FrameAnchors::IsMainThread();
@@ -717,7 +717,7 @@ namespace SceneRenderer::WriterPublish
 						// order. Taken after, a slow read of a row another writer was changing could come out newest.
 						record.order = g_records.NextRead(target.geometry);
 						BindlessPlacement row;
-						record.turn = Actors::g_transform(*target.geometry, row, record.moving, record.drawnIsWorld);
+						record.turn = Actors::g_transform(*target.geometry, row, record.drawnIsWorld);
 						std::memcpy(record.transform, &row, sizeof(record.transform));
 						g_records.Found(target.geometry, record, target.serial, main, batch);
 					}
@@ -849,54 +849,18 @@ namespace SceneRenderer::WriterPublish
 				else
 					ScenePublish::PublishPlacementsUnder(held->get());
 				PublishRecords(held->get());
-				EngineReleases::Release(RE::NiPointer<RE::NiRefObject>(std::move(*held)));
+				Snapshot::Retire::Release(RE::NiPointer<RE::NiRefObject>(std::move(*held)));
 				delete held;
-			}
-
-			// ---- The two TexcoordOffset buffers of each material DCLF holds (TexcoordRecords.h) ----
-			TexcoordRecords g_texcoords;
-
-			auto TexcoordsOf(const RE::BSShaderMaterial& a_material)
-			{
-				return [&a_material] {
-					TexcoordRecords::Record record;
-					record.flips = Simulation::TextureFlips();
-					for (std::size_t b = 0; b < 2; ++b)
-						record.values[b] = { a_material.texCoordOffset[b].x, a_material.texCoordOffset[b].y, a_material.texCoordScale[b].x, a_material.texCoordScale[b].y };
-					return record;
-				};
-			}
-
-			constexpr std::size_t kControllerTarget = 0x38, kControllerType = 0x50;
-
-			/** @brief NiTimeController slot 0x27, at POST. Types from FirstTransform on write one TexcoordOffset buffer of the target's material. */
-			template <std::uint32_t FirstTransform>
-			void OnFloatController(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
-			{
-				const auto* controller = SceneWriter::Arg<const std::byte*>(a_event, 0);
-				if (!controller || *reinterpret_cast<const std::uint32_t*>(controller + kControllerType) < FirstTransform)
-					return;
-				const auto* target = *reinterpret_cast<const RE::BSShaderProperty* const*>(controller + kControllerTarget);
-				if (const auto* material = target ? target->material : nullptr)
-					g_texcoords.Publish(material, TexcoordsOf(*material));
 			}
 
 			void SubscribeWriters()
 			{
-				SceneWriter::FollowCall(SWF_HOOK_FLOAT_CONTROLLER_UPDATE, &OnFloatController<0x14>, SWF_PHASE_POST);
-				SceneWriter::FollowCall(SWF_HOOK_EFFECT_FLOAT_CONTROLLER_UPDATE, &OnFloatController<6>, SWF_PHASE_POST);
 				// SWF's detour of the job is installed after the lane's, so its POST runs outside the lane's writer span and doesn't hold the read window.
 				SceneWriter::FollowCall(SWF_HOOK_ANIMATED_CELL_OBJECTS, &OnAnimatedCellObjects, SWF_PHASE_PRE | SWF_PHASE_POST);
 				SceneWriter::FollowCall(SWF_HOOK_UPDATE_CELL_NODE, &OnUpdateCellNode, SWF_PHASE_PRE | SWF_PHASE_POST);
 			}
 
 			std::shared_ptr<const void> Take(bool a_seal, std::uint64_t) { return g_records.Take(a_seal); }
-
-			std::string Stats()
-			{
-				return fmt::format("texcoord reads behind both records {}, of a material not held {}", g_texcoords.TooNew(),
-					g_texcoords.Missing());
-			}
 		}
 
 		/**
@@ -1061,7 +1025,7 @@ namespace SceneRenderer::WriterPublish
 
 	void InstallActors()
 	{
-		Simulation::Publication::RegisterFamily(ActorTable::kFamily, { .take = &Actors::Take, .beforeSeal = &Actors::BeforeSeal, .stats = &Actors::Stats });
+		Simulation::Publication::RegisterFamily(ActorTable::kFamily, { .take = &Actors::Take, .beforeSeal = &Actors::BeforeSeal });
 		stl::detour_thunk<Actors::ActorBody>(REL::RelocationID(40367, 41381));
 		Simulation::Lane::SetAfterWriter(&Actors::PublishAfterWriter);
 		Simulation::Publication::SetBeforeCapture(&Actors::PublishPhysicsActors);
@@ -1105,7 +1069,6 @@ namespace SceneRenderer::WriterPublish
 
 	void VisitReadableSkins(const RE::TESObjectREFR& a_actor, const std::function<void(std::span<const RE::BSGeometry* const>)>& a_visit)
 	{
-		const Engine::LiveReads::HookScope hook;
 		thread_local std::vector<const RE::BSGeometry*> t_skins;
 		t_skins.clear();
 		std::shared_lock guard(indexLock);
@@ -1126,18 +1089,12 @@ namespace SceneRenderer::WriterPublish
 
 	void SetSurfaceSampler(SurfaceFn a_sample) { Actors::g_surface.store(a_sample, std::memory_order_release); }
 
-	void NoteReader(ActorReader a_reader, ReaderCheck a_check, std::uint64_t a_count)
-	{
-		if (a_count)
-			Actors::readerCounts[static_cast<std::size_t>(a_reader)][static_cast<std::size_t>(a_check)].fetch_add(a_count, std::memory_order_relaxed);
-	}
-
 	void InstallObjects()
 	{
-		Simulation::Publication::RegisterFamily(ObjectTable::kFamily, { .take = &Objects::Take, .stats = &Objects::Stats });
+		Simulation::Publication::RegisterFamily(ObjectTable::kFamily, { .take = &Objects::Take, .stats = &TexcoordWrites::Stats });
 		logger::info(
-			"[SimPub] objects: publishing at graph animation, the cells' world pass, reference moves and projectiles (SWF moved events), at "
-			"Animated cell object update's end; the float controllers publish their texture transforms (SWF call events)");
+			"[SimPub] objects: publishing at graph animation, the cells' world pass, reference moves and projectiles (SWF moved events), and at "
+			"Animated cell object update's end");
 	}
 
 	void SubscribeObjectWriters()
@@ -1150,27 +1107,4 @@ namespace SceneRenderer::WriterPublish
 	{
 		return a_step ? a_step->Table<ObjectTable>() : nullptr;
 	}
-
-	void HoldTexcoords(const RE::BSShaderMaterial* a_material) { Objects::g_texcoords.Hold(a_material, Objects::TexcoordsOf(*a_material)); }
-
-	void NoteTexcoords(const RE::BSShaderMaterial* a_material) { Objects::g_texcoords.Publish(a_material, Objects::TexcoordsOf(*a_material)); }
-
-	void ReleaseTexcoords(const RE::BSShaderMaterial* a_material) { Objects::g_texcoords.Release(a_material); }
-
-	bool TexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out)
-	{
-		return Objects::g_texcoords.At(a_material, a_buffer, a_flips, a_out);
-	}
-
-	TexcoordRead TryTexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out)
-	{
-		bool held = false;
-		if (!Objects::g_texcoords.TryAt(a_material, a_buffer, a_flips, a_out, held))
-			return TexcoordRead::Busy;
-		return held ? TexcoordRead::Read : TexcoordRead::NotHeld;
-	}
-
-	bool TexcoordBuffersDiffer(const RE::BSShaderMaterial* a_material) { return Objects::g_texcoords.BuffersDiffer(a_material); }
-
-	TexcoordRecords& FollowedTexcoords() { return Objects::g_texcoords; }
 }

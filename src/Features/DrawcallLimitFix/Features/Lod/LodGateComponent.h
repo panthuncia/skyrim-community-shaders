@@ -23,13 +23,13 @@ namespace DCLF::Features::Lod::Gates
 	inline Api::CoordinatorComponentId component;
 	inline Api::EngineChannelId channel;
 
-	/** @brief A span of Util::SteadyNowNs in ms (0 without a start). */
-	inline double GateMs(std::uint64_t a_from, std::uint64_t a_to)
+	/** @brief A span of Util::ClockNs in ms (0 without a start). */
+	inline double GateMs(std::int64_t a_from, std::int64_t a_to)
 	{
 		return a_from && a_to > a_from ? static_cast<double>(a_to - a_from) / 1.0e6 : 0.0;
 	}
 
-	/** @brief Published as the component's delta. The frame that installs that publication releases it. */
+	/** @brief Published as the component's delta. The frame that installs that publication passes it on to the engine side. */
 	struct GateFlip
 	{
 		std::uint64_t token = 0;
@@ -41,15 +41,14 @@ namespace DCLF::Features::Lod::Gates
 		enum class State : std::uint8_t
 		{
 			Open,     // incoming not in the set, outgoing still members
-			Flipped,  // incoming applied, outgoing held out until the outcome arrives
+			Flipped,  // incoming applied, outgoing held out. The marks stay until the engine side has shown the one and released the other
 		};
 		State state = State::Open;
 		std::vector<const void*> incoming, outgoing;  // root keys, minus those detached since
 		ankerl::unordered_dense::set<RE::BSGeometry*> incomingGeometries, outgoingGeometries;
 		std::uint32_t pending = 0;     // incoming geometries neither whole members nor ineligible
 		std::uint32_t unmirrored = 0;  // incoming roots or nodes under them without a mirror record
-		std::uint64_t stampNs = 0;
-		std::uint64_t flipNs = 0;
+		std::int64_t stampNs = 0;
 	};
 	struct GateTag
 	{
@@ -100,14 +99,17 @@ namespace DCLF::Features::Lod::Gates
 	void Settle(const Api::CoordinatorComponentContext& a_context, bool a_live);
 	/** @brief Runs before the pass's events are collected. */
 	void Take(const Api::CoordinatorComponentContext& a_context);
-	void ApplyOutcomes(const Api::CoordinatorComponentContext& a_context, Api::EngineChannelId a_channel, std::span<const void* const> a_keys);
+	void ApplyOutcomes(const Api::CoordinatorComponentContext& a_context);
 	void Forgot(const Api::CoordinatorComponentContext& a_context, const void* a_entry);
 
-	/**
-	 * @brief Game thread, in the game half. Calls LodGates::Flip for each flip the installed
-	 * publications carry, so the swap shows in the first frame whose claims cover it.
-	 */
-	void Adopt(const Api::AdoptionContext& a_context);
+	struct GateWait
+	{
+		bool open = false;  // otherwise it has flipped or is gone
+		double openMs = 0.0;
+		std::string waitsFor;  // the incoming geometries that are not ready, counted by reason
+	};
+	/** @brief Scene lane, from any component's hook. For the capture of the water shapes. */
+	GateWait WaitOf(const Api::CoordinatorComponentContext& a_context, std::uint64_t a_token);
 
 	/** @brief Empty while nothing happened. */
 	void GateLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text);

@@ -1,29 +1,19 @@
 #include "EnginePorts/Skeleton/Skeleton.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Native/Native.h"
-#include "Snapshot/EngineReads.h"
-
 #include "EnginePorts/Skeleton/SkeletonSites.h"
 
-#include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/DxgiFormats.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/Observed.h"
-#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Native/SceneClient.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "Utils/Logging.h"
 
-#include <DirectXTex.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/PassBuilders.h>
@@ -34,250 +24,181 @@
 #include <Resources/VersionedTexture.h>
 #include <rhi_helpers.h>
 
-#include "Features/Upscaling.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
-#include <deque>
 #include <limits>
-#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <source_location>
 #include <string>
-#include <tuple>
 #include <vector>
 
 namespace RenderGraph::Engine::Skeleton
 {
 	namespace
 	{
-		bool inDepthPass = false;  // a DepthPassScope is open; render thread
-
 		using FrameAnchors::Anchor;
+		using Targets::TargetRef;
 		namespace RF = ::RenderGraph::Frame;
 		using ColourTarget = RE::RENDER_TARGETS;
 		using DepthTarget = RE::RENDER_TARGETS_DEPTHSTENCIL;
 
-		// The views that get a clear pass. At a patched engine site, a clear of any other view is in kDroppedClears or a tap error.
-		// kLOCAL_MAP_SWAP: the local map clears it before its batches (LocalMapRenderer::Render, in the UI stage).
-		constexpr std::array<std::uint32_t, 14> kColourTargets{ ColourTarget::kMAIN, ColourTarget::kMAIN_ONLY_ALPHA,
-			ColourTarget::kNORMAL_TAAMASK_SSRMASK, ColourTarget::kNORMAL_TAAMASK_SSRMASK_SWAP, ColourTarget::kMOTION_VECTOR,
-			ColourTarget::kSHADOW_MASK, ColourTarget::kLOCAL_MAP_SWAP, ColourTarget::kTEMPORAL_AA_MASK, ColourTarget::kWATER_1, ColourTarget::kWATER_2,
-			ColourTarget::kRAW_WATER, ColourTarget::kUNDERWATER_MASK, ColourTarget::kTEMPORAL_AA_UI_ACCUMULATION_1, ColourTarget::kTEMPORAL_AA_UI_ACCUMULATION_2 };
-		constexpr std::array<std::uint32_t, 4> kDepthTargets{ DepthTarget::kMAIN, DepthTarget::kSHADOWMAPS_ESRAM, DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM,
-			DepthTarget::kSHADOWMAPS };
-		constexpr std::uint32_t kDepthSlices = 8;
+		constexpr std::uint32_t kFlagsMask = D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL;
 
-		struct PasslessClear
-		{
-			bool depth;
-			std::uint32_t target;
-			const char* why;
-		};
-		constexpr const char* kFlareHistory = "cleared once, before the flares' first draw; its versions are born zero";
-		// Dropped: nothing in the graph reads what these clears leave.
-		constexpr std::array kDroppedClears{
-			PasslessClear{ true, DepthTarget::kBOOK_TEXT, "the book's displays test no depth, and each mask clears the stencil first" },
-			PasslessClear{ false, ColourTarget::kSAVE_GAME_SCREENSHOT, "the copy after it writes the whole target" },
-			PasslessClear{ false, ColourTarget::kSAO_DOWNSCALED, "the image-space port draws SAO into textures of its own" },
-			PasslessClear{ false, ColourTarget::kTEMPORAL_AA_WATER_1, "TAA's water history is ImageSpace's own" },
-			PasslessClear{ false, ColourTarget::kTEMPORAL_AA_WATER_2, "TAA's water history is ImageSpace's own" },
-			PasslessClear{ false, ColourTarget::kIBLENSFLARES_DOWNSAMPLE_4X_4X_PING, kFlareHistory },
-			PasslessClear{ false, ColourTarget::kIBLENSFLARES_DOWNSAMPLE_4X_4X_PONG, kFlareHistory },
-			PasslessClear{ false, ColourTarget::kIBLENSFLARES_DOWNSAMPLE_16X_4Y_PING, kFlareHistory },
-			PasslessClear{ false, ColourTarget::kIBLENSFLARES_DOWNSAMPLE_16X_4Y_PONG, kFlareHistory },
-			PasslessClear{ false, ColourTarget::kIBLENSFLARES_DOWNSAMPLE_32X_4Y_PING, kFlareHistory },
-			PasslessClear{ false, ColourTarget::kIBLENSFLARES_DOWNSAMPLE_32X_4Y_PONG, kFlareHistory },
-			PasslessClear{ false, ColourTarget::kIBLENSFLARES_DOWNSAMPLE_16X_16X_PING, kFlareHistory },
-			PasslessClear{ false, ColourTarget::kIBLENSFLARES_DOWNSAMPLE_16X_16X_PONG, kFlareHistory },
-		};
-
-		enum class Group : std::uint8_t
-		{
-			Shadow,
-			Frame,
-			Count
-		};
-		constexpr std::size_t kGroups = static_cast<std::size_t>(Group::Count);
-		constexpr std::array<const char*, kGroups> kGroupIds{ "cs.engine.skeleton.shadow", "cs.engine.skeleton.frame" };
-		constexpr std::array<const char*, kGroups> kGroupNames{ "shadow", "frame" };
-
-		enum class CopyKind : std::uint8_t
-		{
-			Depth,  // native's RenderDepth, Deferred::DeferredPasses, or at the immediate context's CopyResource
-			Main,   // at the immediate context's CopyResource
-			Count
-		};
-		constexpr std::size_t kCopies = static_cast<std::size_t>(CopyKind::Count);
-		constexpr std::array<Anchor, kCopies> kCopyAnchors{ Anchor::EngineDepthCopy, Anchor::EngineCopy };
-		constexpr const char* kDisplayFillId = "cs.engine.skeleton.display-fill";
-		constexpr std::array<const char*, kCopies> kCopyIds{ "cs.engine.skeleton.depth-copy", "cs.engine.skeleton.main-copy" };
-		constexpr std::array<const char*, kCopies> kCopySteps{ "post-zprepass", "main" };
-		constexpr std::array<const char*, kCopies> kCopyNames{ "the depth copy (kMAIN into kPOST_ZPREPASS_COPY)", "the kMAIN copy (kMAIN into kMAIN Copy)" };
-		// The UI stage runs every frame but the engine copies only when a scene draws, so these are gated.
-		constexpr const char* kUiDepthCopyId = "cs.engine.skeleton.depth-copy@ui";
-		constexpr std::array<const char*, kCopies> kUiCopyIds{ kUiDepthCopyId, "cs.engine.skeleton.main-copy@ui" };
-		constexpr std::array<const char*, kCopies> kUiCopySteps{ "post-zprepass@ui", "main@ui" };
-
-		/**
-		* @brief Where a world frame's clear or copy runs: in the graph of the epoch that writes the target first after the engine's call
-		* (HostFor). Own is the skeleton's own anchor. A host whose graph does not hold the clear yet skips it for that frame. A menu scene's
-		* clears have no host and run at a Place of the UI stage.
-		*/
-		enum class Host : std::uint8_t
-		{
-			Own,
-			ShadowView,  // its casters are the slices' only writers
-			ZPrepass,
-			Prepass,  // only light culling runs between these clears and the Prepass anchor
-			EngineDraws,
-			DeferredPasses,
-			ImageSpace,       // the water targets, cleared after the water draws. Also kMAIN_ONLY_ALPHA
-			PostChain,        // the TAA mask, cleared inside the post chain when TAA is turned on
-			PreDepthShadows,  // shadow slices when DCLF's shadow view draws none of them
-			PreDepth,         // the main depth when DCLF's Z-prepass does not host its clear
-			Count
-		};
-		constexpr std::size_t kHosts = static_cast<std::size_t>(Host::Count);
-
-		struct HostInfo
-		{
-			const char* name;
-			bool dclf;                            // a DCLF epoch, else an anchor
-			RenderGraphRuntime::Segment segment;  // a DCLF host's epoch
-			Anchor anchor;                        // an anchor host's
-		};
-		constexpr std::array<HostInfo, kHosts> kHostInfo{ {
-			{ "own", false, RenderGraphRuntime::Segment::Count, Anchor::Count },
-			{ "shadow-view", true, RenderGraphRuntime::Segment::ShadowView, Anchor::Count },
-			{ "z-prepass", true, RenderGraphRuntime::Segment::ZPrepass, Anchor::Count },
-			{ "prepass", false, RenderGraphRuntime::Segment::Count, Anchor::Prepass },
-			{ "engine-draws", false, RenderGraphRuntime::Segment::Count, Anchor::EngineDraws },
-			{ "deferred-passes", false, RenderGraphRuntime::Segment::Count, Anchor::DeferredPasses },
-			{ "image-space", false, RenderGraphRuntime::Segment::Count, Anchor::ImageSpace },
-			{ "post-chain", false, RenderGraphRuntime::Segment::Count, Anchor::ImageSpace },
-			{ "pre-depth-shadows", false, RenderGraphRuntime::Segment::Count, Anchor::EngineShadowClear },
-			{ "pre-depth", false, RenderGraphRuntime::Segment::Count, Anchor::EngineFrameClear },
-		} };
-
-		std::size_t HostIndex(Host a_host) { return static_cast<std::size_t>(a_host); }
-
-		/** @brief Places in the UI stage where a menu scene's clears run. Each has its own gate entries: the main depth can be cleared at all three in one frame. */
+		/** @brief Where clears run. Each place clears its targets first at its anchor, before the work there that writes them. */
 		enum class Place : std::uint8_t
 		{
+			// The UI stage's, for menu scenes, loading screens and the main menu. One frame can clear the main depth at all three.
 			MenuStart,
 			MenuScene,
 			MenuAfter,
+			// The world's.
+			ShadowView,       // at the start of the graph of DCLF's shadow views, the slices' only writers
+			PreDepthShadows,  // the slices again, for a frame without those views
+			PreDepth,         // before DCLF's Z-prepass
+			EngineDraws,
+			Prepass,
+			ImageSpace,
+			PostChain,
 			Count
 		};
 		constexpr std::size_t kPlaces = static_cast<std::size_t>(Place::Count);
-		constexpr std::array<const char*, kPlaces> kPlaceNames{ "menu-start", "menu-scene", "menu-after" };
+		constexpr std::size_t kMenuPlaces = 3;
 
-		/** @brief Whether a host is an anchor of a CS stage. Its clears are staged into the stage's inputs, so they need no order against its tap. */
-		bool StageHost(Host a_host) { return a_host != Host::Own && !kHostInfo[HostIndex(a_host)].dclf; }
-
-		/** @brief Where a DCLF host's clears go in a frame where that host does not draw. */
-		Host StagePlaceFor(Host a_host)
+		struct PlaceInfo
 		{
-			if (a_host == Host::ShadowView)
-				return Host::PreDepthShadows;
-			return a_host == Host::ZPrepass ? Host::PreDepth : a_host;
-		}
+			std::string_view id;
+			Anchor anchor;
+		};
+		constexpr std::array<PlaceInfo, kPlaces> kPlaceInfo{ {
+			{ "cs.engine.skeleton.menu-start", Anchor::EngineFrameClear },
+			{ "cs.engine.skeleton.menu-scene", Anchor::EngineFrameClear },
+			{ "cs.engine.skeleton.menu-after", Anchor::EngineFrameClear },
+			{ "cs.engine.skeleton.shadow-view", Anchor::Count },
+			{ "cs.engine.skeleton.pre-depth-shadows", Anchor::EngineShadowClear },
+			{ "cs.engine.skeleton.pre-depth", Anchor::EngineFrameClear },
+			{ "cs.engine.skeleton.engine-draws", Anchor::EngineDraws },
+			{ "cs.engine.skeleton.prepass", Anchor::Prepass },
+			{ "cs.engine.skeleton.image-space", Anchor::ImageSpace },
+			{ "cs.engine.skeleton.post-chain", Anchor::ImageSpace },
+		} };
 
-		bool BinkFrame()
-		{
-			return RenderGraph::Frame::Driver::Current().kind == RenderGraph::Frame::Kind::Bink || RenderGraph::Frame::Driver::MovieFrameNext();
-		}
+		constexpr std::array kColourTargets{ ColourTarget::kMAIN, ColourTarget::kNORMAL_TAAMASK_SSRMASK, ColourTarget::kNORMAL_TAAMASK_SSRMASK_SWAP,
+			ColourTarget::kMOTION_VECTOR, ColourTarget::kSHADOW_MASK, ColourTarget::kLOCAL_MAP_SWAP, ColourTarget::kTEMPORAL_AA_MASK, ColourTarget::kWATER_1,
+			ColourTarget::kWATER_2, ColourTarget::kUNDERWATER_MASK };
+		constexpr std::array kDepthTargets{ DepthTarget::kMAIN, DepthTarget::kSHADOWMAPS_ESRAM, DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM,
+			DepthTarget::kSHADOWMAPS };
 
-		/** @brief A world frame or a frozen world's capture frame. A movie's tick can come before the Begin of its own Bink frame. */
-		bool WorldFrame()
+		const PlaceInfo& InfoOf(Place a_place) { return kPlaceInfo[static_cast<std::size_t>(a_place)]; }
+
+		bool IsMenuPlace(Place a_place) { return static_cast<std::size_t>(a_place) < kMenuPlaces; }
+
+		/** @brief Whether a place clears a target, whatever the view and slice. */
+		bool Clears(Place a_place, const TargetRef& a_target)
 		{
-			using RenderGraph::Frame::Kind;
-			if (RenderGraph::Frame::Driver::MovieFrameNext())
+			const auto index = a_target.index;
+			if (a_target.kind == Targets::Kind::Depth) {
+				if (index == DepthTarget::kMAIN)
+					return IsMenuPlace(a_place) || a_place == Place::PreDepth || a_place == Place::EngineDraws;
+				if (a_place == Place::ShadowView || a_place == Place::PreDepthShadows)
+					return index == DepthTarget::kSHADOWMAPS_ESRAM || index == DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM || index == DepthTarget::kSHADOWMAPS;
+				return IsMenuPlace(a_place) && index == DepthTarget::kSHADOWMAPS;
+			}
+			if (a_target.kind != Targets::Kind::Colour)
 				return false;
-			const auto& frame = RenderGraph::Frame::Driver::Current();
-			return frame.kind == Kind::World || (frame.kind == Kind::FrozenWorld && frame.capture);
+			switch (index) {
+			case ColourTarget::kMAIN:
+			case ColourTarget::kNORMAL_TAAMASK_SSRMASK:
+			case ColourTarget::kNORMAL_TAAMASK_SSRMASK_SWAP:
+				return IsMenuPlace(a_place) || a_place == Place::Prepass;
+			case ColourTarget::kMOTION_VECTOR:
+			case ColourTarget::kLOCAL_MAP_SWAP:
+				return IsMenuPlace(a_place);
+			case ColourTarget::kSHADOW_MASK:
+				return IsMenuPlace(a_place) || a_place == Place::EngineDraws;
+			// In the UI stage only the scene's place comes before both of TAA's steps there.
+			case ColourTarget::kTEMPORAL_AA_MASK:
+				return a_place == Place::MenuScene || a_place == Place::Prepass;
+			case ColourTarget::kWATER_1:
+			case ColourTarget::kWATER_2:
+				return a_place == Place::ImageSpace;
+			case ColourTarget::kUNDERWATER_MASK:
+				return a_place == Place::PostChain;
+			default:
+				return false;
+			}
 		}
 
-		enum class Kind : std::uint8_t
+		/** @brief A world frame's place for a clear. The water mask clears the main depth's stencil alone, after the opaque draws. */
+		std::optional<Place> WorldPlace(const TargetRef& a_target, std::uint32_t a_flags)
 		{
-			Colour,
-			Depth,
-			Cube,  // a reflection face, whose clear is dropped
+			if (a_target.kind == Targets::Kind::Depth && a_target.index == DepthTarget::kMAIN)
+				return a_flags == D3D11_CLEAR_STENCIL ? Place::EngineDraws : Place::PreDepth;
+			for (auto place = kMenuPlaces; place < kPlaces; ++place)
+				if (Clears(static_cast<Place>(place), a_target))
+					return static_cast<Place>(place);
+			return std::nullopt;
+		}
+
+		std::string TargetName(const TargetRef& a_target)
+		{
+			return a_target.kind == Targets::Kind::Colour ? Targets::Name(a_target) : fmt::format("{}.{}", Targets::Name(a_target), a_target.slice);
+		}
+
+		using Colour = std::array<float, 4>;
+
+		struct Value
+		{
+			std::uint32_t flags = 0;  // a depth target's
+			Colour colour{};          // a colour target's
 		};
 
-		struct Target
+		/** @brief One target at one place: a pass. A colour has one gate entry, a depth one for its depth and one for its stencil. */
+		struct ClearSpec
 		{
-			Kind kind = Kind::Colour;
-			std::uint32_t index = 0;
-			std::uint32_t slice = 0;  // depth slice or cube face
-
-			bool Depth() const { return kind == Kind::Depth; }
-			auto Tie() const { return std::tie(kind, index, slice); }
-			bool operator<(const Target& a_other) const { return Tie() < a_other.Tie(); }
-			bool operator==(const Target& a_other) const { return Tie() == a_other.Tie(); }
-		};
-
-		/** @brief A depth view has one per flag set the engine uses, so the view stays one pass. */
-		struct ClearDraw
-		{
-			std::uint32_t flags = 0;
+			TargetRef target;
+			std::string name;
+			FrameAnchors::Texture resource;
 			std::uint32_t entry = 0;
-		};
+			std::uint32_t flags = 0;  // what the depth's format has
+			std::shared_ptr<const RunGate> gate;
+			std::unique_ptr<org::RunSlots<Colour>> colour = std::make_unique<org::RunSlots<Colour>>();  // each run's
 
-		/** @brief Each run's clear colours, one per gate entry. */
-		class ClearColours
-		{
-		public:
-			explicit ClearColours(std::uint32_t a_entries)
+			bool Depth() const { return target.kind == Targets::Kind::Depth; }
+
+			/** @brief Opens the clear for the current run. */
+			void Open(const Value& a_value) const
 			{
-				for (std::uint32_t i = 0; i < a_entries; ++i)
-					values.push_back(std::make_unique<org::RunSlots<std::array<float, 4>>>());
+				const org::RunRef run = RunGate::Current();
+				if (!Depth()) {
+					colour->Store(run, std::make_shared<const Colour>(a_value.colour));
+					gate->OpenDraw(run, entry);
+					return;
+				}
+				if (a_value.flags & flags & D3D11_CLEAR_DEPTH)
+					gate->OpenDraw(run, entry);
+				if (a_value.flags & flags & D3D11_CLEAR_STENCIL)
+					gate->OpenDraw(run, entry + 1);
 			}
 
-			void Write(const org::RunRef& a_run, std::uint32_t a_entry, const std::array<float, 4>& a_colour) const
+			/** @brief What the run clears, 0 for nothing. A colour's clear counts as D3D11_CLEAR_DEPTH. */
+			std::uint32_t OpenFlags(const org::RunRef& a_run) const
 			{
-				values[a_entry]->Store(a_run, std::make_shared<const std::array<float, 4>>(a_colour));
+				std::uint32_t open = gate->IsOpen(a_run, entry) ? D3D11_CLEAR_DEPTH : 0u;
+				if ((flags & D3D11_CLEAR_STENCIL) && gate->IsOpen(a_run, entry + 1))
+					open |= D3D11_CLEAR_STENCIL;
+				return open;
 			}
 
-			std::array<float, 4> Of(const org::RunRef& a_run, std::uint32_t a_entry) const
+			Colour ColourOf(const org::RunRef& a_run) const
 			{
-				const auto value = values[a_entry]->Find(a_run);
+				const auto value = colour->Find(a_run);
 				if (!value)
 					RenderGraph::Fatal("engine skeleton", "a colour clear was opened without its colour");
 				return *value;
 			}
-
-		private:
-			std::vector<std::unique_ptr<org::RunSlots<std::array<float, 4>>>> values;
-		};
-
-		/** @brief One view a group may clear. The pointers only name the engine's objects. */
-		struct TargetFacts
-		{
-			Target target;
-			const void* view = nullptr;
-			const void* texture = nullptr;  // a different texture here means the target was remade
-			DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
-			std::uint32_t slice = 0;
-			bool shaped = false;  // one mip-0 slice
-			std::uint32_t width = 0, height = 0;
-
-			bool operator==(const TargetFacts&) const = default;
-		};
-		using GroupFacts = std::vector<TargetFacts>;
-
-		struct ClearSpec : TargetFacts
-		{
-			std::string name;
-			FrameAnchors::Texture resource;
-			std::vector<ClearDraw> draws;
-			std::uint32_t generation = 0;
-			std::shared_ptr<const RunGate> gate;
-			std::shared_ptr<const ClearColours> colours;
 		};
 
 		struct ClearBindings
@@ -292,8 +213,8 @@ namespace RenderGraph::Engine::Skeleton
 		};
 
 		/**
-		* @brief Clears the draws whose gate entries the run's commit opened. It is recorded after that commit, so it can use the render pass's
-		* load operations: the GPU resets the compression data and writes no pixels.
+		* @brief A clear that the run's commit opened. It is recorded after that commit, so it can use the render pass's load operations: the
+		* GPU resets the compression data and writes no pixels.
 		*/
 		class ClearPass final : public org::TypedRenderGraphPass<ClearPass, ClearFrame, ClearBindings>
 		{
@@ -304,35 +225,21 @@ namespace RenderGraph::Engine::Skeleton
 			ClearBindings Declare(org::PassBuilder& a_builder)
 			{
 				a_builder.MayNotWrite();
-				const auto declare = [&](const auto& a_range) -> ClearBindings {
-					if (spec->target.Depth())
-						return { a_builder.DepthReadWrite(a_range, org::DsvView{ .slice = spec->slice }).View() };
-					return { a_builder.RenderTarget(a_range, org::RtvView{ .slice = spec->slice }).View() };
-				};
-				const auto& texture = spec->resource;
-				if (const auto& slot = texture.Slot()) {
-					org::ResourceResolverAndRange range(*slot);
-					range.range = org::Subresources(texture.Current(), org::Mip(0, 1), org::Slice(spec->slice, 1)).range;
-					return declare(range);
-				}
-				return declare(org::Subresources(texture.Plain(), org::Mip(0, 1), org::Slice(spec->slice, 1)));
+				const std::uint32_t slice = spec->target.slice;
+				org::ResourceResolverAndRange range(*spec->resource.Slot());
+				range.range = org::Subresources(spec->resource.Current(), org::Mip(0, 1), org::Slice(slice, 1)).range;
+				if (spec->Depth())
+					return { a_builder.DepthReadWrite(range, org::DsvView{ .slice = slice }).View() };
+				return { a_builder.RenderTarget(range, org::RtvView{ .slice = slice }).View() };
 			}
 
-			// The gate decides each run, and a kept recording checks the bound version's extent itself.
-			void Revision(std::vector<std::uint64_t>& a_out) const
-			{
-				a_out.push_back(spec->generation);
-				a_out.push_back(spec->draws.front().entry);
-			}
+			// The gate decides each run, and Prepare takes the bound version's size.
+			void Revision(std::vector<std::uint64_t>&) const {}
 
 			ClearFrame Prepare(const ClearBindings&, const org::PassPrepareContext& a_context) const
 			{
-				// The version the preparation binds, since a revision may be prepared while the old size is still adopted.
-				if (spec->resource.Slot()) {
-					const auto size = spec->resource.PreparedSize(a_context);
-					return { spec, size.width, size.height };
-				}
-				return { spec, spec->width, spec->height };
+				const auto size = spec->resource.PreparedSize(a_context);
+				return { spec, size.width, size.height };
 			}
 
 			static constexpr bool kRecordKeyedBySkip = true;
@@ -341,19 +248,16 @@ namespace RenderGraph::Engine::Skeleton
 
 			static bool SkipsAtExecution(const ClearBindings&, const ClearFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !OpenDraw(*a_frame.spec, a_recording);
+				return !a_frame.spec->OpenFlags(a_recording.Run());
 			}
 
 			static std::uint64_t RecordKeyAtExecution(const ClearBindings&, const ClearFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				const auto& clear = *a_frame.spec;
-				if (clear.target.Depth())
-					return OpenFlags(clear, a_recording);
-				const auto* draw = OpenDraw(clear, a_recording);
-				if (!draw)
-					return 0;
+				const auto flags = a_frame.spec->OpenFlags(a_recording.Run());
+				if (a_frame.spec->Depth() || !flags)
+					return flags;
 				std::uint64_t key = 14695981039346656037ull;  // FNV-1a over the colour's words
-				for (const auto word : std::bit_cast<std::array<std::uint32_t, 4>>(clear.colours->Of(a_recording.Run(), draw->entry)))
+				for (const auto word : std::bit_cast<std::array<std::uint32_t, 4>>(a_frame.spec->ColourOf(a_recording.Run())))
 					key = (key ^ word) * 1099511628211ull;
 				return key;
 			}
@@ -361,14 +265,16 @@ namespace RenderGraph::Engine::Skeleton
 			static void Record(const ClearBindings& a_bindings, const ClearFrame& a_frame, org::PassRecordContext& a_recording)
 			{
 				const auto& clear = *a_frame.spec;
+				const auto flags = clear.OpenFlags(a_recording.Run());
+				if (!flags)
+					return;
 				rhi::ColorAttachment colour{};
 				rhi::DepthAttachment depth{};
 				rhi::PassBeginInfo begin{};
 				begin.width = a_frame.width;
 				begin.height = a_frame.height;
 				begin.debugName = clear.name.c_str();
-				if (clear.target.Depth()) {
-					const auto flags = OpenFlags(clear, a_recording);
+				if (clear.Depth()) {
 					depth.dsv = a_recording.View(a_bindings.view);
 					depth.resource = a_recording.Resolve(a_bindings.view).GetHandle();
 					depth.depthLoad = flags & D3D11_CLEAR_DEPTH ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
@@ -380,15 +286,12 @@ namespace RenderGraph::Engine::Skeleton
 					depth.clear.depthStencil = { 1.0f, 0 };
 					begin.depth = &depth;
 				} else {
-					const auto* draw = OpenDraw(clear, a_recording);
-					if (!draw)
-						return;
 					colour.rtv = a_recording.View(a_bindings.view);
 					colour.resource = a_recording.Resolve(a_bindings.view).GetHandle();
 					colour.loadOp = rhi::LoadOp::Clear;
 					colour.storeOp = rhi::StoreOp::Store;
 					colour.clear.type = rhi::ClearValueType::Color;
-					std::ranges::copy(clear.colours->Of(a_recording.Run(), draw->entry), colour.clear.rgba);
+					std::ranges::copy(clear.ColourOf(a_recording.Run()), colour.clear.rgba);
 					begin.colors = { &colour, 1 };
 				}
 				auto& commands = a_recording.Commands();
@@ -397,107 +300,29 @@ namespace RenderGraph::Engine::Skeleton
 			}
 
 		private:
-			static const ClearDraw* OpenDraw(const ClearSpec& a_clear, const org::PassRecordContext& a_recording)
-			{
-				const auto open = std::ranges::find_if(a_clear.draws, [&](const ClearDraw& a_draw) { return a_clear.gate->IsOpen(a_recording.Run(), a_draw.entry); });
-				return open == a_clear.draws.end() ? nullptr : &*open;
-			}
-
-			static std::uint32_t OpenFlags(const ClearSpec& a_clear, const org::PassRecordContext& a_recording)
-			{
-				std::uint32_t flags = 0;
-				for (const auto& draw : a_clear.draws)
-					if (a_clear.gate->IsOpen(a_recording.Run(), draw.entry))
-						flags |= draw.flags;
-				return flags;
-			}
-
 			std::shared_ptr<const ClearSpec> spec;
 		};
 
+		using Specs = std::vector<std::shared_ptr<const ClearSpec>>;
+
 		struct Pending
 		{
-			Target target;  // named in the tap errors
-			Host host = Host::Own;
-			bool skipped = false;
-			std::uint32_t gateEntry = 0;
-			std::array<float, 4> colour{};  // a colour target's
-		};
-
-		/** @brief One registration of a group's clears. */
-		struct GroupBuild
-		{
-			GroupFacts facts;
-			std::uint32_t generation = 0;
-			std::uint32_t entries = 0;
-			std::map<Target, std::shared_ptr<const ClearSpec>> specs;
-			std::shared_ptr<RunGate> gate;
-			std::shared_ptr<const ClearColours> colours;
-			std::array<std::vector<std::shared_ptr<const ClearSpec>>, kHosts> hosted;
-			std::array<std::map<Target, std::shared_ptr<const ClearSpec>>, kPlaces> placeSpecs;
-			std::shared_ptr<RunGate> placeGate;
-			std::shared_ptr<const ClearColours> placeColours;
-		};
-
-		/** @brief Equal facts give the same build. */
-		struct BuildKey
-		{
-			std::shared_ptr<GroupBuild> build;
-			bool operator==(const BuildKey&) const = default;
-		};
-
-		/** @brief A DCLF host's graph may still hold an older build's passes, whose gate each run closes. */
-		constexpr std::size_t kKeptBuilds = 8;
-
-		struct GroupState
-		{
-			std::unique_ptr<RF::Observed<GroupFacts>> facts;
-			std::deque<std::shared_ptr<GroupBuild>> builds;  // newest last
-			std::array<RF::DeclaredClientOf<GroupBuild>, kHosts> hostClients;
-			std::array<RF::DeclaredClientOf<GroupBuild>, kPlaces> placeClients;
-			std::vector<Pending> hostedPending;
-			std::array<std::atomic<std::uint32_t>, kHosts> hostedBuilt{};
-			std::uint32_t generation = 0;
-			std::uint64_t dropped = 0;  // clears replaced by a stage's load operations
-			std::uint64_t placed = 0;
-		};
-
-		struct CopyFacts
-		{
-			const void* source = nullptr;
-			const void* target = nullptr;
-			bool operator==(const CopyFacts&) const = default;
-		};
-
-		enum class CopyAt : std::uint8_t
-		{
-			Own,
-			Hosted,
-			Ui,
-		};
-
-		struct CopyState
-		{
-			std::unique_ptr<RF::Observed<CopyFacts>> facts;
-			std::shared_ptr<RunGate> gate;  // the kMAIN copy's
-			std::shared_ptr<RunGate> uiGate;
-			RF::DeclaredClientOf<CopyFacts> client, hostedClient, uiClient;
-			bool wanted = false;
-			bool tapped = false;  // the copy's run reached its commit
-			bool announced = false;
-			std::uint64_t dropped = 0;  // copies with no reader
+			std::shared_ptr<const ClearSpec> spec;
+			Value value;
 		};
 
 		struct SkeletonState
 		{
 			bool installed = false;
 			bool setUp = false;
-			bool flushing = false;
-			std::array<GroupState, kGroups> groups;
-			std::array<CopyState, kCopies> copies;
-			RF::DeclaredClient displayFill;             // without Upscaling
-			std::map<Target, std::string> noClearPass;  // the reason, by view
-			std::uint64_t shadowMapsFrame = 0;          // the last frame whose Main::RenderShadowMaps returned
+			// Made once, since the engine's target set is made once and a resize only makes new versions of its textures.
+			std::array<Specs, kPlaces> specs;
+			std::array<RF::DeclaredClientOf<void>, kPlaces> clients;  // none for the shadow views' place
+			std::shared_ptr<const RunGate> shadowGate;                // that place's
+			std::atomic<bool> shadowBuilt{ false };                   // the shadow views' graph has its passes
+			std::vector<Pending> shadowPending;                       // its clears until that graph's commit
+			RF::DeclaredClient depthCopy, opaqueDepthCopy;
+			RF::DeclaredClientOf<void> mainCopy;
 		};
 
 		SkeletonState& Skel()
@@ -506,1194 +331,248 @@ namespace RenderGraph::Engine::Skeleton
 			return state;
 		}
 
-		GroupState& GroupOf(Group a_group) { return Skel().groups[static_cast<std::size_t>(a_group)]; }
-
-		CopyState& CopyOf(CopyKind a_kind) { return Skel().copies[static_cast<std::size_t>(a_kind)]; }
-
-		std::size_t IndexOf(Group a_group) { return static_cast<std::size_t>(a_group); }
-
-		bool Usable()
+		void SkeletonError(RF::Driver::TapError a_error, std::string_view a_what)
 		{
-			auto& state = Skel();
-			return state.setUp && !state.flushing && FrameAnchors::IsRenderOwner() && RenderGraphRuntime::Get().IsActive();
+			RF::Driver::NoteTapError(a_error, RF::SegmentId::Count, a_what);
 		}
 
-		std::string TargetName(const Target& a_target)
+		/** @brief Every target one of the places clears, a depth target's slices one by one. */
+		std::vector<TargetRef> KnownTargets()
 		{
-			return a_target.kind == Kind::Colour ? fmt::format("rt{}", a_target.index) : fmt::format("depth{}.{}", a_target.index, a_target.slice);
-		}
-
-		Group GroupFor(const Target& a_target)
-		{
-			const bool shadow = a_target.kind == Kind::Depth && (a_target.index == DepthTarget::kSHADOWMAPS_ESRAM ||
-																	a_target.index == DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM || a_target.index == DepthTarget::kSHADOWMAPS);
-			return shadow ? Group::Shadow : Group::Frame;
-		}
-
-		/** @brief Empty for anything but an engine target's handle, such as a CS texture lent into a slot. */
-		std::optional<Targets::TargetRef> IdentifyField(const ID3D11View* a_view)
-		{
-			if (!a_view || !Tripwire::IsHandle(a_view))
-				return std::nullopt;
-			return Targets::Identify(a_view);
-		}
-
-		/** @brief Empty for kFRAMEBUFFER, which is the window's, and for mip views. */
-		std::optional<Target> FindColour(const ID3D11RenderTargetView* a_view)
-		{
-			const auto target = IdentifyField(a_view);
-			if (!target)
-				return std::nullopt;
-			if (target->kind == Targets::Kind::Cubemap && target->view == Targets::View::CubeFace)
-				return Target{ Kind::Cube, target->index, target->slice };
-			if (target->kind != Targets::Kind::Colour || target->view != Targets::View::Rtv || target->index == ColourTarget::kFRAMEBUFFER)
-				return std::nullopt;
-			// A mip view target's RTV names its source with the mip. Only the source's own RTV is the target's.
-			if (REX::W32::AsReal(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[target->index].RTV) != a_view)
-				return std::nullopt;
-			return Target{ Kind::Colour, target->index, 0 };
-		}
-
-		/** @brief A view repeated in several slices is the first slice's, as KnownTargets lists it. */
-		std::optional<Target> FindDepth(const ID3D11DepthStencilView* a_view)
-		{
-			const auto target = IdentifyField(a_view);
-			if (!target || target->kind != Targets::Kind::Depth || target->view != Targets::View::Dsv)
-				return std::nullopt;
-			const auto& views = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[target->index].views;
-			for (std::uint32_t slice = 0; slice < kDepthSlices; ++slice)
-				if (REX::W32::AsReal(views[slice]) == a_view)
-					return Target{ Kind::Depth, target->index, slice };
-			return std::nullopt;
-		}
-
-		const PasslessClear* PasslessIn(std::span<const PasslessClear> a_list, const Target& a_target)
-		{
-			const auto found = std::ranges::find_if(a_list, [&](const PasslessClear& a_clear) {
-				return a_clear.depth == a_target.Depth() && a_clear.target == a_target.index;
-			});
-			return found == a_list.end() ? nullptr : &*found;
-		}
-
-		/** @brief The display pair's texture for kMAIN or the main depth. */
-		FrameAnchors::Texture DisplayTwin(const Target& a_target)
-		{
-			if (a_target.kind == Kind::Colour)
-				return Targets::DisplayTwinOf(Targets::Colour(a_target.index));
-			if (a_target.kind == Kind::Depth && a_target.slice == 0)
-				return Targets::DisplayTwinOf(Targets::Depth(a_target.index));
-			return {};
-		}
-
-		FrameAnchors::Texture ResourceOf(const Target& a_target)
-		{
-			return FrameAnchors::EngineTexture(a_target.kind == Kind::Colour ? FrameAnchors::Colour(a_target.index) : FrameAnchors::Depth(a_target.index));
-		}
-
-		ID3D11Texture2D* TextureOf(const Target& a_target)
-		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			if (a_target.kind == Kind::Colour)
-				return REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[a_target.index].texture);
-			return REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[a_target.index].texture);
-		}
-
-		ID3D11View* ViewOf(const Target& a_target)
-		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			if (a_target.kind == Kind::Colour)
-				return reinterpret_cast<ID3D11View*>(renderer->GetRuntimeData().renderTargets[a_target.index].RTV);
-			return reinterpret_cast<ID3D11View*>(renderer->GetDepthStencilData().depthStencils[a_target.index].views[a_target.slice]);
-		}
-
-		bool IsIntegerFormat(DXGI_FORMAT a_format)
-		{
-			const auto type = DirectX::FormatDataType(a_format);
-			return type == DirectX::FORMAT_TYPE_UINT || type == DirectX::FORMAT_TYPE_SINT;
-		}
-
-		using RenderGraph::DxgiFormats::HasStencil;
-
-		void NoteNoClearPass(const Target& a_target, std::string_view a_reason)
-		{
-			if (Skel().noClearPass.insert_or_assign(a_target, std::string(a_reason)).second)
-				logger::info("[ORG] engine skeleton: {} has no clear pass ({}); an engine clear of it is a tap error", TargetName(a_target), a_reason);
-		}
-
-		void SkeletonError(RF::Driver::TapError a_error, std::string_view a_what, const std::source_location& a_where = std::source_location::current())
-		{
-			RF::Driver::NoteTapError(a_error, RF::SegmentId::Count, a_what, a_where);
-		}
-
-		void RefuseEngineClear(const Target& a_target, std::uint32_t a_flags, std::string_view a_why,
-			const std::source_location& a_where = std::source_location::current())
-		{
-			SkeletonError(RF::Driver::TapError::EngineWork, fmt::format("an engine clear of {} (flags {}): {}", TargetName(a_target), a_flags, a_why), a_where);
-		}
-
-		/** @brief Fills the fact's format, slice and whether the view is one mip-0 slice. */
-		void DescribeView(ID3D11View* a_view, TargetFacts& a_fact)
-		{
-			const auto describe = [&](const auto& a_desc, auto a_single, auto a_array) {
-				a_fact.format = a_desc.Format;
-				if (a_desc.ViewDimension == a_single)
-					a_fact.shaped = a_desc.Texture2D.MipSlice == 0;
-				if (a_desc.ViewDimension == a_array) {
-					a_fact.slice = a_desc.Texture2DArray.FirstArraySlice;
-					a_fact.shaped = a_desc.Texture2DArray.MipSlice == 0 && a_desc.Texture2DArray.ArraySize == 1;
-				}
-			};
-			if (a_fact.target.Depth()) {
-				D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
-				static_cast<ID3D11DepthStencilView*>(a_view)->GetDesc(&desc);
-				describe(desc, D3D11_DSV_DIMENSION_TEXTURE2D, D3D11_DSV_DIMENSION_TEXTURE2DARRAY);
-				a_fact.shaped &= desc.Flags == 0;
-			} else {
-				D3D11_RENDER_TARGET_VIEW_DESC desc{};
-				static_cast<ID3D11RenderTargetView*>(a_view)->GetDesc(&desc);
-				describe(desc, D3D11_RTV_DIMENSION_TEXTURE2D, D3D11_RTV_DIMENSION_TEXTURE2DARRAY);
-			}
-		}
-
-		std::vector<Target> KnownTargets()
-		{
-			std::vector<Target> targets;
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			if (!renderer)
-				return targets;
-			// An unbacked target's engine clear is dropped.
-			for (const auto index : kColourTargets)
-				if (!Targets::Unbacked(Targets::Colour(index)))
-					targets.push_back({ Kind::Colour, index, 0 });
-			const auto& depths = renderer->GetDepthStencilData().depthStencils;
-			for (const auto index : kDepthTargets) {
-				const auto& views = depths[index].views;
-				for (std::uint32_t slice = 0; slice < kDepthSlices; ++slice)
-					if (views[slice] && std::find(views, views + slice, views[slice]) == views + slice)
-						targets.push_back({ Kind::Depth, index, slice });
+			std::vector<TargetRef> targets;
+			for (const std::uint32_t index : kColourTargets)
+				targets.push_back(Targets::Colour(index));
+			for (const std::uint32_t index : kDepthTargets) {
+				const auto shape = Targets::AdoptedShape(Targets::Depth(index));
+				for (std::uint32_t slice = 0; shape.width && slice < shape.depthOrSlices; ++slice)
+					targets.push_back(Targets::Depth(index, Targets::View::Texture, slice));
 			}
 			return targets;
 		}
 
-		GroupFacts ObjectsOf(const std::vector<Target>& a_known, Group a_group)
+		/** @brief One place's passes, with a gate of their own. */
+		Specs MakeSpecs(Place a_place, const std::vector<TargetRef>& a_targets)
 		{
-			GroupFacts facts;
-			for (const auto& target : a_known) {
-				if (GroupFor(target) != a_group)
+			const auto& info = InfoOf(a_place);
+			std::vector<std::shared_ptr<ClearSpec>> made;
+			std::uint32_t entries = 0;
+			for (const auto& target : a_targets) {
+				if (!Clears(a_place, target))
 					continue;
-				auto* view = ViewOf(target);
-				auto* texture = TextureOf(target);
-				if (view && texture)
-					facts.push_back({ .target = target, .view = view, .texture = texture });
+				auto spec = std::make_shared<ClearSpec>();
+				spec->target = target;
+				spec->name = fmt::format("{}.{}", info.id, TargetName(target));
+				// The menu places are after the upscale, where the scenes draw into the display pair.
+				if (IsMenuPlace(a_place))
+					spec->resource = Targets::DisplayTwinOf(target);
+				if (!spec->resource)
+					spec->resource = Targets::Slot(target);
+				if (!spec->resource.Slot())
+					RenderGraph::Fatal("engine skeleton", fmt::format("{} has no graph texture", TargetName(target)));
+				spec->entry = entries++;
+				if (spec->Depth()) {
+					spec->flags = D3D11_CLEAR_DEPTH;
+					if (DxgiFormats::HasStencil(Targets::ViewFormat(Targets::Depth(target.index, Targets::View::Dsv)))) {
+						spec->flags |= D3D11_CLEAR_STENCIL;
+						++entries;
+					}
+				}
+				made.push_back(std::move(spec));
 			}
-			return facts;
+			const std::shared_ptr<const RunGate> gate = RunGate::Create(info.id, entries);
+			for (const auto& spec : made)
+				spec->gate = gate;
+			return { made.begin(), made.end() };
 		}
 
-		bool SameObjects(const GroupFacts& a_left, const GroupFacts& a_right)
-		{
-			return std::ranges::equal(a_left, a_right, [](const TargetFacts& a_l, const TargetFacts& a_r) {
-				return a_l.target == a_r.target && a_l.view == a_r.view && a_l.texture == a_r.texture;
-			});
-		}
-
-		void Describe(GroupFacts& a_facts)
-		{
-			for (auto& fact : a_facts) {
-				DescribeView(ViewOf(fact.target), fact);
-				D3D11_TEXTURE2D_DESC desc{};
-				TextureOf(fact.target)->GetDesc(&desc);
-				fact.width = desc.Width;
-				fact.height = desc.Height;
-			}
-		}
-
-		/** @brief The flag sets the engine clears a view with. */
-		std::vector<std::uint32_t> ClearFlagsOf(const TargetFacts& a_fact)
-		{
-			if (!a_fact.target.Depth())
-				return { 0u };
-			if (HasStencil(a_fact.format))
-				return { D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, D3D11_CLEAR_STENCIL };
-			return { D3D11_CLEAR_DEPTH };
-		}
-
-		/** @brief Null when the view cannot be cleared on the graph. */
-		std::shared_ptr<ClearSpec> MakeSpec(const TargetFacts& a_fact)
-		{
-			const auto& target = a_fact.target;
-			if (!a_fact.shaped) {
-				NoteNoClearPass(target, "not a single mip-0 slice");
-				return nullptr;
-			}
-			if (IsIntegerFormat(a_fact.format)) {
-				NoteNoClearPass(target, "an integer format");
-				return nullptr;
-			}
-			auto resource = ResourceOf(target);
-			if (!resource) {
-				NoteNoClearPass(target, "no graph texture");
-				return nullptr;
-			}
-			auto spec = std::make_shared<ClearSpec>();
-			static_cast<TargetFacts&>(*spec) = a_fact;
-			spec->resource = std::move(resource);
-			for (const auto flags : ClearFlagsOf(a_fact))
-				spec->draws.push_back({ .flags = flags });
-			Skel().noClearPass.erase(target);
-			return spec;
-		}
-
-		/** @brief The colour targets the engine clears inside the post chain. */
-		bool InChainClears(std::uint32_t a_target)
-		{
-			return a_target == ColourTarget::kTEMPORAL_AA_MASK || a_target == ColourTarget::kMOTION_VECTOR || a_target == ColourTarget::kMAIN_ONLY_ALPHA;
-		}
-
-		/** @brief The epoch that runs next after the engine's call and writes the target first. */
-		Host HostFor(const Target& a_target, std::uint32_t a_flags)
-		{
-			if (GroupFor(a_target) == Group::Shadow)
-				return Host::ShadowView;
-			if (a_target.kind == Kind::Depth) {
-				// Main::RenderDepth's start clears depth and stencil. FinishAccumulating clears stencil for the water mask.
-				if (a_target.index == DepthTarget::kMAIN && a_flags == (D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL))
-					return Host::ZPrepass;
-				return a_target.index == DepthTarget::kMAIN && a_flags == D3D11_CLEAR_STENCIL ? Host::EngineDraws : Host::Own;
-			}
-			if (InChainClears(a_target.index) && RF::PostChain::InChain())
-				return Host::PostChain;
-			switch (a_target.index) {
-			case ColourTarget::kSHADOW_MASK:
-				return Host::EngineDraws;
-			case ColourTarget::kMAIN:
-			case ColourTarget::kNORMAL_TAAMASK_SSRMASK:
-			case ColourTarget::kNORMAL_TAAMASK_SSRMASK_SWAP:
-			// Cleared with kMAIN before the rain that writes it, and in the post chain when TAA is turned on.
-			case ColourTarget::kTEMPORAL_AA_MASK:
-				return Host::Prepass;
-			// The engine's water blend (SE 100304, AE 107285) clears its three targets together, before it draws.
-			case ColourTarget::kWATER_1:
-			case ColourTarget::kWATER_2:
-			case ColourTarget::kRAW_WATER:
-			case ColourTarget::kMAIN_ONLY_ALPHA:
-				return Host::ImageSpace;
-			// Cleared after its last reader, so the next frame's pre-depth mask draws begin on an empty mask.
-			case ColourTarget::kUNDERWATER_MASK:
-				return Host::PostChain;
-			default:
-				return Host::Own;
-			}
-		}
-
-		/** @brief "<group>@<place>" for every group. The ids are asked for at every clear, so they are made once. */
-		template <std::size_t N>
-		std::array<std::array<std::string, N>, kGroups> GroupIdsAt(const auto& a_nameOf)
-		{
-			std::array<std::array<std::string, N>, kGroups> table;
-			for (std::size_t group = 0; group < kGroups; ++group)
-				for (std::size_t place = 0; place < N; ++place)
-					table[group][place] = fmt::format("{}@{}", kGroupIds[group], a_nameOf(place));
-			return table;
-		}
-
-		const std::string& HostedClientId(std::size_t a_group, Host a_host)
-		{
-			static const auto ids = GroupIdsAt<kHosts>([](std::size_t a_index) { return kHostInfo[a_index].name; });
-			return ids[a_group][HostIndex(a_host)];
-		}
-
-		struct HostedSet
-		{
-			std::array<std::array<std::vector<std::shared_ptr<const ClearSpec>>, kHosts>, kGroups> specs;
-			std::array<std::uint32_t, kGroups> generation{};
-		};
-
-		constexpr const char* kHostedExtensionId = "cs.engine.skeleton.hosted";
-
-		/** @brief Puts the skeleton's clears at the start of each DCLF host's graph, before DCLF's own writes. */
-		class HostedExtension final : public org::IRenderGraphExtension
+		/** @brief Puts the slices' clears at the start of the shadow views' graph, before DCLF's own writes. */
+		class ShadowExtension final : public org::IRenderGraphExtension
 		{
 		public:
-			explicit HostedExtension(std::shared_ptr<const HostedSet> a_set) :
-				set(std::move(a_set)) {}
-
 			void GatherStructuralPasses(org::RenderGraph& a_graph, std::vector<org::ExternalPassDesc>& a_out) override
 			{
-				if (!set)
-					return;
 				const std::uint32_t epoch = a_graph.PassEpochFilter();
-				for (std::size_t h = 0; h < kHosts; ++h) {
-					const auto& info = kHostInfo[h];
-					if (!info.dclf || RenderGraphRuntime::EpochOf(info.segment) != epoch)
-						continue;
-					std::array<std::uint32_t, kGroups> built{};
-					for (std::size_t g = 0; g < kGroups; ++g) {
-						for (const auto& spec : set->specs[g][h]) {
-							auto desc = org::ExternalPassDesc::Render(spec->name, std::make_shared<ClearPass>(spec));
-							desc.RecordAtExecution();
-							a_out.push_back(std::move(desc.At(org::ExternalInsertPoint::Begin()).Epoch(epoch)));
-						}
-						built[g] = set->specs[g][h].empty() ? 0 : set->generation[g];
-					}
-					const auto attached = [h, built] {
-						for (std::size_t g = 0; g < kGroups; ++g)
-							Skel().groups[g].hostedBuilt[h].store(built[g], std::memory_order_release);
-					};
-					if (!RenderGraph::Builds::Defer(attached))
-						attached();
+				if (RenderGraphRuntime::EpochOf(RenderGraphRuntime::Segment::ShadowView) != epoch)
+					return;
+				for (const auto& spec : Skel().specs[static_cast<std::size_t>(Place::ShadowView)]) {
+					auto desc = org::ExternalPassDesc::Render(spec->name, std::make_shared<ClearPass>(spec));
+					desc.RecordAtExecution();
+					a_out.push_back(std::move(desc.At(org::ExternalInsertPoint::Begin()).Epoch(epoch)));
 				}
+				const auto attached = [] { Skel().shadowBuilt.store(true, std::memory_order_release); };
+				if (!RenderGraph::Builds::Defer(attached))
+					attached();
 			}
-
-		private:
-			std::shared_ptr<const HostedSet> set;
 		};
 
-		void PublishHosted()
-		{
-			auto* host = RenderGraphRuntime::Get().Host();
-			if (!host)
-				return;
-			auto set = std::make_shared<HostedSet>();
-			std::vector<std::uint32_t> epochs;
-			for (std::size_t g = 0; g < kGroups; ++g) {
-				const auto& builds = Skel().groups[g].builds;
-				const auto* newest = builds.empty() ? nullptr : builds.back().get();
-				set->generation[g] = newest ? newest->generation : 0;
-				for (std::size_t h = 0; h < kHosts; ++h)
-					if (kHostInfo[h].dclf) {
-						if (newest)
-							set->specs[g][h] = newest->hosted[h];
-						if (std::ranges::find(epochs, RenderGraphRuntime::EpochOf(kHostInfo[h].segment)) == epochs.end())
-							epochs.push_back(RenderGraphRuntime::EpochOf(kHostInfo[h].segment));
-					}
-			}
-			std::shared_ptr<const HostedSet> published = std::move(set);
-			host->AddExtension(kHostedExtensionId, [published]() -> std::unique_ptr<org::IRenderGraphExtension> { return std::make_unique<HostedExtension>(published); }, epochs);
-		}
-
-		/** @brief The adopted registration's build. All clients of a group hold the same one. Null while none is registered. */
-		std::shared_ptr<GroupBuild> AdoptedBuild(Group a_group)
-		{
-			const auto& group = GroupOf(a_group);
-			for (const auto& client : group.hostClients)
-				if (auto build = client.Adopted())
-					return build;
-			for (const auto& client : group.placeClients)
-				if (auto build = client.Adopted())
-					return build;
-			return nullptr;
-		}
-
-		/** @brief Opens a clear for the current run. */
-		void OpenClear(const RunGate& a_gate, const ClearColours& a_colours, std::uint32_t a_entry, const Pending& a_pending)
-		{
-			const org::RunRef run = RunGate::Current();
-			if (!a_pending.target.Depth())
-				a_colours.Write(run, a_entry, a_pending.colour);
-			a_gate.OpenDraw(run, a_entry);
-		}
-
-		/** @brief Splits a build's views by the hosts that run them. */
-		void SplitHosted(GroupBuild& a_build, std::size_t a_group)
-		{
-			for (const auto& [target, spec] : a_build.specs) {
-				std::array<std::vector<ClearDraw>, kHosts> draws;
-				for (const auto& draw : spec->draws) {
-					const auto host = HostFor(target, draw.flags);
-					if (host != Host::Own)
-						draws[HostIndex(host)].push_back(draw);
-					if (kHostInfo[HostIndex(host)].dclf)
-						draws[HostIndex(StagePlaceFor(host))].push_back(draw);
-					if (target.kind == Kind::Colour && InChainClears(target.index))
-						draws[HostIndex(Host::PostChain)].push_back(draw);
-				}
-				for (std::size_t h = 0; h < kHosts; ++h) {
-					if (draws[h].empty())
-						continue;
-					auto hosted = std::make_shared<ClearSpec>(*spec);
-					hosted->draws = std::move(draws[h]);
-					hosted->name = fmt::format("{}@{}", spec->name, kHostInfo[h].name);
-					a_build.hosted[h].push_back(std::move(hosted));
-				}
-			}
-			std::string summary;
-			for (std::size_t h = 0; h < kHosts; ++h)
-				if (!a_build.hosted[h].empty())
-					summary += fmt::format("{}{} {}", summary.empty() ? "" : ", ", kHostInfo[h].name, a_build.hosted[h].size());
-			if (!summary.empty())
-				logger::info("[ORG] engine skeleton: a world frame's {} clears run in their hosts' epochs (views by host: {})", kGroupNames[a_group], summary);
-		}
-
-		const std::string& PlaceClientId(std::size_t a_group, std::size_t a_place)
-		{
-			static const auto ids = GroupIdsAt<kPlaces>([](std::size_t a_index) { return kPlaceNames[a_index]; });
-			return ids[a_group][a_place];
-		}
-
-		/** @brief TAA's UI form (ImageSpace/MenuSteps.cpp) clears its mask, and on a reset the history and kMAIN_ONLY_ALPHA too (AE 107273). */
-		bool UiTaaClears(const Target& a_target)
-		{
-			return a_target.kind == Kind::Colour &&
-			       (a_target.index == ColourTarget::kTEMPORAL_AA_MASK || a_target.index == ColourTarget::kTEMPORAL_AA_UI_ACCUMULATION_1 ||
-					   a_target.index == ColourTarget::kTEMPORAL_AA_UI_ACCUMULATION_2 || a_target.index == ColourTarget::kMAIN_ONLY_ALPHA);
-		}
-
-		/** @brief The clears of loading screens and the main menu, the local map's (kLOCAL_MAP_SWAP) and the UI TAA's. */
-		bool PlaceClears(Place a_place, const Target& a_target)
-		{
-			if (UiTaaClears(a_target))
-				return a_place == Place::MenuScene;
-			if (a_target.kind == Kind::Depth)
-				return a_target.index == DepthTarget::kMAIN || a_target.index == DepthTarget::kSHADOWMAPS;
-			switch (a_target.index) {
-			case ColourTarget::kMAIN:
-			case ColourTarget::kMOTION_VECTOR:
-			case ColourTarget::kNORMAL_TAAMASK_SSRMASK:
-			case ColourTarget::kNORMAL_TAAMASK_SSRMASK_SWAP:
-			case ColourTarget::kSHADOW_MASK:
-			case ColourTarget::kLOCAL_MAP_SWAP:
-				return true;
-			default:
-				return false;
-			}
-		}
-
-		bool PlacesOn() { return FrameAnchors::NamedByStage(PlaceClientId(IndexOf(Group::Frame), 0)); }
-
-		void SplitPlaces(GroupBuild& a_build, std::size_t a_group)
-		{
-			if (!PlacesOn() || !a_build.entries)
-				return;
-			a_build.placeGate = RunGate::Create(fmt::format("{}.places", kGroupIds[a_group]), a_build.entries * static_cast<std::uint32_t>(kPlaces));
-			a_build.placeColours = std::make_shared<const ClearColours>(a_build.entries * static_cast<std::uint32_t>(kPlaces));
-			if (!a_build.placeGate)
-				RenderGraph::Fatal("engine skeleton", fmt::format("the {} clears' places have no run gate", kGroupNames[a_group]));
-			std::string summary;
-			for (std::size_t place = 0; place < kPlaces; ++place) {
-				for (const auto& [target, spec] : a_build.specs) {
-					if (!PlaceClears(static_cast<Place>(place), target))
-						continue;
-					auto placed = std::make_shared<ClearSpec>(*spec);
-					placed->name = fmt::format("{}@{}", spec->name, kPlaceNames[place]);
-					// Every place is after the upscale, where the menu scenes draw into the display pair.
-					if (auto display = DisplayTwin(target)) {
-						placed->width = display.Width();
-						placed->height = display.Height();
-						placed->resource = std::move(display);
-					}
-					placed->gate = a_build.placeGate;
-					placed->colours = a_build.placeColours;
-					for (auto& draw : placed->draws)
-						draw.entry += static_cast<std::uint32_t>(place) * a_build.entries;
-					a_build.placeSpecs[place].emplace(target, std::move(placed));
-				}
-				if (!a_build.placeSpecs[place].empty())
-					summary += fmt::format("{}{} {}", summary.empty() ? "" : ", ", kPlaceNames[place], a_build.placeSpecs[place].size());
-			}
-			if (!summary.empty())
-				logger::info("[ORG] engine skeleton: a menu scene's {} clears run in the UI stage (views by place: {})", kGroupNames[a_group], summary);
-		}
-
-		/** @brief Has a new gate and colours, so an older recording never clears the wrong view. */
-		std::shared_ptr<GroupBuild> MakeBuild(Group a_group, const GroupFacts& a_facts)
-		{
-			auto& group = GroupOf(a_group);
-			const auto index = IndexOf(a_group);
-			auto build = std::make_shared<GroupBuild>();
-			build->facts = a_facts;
-			build->generation = ++group.generation;
-			std::vector<std::shared_ptr<ClearSpec>> made;
-			for (const auto& fact : a_facts)
-				if (auto spec = MakeSpec(fact)) {
-					build->entries += static_cast<std::uint32_t>(spec->draws.size());
-					made.push_back(std::move(spec));
-				}
-			if (made.empty())
-				return build;
-			build->gate = RunGate::Create(kGroupIds[index], build->entries);
-			build->colours = std::make_shared<const ClearColours>(build->entries);
-			if (!build->gate)
-				RenderGraph::Fatal("engine skeleton", fmt::format("the {} clears' run gate could not be made", kGroupNames[index]));
-			std::uint32_t entry = 0;
-			for (auto& spec : made) {
-				for (auto& draw : spec->draws)
-					draw.entry = entry++;
-				spec->name = fmt::format("{}.{}", kGroupIds[index], TargetName(spec->target));
-				spec->generation = build->generation;
-				spec->gate = build->gate;
-				spec->colours = build->colours;
-				build->specs.emplace(spec->target, std::move(spec));
-			}
-			logger::info("[ORG] engine skeleton: the {} clears made ({} views, {} gate entries, registration {})", kGroupNames[index], build->specs.size(),
-				build->entries, build->generation);
-			SplitHosted(*build, index);
-			SplitPlaces(*build, index);
-			return build;
-		}
-
-		/** @brief The group's build for a revision's facts. Render thread, in a client's key when a revision starts. */
-		std::shared_ptr<GroupBuild> BuildOf(Group a_group, const RF::Inputs& a_in)
-		{
-			auto& group = GroupOf(a_group);
-			const auto* facts = group.facts ? group.facts->Get(a_in) : nullptr;
-			if (!facts)
-				return nullptr;
-			if (!group.builds.empty() && group.builds.back()->facts == *facts)
-				return group.builds.back();
-			auto build = MakeBuild(a_group, *facts);
-			group.builds.push_back(build);
-			while (group.builds.size() > kKeptBuilds)
-				group.builds.pop_front();
-			PublishHosted();
-			return build;
-		}
-
-		std::optional<std::uint32_t> EntryIn(const std::vector<std::shared_ptr<const ClearSpec>>& a_specs, const Target& a_target, std::uint32_t a_flags)
-		{
-			for (const auto& spec : a_specs) {
-				if (!(spec->target == a_target))
-					continue;
-				for (const auto& draw : spec->draws)
-					if (draw.flags == a_flags)
-						return draw.entry;
-			}
-			return std::nullopt;
-		}
-
-		/** @brief Stages a clear into the open UI stage. False when it has no place for it. */
-		bool TakeIntoPlace(Group a_group, const Target& a_target, std::uint32_t a_flags, const Pending& a_pending)
-		{
-			auto& group = GroupOf(a_group);
-			const auto index = IndexOf(a_group);
-			static Util::ReasonLog s_kept("[ORG] engine skeleton: a clear at no place of the UI stage keeps its group's anchor");
-			std::array<std::string_view, kPlaces> views;
-			for (std::size_t place = 0; place < kPlaces; ++place)
-				views[place] = PlaceClientId(index, place);
-			auto place = FrameAnchors::StagePlace(views);
-			// The engine makes these between its mask step and TAA's, which are steps of one client. Only the scene's place is before both, so in
-			// a reset's first frame TAA finds the mask filled, with an empty history.
-			if (place >= 0 && UiTaaClears(a_target))
-				place = static_cast<std::int32_t>(Place::MenuScene);
-			if (place < 0)
-				return !WorldFrame() && s_kept.Report(fmt::format("{}: no open stage has a place for the {} clears", RenderGraph::Frame::KindName(RenderGraph::Frame::Driver::Current().kind), kGroupNames[index])), false;
-			const auto p = static_cast<std::size_t>(place);
-			const auto held = group.placeClients[p].Held(Anchor::Count);
-			if (!held)
-				return s_kept.Report(fmt::format("the stage's schedule does not have the {} place's client on ({})", kPlaceNames[p], FrameAnchors::ReasonName(held.Reason()))), false;
-			const auto found = held->placeSpecs[p].find(a_target);
-			if (found == held->placeSpecs[p].end())
-				return s_kept.Report(fmt::format("the {} place does not clear {}", kPlaceNames[p], TargetName(a_target))), false;
-			const auto entry = EntryIn({ found->second }, a_target, a_flags);
-			if (!entry)
-				return s_kept.Report(fmt::format("the {} place has no clear of {} for flags {}", kPlaceNames[p], TargetName(a_target), a_flags)), false;
-			const auto& build = *held;
-			const bool staged = FrameAnchors::StageInputs(views[p], [&] { OpenClear(*build.placeGate, *build.placeColours, *entry, a_pending); });
-			if (!staged)
-				return s_kept.Report(fmt::format("the stage did not take the {} place's inputs", kPlaceNames[p])), false;
-			if (group.placed++ == 0)
-				logger::info("[ORG] engine skeleton: the first {} clear at a place runs at the UI stage's {} place ({} frame)", kGroupNames[index], kPlaceNames[p],
-					RenderGraph::Frame::KindName(RenderGraph::Frame::Driver::Current().kind));
-			return true;
-		}
-
-		bool SameImage(const void* a_engine, const void* a_call)
-		{
-			if (a_engine == a_call)
-				return true;
-			if (!a_engine || !a_call)
-				return false;
-			// An engine field's handle may wrap the native handle a call names.
-			if (Tripwire::UnwrapObject(static_cast<IUnknown*>(const_cast<void*>(a_engine))) == a_call)
-				return true;
-			NativeResourceInfo engine{}, call{};
-			return Native::DescribeResource(static_cast<const IUnknown*>(a_engine), engine) && Native::DescribeResource(static_cast<const IUnknown*>(a_call), call) &&
-			       engine.image.image && engine.image.image == call.image.image;
-		}
-
-		/** @brief Whether a DCLF host's graph holds the adopted build's passes. */
-		bool HostReady(Group a_group, const GroupBuild& a_build, Host a_host)
-		{
-			const auto h = HostIndex(a_host);
-			if (!kHostInfo[h].dclf || !WorldFrame() || a_build.hosted[h].empty())
-				return false;
-			// The shadow epoch draws the views only if that frame's coverage decision took them.
-			if (!RenderGraph::Frame::Driver::Current().sceneDraws || !Native::sceneClient.epochsRun())
-				return false;
-			if (a_host == Host::ShadowView && !Native::sceneClient.drawsShadowViews())
-				return false;
-			if (a_host == Host::ZPrepass && !inDepthPass)
-				return false;
-			return GroupOf(a_group).hostedBuilt[h].load(std::memory_order_acquire) == a_build.generation;
-		}
-
-		/**
-		* @brief The view's pass for a_flags, or null. Then a_engineKeeps says whether the caller makes its call. A clear with no pass is a tap
-		* error only at a patched engine site, since one at the native context may be CS's own.
-		*/
-		const ClearDraw* DrawFor(const GroupBuild& a_build, const Target& a_target, ID3D11View* a_view, std::uint32_t a_flags, bool a_engineSite,
-			bool& a_engineKeeps)
-		{
-			a_engineKeeps = false;
-			const auto refuse = [&](std::string_view a_why) -> const ClearDraw* {
-				if (a_engineSite)
-					RefuseEngineClear(a_target, a_flags, a_why);
-				else
-					a_engineKeeps = true;
-				return nullptr;
-			};
-			const auto found = a_build.specs.find(a_target);
-			if (found == a_build.specs.end()) {
-				// An unbacked target's clear goes to the context, which drops it or reports the unbacked use.
-				if (a_target.kind == Kind::Colour && Targets::Unbacked(Targets::Colour(a_target.index))) {
-					a_engineKeeps = true;
-					return nullptr;
-				}
-				std::string_view why = "not a view the skeleton clears";
-				if (const auto noted = Skel().noClearPass.find(a_target); noted != Skel().noClearPass.end())
-					why = noted->second;
-				return refuse(why);
-			}
-			const auto& spec = *found->second;
-			if (spec.texture != TextureOf(a_target)) {
-				if (a_engineSite) {
-					static Util::ReasonLog s_remade("[ORG] engine skeleton: a clear lags (its target was made again; it registers with the next revision); nothing clears it this frame");
-					s_remade.Report(TargetName(a_target));
-				} else
-					a_engineKeeps = true;
-				return nullptr;
-			}
-			if (spec.view != a_view)
-				return refuse("another view of its texture is in its slot");
-			for (const auto& draw : spec.draws)
-				if (draw.flags == a_flags)
-					return &draw;
-			return refuse("its clear flags have no pass");
-		}
-
-		/** @brief A tap error. Returns true: the engine's call is taken. */
-		bool NoPlace(const Target& a_target, std::uint32_t a_flags, std::string_view a_why)
-		{
-			const auto& frame = RenderGraph::Frame::Driver::Current();
-			SkeletonError(RF::Driver::TapError::NotDeclared,
-				fmt::format("a clear of {} (flags {}) in a {} frame{}: {}", TargetName(a_target), a_flags, RenderGraph::Frame::KindName(frame.kind),
-					frame.capture ? " (capture)" : "", a_why));
-			return true;
-		}
-
-		/**
-		* @brief Finds the pass for one clear and opens its gate: a place of an open UI stage first, then the DCLF host whose graph holds it, then
-		* that host's place in a CS stage. False when the caller makes its call.
-		*/
-		bool Take(const Target& a_target, ID3D11View* a_view, std::uint32_t a_flags, Pending a_pending, bool a_engineSite)
-		{
-			// The pre-depth stage's face sky clears the faces in world frames, and no other frame kind reads them.
-			if (a_target.kind == Kind::Cube || (a_target.kind == Kind::Depth && a_target.index == DepthTarget::kCUBEMAP_REFLECTIONS)) {
-				static bool s_logged = false;
-				if (!std::exchange(s_logged, true))
-					logger::info("[ORG] engine skeleton: reflection face clears are dropped; the pre-depth stage's face sky clears each face and its depth");
-				return true;
-			}
-			const Group group = GroupFor(a_target);
-			auto& state = GroupOf(group);
-			if (a_engineSite) {
-				if (const auto* dropped = PasslessIn(kDroppedClears, a_target)) {
-					static Util::ReasonLog s_dropped("[ORG] engine skeleton: an engine clear is dropped");
-					s_dropped.Report(fmt::format("{}: {}", TargetName(a_target), dropped->why));
-					++state.dropped;
-					return true;
-				}
-			}
-			const auto build = AdoptedBuild(group);
-			if (!build || build->specs.empty()) {
-				if (!a_engineSite)
-					return false;
-				RefuseEngineClear(a_target, a_flags, fmt::format("the adopted revision has no {} clear passes", kGroupNames[IndexOf(group)]));
-				return true;
-			}
-			bool engineKeeps = false;
-			const auto* draw = DrawFor(*build, a_target, a_view, a_flags, a_engineSite, engineKeeps);
-			if (!draw)
-				return !engineKeeps;
-			a_pending.gateEntry = draw->entry;
-			a_pending.target = a_target;
-			// Bink frames and the session's first frame clear the main depth outside every stage, and every other frame kind clears it before
-			// its first read. A movie's first tick clears it before its Begin, still in the frame before the movie.
-			if (a_target.kind == Kind::Depth && a_target.index == DepthTarget::kMAIN && PlacesOn() &&
-				(BinkFrame() || RenderGraph::Frame::Driver::Current().frame == 0)) {
-				if (state.dropped++ == 0)
-					logger::info("[ORG] engine skeleton: a Bink frame's (or frame 0's) clear of the main depth is dropped (no reader before the next kind's own clear)");
-				return true;
-			}
-			if (TakeIntoPlace(group, a_target, a_flags, a_pending))
-				return true;
-			const auto host = HostFor(a_target, a_flags);
-			if (HostReady(group, *build, host)) {
-				a_pending.host = host;
-				state.hostedPending.push_back(a_pending);
-				return true;
-			}
-			const auto unplaced = [&](std::string_view a_why) { return NoPlace(a_target, a_flags, a_why); };
-			if (!WorldFrame())
-				return unplaced("no open stage has a place for it");
-			// The pre-depth stage comes after DCLF's shadow view. Where that view draws the slices but does not host their clears yet, a clear
-			// there would wipe what it drew.
-			if (host == Host::ShadowView && RenderGraph::Frame::Driver::Current().sceneDraws && Native::sceneClient.epochsRun() && Native::sceneClient.drawsShadowViews()) {
-				static Util::ReasonLog s_hostLag("[ORG] engine skeleton: a shadow map clear lags (DCLF's shadow view draws the slices, and its build does not host the clear yet); nothing clears it this frame");
-				s_hostLag.Report(TargetName(a_target));
-				return true;
-			}
-			const auto place = StagePlaceFor(host);
-			if (place == Host::Own || build->hosted[HostIndex(place)].empty())
-				return unplaced("no stage of the world recipe clears it");
-			const auto& info = kHostInfo[HostIndex(place)];
-			const auto held = state.hostClients[HostIndex(place)].Held(info.anchor);
-			if (!held.Placement().InStage())
-				return unplaced(fmt::format("the {} stage place is not open", info.name));
-			if (!held) {
-				static Util::ReasonLog s_lag("[ORG] engine skeleton: a clear lags (its stage's schedule does not hold the place yet); nothing clears it this frame");
-				s_lag.Report(fmt::format("{} at the {} place ({})", TargetName(a_target), info.name, FrameAnchors::ReasonName(held.Reason())));
-				return true;
-			}
-			const auto entry = EntryIn(held->hosted[HostIndex(place)], a_target, a_flags);
-			if (!entry)
-				return unplaced(fmt::format("the {} stage place's registration does not clear it", info.name));
-			const auto& holder = *held;
-			const bool staged = FrameAnchors::StageInputs(HostedClientId(IndexOf(group), place), [&] { OpenClear(*holder.gate, *holder.colours, *entry, a_pending); });
-			if (!staged)
-				return NoPlace(a_target, a_flags, fmt::format("the {} stage place did not take it", info.name));
-			return true;
-		}
-
-		std::pair<const void*, const void*> EngineTexturesOf(CopyKind a_kind)
-		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			if (a_kind == CopyKind::Depth) {
-				const auto& depths = renderer->GetDepthStencilData().depthStencils;
-				return { depths[DepthTarget::kMAIN].texture, depths[DepthTarget::kPOST_ZPREPASS_COPY].texture };
-			}
-			const auto& main = renderer->GetRuntimeData().renderTargets[ColourTarget::kMAIN];
-			return { main.texture, main.textureCopy };
-		}
-
-		std::pair<FrameAnchors::Texture, FrameAnchors::Texture> GraphTexturesOf(CopyKind a_kind)
-		{
-			if (a_kind == CopyKind::Depth)
-				return { FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kMAIN)), FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kPOST_ZPREPASS_COPY)) };
-			return { FrameAnchors::EngineTexture(FrameAnchors::Colour(ColourTarget::kMAIN)), Targets::Slot(Targets::ColourCopy(ColourTarget::kMAIN)) };
-		}
-
-		const std::string& CopyClientId(CopyKind a_kind, CopyAt a_at)
-		{
-			// Asked for at every copy, so the ids are made once. In CopyAt's order.
-			static const auto ids = [] {
-				std::array<std::array<std::string, 3>, kCopies> table;
-				for (std::size_t kind = 0; kind < kCopies; ++kind)
-					table[kind] = { kCopyIds[kind], fmt::format("{}@{}", kCopyIds[kind], kHostInfo[HostIndex(Host::DeferredPasses)].name), kUiCopyIds[kind] };
-				return table;
-			}();
-			return ids[static_cast<std::size_t>(a_kind)][static_cast<std::size_t>(a_at)];
-		}
-
-		/**
-		* @brief Own runs only from RunCopy. It has no gate for the depth copy, since Main::RenderDepth always copies. Hosted has none either,
-		* since every world frame copies. Ui's entry is opened by the engine's call.
-		*/
-		FrameAnchors::ClientDesc CopyClient(CopyKind a_kind, CopyAt a_at)
-		{
-			const auto index = static_cast<std::size_t>(a_kind);
-			auto& copy = CopyOf(a_kind);
-			auto [source, target] = GraphTexturesOf(a_kind);
-			// In the UI stage a menu scene has drawn into the display pair.
-			if (a_at == CopyAt::Ui)
-				if (auto display = DisplayTwin(a_kind == CopyKind::Depth ? Target{ Kind::Depth, DepthTarget::kMAIN } : Target{ Kind::Colour, ColourTarget::kMAIN }))
-					source = std::move(display);
-			if (!source || !target)
-				RenderGraph::Fatal("engine skeleton", fmt::format("{}: a texture has no graph texture", kCopyNames[index]));
-			if (source.Width() != target.Width() || source.Height() != target.Height() || source.Format() != target.Format())
-				RenderGraph::Fatal("engine skeleton", fmt::format("{}: the textures differ in size or format", kCopyNames[index]));
-			const auto& hostInfo = kHostInfo[HostIndex(Host::DeferredPasses)];
-			const auto& id = CopyClientId(a_kind, a_at);
-			auto anchor = kCopyAnchors[index];
-			std::int32_t order = 0;
-			std::string step = kCopySteps[index];
-			std::shared_ptr<RunGate> gate;
-			std::optional<std::uint32_t> entry;
-			switch (a_at) {
-			case CopyAt::Own:
-				gate = copy.gate;
-				if (gate)
-					entry = 0u;
-				break;
-			case CopyAt::Hosted:
-				anchor = hostInfo.anchor;
-				order = std::numeric_limits<std::int32_t>::min();
-				step = fmt::format("{}@{}", step, hostInfo.name);
-				break;
-			case CopyAt::Ui:
-				gate = copy.uiGate;
-				entry = 0u;
-				step = kUiCopySteps[index];
-				break;
-			}
-			AnchorPasses::Builder builder(anchor, id, order, {}, gate);
-			builder.Add(AnchorPasses::Copy{
-				.name = std::move(step),
-				.source = std::move(source),
-				.target = std::move(target),
-				.width = 0,
-				.height = 0,
-				.gate = entry,
-				.mayNotWrite = entry.has_value() });
-			FrameAnchors::ClientDesc client{};
-			client.id = id;
-			client.passes = builder.TakeOrFatal("engine copies");
-			if (gate)
-				client.gates = { gate };
-			if (a_at == CopyAt::Own) {
-				client.commit = [a_kind](const FrameAnchors::Point&) {
-					if (const auto& own = CopyOf(a_kind).gate)
-						own->OpenDispatch(0, 1);
-				};
-				client.active = [a_kind] { return CopyOf(a_kind).wanted; };
-				client.tapped = [a_kind](const FrameAnchors::Point&) { CopyOf(a_kind).tapped = true; };
-			} else {
-				// The stage runs it, so the step has no tap.
-				client.active = [] { return false; };
-				client.segmentOnly = true;
-			}
-			return client;
-		}
-
-		/** @brief Whether the open stage has this copy. */
-		bool CopyDeclared(CopyKind a_kind, bool a_hostable)
-		{
-			auto& copy = CopyOf(a_kind);
-			using RenderGraph::Frame::SegmentId;
-			if (a_kind != CopyKind::Depth) {
-				// While the post chain's steps take taps the copy is theirs (the own client).
-				if (!copy.uiClient.Registered() || FrameAnchors::WorldStepsOpen(SegmentId::Ui) || !FrameAnchors::Stage(static_cast<std::uint32_t>(SegmentId::Ui)).InStage())
-					return false;
-				if (!FrameAnchors::StageInputs(kUiCopyIds[static_cast<std::size_t>(a_kind)], [&] { copy.uiGate->OpenDispatch(RunGate::Current(), 0, 1); })) {
-					static Util::ReasonLog s_lag("[ORG] engine skeleton: a menu scene's copy lags (the UI stage's schedule does not have it on yet); nothing copies this frame");
-					s_lag.Report(kCopyNames[static_cast<std::size_t>(a_kind)]);
-				}
-				return true;
-			}
-			if (copy.uiClient.Registered() && FrameAnchors::StageInputs(kUiDepthCopyId, [&] { copy.uiGate->OpenDispatch(RunGate::Current(), 0, 1); }))
-				return true;
-			if (!WorldFrame()) {
-				static Util::ReasonLog s_notDeclared("[ORG] engine skeleton: a depth copy outside a world frame is not the UI stage's pass");
-				const auto reason = copy.uiClient.Registered() ? fmt::format("{}: the UI stage is not open, or its schedule does not have the copy on",
-																	 RenderGraph::Frame::KindName(RenderGraph::Frame::Driver::Current().kind)) :
-				                                                 std::string("the UI stage's copy is not registered");
-				s_notDeclared.Report(reason);
-				return false;
-			}
-			if (a_hostable)
-				return copy.hostedClient.Registered() && FrameAnchors::Place(CopyClientId(a_kind, CopyAt::Hosted)).built;
-			return copy.client.Registered() && FrameAnchors::Place(kCopyIds[static_cast<std::size_t>(a_kind)]).built;
-		}
-
-		/** @brief False when the caller copies. a_hostable makes a world frame's depth copy wait for its host. */
-		bool RunCopy(CopyKind a_kind, bool a_hostable = false)
-		{
-			const auto index = static_cast<std::size_t>(a_kind);
-			auto& copy = CopyOf(a_kind);
-			if (!Usable())
-				return false;
-			const bool worldDepth = a_kind == CopyKind::Depth && WorldFrame();
-			// The reflection cubemap's render, before Main::RenderShadowMaps returns, copies the main depth too.
-			const bool cubemapCopy = worldDepth && !a_hostable && Skel().shadowMapsFrame != RF::Driver::Current().frame;
-			// RenderDepth's copy is its last act, and CS's is the deferred+water stage's first pass, so the stage before each ends here at the latest.
-			if (worldDepth && !cubemapCopy)
-				(void)FrameAnchors::TapPoint(a_hostable ? RF::SegmentId::PreMain : RF::SegmentId::PreDepth);
-			const auto adopted = copy.client.Adopted();
-			const auto [sourceTexture, targetTexture] = EngineTexturesOf(a_kind);
-			if (!adopted || adopted->source != sourceTexture || adopted->target != targetTexture) {
-				static Util::ReasonLog s_remade("[ORG] engine skeleton: a copy lags (a texture was made again; it registers with the next revision); nothing copies this frame");
-				s_remade.Report(kCopyNames[index]);
-				return true;
-			}
-			if (CopyDeclared(a_kind, a_hostable))
-				return true;
-			if (!copy.client.Registered()) {
-				SkeletonError(RF::Driver::TapError::EngineWork, fmt::format("{}: the engine copied a texture the skeleton did not register", kCopyNames[index]));
-				return true;
-			}
-			using RF::SegmentId;
-			// The pre-main copy overwrites kPOST_ZPREPASS_COPY before anyone reads it, so the cubemap render's copy is dropped.
-			if (cubemapCopy) {
-				if (copy.dropped++ == 0)
-					logger::info("[ORG] engine skeleton: {} before Main::RenderShadowMaps returns (the cubemap's render) is dropped: pre-main's copy writes it again before any reader",
-						kCopyNames[index]);
-				return true;
-			}
-			// The copy's anchor has no epoch of its own, so every copy is a stage's pass or dropped.
-			const auto& frame = RenderGraph::Frame::Driver::Current();
-			if (a_kind == CopyKind::Depth) {
-				auto holder = SegmentId::Ui;
-				std::string holderId(kUiDepthCopyId);
-				if (WorldFrame()) {
-					holder = a_hostable ? SegmentId::Deferred : SegmentId::PreMain;
-					holderId = CopyClientId(a_kind, a_hostable ? CopyAt::Hosted : CopyAt::Own);
-				}
-				const auto reasonOf = [](SegmentId a_segment) { return FrameAnchors::Stage(static_cast<std::uint32_t>(a_segment)).reason; };
-				if (reasonOf(holder) == FrameAnchors::Reason::Absent || FrameAnchors::Place(holderId).MayLag()) {
-					static Util::ReasonLog s_lag("[ORG] engine skeleton: a copy lags (its stage has no schedule yet); nothing copies this frame");
-					s_lag.Report(kCopyNames[index]);
-					return true;
-				}
-				const auto isOpen = [&](SegmentId a_segment) { return reasonOf(a_segment) == FrameAnchors::Reason::None; };
-				SkeletonError(RF::Driver::TapError::NotDeclared,
-					fmt::format("{} in a {} frame came while no open stage holds it (open: pre-depth {}, pre-main {}, deferred+water {}; hostable {})",
-						kCopyNames[index], RF::KindName(frame.kind), isOpen(SegmentId::PreDepth), isOpen(SegmentId::PreMain), isOpen(SegmentId::Deferred), a_hostable));
-				return true;
-			}
-			const auto hold = FrameAnchors::Place(kCopyIds[index], kCopyAnchors[index]);
-			if (!hold.InStage()) {
-				SkeletonError(RF::Driver::TapError::NotDeclared, fmt::format("{} in a {} frame came while no open stage holds it", kCopyNames[index], RF::KindName(frame.kind)));
-				return true;
-			}
-			if (!hold.draws || !hold.built) {
-				static Util::ReasonLog s_lag("[ORG] engine skeleton: a copy lags (its stage's schedule does not hold it yet); nothing copies this frame");
-				s_lag.Report(kCopyNames[index]);
-				return true;
-			}
-			copy.wanted = true;
-			copy.tapped = false;
-			auto& state = Skel();
-			state.flushing = true;
-			const auto result = FrameAnchors::Run(kCopyAnchors[index]);
-			state.flushing = false;
-			copy.wanted = false;
-			const bool done = result && copy.tapped;
-			if (done && !std::exchange(copy.announced, true))
-				logger::info("[ORG] engine skeleton: {} runs on the graph ({} anchor)", kCopyNames[index], FrameAnchors::Name(kCopyAnchors[index]));
-			if (!done)
-				SkeletonError(RF::Driver::TapError::NotExecuted, fmt::format("a run of the skeleton's {} did not execute (run status {})",
-																	 kCopyNames[index], static_cast<int>(result.status)));
-			return true;
-		}
-
-		/** @brief At a frame start. A remade target registers again with the next revision. */
-		void ObserveTargets()
+		/** @brief First in the shadow views' commit. */
+		void EpochCommit(RenderGraphRuntime::Segment a_segment)
 		{
 			auto& state = Skel();
-			if (!CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer))
+			if (a_segment != RenderGraphRuntime::Segment::ShadowView || !FrameAnchors::IsRenderOwner())
 				return;
-			const auto known = KnownTargets();
-			for (std::size_t g = 0; g < kGroups; ++g) {
-				auto& group = state.groups[g];
-				if (!group.facts)
-					continue;
-				auto facts = ObjectsOf(known, static_cast<Group>(g));
-				const auto* latest = group.facts->Latest();
-				if (latest && SameObjects(*latest, facts))
-					continue;
-				Describe(facts);
-				const bool remade = latest != nullptr;
-				if (group.facts->Observe(facts) && remade)
-					logger::info("[ORG] engine skeleton: an engine target of the {} clears was made again; they register with the next revision", kGroupNames[g]);
-			}
-			for (std::size_t i = 0; i < kCopies; ++i) {
-				auto& copy = state.copies[i];
-				if (!copy.facts)
-					continue;
-				const auto [source, target] = EngineTexturesOf(static_cast<CopyKind>(i));
-				const bool had = copy.facts->Latest() != nullptr;
-				if (copy.facts->Observe(CopyFacts{ source, target }) && had)
-					logger::info("[ORG] engine skeleton: {}: a texture was made again; it registers with the next revision", kCopyNames[i]);
-			}
+			state.shadowGate->Close(RunGate::Current());
+			for (const auto& pending : state.shadowPending)
+				pending.spec->Open(pending.value);
+			state.shadowPending.clear();
 		}
 
-		/**
-		* @brief A client of the clear passes a_specsOf finds in a build, or none while it finds none. The engine's call stages the entry and
-		* colour before the stage's commit, so it has no tap.
-		*/
-		RF::DeclaredClientOf<GroupBuild> DeclareClears(Group a_group, const std::string& a_id, Anchor a_anchor, std::int32_t a_firstOrder,
-			std::shared_ptr<RunGate> GroupBuild::* a_gate, auto a_specsOf)
+		/** @brief A place's client. A clear opens its entry before the stage's commit, so the client has no tap. */
+		RF::DeclaredClientOf<void> DeclareClears(Place a_place)
 		{
-			return RF::DeclareClient<BuildKey, GroupBuild>(
-				a_id, RF::DependsOn(GroupOf(a_group).facts->Var()),
-				[a_group, a_specsOf](const RF::Inputs& a_in) -> std::optional<BuildKey> {
-					auto build = BuildOf(a_group, a_in);
-					if (!build || a_specsOf(*build).empty())
-						return std::nullopt;
-					return BuildKey{ std::move(build) };
-				},
-				[=](const BuildKey& a_key, FrameAnchors::ClientDesc& a_client) {
-					const auto& build = *a_key.build;
-					for (const std::shared_ptr<const ClearSpec>& spec : a_specsOf(build))
+			const auto& info = InfoOf(a_place);
+			// First at a shared anchor, since the work there writes the targets after.
+			const std::int32_t first = info.anchor == Anchor::EngineFrameClear || info.anchor == Anchor::EngineShadowClear ? 0 : std::numeric_limits<std::int32_t>::min();
+			return RF::DeclareClient(
+				std::string(info.id), [=, anchor = info.anchor](FrameAnchors::ClientDesc& a_client) {
+					for (const auto& spec : Skel().specs[static_cast<std::size_t>(a_place)])
 						a_client.passes.push_back({ .name = spec->name,
-							.anchor = a_anchor,
-							.order = a_firstOrder + static_cast<std::int32_t>(spec->draws.front().entry),
+							.anchor = anchor,
+							.order = first + static_cast<std::int32_t>(spec->entry),
 							.kind = FrameAnchors::PassKind::Render,
 							.make = [spec] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<ClearPass>(spec)); },
 							.atExecution = true });
 					a_client.active = [] { return false; };
-					a_client.segmentOnly = true;
-					a_client.gates = { build.*a_gate };
-					return a_key.build;
-				});
-		}
-
-		void DeclareGroup(Group a_group)
-		{
-			auto& group = GroupOf(a_group);
-			const auto index = IndexOf(a_group);
-			for (std::size_t h = 0; h < kHosts; ++h)
-				// First at the anchor, since the host's own passes write the views after it.
-				if (StageHost(static_cast<Host>(h)))
-					group.hostClients[h] = DeclareClears(a_group, HostedClientId(index, static_cast<Host>(h)), kHostInfo[h].anchor,
-						std::numeric_limits<std::int32_t>::min(), &GroupBuild::gate, [h](const GroupBuild& a_build) { return std::views::all(a_build.hosted[h]); });
-			for (std::size_t place = 0; place < kPlaces; ++place)
-				group.placeClients[place] = DeclareClears(a_group, PlaceClientId(index, place), Anchor::EngineFrameClear, 0, &GroupBuild::placeGate,
-					[place](const GroupBuild& a_build) { return a_build.placeSpecs[place] | std::views::values; });
-		}
-
-		/** @brief No client while the engine has either texture missing. */
-		RF::DeclaredClientOf<CopyFacts> DeclareCopy(CopyKind a_kind, CopyAt a_at)
-		{
-			return RF::DeclareClient<CopyFacts, CopyFacts>(
-				CopyClientId(a_kind, a_at), RF::DependsOn(CopyOf(a_kind).facts->Var()),
-				[a_kind](const RF::Inputs& a_in) -> std::optional<CopyFacts> {
-					const auto* facts = CopyOf(a_kind).facts->Get(a_in);
-					if (!facts || !facts->source || !facts->target)
-						return std::nullopt;
-					return *facts;
-				},
-				[a_kind, a_at](const CopyFacts& a_facts, FrameAnchors::ClientDesc& a_client) {
-					a_client = CopyClient(a_kind, a_at);
-					return std::make_shared<CopyFacts>(a_facts);
-				});
-		}
-
-		/**
-		* @brief Without Upscaling: kMAIN and the main depth copied into the display pair, which everything after the upscale reads. Upscaling's
-		* display client fills the pair itself, since the upscaler may write it.
-		*/
-		RF::DeclaredClient DeclareDisplayFill()
-		{
-			return RF::DeclareClient<RF::Vars::Extent2D>(
-				kDisplayFillId, RF::DependsOn(RF::Vars::DisplaySize()),
-				[](const RF::Inputs& a_in) -> std::optional<RF::Vars::Extent2D> { return a_in.Get(RF::Vars::DisplaySize()); },
-				[](const RF::Vars::Extent2D&, FrameAnchors::ClientDesc& a_client) {
-					Targets::DisplayFill::Add(a_client, kDisplayFillId, 0, true);
-					a_client.commit = [](const FrameAnchors::Point&) { Targets::DisplayFill::Commit(); };
 					return true;
 				});
 		}
 
-		/** @brief a_engineSite: from a patched engine call. False when the caller calls the context. */
-		bool TakeColour(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4], bool a_engineSite)
+		std::shared_ptr<const ClearSpec> SpecAt(Place a_place, const TargetRef& a_target)
 		{
-			if (!Usable() || !a_colour || (!a_engineSite && FrameAnchors::InRun()))
-				return false;
-			const auto target = FindColour(a_view);
-			if (!target)
-				return false;
-			Pending pending{};
-			std::copy_n(a_colour, pending.colour.size(), pending.colour.begin());
-			return Take(*target, a_view, 0, pending, a_engineSite);
+			const auto& specs = Skel().specs[static_cast<std::size_t>(a_place)];
+			const auto found = std::ranges::find_if(specs, [&](const auto& a_spec) {
+				return a_spec->target.kind == a_target.kind && a_spec->target.index == a_target.index && a_spec->target.slice == a_target.slice;
+			});
+			return found == specs.end() ? nullptr : *found;
 		}
 
-		/** @brief As TakeColour. The clear passes only write depth 1 and stencil 0, the only values the engine uses. */
-		bool TakeDepth(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil, bool a_engineSite)
+		/** @brief The place of an open UI stage that takes a clear of the target now. */
+		std::optional<Place> OpenMenuPlace(const TargetRef& a_target)
 		{
-			if (!Usable() || (!a_engineSite && FrameAnchors::InRun()) || ((a_flags & D3D11_CLEAR_DEPTH) && a_depth != 1.0f) || ((a_flags & D3D11_CLEAR_STENCIL) && a_stencil != 0))
-				return false;
-			const auto target = FindDepth(a_view);
-			if (!target)
-				return false;
-			std::uint32_t flags = a_flags & (D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL);
-			// A format without stencil clears its depth only, whatever the flags ask.
-			if (const auto build = AdoptedBuild(GroupFor(*target))) {
-				const auto found = build->specs.find(*target);
-				if (found != build->specs.end() && found->second->draws.size() == 1 && found->second->draws.front().flags == D3D11_CLEAR_DEPTH)
-					flags &= D3D11_CLEAR_DEPTH;
-			}
-			// No flags left: the D3D11 call does nothing either.
-			return flags && Take(*target, a_view, flags, {}, a_engineSite);
+			static constexpr std::array<std::string_view, kMenuPlaces> kIds{ kPlaceInfo[0].id, kPlaceInfo[1].id, kPlaceInfo[2].id };
+			const auto place = FrameAnchors::StagePlace(kIds);
+			if (place < 0)
+				return std::nullopt;
+			if (Clears(static_cast<Place>(place), a_target))
+				return static_cast<Place>(place);
+			return Clears(Place::MenuScene, a_target) ? std::optional(Place::MenuScene) : std::nullopt;
 		}
 
-		/** @brief Before each epoch's submission. */
-		void EpochStarting(RenderGraphRuntime::Segment a_segment)
+		/** @brief Opens the target's clear at the place where it runs in this frame. Returns why nothing clears it, or nothing when a pass does. */
+		std::string_view Take(const TargetRef& a_target, const Value& a_value)
 		{
-			// A load started this frame abandons its waiting world work at the next Begin.
-			if (!FrameAnchors::IsRenderOwner() || RenderGraph::Frame::Driver::LoadStartedThisFrame())
-				return;
-			// This commits just before the Z-prepass and does not touch the targets that epoch hosts.
-			if (a_segment == RenderGraphRuntime::StageSegment(static_cast<std::uint32_t>(RenderGraph::Frame::SegmentId::PreDepth)))
-				return;
 			auto& state = Skel();
-			for (std::size_t g = 0; g < kGroups; ++g)
-				for (auto& pending : state.groups[g].hostedPending) {
-					if (pending.skipped || kHostInfo[HostIndex(pending.host)].segment == a_segment)
-						continue;
-					pending.skipped = true;
-					SkeletonError(RF::Driver::TapError::HostSkipped,
-						fmt::format("the {} clear of {} waits for its host ({}), and segment {} was submitted first", kGroupNames[g], TargetName(pending.target),
-							kHostInfo[HostIndex(pending.host)].name, static_cast<std::uint32_t>(a_segment)));
+			const auto stage = [&](Place a_place) {
+				const auto spec = SpecAt(a_place, a_target);
+				return spec && FrameAnchors::StageInputs(InfoOf(a_place).id, [&] { spec->Open(a_value); });
+			};
+			if (const auto menu = OpenMenuPlace(a_target); menu && stage(*menu))
+				return {};
+			auto place = WorldPlace(a_target, a_value.flags);
+			if (!place || !SpecAt(*place, a_target))
+				return "no stage clears it";
+			if (*place == Place::ShadowView) {
+				if (RF::Driver::Current().sceneDraws && Native::sceneClient.epochsRun() && Native::sceneClient.drawsShadowViews()) {
+					// A clear in a stage would run after the views and wipe what they drew.
+					if (state.shadowBuilt.load(std::memory_order_acquire)) {
+						state.shadowPending.push_back({ SpecAt(*place, a_target), a_value });
+					} else {
+						static Util::ReasonLog s_lag("[ORG] engine skeleton: a shadow map clear lags (the shadow views' build does not hold it yet); nothing clears it this frame");
+						s_lag.Report(TargetName(a_target));
+					}
+					return {};
 				}
+				place = Place::PreDepthShadows;
+			}
+			const auto held = state.clients[static_cast<std::size_t>(*place)].Held(InfoOf(*place).anchor);
+			if (!held.Placement().InStage())
+				return "no open stage has a place for it";
+			if (held.Lagging()) {
+				static Util::ReasonLog s_lag("[ORG] engine skeleton: a clear lags (its stage's schedule does not hold the place yet); nothing clears it this frame");
+				s_lag.Report(fmt::format("{} at {} ({})", TargetName(a_target), InfoOf(*place).id, FrameAnchors::ReasonName(held.Reason())));
+				return {};
+			}
+			return stage(*place) ? std::string_view{} : "its stage did not take it";
 		}
 
-		/** @brief First in a DCLF host's commit. */
-		void EpochCommit(RenderGraphRuntime::Segment a_segment)
+		/** @brief CS's own clear, which must have a place. */
+		void Clear(const TargetRef& a_target, const Value& a_value)
 		{
-			if (!FrameAnchors::IsRenderOwner())
+			const auto why = Skel().setUp ? Take(a_target, a_value) : "the skeleton is not set up";
+			if (why.empty())
 				return;
-			for (std::size_t h = 0; h < kHosts; ++h) {
-				if (!kHostInfo[h].dclf || kHostInfo[h].segment != a_segment)
-					continue;
-				for (std::size_t g = 0; g < kGroups; ++g) {
-					const auto build = AdoptedBuild(static_cast<Group>(g));
-					// The host's graph may still hold another build's passes, so their gates are closed too. A revision copy's region keeps what its
-					// last run wrote, and its old opens would clear again.
-					const org::RunRef run = RunGate::Current();
-					auto& group = Skel().groups[g];
-					for (const auto& kept : group.builds)
-						if (kept != build && !kept->hosted[h].empty())
-							kept->gate->Close(run);
-					if (!build || build->hosted[h].empty())
-						continue;
-					build->gate->Close(run);
-					if (group.hostedBuilt[h].load(std::memory_order_acquire) != build->generation)
-						continue;
-					std::erase_if(group.hostedPending, [&](const Pending& a_pending) {
-						if (a_pending.host != static_cast<Host>(h))
-							return false;
-						OpenClear(*build->gate, *build->colours, a_pending.gateEntry, a_pending);
-						return true;
-					});
-				}
+			const auto& frame = RF::Driver::Current();
+			SkeletonError(RF::Driver::TapError::NotDeclared, fmt::format("a clear of {} (flags {}) in a {} frame{}: {}", TargetName(a_target), a_value.flags,
+																 RF::KindName(frame.kind), frame.capture ? " (capture)" : "", why));
+		}
+
+		/** @brief A clear that the engine or another plugin makes. False when it is not of an engine target with memory: the caller makes its call. */
+		bool TakeSite(const ID3D11View* a_view, const Value& a_value)
+		{
+			if (!Skel().setUp || !FrameAnchors::IsRenderOwner())
+				return false;
+			const auto target = Targets::Identify(a_view);
+			// kFRAMEBUFFER is the window's. The context drops the clear of an unbacked target.
+			if (!target || target->mip || (target->kind == Targets::Kind::Colour && (target->index == ColourTarget::kFRAMEBUFFER || Targets::Unbacked(*target))))
+				return false;
+			if (const auto why = Take(*target, a_value); !why.empty()) {
+				// Such as the book's depth, whose displays test none, and the main depth in a movie's frame, which every later frame clears before
+				// its first read.
+				static Util::ReasonLog s_dropped("[ORG] engine skeleton: a clear by the engine or another plugin is dropped");
+				s_dropped.Report(TargetName(*target), why);
 			}
+			return true;
+		}
+
+		/** @brief A client of one whole copy. A gated copy runs where it is tapped. Any other runs in every frame of its stages, without a tap. */
+		RF::DeclaredClientOf<void> DeclareCopy(const char* a_id, Anchor a_anchor, std::int32_t a_order, TargetRef a_source, TargetRef a_target,
+			std::shared_ptr<RunGate> a_gate = nullptr)
+		{
+			return RF::DeclareClient(
+				a_id, [=](FrameAnchors::ClientDesc& a_client) {
+					AnchorPasses::Builder builder(a_anchor, a_id, a_order, {}, a_gate);
+					builder.Add(AnchorPasses::Copy{ .name = "copy",
+						.source = Targets::Slot(a_source),
+						.target = Targets::Slot(a_target),
+						.gate = a_gate ? std::optional(0u) : std::nullopt,
+						.mayNotWrite = a_gate != nullptr });
+					a_client.passes = builder.TakeOrFatal("engine copies");
+					if (a_gate)
+						a_client.commit = [a_gate](const FrameAnchors::Point&) { a_gate->OpenDispatch(0, 1); };
+					else
+						a_client.active = [] { return false; };
+					return true;
+				});
+		}
+
+		constexpr const char* kMainCopyId = "cs.engine.skeleton.main-copy";
+
+		void DeclareCopies()
+		{
+			auto& state = Skel();
+			const auto depth = Targets::Depth(DepthTarget::kMAIN), depthCopy = Targets::Depth(DepthTarget::kPOST_ZPREPASS_COPY);
+			// The depth pass's depth, first in the pre-main stage.
+			state.depthCopy = DeclareCopy("cs.engine.skeleton.depth-copy", Anchor::EngineDepthCopy, 0, depth, depthCopy);
+			// The finished opaque depth, before any deferred pass reads it. The Z-prepass leaves out alpha-tested geometry (rocks, cliffs, road
+			// edges), so SSGI, SSS and the composite would see the background there. Water also samples this copy for edge fade and refraction.
+			state.opaqueDepthCopy = DeclareCopy("cs.engine.skeleton.opaque-depth-copy", Anchor::DeferredPasses, std::numeric_limits<std::int32_t>::min(), depth, depthCopy);
+			// Gated: several stages have a place for it, and the water draws decide which one takes it.
+			state.mainCopy = DeclareCopy(kMainCopyId, Anchor::EngineCopy, 0, Targets::Colour(ColourTarget::kMAIN), Targets::ColourCopy(ColourTarget::kMAIN),
+				RunGate::Create(kMainCopyId, 1));
 		}
 	}
-
-	DepthPassScope::DepthPassScope() { inDepthPass = true; }
-	DepthPassScope::~DepthPassScope() { inDepthPass = false; }
 
 	void BeginFrame()
 	{
 		auto& state = Skel();
-		if (!state.setUp || !FrameAnchors::IsRenderOwner())
+		if (!FrameAnchors::IsRenderOwner() || state.shadowPending.empty())
 			return;
-		// Checked at frame start rather than at a clear, because a slot can be lent within a frame.
-		ObserveTargets();
-		// A loading screen cut this frame short, so its waiting work is abandoned.
-		if (RenderGraph::Frame::Driver::LoadStartedThisFrame()) {
-			for (auto& group : state.groups)
-				group.hostedPending.clear();
-			return;
-		}
-		for (std::size_t g = 0; g < kGroups; ++g) {
-			auto& group = state.groups[g];
-			for (const auto& pending : group.hostedPending)
+		// A loading screen cut the last frame short, so its waiting work is abandoned.
+		if (!RF::Driver::LoadStartedThisFrame())
+			for (const auto& pending : state.shadowPending)
 				SkeletonError(RF::Driver::TapError::HostMissing,
-					fmt::format("the {} clear of {} waited for its host ({}) until the frame ended; dropped", kGroupNames[g], TargetName(pending.target),
-						kHostInfo[HostIndex(pending.host)].name));
-			group.hostedPending.clear();
-		}
+					fmt::format("the clear of {} waited for the shadow views until the frame ended; dropped", TargetName(pending.spec->target)));
+		state.shadowPending.clear();
 	}
 
 	void Setup()
@@ -1703,89 +582,61 @@ namespace RenderGraph::Engine::Skeleton
 			return;
 		if (!state.installed)
 			RenderGraph::Fatal("engine skeleton", "its engine hooks are not installed");
-		if (!RenderGraphRuntime::Get().IsActive() || !CS_ENGINE_READ(Renderer, Other, globals::game::renderer))
+		if (!RenderGraphRuntime::Get().IsActive())
 			RenderGraph::Fatal("engine skeleton", "the render graph is not active");
-		for (std::size_t i = 0; i < kGroups; ++i)
-			state.groups[i].facts = std::make_unique<RF::Observed<GroupFacts>>(fmt::format("EngineSkeleton.{}", kGroupNames[i]));
-		for (std::size_t i = 0; i < kCopies; ++i) {
-			auto& copy = state.copies[i];
-			if (static_cast<CopyKind>(i) == CopyKind::Main)
-				copy.gate = RunGate::Create(kCopyIds[i], 1);
-			copy.uiGate = RunGate::Create(kUiCopyIds[i], 1);
-			copy.facts = std::make_unique<RF::Observed<CopyFacts>>(fmt::format("EngineSkeleton.{}", kCopyIds[i]));
+		const auto targets = KnownTargets();
+		for (std::size_t i = 0; i < kPlaces; ++i) {
+			const auto place = static_cast<Place>(i);
+			state.specs[i] = MakeSpecs(place, targets);
+			if (place != Place::ShadowView)
+				state.clients[i] = DeclareClears(place);
 		}
-		ObserveTargets();
-		for (std::size_t i = 0; i < kGroups; ++i)
-			DeclareGroup(static_cast<Group>(i));
-		for (std::size_t i = 0; i < kCopies; ++i) {
-			const auto kind = static_cast<CopyKind>(i);
-			auto& copy = state.copies[i];
-			copy.client = DeclareCopy(kind, CopyAt::Own);
-			// The kMAIN copy has no host: water draws follow it outdoors and the ImageSpace chain indoors.
-			if (kind == CopyKind::Depth) {
-				copy.hostedClient = DeclareCopy(kind, CopyAt::Hosted);
-				logger::info("[ORG] engine skeleton: in a world frame {} runs first at the {} anchor", kCopyNames[i],
-					FrameAnchors::Name(kHostInfo[HostIndex(Host::DeferredPasses)].anchor));
-			}
-			copy.uiClient = DeclareCopy(kind, CopyAt::Ui);
-		}
-		if (!globals::features::upscaling.loaded)
-			state.displayFill = DeclareDisplayFill();
+		state.shadowGate = state.specs[static_cast<std::size_t>(Place::ShadowView)].front()->gate;
+		RenderGraphRuntime::Get().Host()->AddExtension(std::string(InfoOf(Place::ShadowView).id),
+			[]() -> std::unique_ptr<org::IRenderGraphExtension> { return std::make_unique<ShadowExtension>(); },
+			{ RenderGraphRuntime::EpochOf(RenderGraphRuntime::Segment::ShadowView) });
+		RenderGraphRuntime::Get().SetEpochCommitHook(&EpochCommit);
+		DeclareCopies();
 		state.setUp = true;
-		RenderGraphRuntime::SetEpochHooks({ .starting = &EpochStarting, .commit = &EpochCommit });
-		logger::info("[ORG] engine skeleton: on; the engine's clears and its main depth copy are declared and register with the first revision");
+		logger::info("[ORG] engine skeleton: on; {} targets' clears and the engine's copies are declared", targets.size());
 	}
-
-	void ShadowMapsReturned()
-	{
-		if (FrameAnchors::IsRenderOwner())
-			Skel().shadowMapsFrame = RenderGraph::Frame::Driver::Current().frame;
-	}
-
-	bool CopyPostZPrepassDepth() { return RunCopy(CopyKind::Depth, true); }
 
 	void MarkInstalled() { Skel().installed = true; }
 
-	bool ClearColour(RE::RENDER_TARGET a_target, const float a_colour[4])
+	void ClearColour(RE::RENDER_TARGET a_target, const float a_colour[4])
 	{
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-		auto* view = renderer ? REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[a_target].RTV) : nullptr;
-		return view && Sites::TakeColourClear(view, a_colour);
+		Clear(Targets::Colour(a_target), { .colour = { a_colour[0], a_colour[1], a_colour[2], a_colour[3] } });
 	}
 
-	bool ClearDepth(RE::RENDER_TARGET_DEPTHSTENCIL a_target, std::uint32_t a_flags)
+	void ClearDepth(RE::RENDER_TARGET_DEPTHSTENCIL a_target, std::uint32_t a_flags, std::uint32_t a_slice)
 	{
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-		auto* view = renderer ? REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[a_target].views[0]) : nullptr;
-		return view && Sites::TakeDepthClear(view, a_flags, 1.0f, 0);
+		Clear(Targets::Depth(a_target, Targets::View::Texture, a_slice), { .flags = a_flags });
 	}
 
-	bool CopyMain() { return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) && !FrameAnchors::InRun() && RunCopy(CopyKind::Main); }
-
-	bool CopyDepthPassDepth() { return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) && RunCopy(CopyKind::Depth); }
+	void CopyMain()
+	{
+		if (Skel().mainCopy.Held(Anchor::EngineCopy).Lagging()) {
+			static Util::ReasonLog s_lag("[ORG] engine skeleton: the copy of kMAIN lags (its stage's schedule does not hold it yet); nothing copies this frame");
+			s_lag.Report("no place");
+			return;
+		}
+		if (!FrameAnchors::Tap(kMainCopyId))
+			SkeletonError(RF::Driver::TapError::NotExecuted, "the copy of kMAIN did not run");
+	}
 
 	namespace Sites
 	{
-		bool TakeColourClear(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4]) { return TakeColour(a_view, a_colour, true); }
-
-		bool TakeDepthClear(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil) { return TakeDepth(a_view, a_flags, a_depth, a_stencil, true); }
-
-		bool TakeContextColourClear(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4]) { return TakeColour(a_view, a_colour, false); }
-
-		bool TakeContextDepthClear(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil) { return TakeDepth(a_view, a_flags, a_depth, a_stencil, false); }
-
-		bool TakeContextCopy(ID3D11Resource* a_destination, ID3D11Resource* a_source)
+		bool TakeColourClear(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4])
 		{
-			// The frame's copies are the rendering thread's. A context copy the game makes on another thread is none of them.
-			if (!FrameAnchors::IsRenderOwner() || !a_destination || FrameAnchors::InRun() || !CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer))
+			return TakeSite(a_view, { .colour = { a_colour[0], a_colour[1], a_colour[2], a_colour[3] } });
+		}
+
+		bool TakeDepthClear(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
+		{
+			// The passes clear to the only values the engine uses.
+			if (((a_flags & D3D11_CLEAR_DEPTH) && a_depth != 1.0f) || ((a_flags & D3D11_CLEAR_STENCIL) && a_stencil != 0))
 				return false;
-			for (std::size_t i = 0; i < kCopies; ++i) {
-				const auto kind = static_cast<CopyKind>(i);
-				const auto [source, target] = EngineTexturesOf(kind);
-				if (SameImage(source, a_source) && SameImage(target, a_destination))
-					return RunCopy(kind);
-			}
-			return false;
+			return TakeSite(a_view, { .flags = a_flags & kFlagsMask });
 		}
 	}
 }

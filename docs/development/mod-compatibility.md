@@ -17,20 +17,20 @@ Contents: [src/Compat](#where-a-workaround-goes-srccompat), [overlays](#overlays
 ## Where a workaround goes: src/Compat
 
 `src/Compat/Compat.h` lists the mods CS knows, each by its DLL. `Compat::Detect()` runs once at SKSE's kPostLoad and logs
-`[Compat] known mods loaded: ...`. After that `Compat::IsLoaded(Compat::Mod::...)` answers from any thread.
+`[Compat] loaded mods that CS works around: ...`. After that `Compat::IsLoaded(Compat::Mod::...)` answers from any thread.
 
 A workaround for one mod goes in its own file there. One that belongs to a feature (EVLaS in Sky Sync, SSE Display Tweaks in Upscaling)
-stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order. A mod that is only named in the log goes in `kNamedOnly`.
+stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order. The log line
+`[ORG native] loaded DLLs in SKSE's plugin folder: ...` lists every plugin by its file.
 
 | File               | What it does                                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `ImprovedCamera`   | Keeps the player's last character controllers referenced, so that a new one never has an address the mod knows                   |
+| `ImprovedCamera`   | Keeps the player's last character controllers referenced, and keeps Havok steps from running beside its change of their shape    |
 | `Precision`        | Keeps the mod's main update and hit jobs from running beside the simulation lane's Havok step, and follows its trails' materials |
 | `LocalMapUpgrade`  | Reads the look the mod asks for, since CS draws the local map with its own shader                                                |
 | `LocalMapEnhanced` | Reads the mod's filter settings, since CS draws the local map with its own shader                                                |
 
-`Compat::UncheckedHavokMods()` names the mods that use the Havok world from their own hooks and were not checked against a step that runs beside
-the main thread's work. While one is loaded, every lane step runs inside its pass, which costs frame time.
+When Precision is loaded but its compat hooks are not in, every lane step runs inside its pass, which costs frame time.
 
 ## Overlays other plugins draw with D3D11
 
@@ -39,32 +39,35 @@ Menus made with ImGui's D3D11 backend, crosshairs and letterbox bars work withou
 
 - On Vulkan it is DXVK on the renderer's own Vulkan device and queue (`ForeignDraws/SideDeviceVulkan.cpp`). On D3D12 it is Windows' D3D11On12 on its device
   and queue (`SideDeviceD3D12.cpp`). There is no second GPU device.
-- A plugin's draws go into a deferred context for each thread. They run at the present, into an overlay that CS's ImGui frame draws over the picture,
-  a frame or two late. What a thread drew stays on screen until its next frame boundary, so a menu does not blink when more frames are rendered
-  than game updates run.
+- A plugin's draws go into a deferred context for each thread. Its lists run once, on that thread, when its frame ends (its present, or the game update's
+  end on the main thread), so the plugin's thread pays for them. They draw on an overlay of the thread's own. A copy of it is the picture that CS's ImGui
+  frame draws over the scene, a frame or two late. It stays on screen until the thread's next frame ends, so a menu does not blink when more frames are
+  rendered than game updates run.
 - Draws in a menu's PostDisplay hook become a layer below the menus that are displayed after it, as in the engine.
 
 What a plugin sees:
 
 - **Render targets.** An engine render target that the plugin binds is replaced by the overlay. The swap chain's `GetBuffer` gives it the overlay too.
+  After a resize, a plugin's draws are missing until it draws its next frame.
   State getters answer with the plugin's own state.
-- **Reading the scene.** A plugin may read engine textures (depth, the main colour). It gets a copy, made at the present that runs its list. A CPU
-  read of one gives the last finished contents without a wait. A staging resource whose first copy has not run yet has none and reads zeros, so a
-  plugin that copies and maps once, such as a screenshot of its own, gets a black picture. It has to keep the staging resource and map it a few
-  frames later, or map it with `D3D11_MAP_FLAG_DO_NOT_WAIT` until that succeeds. The map can't wait instead: the copy runs at a present, which may
-  itself wait for the calling thread.
+- **Reading the scene.** A plugin may read engine textures (depth, the main colour). It gets a copy, which only a present can make. So a list that reads
+  one, and what the thread records after it, runs at the next present and not when the frame ends. A CPU read of such a copy before that present gets
+  what the staging resource held before, which is zeros the first time, so a plugin that copies and maps once, such as a screenshot of its own, gets a
+  black picture. It has to map the resource a few frames later, or map it with `D3D11_MAP_FLAG_DO_NOT_WAIT` until that succeeds. The map can't wait
+  for the present, which may itself wait for the calling thread. It does wait for the GPU, on the calling thread. While a plugin has a resource
+  mapped, the lists that write it wait.
 - **Writing the scene does not work.** A plugin's copy, update or clear into an engine texture is dropped: outside the render graph it would run at
   the wrong point of the frame. An effect that writes its result into the engine's main target therefore does not show.
-- **Reading a draw back in the same frame does not work** when the draw goes through the engine. It runs later in the frame.
+- **Reading a draw back in the same frame does not work** when the engine makes the draw. It runs later. A plugin's own draws have run when it maps a
+  copy of them, so a map without `D3D11_MAP_FLAG_DO_NOT_WAIT` waits for the GPU as on plain D3D11.
 - **Only blends that layer by alpha are exact.** The overlay is laid over the picture by its alpha, so a blend that adds or multiplies acts on the
   overlay and not on the scene.
-- **Queries around draws measure nothing.** An occlusion, statistics or timestamp query is answered at once, and the draws between its begin and end
-  run at the present, so an occlusion query finds no samples.
+- **Queries around draws that read an engine texture measure nothing.** The query is answered at once, and those draws run at the next present.
 - `CreateDeferredContext` fails on D3D12, because D3D11On12 crashes with such lists. It works on Vulkan
   for the plugin's own objects and the texture from the swap chain's `GetBuffer`. Engine objects are not translated there, and binding one crashes.
   The log names each plugin that makes such a context.
-- **Constant, vertex and index buffers keep their order.** An `UpdateSubresource` between two draws acts between them. An update of a texture runs
-  before all of the frame's draws on the overlay.
+- **Copies, updates and draws keep their order.** An `UpdateSubresource` or a copy between two draws of a thread acts between them. With nothing recorded
+  before it in the thread's frame, it runs at once.
 - The swap chain's frame statistics fail with `DXGI_ERROR_INVALID_CALL`.
 - The swap chain is always borderless, and `ResizeBuffers` to another size from a Present hook is refused.
 
@@ -91,8 +94,11 @@ update (`src/RenderGraph/Native/PluginPresents.h`):
 - Hooks on `Renderer::End`'s timer call and on `Main::DrawFrame`'s call of `Renderer::End` run at the update's end too. The second one matters: Hitch
   Hunter counts frames there, and puts actor 3D tasks back in the engine's queue until the count moves. Each task holds a reference to its actor, and
   an actor's 10-bit count wraps at 1,024, after which the engine destroys an actor that is in use.
-- A frame-rate limiter inside `Renderer::End` (SSE Display Tweaks) would hold a frame that is already recorded, so what it shows gets old. CS measures
-  that wait and sleeps before the next frame instead (`EndWaitMover.h`). `CS_NATIVE_MOVE_END_WAIT=0` turns that off.
+- All of these hooks run after CS published the update's snapshot, so a slow one doesn't make the drawn world older. What a hook changes in the game
+  is seen by the next update's capture.
+- A frame-rate limiter inside `Renderer::End` would hold a frame that is already recorded, so what it shows gets old. CS's own limiter takes SSE Display
+  Tweaks' limit over and waits before the frame, or gives the limit to Reflex while that is on (`FrameLimiter.h`). `CS_FRAME_LIMITER=0` turns that off. The
+  wait of a limiter CS does not know is measured, and CS sleeps that long before the next frame instead (`EndWaitMover.h`, `CS_NATIVE_MOVE_END_WAIT=0`).
 
 ## Render hooks
 
@@ -133,7 +139,7 @@ A hook on a **call** that `RenderPlayerView` makes still runs. CS calls the call
 on that call would find no call there, so CS detours the function it calls (SE 68163, AE 69510) instead. `Main::Update` is its only caller, so the
 time is the same. Prefer that to a call-site hook where a function has one caller. A plugin may also copy a function's first bytes into its own
 trampoline as they are, and a relative jump copied that way leads nowhere: CS's detour of the hair visibility function therefore goes in after every
-plugin has handled kDataLoaded (`HiddenStores.cpp`).
+plugin has handled kDataLoaded (`SceneRenderer/EngineAccess/Capture/HairVisibility.cpp`).
 
 ## Reporting writes through SWF
 
@@ -233,7 +239,12 @@ What a plugin creates with the engine's device belongs to the side device, which
   `UpdateSubresource` follow by themselves. Buffers the GPU writes (unordered access, stream output) are not copied. Storing the buffer into a shape
   still has to be reported.
 - **Textures** in a material get a copy too (`SideTextures.h`), and the object joins the scene once it is there. The plugin's later writes are
-  followed. The copy takes as much video memory again. Texture arrays and multisampled textures are not copied.
+  followed. The copy takes as much video memory again, and is converted when the device can't read its format, such as BGRX on Vulkan. Of a
+  texture array the material reads the first slice its view shows, and of a cube array the first cube. Multisampled and 3D textures are not copied,
+  since no game shader has a slot for them.
+- **A view of a game texture** in a material reads the game's own texture with the view's format and mips, without a copy. A view of a texture the
+  game draws into, or one that starts at another slice than the first, can't be read. For a
+  [streamed](./texture-streaming.md) texture the plugin gets the game's own view, and a view of only some of its mips fails.
 
 ## Input and motion
 
@@ -244,9 +255,9 @@ never acquires its DirectInput mouse.
 - A process has one Raw Input target per device class. A plugin that registers the mouse, or acquires a DirectInput mouse of its own, takes it from
   CS. CS checks once a second and takes it back. After three losses in a minute it reads the DirectInput mouse at 1 kHz instead. For a plugin that
   needs Raw Input, turn off "Read the Mouse With Raw Input" in Camera Latency Fix.
-- Eleven user32 functions are detoured for the whole process (`src/Input/CursorGate.h`), because plugins confine the cursor without asking who has
-  the focus. They act as usual while the game's window is in the foreground. While another program is, `ClipCursor`, `SetCursorPos`, `ShowCursor`,
-  `SetCursor` and `SetCapture` don't touch its cursor, and `SetForegroundWindow`, `SetActiveWindow`, `SetFocus` and `BringWindowToTop` can't bring the
+- Ten user32 functions are detoured for the whole process (`src/Input/CursorGate.h`), because plugins confine the cursor without asking who has
+  the focus. They act as usual while the game's window is in the foreground. While another program is, `ClipCursor`, `SetCursorPos`, `ShowCursor`
+  and `SetCapture` don't touch its cursor, and `SetForegroundWindow`, `SetActiveWindow`, `SetFocus` and `BringWindowToTop` can't bring the
   game's window back. `ShowWindow` and `SetWindowPos` still change the window, but don't activate it.
 
 **Motion Interpolation.** A frame shows moving objects between their last two samples, so a plugin's transform is drawn up to one game update late.
@@ -274,10 +285,10 @@ replace them: a report says what changed, not when it is safe to write.
 
 ReShade's installer puts one of two things on a PC, and which one works depends on the graphics mode:
 
-| Install                                                                | DirectX 12 mode                      | Vulkan mode                                         |
-| ---------------------------------------------------------------------- | ------------------------------------ | --------------------------------------------------- |
-| "DirectX 10/11/12": its DLL as `dxgi.dll` or `d3d*.dll` beside the exe | works, with depth and its own menu   | kept idle, or the game stops with a message (below) |
-| "Vulkan": a layer in the registry and a `ReShade.ini` beside the exe   | does nothing                         | works, with depth and its own menu                  |
+| Install                                                                | DirectX 12 mode                    | Vulkan mode                                         |
+| ---------------------------------------------------------------------- | ---------------------------------- | --------------------------------------------------- |
+| "DirectX 10/11/12": its DLL as `dxgi.dll` or `d3d*.dll` beside the exe | works, with depth and its own menu | kept idle, or the game stops with a message (below) |
+| "Vulkan": a layer in the registry and a `ReShade.ini` beside the exe   | does nothing                       | works, with depth and its own menu                  |
 
 A DirectX ReShade beside the exe also keeps the layer out: a second copy refuses to load into a process that has one.
 
@@ -311,4 +322,8 @@ Look here before you hunt one of these. They happen without CS too.
   `TESObjectREFR::InitItemImpl` reads through a null player base. The crash log lists 0 plugins. Answer No, or install the master.
 - **Cloaks and hair blow further at a low update rate.** HDT-SMP's wind depends on the length of its step. The game shows the same when it is limited
   to that rate.
-
+- **A blue or grey sheet sweeps through a hall and hides its far end, like missing walls with the sky behind.** It lasts some seconds and starts
+  about 15 seconds after you arrive. The game blends the fog of two weathers value by value, and Helios.esp's weathers have a fog of near 0, power 0
+  and maximum 0. Blending to one from a weather with fog, the power falls towards 0 while there is still some fog. The fog is then nothing before the
+  near distance and at its maximum right behind it, and the near distance moves to the eye. Two weathers of Helios blend without it. Interiors that
+  take their fog from the weather show it.

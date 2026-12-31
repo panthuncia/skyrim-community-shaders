@@ -10,7 +10,6 @@
 #include "Utils/DebugSection.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
-#include "Utils/NativeHooks.h"
 
 #define I18N_KEY_PREFIX "feature.interior_sun."
 
@@ -298,7 +297,6 @@ namespace
 	{
 		static bool thunk(RE::BSLightingShaderProperty* a_property, RE::BSGeometry* a_geometry)
 		{
-			NativeHooks::Fired<BSLightingShaderProperty_SetupGeometry>();
 			static const RE::BSFixedString key{ InteriorSunWindows::kOwnEmitExtra };
 			if (a_geometry && a_property->flags.all(ShaderFlag::kExternalEmittance, ShaderFlag::kOwnEmit) && !a_geometry->HasExtraData(key))
 				if (const RE::NiPointer tag{ RE::NiIntegerExtraData::Create(key, 1) })
@@ -311,15 +309,9 @@ namespace
 
 namespace InteriorSunWindows
 {
-	bool Wanted()
-	{
-		return globals::features::interiorSun.loaded;
-	}
-
 	void InstallHooks()
 	{
 		stl::write_vfunc<0x27, BSLightingShaderProperty_SetupGeometry>(RE::VTABLE_BSLightingShaderProperty[0]);
-		NativeHooks::Reached<BSLightingShaderProperty_SetupGeometry>();
 	}
 
 	std::uint32_t RuleCode(const RE::BSShaderMaterial* a_material)

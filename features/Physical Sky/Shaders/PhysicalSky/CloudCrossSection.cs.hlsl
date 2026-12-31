@@ -26,18 +26,10 @@
 	X(UAV, RWTexture2D<float4>, OutColor, 0)            \
 	X(SAMPLER, SamplerState, WrapSampler, 0)            \
 	X(SAMPLER, SamplerState, ClampSampler, 1)           \
-	X(LATCH, CrossSectionConstants, CrossSectionCB, 0)
+	X(EXTERN_LATCH, CrossSectionConstants, CrossSectionCB, 0)
 ORG_PUSH_BLOCK(CROSS_SECTION_RESOURCES(ORG_HANDLE))
 
-ORG_RESOURCE(SAMPLER, SamplerState, WrapSampler, 0)
-ORG_RESOURCE(SAMPLER, SamplerState, ClampSampler, 1)
-
-ORG_RESOURCE(SRV, Texture2D<float4>, TexCloudHeight, 0)
-ORG_RESOURCE(SRV, Texture2D<float3>, TexCloudModeling, 1)
-ORG_RESOURCE(SRV, Texture2D<float2>, TexCloudProfileLUT, 2)
-ORG_RESOURCE(SRV, Texture2D<float3>, TexCloudAdjustmentLUT, 3)
-
-ORG_RESOURCE(UAV, RWTexture2D<float4>, OutColor, 0)
+CROSS_SECTION_RESOURCES(ORG_RESOURCE)
 
 ORG_GLOBAL_LATCH_BEGIN(CrossSectionConstants, CrossSectionCB, 0)
 CROSS_SECTION_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)

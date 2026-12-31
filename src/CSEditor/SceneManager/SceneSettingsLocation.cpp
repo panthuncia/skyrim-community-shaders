@@ -98,12 +98,15 @@ const std::vector<SceneSettingsManager::LocationTarget>& SceneSettingsManager::G
 
 void SceneSettingsManager::CaptureLocation(ContextBlock& a_block)
 {
-	auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+	auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	auto* cell = player ? player->GetParentCell() : nullptr;
 	if (!player || !cell)
 		return;
 	a_block.hasPlayerCell = true;
-	a_block.interior = Util::IsInterior();
+	a_block.interior = Util::IsGameInterior();
+	a_block.interiorCell = cell->IsInteriorCell();
+	if (const auto* lighting = cell->GetRuntimeData().lightingTemplate)
+		a_block.lightingTemplateId = lighting->GetFormID();
 	auto* location = player->GetCurrentLocation();
 	if (!location)
 		location = cell->GetLocation();

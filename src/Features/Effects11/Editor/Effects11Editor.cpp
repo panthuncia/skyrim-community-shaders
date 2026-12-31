@@ -699,7 +699,7 @@ void Effects11Editor::DrawStatus()
 	} else {
 		auto& weatherManager = WeatherManager::GetSingleton();
 		auto weatherName = [&](uint32_t a_id) -> std::string {
-			if (auto* entry = weatherManager.FindWeatherEntry(a_id))
+			if (const auto entry = weatherManager.FindWeatherEntry(a_id))
 				return entry->fileName;
 			return I18n::GetSingleton()->Format(TKEY("weather_no_file"), { { "id", std::format("0x{:08X}", a_id) } }, "{id} (no weather file)");
 		};
@@ -1829,7 +1829,7 @@ std::string Effects11Editor::EditTargetFile(const std::string& a_category) const
 	const bool ignoreWeather = IsInterior() ? settingManager.GetIgnoreWeatherSystemInterior(a_category) : settingManager.GetIgnoreWeatherSystem(a_category);
 	if (ignoreWeather)
 		return baseFile;
-	if (auto* entry = WeatherManager::GetSingleton().FindWeatherEntry(EditWeatherID()))
+	if (const auto entry = WeatherManager::GetSingleton().FindWeatherEntry(EditWeatherID()))
 		return entry->fileName;
 	return baseFile;
 }

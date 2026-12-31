@@ -40,10 +40,6 @@ namespace DCLF::Features::ParticleShader
 
 		namespace Address
 		{
-			// SetupTechnique's ScaleAdjust: the render target manager's screen size, and a BSShaderManager::State scale.
-			inline constexpr Engine::Offset kScreenWidth{ { 411453 }, { 524972 } };
-			inline constexpr Engine::Offset kScreenHeight{ { 411454 }, { 524973 } };
-			inline constexpr Engine::Offset kParticleScale{ { 391777 }, { 513786 } };
 			// SetupGeometry's ColorScale factor (BSShaderManager::State VParams).
 			inline constexpr Engine::Offset kVParams{ { 390973 }, { 513233 } };
 		}
@@ -60,12 +56,10 @@ namespace DCLF::Features::ParticleShader
 
 		void CaptureGlobals(float* a_out)
 		{
-			CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
-			const auto width = Engine::Global<std::uint32_t>(Address::kScreenWidth);
-			const auto height = Engine::Global<std::uint32_t>(Address::kScreenHeight);
-			const auto scale = Engine::Global<float>(Address::kParticleScale);
-			a_out[0] = 1.0f / scale;
-			a_out[1] = height ? (static_cast<float>(width) / static_cast<float>(height)) / scale : 0.0f;
+			CS_ENGINE_READ_MARK(ShaderManagerState);
+			const auto scaleAdjust = Engine::ParticleScaleAdjust();
+			a_out[0] = scaleAdjust[0];
+			a_out[1] = scaleAdjust[1];
 			a_out[2] = Engine::Global<float>(Address::kVParams);
 			a_out[3] = 1.0f;
 		}
@@ -75,7 +69,7 @@ namespace DCLF::Features::ParticleShader
 			// The allocation, not the vertex count. A geometry is captured before its first update allocates, so it gets a block for one quad: with that
 			// the rows class follows it, and its writer asks for a bigger block once the allocation outgrows it.
 			const auto& geometry = *static_cast<const RE::BSGeometry*>(a_geometry);  // lifetime-ok: in a_geometry's capture
-			Snapshots::Get().NoteCaptured(geometry);
+			Snapshots::NoteCaptured(geometry);
 			const std::uint32_t quads = AllocatedQuads(geometry);
 			return std::max(quads, 1u) + 1;
 		}
@@ -96,13 +90,6 @@ namespace DCLF::Features::ParticleShader
 				input.scaleAdjust[1] = globals[globalsSlot.first + 1];
 				input.vParams = globals[globalsSlot.first + 2];
 			}
-		}
-
-		void BeginRun(const Api::PaletteRowsRun& a_run)
-		{
-			auto& snapshots = Snapshots::Get();
-			for (auto& item : a_run.items)
-				item.state = snapshots.Follow(item.geometry);
 		}
 
 		/** @brief The geometry's world does not carry such particles. */
@@ -147,13 +134,12 @@ namespace DCLF::Features::ParticleShader
 		void SampleChunk(const Api::PaletteRowsChunk& a_chunk)
 		{
 			const auto& input = a_chunk.input.As<FrameInput>();
-			auto& snapshots = Snapshots::Get();
 			for (auto& write : a_chunk.writes) {
-				auto* record = static_cast<Snapshots::Record*>(write.state);
+				auto* record = static_cast<Snapshots::Table::Record*>(write.state);
 				if (!record || write.rows < 2 * kRowsPerUnit)
 					continue;
 				const std::uint32_t blockQuads = write.rows / kRowsPerUnit - 1;
-				const auto* slot = snapshots.Take(*record, blockQuads);
+				const auto* slot = Snapshots::Take(*record, blockQuads);
 				if (!slot) {
 					// No quads, so every vertex degenerates.
 					std::memset(write.palette, 0, kHeaderRows * 16);
@@ -168,11 +154,6 @@ namespace DCLF::Features::ParticleShader
 				write.blends = !WorldSpace(*slot);
 			}
 		}
-
-		void EndRun(const Api::PaletteRowsRun&)
-		{
-			Snapshots::Get().EndRun();
-		}
 	}
 
 	void RegisterRows(Api::InstallContext& a_context)
@@ -180,7 +161,6 @@ namespace DCLF::Features::ParticleShader
 		static_assert(kRowsPerVertex == 3);
 		// The quads and the bound change with each update, invisibly to the walk, so these are movers placed every frame.
 		a_context.RegisterGeometryType({ .geometryType = kGeometryType,
-			.ported = true,
 			.itemClass = Api::FrameValueItemClass::EffectParticles,
 			.moves = true,
 			.paletteUnits = &PaletteUnits });
@@ -190,8 +170,8 @@ namespace DCLF::Features::ParticleShader
 			.rule = kBlockRule,
 			.geometrySource = &GeometrySource,
 			.kick = &Kick,
-			.beginRun = &BeginRun,
+			.beginRun = &BeginSnapshotRun<Snapshots::table>,
 			.sampleChunk = &SampleChunk,
-			.endRun = &EndRun });
+			.endRun = &EndSnapshotRun<Snapshots::table> });
 	}
 }

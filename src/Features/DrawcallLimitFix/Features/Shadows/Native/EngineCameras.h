@@ -33,16 +33,21 @@ namespace DCLF::Features::Shadows::Native::EngineCameras
 		return memory ? construct(memory, kArgument) : nullptr;
 	}
 
-	/** @brief NiCamera::SetViewFrustum (AE 70626, SE 69260). The near plane is kept within the camera's limits. */
+	/** @brief Keeps a frustum's near plane within a camera's limits (NiCamera::minNearPlaneDist and maxFarNearRatio). */
+	inline void KeepNear(RE::NiFrustum& a_frustum, float a_minNear, float a_maxFarNearRatio)
+	{
+		const float farLimit = a_frustum.fFar / a_maxFarNearRatio;
+		if (!(a_frustum.fNear >= farLimit))
+			a_frustum.fNear = farLimit;
+		if (!(a_frustum.fNear >= a_minNear))
+			a_frustum.fNear = a_minNear;
+	}
+
+	/** @brief NiCamera::SetViewFrustum (AE 70626, SE 69260). */
 	inline void SetViewFrustum(RE::NiCamera& a_camera, const RE::NiFrustum& a_frustum)
 	{
 		auto& data = a_camera.GetRuntimeData2();
 		data.viewFrustum = a_frustum;
-		float& nearPlane = data.viewFrustum.fNear;
-		const float farLimit = a_frustum.fFar / data.maxFarNearRatio;
-		if (!(nearPlane >= farLimit))
-			nearPlane = farLimit;
-		if (!(nearPlane >= data.minNearPlaneDist))
-			nearPlane = data.minNearPlaneDist;
+		KeepNear(data.viewFrustum, data.minNearPlaneDist, data.maxFarNearRatio);
 	}
 }

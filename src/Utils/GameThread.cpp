@@ -4,9 +4,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/RenderThread.h"
-#include "Snapshot/EngineReads.h"
 
-#include <array>
 #include <atomic>
 #include <mutex>
 #include <set>
@@ -17,23 +15,29 @@ namespace GameThread
 {
 	namespace
 	{
-		struct Queue
+		struct Task
 		{
-			std::mutex mutex;
-			std::vector<std::function<void()>> tasks;
-			std::set<std::string, std::less<>> unsafe;                // ExpectWritable's names, logged once each
-			std::array<bool, kWriteSpecs.size()> besideJobsLogged{};  // the writes a BesideJobsScope queued, logged once each
+			const char* what;
+			std::function<void()> run;
 		};
 
-		Queue& Get()
+		struct State
 		{
-			static Queue s_queue;
-			return s_queue;
+			std::mutex mutex;
+			std::vector<Task> tasks;
+			std::set<std::string, std::less<>> unsafe;  // ExpectWritable's names, logged once each
+		};
+
+		State& Get()
+		{
+			static State s_state;
+			return s_state;
 		}
 
 		std::atomic<bool> g_installed{ false };
 		thread_local std::uint32_t t_taskDepth = 0;
 		thread_local std::uint32_t t_besideJobsDepth = 0;
+		thread_local std::uint32_t t_uiFrameDepth = 0;
 
 		/** @brief Whether this thread is running a queued task now. */
 		bool InTask() noexcept
@@ -44,15 +48,15 @@ namespace GameThread
 
 	void RunQueued()
 	{
-		std::vector<std::function<void()>> tasks;
+		std::vector<Task> tasks;
 		{
-			auto& queue = Get();
-			std::scoped_lock lock(queue.mutex);
-			tasks.swap(queue.tasks);
+			auto& state = Get();
+			std::scoped_lock lock(state.mutex);
+			tasks.swap(state.tasks);
 		}
-		for (const auto& task : tasks) {
+		for (auto& task : tasks) {
 			++t_taskDepth;
-			task();
+			task.run();
 			--t_taskDepth;
 		}
 	}
@@ -80,38 +84,34 @@ namespace GameThread
 		--t_besideJobsDepth;
 	}
 
-	void Write(GameWrite a_write, std::function<void()> a_task)
+	void Queue(WriteName a_what, std::function<void()> a_task)
 	{
-		const auto& spec = Spec(a_write);
-		if (spec.lands == Lands::kNowOrMainTick && CanWriteNow()) {
+		auto& state = Get();
+		std::scoped_lock lock(state.mutex);
+		state.tasks.push_back({ a_what.text, std::move(a_task) });
+	}
+
+	void Write(WriteName a_what, std::function<void()> a_task)
+	{
+		if (CanWriteNow())
 			a_task();
-			return;
-		}
-		const bool besideJobs = t_besideJobsDepth != 0 && ::FrameAnchors::IsMainThread() && !InUiFrame() && !InTask();
-		bool first = false;
-		{
-			auto& queue = Get();
-			std::scoped_lock lock(queue.mutex);
-			first = besideJobs && !std::exchange(queue.besideJobsLogged[static_cast<std::size_t>(a_write)], true);
-			queue.tasks.push_back(std::move(a_task));
-		}
-		if (first)
-			logger::info("[GameThread] queued from beside the frame's jobs (it lands at the main tick): {}", spec.what);
+		else
+			Queue(a_what, std::move(a_task));
 	}
 
 	UiFrameScope::UiFrameScope() noexcept
 	{
-		Snapshot::EngineReads::EnterUiFrame();
+		++t_uiFrameDepth;
 	}
 
 	UiFrameScope::~UiFrameScope()
 	{
-		Snapshot::EngineReads::LeaveUiFrame();
+		--t_uiFrameDepth;
 	}
 
 	bool InUiFrame() noexcept
 	{
-		return Snapshot::EngineReads::InUiFrame();
+		return t_uiFrameDepth != 0;
 	}
 
 	void ExpectWritable(std::string_view a_what)
@@ -122,13 +122,13 @@ namespace GameThread
 		if (!mainUnsafe && !RenderGraph::Engine::Native::RenderThread::OnRenderThread())
 			return;
 		{
-			auto& queue = Get();
-			std::scoped_lock lock(queue.mutex);
-			if (!queue.unsafe.emplace(a_what).second)
+			auto& state = Get();
+			std::scoped_lock lock(state.mutex);
+			if (!state.unsafe.emplace(a_what).second)
 				return;
 		}
 		const char* where = InUiFrame() ? "the ImGui frame" : mainUnsafe ? "the render half beside the frame's jobs" :
 		                                                                   "the render thread";
-		logger::error("[GameThread] an engine write from {} outside GameThread::Write: {}", where, a_what);
+		logger::error("[GameThread] an engine write from {} outside GameThread::Queue and Write: {}", where, a_what);
 	}
 }

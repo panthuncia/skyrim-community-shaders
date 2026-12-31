@@ -6,23 +6,21 @@
 #include "Deferred.h"
 #include "EnginePorts/CodeCheck.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/LightLimitFix.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/SceneClient.h"
 #include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "Snapshot/EngineReads.h"
-#include "Snapshot/MotionTrace.h"
 #include "Snapshot/Publication.h"
 #include "Utils/EngineCalls.h"
 #include "Utils/Logging.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include "Globals.h"
@@ -72,21 +70,14 @@ namespace RenderGraph::Engine::Native::Scene
 		RE::NiAVObject* ReadBranches(RE::PlayerCharacter& a_player, const Snapshot::FrameSnapshot& a_snapshot, Prepared& a_frame)
 		{
 			auto* ui = RE::UI::GetSingleton();
-			const auto* strings = RE::InterfaceStrings::GetSingleton();
-			// RenderScene's test (AE 82074).
-			const bool mainMenu = ui && strings && ui->IsMenuOpen(strings->mainMenu.c_str());
-			auto* firstPersonRoot = a_player.Get3D1(true);
-			// RenderPlayerView's. The root's bit comes from the snapshot, taken before the water update, which hides the root in first person.
-			const auto* camera = RE::PlayerCamera::GetSingleton();
-			const bool freeCamera = camera && camera->currentState.get() == camera->GetRuntimeData().cameraStates[RE::CameraStates::kFree].get();
-			a_frame.firstPerson = firstPersonRoot && a_snapshot.firstPersonShown && !mainMenu && !freeCamera;
+			a_frame.firstPerson = ShowsFirstPerson(a_player, a_snapshot);
 			static REL::Relocation<void** (*)(RE::Actor*)> getController{ REL::RelocationID(36776, 37792) };
 			if (void** controller = getController(&a_player); controller && *controller) {
 				using Driven = bool (*)(void*);
 				a_frame.controlDriven = (*reinterpret_cast<Driven**>(*controller))[0x78 / sizeof(void*)](*controller);
 			}
 			a_frame.menuMode = ui && Field<std::int32_t>(ui, 0x160) != 0;
-			return firstPersonRoot;
+			return a_player.Get3D1(true);
 		}
 
 		/**
@@ -95,8 +86,8 @@ namespace RenderGraph::Engine::Native::Scene
 		*/
 		void SetListProcessCameras(RE::NiCamera* a_camera)
 		{
-			const auto count = Global<std::uint32_t>(528071, 415016);
-			auto** processes = Global<std::byte**>(528077, 415022);
+			const auto count = Global<std::uint32_t>(REL::RelocationID(528071, 415016));
+			auto** processes = Global<std::byte**>(REL::RelocationID(528077, 415022));
 			static REL::Relocation<void (*)(void*, const void*)> setFrustum{ REL::RelocationID(69699, 71081) };
 			for (std::uint32_t i = 0; processes && i < count; ++i) {
 				Field<RE::NiCamera*>(processes[i], 0x18) = a_camera;
@@ -107,7 +98,7 @@ namespace RenderGraph::Engine::Native::Scene
 		/** @brief With the first-person root shown, as RenderPlayerView does. */
 		void ProcessQueuedLights(RE::NiAVObject* a_firstPersonRoot)
 		{
-			auto** processes = Global<void**>(528077, 415022);
+			auto** processes = Global<void**>(REL::RelocationID(528077, 415022));
 			static REL::Relocation<void (*)(void*)> processAll{ REL::RelocationID(99703, 106337) };
 			if (a_firstPersonRoot)
 				Flags(a_firstPersonRoot) &= ~kHidden;
@@ -142,8 +133,8 @@ namespace RenderGraph::Engine::Native::Scene
 		{
 			auto* tes = RE::TES::GetSingleton();
 			auto* sky = tes ? Field<std::byte*>(tes, 0x100) : nullptr;
-			auto* lighting = Global<std::byte*>(528150, 415094);
-			auto* manager = Global<std::byte*>(527731, 414660);
+			auto* lighting = Global<std::byte*>(REL::RelocationID(528150, 415094));
+			auto* manager = Global<std::byte*>(REL::RelocationID(527731, 414660));
 			if (!sky || !lighting || !manager)
 				return;
 			const auto& first = Field<const std::array<float, 3>>(sky, 0xA8);
@@ -170,18 +161,18 @@ namespace RenderGraph::Engine::Native::Scene
 		void ClearWorldTargets(const Prepared& a_frame)
 		{
 			const float normals[4]{ a_frame.normalsClear, a_frame.normalsClear, 0.0f, 0.0f };
-			Access::MustTake(Skeleton::ClearColour(static_cast<RE::RENDER_TARGET>(a_frame.normalsTarget), normals), "the normals target's clear");
+			Skeleton::ClearColour(static_cast<RE::RENDER_TARGET>(a_frame.normalsTarget), normals);
 			const float main[4]{ a_frame.mainClear[0], a_frame.mainClear[1], a_frame.mainClear[2], 1.0f };
-			Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kMAIN, main), "kMAIN's clear");
+			Skeleton::ClearColour(RE::RENDER_TARGET::kMAIN, main);
 			const float mask[4]{};
-			Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kTEMPORAL_AA_MASK, mask), "the TAA mask's clear");
+			Skeleton::ClearColour(RE::RENDER_TARGET::kTEMPORAL_AA_MASK, mask);
 		}
 
 		/** @brief The first-person camera (415007) as the shift placed it, with Main::DrawWorld's eye (415027, world space). */
-		Prepared::FirstPersonCamera TakeFirstPersonCamera(const RE::NiCamera& a_world, std::uint64_t a_snapshotId)
+		Prepared::FirstPersonCamera TakeFirstPersonCamera()
 		{
 			Prepared::FirstPersonCamera taken;
-			auto* camera = Global<RE::NiCamera*>(528062, 415007);
+			auto* camera = Global<RE::NiCamera*>(REL::RelocationID(528062, 415007));
 			if (!camera)
 				return taken;
 			taken.valid = true;
@@ -189,12 +180,7 @@ namespace RenderGraph::Engine::Native::Scene
 			const auto& data = camera->GetRuntimeData2();
 			taken.frustum = data.viewFrustum;
 			std::memcpy(taken.port.data(), &data.port, sizeof(taken.port));  // NiRect<float>'s members are protected
-			taken.eye = Global<const std::array<float, 3>>(528082, 415027);
-			if constexpr (Snapshot::MotionTrace::kBuilt) {
-				const RE::NiPoint3 eye{ taken.eye[0], taken.eye[1], taken.eye[2] };
-				const RE::NiPoint3 offset = a_world.world.rotate.Transpose() * (eye - a_world.world.translate);
-				Snapshot::MotionTrace::OnFirstPerson(Snapshot::MotionTrace::FirstPersonKind::Eye, a_snapshotId, { offset.x, offset.y, offset.z });
-			}
+			taken.eye = Global<const std::array<float, 3>>(REL::RelocationID(528082, 415027));
 			return taken;
 		}
 
@@ -214,7 +200,7 @@ namespace RenderGraph::Engine::Native::Scene
 			Prepared p;
 			p.valid = true;
 			// The radial blur modifier's projection reads it on the game side (AE 107753).
-			Global<RE::NiCamera*>(528353, 415299) = a_camera;
+			Global<RE::NiCamera*>(REL::RelocationID(528353, 415299)) = a_camera;
 			auto* const firstPersonRoot = ReadBranches(a_player, a_snapshot, p);
 			SetListProcessCameras(a_camera);
 			// +0xD3. Its result holds the node the shadow casters skip in first person.
@@ -241,7 +227,7 @@ namespace RenderGraph::Engine::Native::Scene
 			}
 			if (p.firstPerson) {
 				ShiftFirstPerson(a_player, false);
-				p.firstPersonCamera = TakeFirstPersonCamera(*a_camera, a_snapshot.id);
+				p.firstPersonCamera = TakeFirstPersonCamera();
 				// RenderDepth's first-person cull: its hidden bits are taken on the game thread.
 				p.firstPersonNode = firstPersonRoot->AsNode() != nullptr;
 				if (p.firstPersonNode)
@@ -255,36 +241,35 @@ namespace RenderGraph::Engine::Native::Scene
 			}
 			CopySkyColours();
 			// The first-person camera's port, when 411491 is set.
-			if (Global<const bool>(525010, 411491))
-				Field<std::array<float, 4>>(Global<RE::NiCamera*>(528062, 415007), 0x174) = Global<const std::array<float, 4>>(259744, 207173);
-			p.normalsClear = Global<const float>(230690, 187405);
+			if (Global<const bool>(REL::RelocationID(525010, 411491)))
+				Field<std::array<float, 4>>(Global<RE::NiCamera*>(REL::RelocationID(528062, 415007)), 0x174) = Global<const std::array<float, 4>>(REL::RelocationID(259744, 207173));
+			p.normalsClear = Global<const float>(REL::RelocationID(230690, 187405));
 			// Every native reader of the normals target uses the snapshot's SSR switch and frame counter.
 			if (const auto* imageSpace = a_snapshot.Block<ImageSpace::Block>(); imageSpace && imageSpace->inputs.read)
 				p.normalsTarget = WorldPass::NormalsTargetOf(imageSpace->world.ssrOn, imageSpace->inputs.frameCounter);
 			else
 				p.normalsTarget = WorldPass::EngineNormalsTarget();
-			p.mainClear = Global<const std::array<float, 3>>(527696, 414618);
+			p.mainClear = Global<const std::array<float, 3>>(REL::RelocationID(527696, 414618));
 			if (p.firstPerson) {
 				Flags(firstPersonRoot) &= ~kHidden;
 				ShiftFirstPerson(a_player, true);
 			}
 			// The end-of-frame ImageSpace, and gEnableEOFImageSpace.
-			p.endOfFrame = Global<const bool>(527654, 414573) && Global<const bool>(513299, 391055);
+			p.endOfFrame = Global<const bool>(REL::RelocationID(527654, 414573)) && Global<const bool>(REL::RelocationID(513299, 391055));
 			// The screen splatter draws when its root has children.
 			auto* splatter = RE::ScreenSplatter::GetSingleton();
 			auto* splatterRoot = splatter ? Field<std::byte*>(splatter, 0x8) : nullptr;
 			p.splatter = splatterRoot && Field<std::uint16_t>(splatterRoot, 0x124) != 0;
-			p.sceneShadows = Global<const bool>(513204, 390933);
-			p.keptCasters = Global<const std::int32_t>(528090, 415035);
-			p.sunShadowsOff = Global<const bool>(528095, 415040);
-			p.postResolveFlag = Global<const bool>(513335, 391110);
+			p.sceneShadows = Global<const bool>(REL::RelocationID(513204, 390933));
+			p.keptCasters = Global<const std::int32_t>(REL::RelocationID(528090, 415035));
+			p.sunShadowsOff = Global<const bool>(REL::RelocationID(528095, 415040));
 			if (auto* manager = RE::ImageSpaceManager::GetSingleton())
 				if (auto* taa = Field<std::byte*>(manager, 0x1f0))
 					p.taaWaterHistory = Field<bool>(taa, 0x38);
 			if (auto* water = RE::TESWaterSystem::GetSingleton())
 				p.waterHeight = Field<float>(water, 0xc0);
-			p.localMapPasses = Global<const bool>(527793, 414746);
-			if (auto* dofCamera = Global<RE::NiCamera*>(528062, 415007)) {
+			p.localMapPasses = Global<const bool>(REL::RelocationID(527793, 414746));
+			if (auto* dofCamera = Global<RE::NiCamera*>(REL::RelocationID(528062, 415007))) {
 				const auto& frustum = dofCamera->GetRuntimeData2().viewFrustum;
 				p.dofCamera = true;
 				p.dofNear = frustum.fNear;
@@ -306,8 +291,6 @@ namespace RenderGraph::Engine::Native::Scene
 			// Where Main::Draw's SetupSunAndSky point ran it, also under a menu that pauses or freezes its background, so the queue does not grow.
 			WaterEffects::Render();
 			ZoneScopedN("CS.Native.RenderScene.Render");
-			NativeHooks::NoteWorldFrame();
-			const Snapshot::EngineReads::RenderHalfScope half(Snapshot::EngineReads::Half::Record);
 			g_rendering = &a_frame;
 			const SKSE::stl::scope_exit doneRendering([]() noexcept { g_rendering = nullptr; });
 			DCLF::Features::Shadows::Native::AdoptSet(a_frame.shadowLights);
@@ -319,14 +302,12 @@ namespace RenderGraph::Engine::Native::Scene
 			Point<void (*)()>(0x3A1, 0x3A1, 0x3BF, "RenderPrecipitation")();
 			ClearWorldTargets(a_frame);
 			Point<void (*)(bool)>(0x831, 0x841, 0x85E, "RenderWorld")(a_frame.menuMode);
-			if (a_frame.firstPerson) {
-				// CS's hooks make no engine call here.
-				Point<void (*)()>(0x8BE, 0x8CE, 0x8EB, "ClearMasks")();
+			// Main::ClearMasks, called before it, only fills an accumulator that nothing draws from.
+			if (a_frame.firstPerson)
 				Point<void (*)(bool, bool)>(0x944, 0x954, 0x971, "RenderFirstPersonView")(a_frame.menuMode, a_frame.controlDriven);
-			}
 			if (!a_frame.endOfFrame)
 				return;
-			Frame::PostChain::RunWorld(a_target);
+			Engine::PostChain::RunWorld(a_target);
 			if (a_frame.splatter)
 				Point<void (*)()>(0xA6A, 0xA73, 0xA90, "RenderScreenSplatter")();
 		}
@@ -343,14 +324,12 @@ namespace RenderGraph::Engine::Native::Scene
 			if (!snapshot)
 				RenderGraph::Fatal("native frame skeleton", "Main::DrawFrame drew the world before any game update's snapshot");
 			ZoneScopedN("CS.Native.RenderScene");
-			globals::state->BeginPerfEvent("Player View");
 			// The capture runs SetupSunAndSky for world snapshots only. A menu's frozen background needs it too: it gives the first-person shift the
 			// player's current first-person root, else null or a freed one.
 			if (snapshot->kind != Snapshot::FrameKind::World)
 				WaterEffects::SetupSunAndSky();
 			const auto prepared = PrepareFrame(a_main, *player, camera, *snapshot);
 			RecordFrame(prepared, a_target);
-			globals::state->EndPerfEvent();
 		}
 
 		/** @brief Main::DrawFrame's two calls of Main::RenderScene: the world's, and the one that draws it once into kMENUBG when a menu
@@ -401,14 +380,26 @@ namespace RenderGraph::Engine::Native::Scene
 	void RecordRouted(const Prepared& a_frame)
 	{
 		ZoneScopedN("CS.Native.RenderScene");
-		globals::state->BeginPerfEvent("Player View");
 		RecordFrame(a_frame, 0);
-		globals::state->EndPerfEvent();
 	}
 
 	bool InGameHalf()
 	{
 		return t_routedGameHalf;
+	}
+
+	bool ShowsFirstPerson(RE::PlayerCharacter& a_player, const Snapshot::FrameSnapshot& a_snapshot)
+	{
+		// The root's bit comes from the snapshot, taken before the water update, which hides the root in first person.
+		if (!a_player.Get3D1(true) || !a_snapshot.firstPersonShown)
+			return false;
+		// RenderScene's test (AE 82074).
+		auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
+		const auto* strings = RE::InterfaceStrings::GetSingleton();
+		if (ui && strings && ui->IsMenuOpen(strings->mainMenu.c_str()))
+			return false;
+		const auto* camera = CS_ENGINE_READ(Camera, RE::PlayerCamera::GetSingleton());
+		return !camera || camera->currentState.get() != camera->GetRuntimeData().cameraStates[RE::CameraStates::kFree].get();
 	}
 
 	const Prepared& Current()

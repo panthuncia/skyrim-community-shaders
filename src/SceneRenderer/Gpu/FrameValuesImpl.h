@@ -12,18 +12,16 @@
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/DrawnChanges.h"
+#include "SceneRenderer/Gpu/FrameValueStaging.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
-#include "SceneRenderer/Runtime/OnceGate.h"
 #include "Utils/Zones.h"
 #include <Render/PassBuilders.h>
 #include <Resources/Buffers/VersionedBuffer.h>
 #include <Tracy/TracyC.h>
 
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
 
-#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Gpu/Blend/Reference.h"
 #include "SceneRenderer/Gpu/Blend/Tracks.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
@@ -38,10 +36,10 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/GameCamera.h"
-#include "Snapshot/MotionTrace.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Publication.h"
 
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameStaging.h"
@@ -51,18 +49,21 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/Gpu/FrameValuesScatter.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneTable.h"
 #include "SceneRenderer/Gpu/SceneValues.h"
+#include "SceneRenderer/Gpu/ValuesChain.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/LoadHold.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
-#include "Snapshot/CopyGroup.h"
+#include "Snapshot/Retire.h"
+#include "Utils/Clocks.h"
 #include "Utils/Switches.h"
+#include <ORGModuleServices/Async/LatestSlot.h>
+#include <ORGModuleServices/Async/OnceGate.h>
 #include <ORGModuleServices/ElasticCapacity.h>
 #include <ORGModuleServices/GrowthPolicy.h>
 #include <OpenRenderGraph/Host/GpuPoint.h>
@@ -96,7 +97,7 @@ namespace SceneRenderer
 		void ReleaseLater(RE::NiPointer<T>& a_reference)
 		{
 			if (a_reference)
-				EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(a_reference)));
+				Snapshot::Retire::Release(RE::NiPointer<RE::NiRefObject>(std::move(a_reference)));
 		}
 
 		// A producer never drops an engine reference: the engine lane does.
@@ -106,13 +107,6 @@ namespace SceneRenderer
 			ReleaseLater(a_item.listedRoot);
 		}
 
-		/** @brief Device-local where possible: the scatter reads video memory about three times faster, and the job writes both equally fast. */
-		constexpr auto kStagingMemory = org::FrameArena::OversizeMemory::Arena;
-		/** @brief A larger staging area goes to host memory. */
-		constexpr std::uint64_t kVideoStagingBytes = 4 * FrameValuesScatter::kStagingPartBytes;
-
-		using StagingParts = std::vector<const org::FrameArena::Region*>;
-
 		struct ShadingFieldRange
 		{
 			std::size_t offset = 0, bytes = 0;
@@ -121,27 +115,19 @@ namespace SceneRenderer
 			{ offsetof(BindlessShading, skinPerGeometry), sizeof(BindlessShading::skinPerGeometry) },
 			{ offsetof(BindlessShading, landscapeSeams), sizeof(BindlessShading::landscapeSeams) },
 			{ offsetof(BindlessShading, skinMaterial), sizeof(BindlessShading::skinMaterial) },
-			{ offsetof(BindlessShading, waterMaterial), sizeof(BindlessShading::waterMaterial) },
 		} };
 
-		inline const Api::ShadingFieldContribution* FieldEntryOf(Api::ShadingRowField a_field)
-		{
-			for (const auto& entry : Extensions::ShadingFields())
-				if (entry.field == a_field)
-					return &entry;
-			return nullptr;
-		}
 		static_assert(sizeof(BindlessShading::skinPerGeometry) <= sizeof(ShadingFieldValue::value));
 	}
 
 	/**
 	 * Three owners share this state:
 	 * - Game half: what the next sampling job is given.
-	 * - Chain: the sampling and upload jobs, one at a time in the order they were kicked (WaitTurn, EndTurn), so they need no lock.
+	 * - Chain: the sampling and upload jobs, one at a time in the order ValuesChain gives them, so they need no lock.
 	 * - Render thread: the frame's kicked buffers, its scatter and what the last submission still holds.
 	 * A sampling job's results wait in a ticket (Staged) for an upload whose render names that sample or a later one.
 	 */
-	struct FrameValues::Impl : FrameValues::Counts<std::atomic<std::uint64_t>>
+	struct FrameValues::Impl
 	{
 		enum Part : std::size_t
 		{
@@ -149,24 +135,15 @@ namespace SceneRenderer
 			kPalettes,
 			kShading
 		};
-		static constexpr std::array<const char*, kBuiltInPools> kPartNames{ "placements", "palettes", "shading" };
-
-		/** @brief One buffer's counts since the last take. */
-		struct Sent
-		{
-			std::atomic<std::uint64_t> runs{ 0 }, bytes{ 0 };
-		};
 
 		Impl();
 
 		struct Registered
 		{
 			const Api::FrameRowSet* entry = nullptr;
-			Sent sent;
 			std::optional<std::uint64_t> sampleFloor;  // chain: of a game-side sample's build
 		};
 
-		std::array<Sent, kBuiltInPools> builtInSent;
 		// Render thread.
 		struct LateStage
 		{
@@ -177,10 +154,19 @@ namespace SceneRenderer
 		std::atomic<std::shared_ptr<const FrameValueBuffers>> setBuffers;
 		std::shared_ptr<org::LatchBlock> scatterLatch;
 		std::once_flag scatterLatchMade;
-		// Render thread. The first scatter commit after Kick takes the header.
+		// Render thread. The first scatter commit after Kick takes the staging.
 		FrameValueTargets targets;
 		std::uint32_t IndexOf(FrameValueBuffer a_buffer) const { return targets[static_cast<std::size_t>(a_buffer)].srvIndex; }
-		RenderGraph::Staging scatterHeader;
+		/** @brief Where an upload is staged: its frame slot's slice of the adopted version. */
+		struct StagingSlice
+		{
+			std::shared_ptr<const FrameValueStaging> memory;
+			std::uint32_t slice = 0;
+			explicit operator bool() const { return memory != nullptr; }
+		};
+		StagingSlice staging;
+		// The frame that last took each slice.
+		std::array<std::uint64_t, FrameValueStaging::kSlices> sliceFrames{};
 		bool scatterTaken = false;
 		// Chain. What each version holds: confirmed once its scatter ran, else pending. A frame no epoch scattered is sent again.
 		struct Filled
@@ -200,6 +186,8 @@ namespace SceneRenderer
 			std::uint64_t bytes = 0, dstOffset = 0;
 		};
 		std::vector<ScatterPiece> scatterPieces;
+		// Values sent instead of the rows there, by buffer. A piece covers each of them.
+		std::array<std::vector<org::StreamingUploadRange>, kFrameValueBuffers> scatterPatches;
 		std::vector<org::StreamingUploadRange> gatherRanges;
 		using ResourceOwners = std::vector<std::shared_ptr<const void>>;
 		std::shared_ptr<ResourceOwners> frameFieldOwners;
@@ -217,16 +205,6 @@ namespace SceneRenderer
 		// Producer-owned, for the CPU rows.
 		std::unordered_map<std::uint64_t, std::shared_ptr<const void>> fieldOwners;
 		std::vector<ShadingFieldValue> pendingFieldValues;
-		// Chain. Field values that name a pool row (ShadingFieldContribution::rowsOf), by slot * kShadingRowFields + field, held until the
-		// frame's version of the row set holds the row. Meanwhile the upload sends the earlier bytes (HoldFields).
-		struct HeldField
-		{
-			std::uint32_t pool = 0, row = 0;
-			std::array<float, Api::kShadingFieldValueFloats> previous{};
-			bool sent = false;  // an upload sent previous, so the value must go out again
-		};
-		std::unordered_map<std::uint64_t, HeldField> heldFields;
-
 		std::unique_ptr<Registered[]> registered;
 		std::size_t registeredCount = 0;
 		// Render thread: each pool's descriptor this frame.
@@ -245,18 +223,15 @@ namespace SceneRenderer
 		bool kicked = false;
 		// Game half.
 		std::uint64_t sampleSeq = 0;
-		std::atomic<std::uint64_t> sampleKicked{ 0 };
-		std::atomic<std::uint64_t> chainDone{ 0 };
 		ValuesChain chain;
 		// The most object slots a sampling kick's shading rows held, for the perRender row sets.
 		std::atomic<std::uint64_t> shadingSlots{ 0 };
 		// Chain: the last upload's floors, for tickets applied outside an upload. Floors only rise, so an older one is safe.
 		std::array<std::optional<std::uint64_t>, kBuiltInPools> drawnFloors;
-		std::uint64_t pendingSampleUs = 0;  // chain: since the last upload
 
 		// Sampling jobs only. What each job changes is staged, so a render never sends a later ticket's rows than its own.
 		KeptWholeArray<BindlessPlacement> rows;
-		KeptWholeArray<PaletteRow> palettes;
+		std::vector<PaletteRow> palettes;  // by block offset, one half each: a drawn block's previous half is what was drawn
 		KeptWholeArray<BindlessShading> shading;
 		// The render thread may read these once done reaches seq, until EndFrame. The next upload job replaces them only after the next Kick.
 		org::async::KeptElements<BindlessPlacement> renderRows;
@@ -268,8 +243,6 @@ namespace SceneRenderer
 		std::vector<std::uint8_t> listed;
 		std::vector<std::uint8_t> blockListed;
 		std::vector<std::uint8_t> shadingListed;
-		// Written slots still moving. Resampled until previous equals current.
-		std::vector<Plan::Item> settling;
 		// Written items under an actor that are no movers (a guard's shield), keyed under the actor so its records hold them. A null actor
 		// means the owner walk found none.
 		struct WrittenItem
@@ -305,8 +278,6 @@ namespace SceneRenderer
 			kDrawnPrevious,    // a continued object
 			kSampledPrevious,  // a new object, or LOD
 		};
-		// By slot, for the rows the sampling job writes. Staging moves them out and clears them.
-		std::vector<std::uint8_t> rowPrevious;
 		// The clock a row's values step on, for the presentation blend. Without one the row draws its newest value. First-person rows blend in
 		// the first-person camera's space, and the player's third-person rows take the render's body turn.
 		enum RowClock : std::uint8_t
@@ -329,8 +300,6 @@ namespace SceneRenderer
 			constexpr RE::FormID kPlayer = 0x14;
 			return RowClockOf(a_record.clock) | (a_record.formID == kPlayer ? kPlayerBody : 0);
 		}
-		// Beside rowPrevious.
-		std::vector<std::uint8_t> rowClock;
 		/** @brief The turn of a row under billboards, and the palette block it turns too. */
 		struct RowTurn
 		{
@@ -343,19 +312,30 @@ namespace SceneRenderer
 				turn(std::move(a_turn)), block(turn && a_rows && PlacementRows::TurnPaletteRows(*turn) == a_rows ? a_offset : kNoObjectSlot) {}
 			bool operator==(const RowTurn& a_other) const { return block == a_other.block && PlacementRows::SameTurn(turn, a_other.turn); }
 		};
-		// By slot. A row with a turn holds the unturned values.
-		std::vector<RowTurn> rowTurn;
-		std::vector<ScenePublish::SampledWrite> rowWrite;  // by slot: the placement last sampled
+		/** @brief What a slot's ticket says beside its sampled row. */
+		struct SlotSample
+		{
+			// Of this job's write. Staging clears both.
+			RowPrevious previous = kKeepPrevious;
+			std::uint8_t clock = kNoClock;
+			RowTurn turn;  // kept. A row with a turn holds the unturned values.
+		};
+		std::vector<SlotSample> slotSamples;
 		static constexpr std::uint32_t kNotStaged = ~0u;
+		enum BlockKind : std::uint8_t
+		{
+			kNewBlock,        // at rest: both halves are its sample
+			kContinuedBlock,  // its previous half is what was drawn
+			kClassBlock,      // a class's rows, with no previous half
+		};
 		struct StagedBlock
 		{
 			std::uint32_t offset = 0, rows = 0;
-			bool drawnPrevious = false;
+			BlockKind kind = kNewBlock;
 			std::uint8_t clock = kNoClock;
 			std::shared_ptr<const WriterPublish::BonePivots> pivots;  // what the blend turns its bones about
-			// Set by StageBlocks: where its halves are in the ticket's palettes and its first group in columns. kNotStaged for a previous half
-			// that was drawn and a block that does not blend.
-			std::uint32_t current = 0, previous = kNotStaged, columns = kNotStaged;
+			// Set by StageBlocks: its first row in the ticket's palettes, and a continued block's first group in columns.
+			std::uint32_t at = 0, columns = kNotStaged;
 		};
 		/** @brief A class block that every render expands from a copy (PaletteRowsWrite::held). A null copy returns to the sampled rows. */
 		struct HeldBlock
@@ -395,6 +375,18 @@ namespace SceneRenderer
 			std::array<double, Snapshot::PresentationClock::kClocks> clock{};
 			BlendCamera camera;
 			bool haveCamera = false;
+
+			/** @brief The time on a row's clock, 0 without one. */
+			double Of(std::uint8_t a_clock) const { return a_clock & kClockMask ? clock[(a_clock & kClockMask) - 1u] : 0.0; }
+			/**
+			 * @brief a_clock, or kNoClock if this sample can't blend on it: its row then draws the newest value. A first-person member needs only the
+			 * anchor, with Motion Interpolation off too (one sample, no blend).
+			 */
+			std::uint8_t Usable(std::uint8_t a_clock) const
+			{
+				const bool usable = Snapshot::PresentationClock::Available() && (a_clock & kFirstPersonRow ? haveCamera : Of(a_clock) > 0.0);
+				return usable ? a_clock : static_cast<std::uint8_t>(kNoClock);
+			}
 		};
 		/**
 		 * @brief Whom a slot's row or a palette block belongs to. A new owner starts anew: no blend, its previous value its current one, and a
@@ -440,15 +432,14 @@ namespace SceneRenderer
 		{
 			std::uint64_t seq = 0;  // the sampling job's
 			SampleTimes times;
-			std::size_t rowCount = 0, paletteCount = 0, shadingCount = 0;  // the sampled arrays' sizes
-			// (first, count). The palettes' cover growth and the class blocks. The others are in blocks.
-			std::vector<std::pair<std::uint32_t, std::uint32_t>> rowRuns, paletteRuns, shadingRuns;
+			std::size_t rowCount = 0, paletteCount = 0, shadingCount = 0;               // the sampled arrays' sizes
+			std::vector<std::pair<std::uint32_t, std::uint32_t>> rowRuns, shadingRuns;  // (first, count)
 			Blend::PlainBuffer<BindlessPlacement> rows;
 			std::vector<RowPrevious> rowModes;  // by element of rows, like rowClocks
 			std::vector<std::uint8_t> rowClocks;
 			std::vector<std::pair<std::uint32_t, RowTurn>> turns;  // by slot
-			Blend::PlainBuffer<PaletteRow> palettes;               // paletteRuns' rows, then the blocks'
-			Blend::PlainBuffer<Blend::MatrixGroup> columns;        // the blending blocks' current halves, for the kernels
+			Blend::PlainBuffer<PaletteRow> palettes;               // the blocks' rows
+			Blend::PlainBuffer<Blend::MatrixGroup> columns;        // the continued blocks' rows, for the kernels
 			Blend::PlainBuffer<BindlessShading> shading;
 			std::vector<StagedBlock> blocks;
 			std::vector<HeldBlock> held;
@@ -469,17 +460,12 @@ namespace SceneRenderer
 		/** @brief a_ticket is spare once no track points at it. */
 		void CloseTicket(Staged& a_ticket);
 		void FoldTickets();
-		/** @brief Copies sampledBlocks' rows, and the columns of those that may blend. */
+		/** @brief Copies sampledBlocks' rows, and the columns of the continued ones. */
 		void StageBlocks(Staged& a_ticket);
-		std::size_t stagedPaletteRows = 0;  // the last ticket's paletteCount
 		// Without renders, tickets past this many go to the drawn rows early.
 		static constexpr std::size_t kMaxStaged = 8;
 		void StageSampled(std::uint64_t a_seq, const SampleTimes& a_times);
 		void ApplyStaged(std::uint64_t a_through);
-		/** @brief Drops the moving entries that overlap the block. a_keepSame keeps one naming exactly it. */
-		void EraseMovingBlocks(std::uint32_t a_offset, std::uint32_t a_rows, bool a_keepSame);
-		/** @brief Forced applies without uploads would grow the lists for the whole pause. */
-		void DedupeMoving();
 		void ApplyOne(Staged& a_staged);
 		void OpenDrawnBuilds(const std::array<std::optional<std::uint64_t>, kBuiltInPools>& a_floors);
 		// Chain. The rows uploads send: the tickets applied in order, up to the render's. Every previous value is what the last upload drew.
@@ -488,13 +474,7 @@ namespace SceneRenderer
 			KeptWholeArray<BindlessPlacement> rows;
 			KeptWholeArray<PaletteRow> palettes;
 			KeptWholeArray<BindlessShading> shading;
-			// The sampling job that last wrote each slot and palette block. One newer than uploaded is not drawn yet.
-			std::vector<std::uint64_t> rowSerial, blockSerial;
-			std::uint64_t applied = 0;   // the newest sampling job
-			std::uint64_t uploaded = 0;  // the newest when the last upload sent
-			// Slots and blocks (offset, rows) applied moving. The upload after the next draws them as still unless they were written again.
-			std::vector<std::uint32_t> moving, drawnMoving;
-			std::vector<std::pair<std::uint32_t, std::uint32_t>> movingBlocks, drawnMovingBlocks;
+			std::uint64_t applied = 0;  // the newest sampling job
 		} drawn;
 		// Chain. The class blocks that renders expand, by offset.
 		struct HeldEntry
@@ -515,12 +495,13 @@ namespace SceneRenderer
 		static constexpr std::size_t kExpandGrain = 32;  // blocks per expand call
 		std::vector<std::uint32_t> heldOffsets;
 		/** @brief Drops the held blocks that overlap the block. a_keepSame keeps exactly it. */
+		void ShrinkPalettes(std::size_t a_count);
 		void EraseHeld(std::uint32_t a_offset, std::uint32_t a_rows, bool a_keepSame);
-		void DrawStill();
 
-		// Chain. The presentation blend, with Motion Interpolation on. A row or block with a clock gets a track of up to three timed samples,
-		// and each upload draws the pair around its presentation time. A ticket writes no blended values, since the blend replaces them. A
-		// track leaves once its newest sample was drawn twice.
+		// Chain. The presentation blend. A continued row or block gets a track of up to three timed samples, and each upload draws the pair around
+		// its presentation time. Without a clock, or with Motion Interpolation off, the track holds the newest sample alone. A ticket writes no
+		// values of such a row, since the blend replaces them. A track leaves once its newest sample was drawn twice, so that its previous value is
+		// the same and a repeated snapshot draws without motion.
 		/** @brief A track's sample. */
 		struct InTicket
 		{
@@ -579,13 +560,12 @@ namespace SceneRenderer
 		struct Applying
 		{
 			Staged& ticket;
-			bool blend = false;
-			std::size_t heldRows = 0;
 			Staged* made = nullptr;  // holds what was drawn, as samples made while applying
-			bool Blends(std::uint8_t a_clock) const;
 			const BlendCamera* CameraOf(std::uint8_t a_clock) const { return a_clock & kFirstPersonRow ? &ticket.times.camera : nullptr; }
 		};
 		Staged& MadeTicket(Applying& a_applying);
+		/** @brief The time on a clock of the ticket before the newest applied one. */
+		double AppliedBefore(std::uint8_t a_clock) const { return a_clock & kClockMask ? appliedBefore[(a_clock & kClockMask) - 1u] : 0.0; }
 		/** @brief The sample time before this ticket's, if the drawn value can hold until it, else 0. */
 		double HeldUntil(const Applying& a_applying, std::uint8_t a_clock) const;
 		void NoteApplied(const Applying& a_applying);
@@ -598,7 +578,6 @@ namespace SceneRenderer
 		/** @brief a_current: the drawn rows. */
 		void PushBlock(Applying& a_applying, const StagedBlock& a_block, const float* a_current);
 		void ApplyHeld(const Staged& a_staged);
-		bool NotDrawnSince(std::uint64_t a_serial) const { return a_serial > drawn.uploaded; }
 		struct Job;
 		/** @brief What the blend's steps share. */
 		struct Blending
@@ -646,7 +625,7 @@ namespace SceneRenderer
 		{
 			std::atomic<bool> wanted{ false };
 			std::atomic<void (*)()> answered{ nullptr };  // set before wanted
-			::RenderGraph::Frame::LatestSlot<Direct::SnapshotSpheres, ::RenderGraph::Frame::WholeValue> slot;
+			org::async::LatestSlot<Direct::SnapshotSpheres> slot;
 		};
 		std::array<SphereRequest, static_cast<std::size_t>(SphereReader::Count)> sphereRequests;
 
@@ -694,12 +673,6 @@ namespace SceneRenderer
 		void RemoveDependent(const void* a_node, const void* a_geometry);
 		void ListSlotRoot(const Plan::Item& a_item, std::uint32_t a_root);
 		void UnlistSlotRoot(const Plan::Item& a_item, std::uint32_t a_root);
-		std::vector<const void*> drainedKeys;
-		std::vector<const void*> lastKeys;  // the gate is this frame or the last
-		// Due again next time, because their sample changed a row and must settle.
-		std::vector<const void*> owedKeys;
-		// The lane's NPC generation of the last job if it was main-only, else 0. If the next one has the same, only the player can have changed.
-		Snapshot::LaneStep lastMainOnlyGeneration;
 		// What the last job saw, to find the newly sealed records.
 		std::uint64_t actorsVersionSeen = 0;
 		std::uint64_t objectsVersionSeen = 0;
@@ -708,7 +681,6 @@ namespace SceneRenderer
 		bool keptChanged = true;
 		void HandKeptSet();
 		ankerl::unordered_dense::map<const void*, std::uint64_t> actorSeqSeen;
-		bool OwnedByPlayer(const RE::NiAVObject* a_object) const;
 		std::vector<std::uint8_t> moverDue, rootDue;
 		std::vector<std::uint32_t> dueMovers, dueRoots;
 		// The third-person root the last job hid (FrameGlobals::thirdPersonHidden). A change resamples its movers.
@@ -720,34 +692,9 @@ namespace SceneRenderer
 		std::shared_ptr<org::VersionedBuffer> frameWaitBuffer;
 		std::once_flag frameWaitBufferMade;
 		std::atomic<std::uint64_t> sampledSeq{ 0 };
-		// The newest sampling job applied by an upload that held no field back. Uploads never go back to an older ticket's rows.
+		// The newest sampling job an upload applied. Uploads never go back to an older ticket's rows.
 		std::atomic<std::uint64_t> settledSample{ 0 };
 		void NoteSampleDone(std::uint64_t a_seq) { sampledSeq.store(a_seq, std::memory_order_release); }
-
-		// The scatter's staging. Each upload has its own region, sized for the recent ones, and borrows an overflow region that holds any upload
-		// when one is free. Otherwise its own region is made that large. The GPU keeps an overflow region busy, hence a slot per frame in flight.
-		static constexpr std::size_t kOverflowSlots = 4;
-		struct OverflowSlot
-		{
-			RenderGraph::Staging region;
-			StagingParts parts;
-			FrameValuesScatter::Layout layout;
-			std::uint64_t lentTo = 0, busyUntil = 0;
-			// Chain: the upload that wrote it last.
-			std::atomic<std::uint64_t> usedBy{ 0 };
-		};
-		std::array<OverflowSlot, kOverflowSlots> overflowSlots;
-		// Render thread: the kicks in the current window of upload needs.
-		std::uint32_t needWindowKicks = 0;
-		// The step whose successor's chunks were last asked for ahead.
-		std::uint64_t prewarmedStep = 0;
-		// The own staging's step (StagingStep), and the kicks in a row that needed a lower one.
-		std::uint64_t stagingStep = 0;
-		std::uint32_t lowerStepKicks = 0;
-		std::uint64_t needDataLast = 0, needEntriesLast = 0;
-		// Chain: this window's peak.
-		std::atomic<std::uint64_t> needData{ 0 }, needEntries{ 0 };
-		std::atomic<std::uint64_t> overflowSize{ 0 };  // for the report
 
 		/** @brief A first-person member, sampled in the game half before Main::Draw moves the skeleton into its root's space. */
 		struct RootViewSample
@@ -758,7 +705,7 @@ namespace SceneRenderer
 			PlacementRows::Turn turn;
 			BindlessPlacement row{}, layer{};
 			// Empty when the live sample failed.
-			std::vector<PaletteRow> current, previous;
+			std::vector<PaletteRow> palette;
 			std::shared_ptr<const WriterPublish::BonePivots> pivots;
 		};
 
@@ -767,8 +714,7 @@ namespace SceneRenderer
 
 		struct Job
 		{
-			bool upload = false;  // else a sampling job
-			std::uint64_t chain = 0;
+			bool upload = false;             // else a sampling job
 			std::uint64_t seq = 0;           // the upload's frame wait value, or the sampling job's sequence
 			std::uint64_t ticketSample = 0;  // an upload's: the newest ticket it may apply
 			const Plan* plan = nullptr;
@@ -779,9 +725,6 @@ namespace SceneRenderer
 			// Covers the newest slot an item names, even before a plan does: a dropped item is never named again, and its row would stay zero.
 			std::size_t shadingSlots = 0;
 			std::shared_ptr<const FrameGlobals> globals;
-			// A main-only pass of the simulation lane, and the lane's NPC generation then.
-			bool mainOnly = false;
-			Snapshot::LaneStep npcGeneration;
 			std::shared_ptr<const Simulation::Publication::Step> sim;
 			// Set before a sampling job is dispatched. Null for an upload.
 			std::shared_ptr<const ScenePublish::SceneTable> scene;
@@ -793,14 +736,12 @@ namespace SceneRenderer
 			bool havePlace = false;
 			// the drawn main camera, for the held class blocks,
 			Api::PaletteRowsCamera drawnCamera;
+			// the same for the spheres' readers,
+			Direct::SphereCamera sphereCamera;
 			// and the turn of the player's body (FrameCamera::PlayerBodyTurn).
 			Snapshot::FrameCamera::BodyTurn bodyTurn;
 			FrameValueTargets targets;
-			// Its own staging, and the overflow staging Kick lent it or null. Each points at its first region.
-			RenderGraph::Staging header, overflow;
-			StagingParts headerParts, overflowParts;
-			FrameValuesScatter::Layout layout, overflowLayout;
-			std::size_t overflowSlot = 0;
+			StagingSlice staging;  // empty when no version is adopted
 			bool lastScattered = false;
 			// The CullFrame the render thread told its sites this job publishes.
 			Direct::CullPromise cullPromise;
@@ -817,17 +758,17 @@ namespace SceneRenderer
 			std::shared_ptr<const Direct::ViewBatchSet> viewBatches;
 			std::shared_ptr<Direct::ForwardRows> forwardRows;  // let go of once filled
 			std::shared_ptr<const LatePoses::FramePlan> latePlan;
-			std::shared_ptr<OnceGate> changesReady;  // null while nobody asks for the changes
+			std::shared_ptr<org::async::OnceGate> changesReady;  // null while nobody asks for the changes
 		};
 		// Written by the upload jobs. The render thread may read it from the gate's opening to its next Kick.
 		DrawnChanges drawnChanges;
-		bool changesWanted = false;              // render thread
-		std::shared_ptr<OnceGate> changesReady;  // the last kick's
+		bool changesWanted = false;                          // render thread
+		std::shared_ptr<org::async::OnceGate> changesReady;  // the last kick's
 		void FollowChanges(const Job& a_job);
 		// The late copies' rows and the ranges they overrode in the last send, which the next build marks changed.
 		LatePoses::Rows lateRows;
 		std::vector<std::pair<std::uint32_t, std::uint32_t>> lateDirtyPlacements, lateDirtyPalettes;
-		std::vector<org::StreamingUploadRange> overrideRanges, splicedRanges;
+		std::vector<org::StreamingUploadRange> overrideRanges;
 		void BuildLateRows(const Job& a_job);
 		/** @brief After a failed upload. */
 		void MarkLateDirty();
@@ -835,8 +776,7 @@ namespace SceneRenderer
 		{
 			const Plan::Item* item;
 			bool palette;
-			bool settles = false;
-			bool mover = false;      // due again next frame when its sample changed
+			bool mover = false;      // else a written item
 			bool continued = false;  // the slot's row continues its last good sample
 			bool paletteContinued = false;
 			bool own = false;  // the slot's row holds its own samples
@@ -851,25 +791,17 @@ namespace SceneRenderer
 		struct Changed
 		{
 			std::vector<std::uint32_t> slots;
-			std::vector<std::pair<std::uint32_t, std::uint32_t>> paletteRuns;  // the class blocks'
-			std::vector<const Plan::Item*> settling;
-			std::vector<const void*> owed;
 			std::vector<StagedBlock> blocks;
 			std::vector<HeldBlock> held;
 			// Had no good sample this time.
 			std::vector<std::uint32_t> unsampledSlots, unsampledBlocks;
-			std::uint64_t skins = 0, unplannedSkins = 0, waitingSkins = 0;
 			void Clear()
 			{
 				slots.clear();
-				paletteRuns.clear();
-				settling.clear();
-				owed.clear();
 				blocks.clear();
 				held.clear();
 				unsampledSlots.clear();
 				unsampledBlocks.clear();
-				skins = unplannedSkins = waitingSkins = 0;
 			}
 		};
 		// Kept across frames so nothing allocates per frame.
@@ -881,10 +813,7 @@ namespace SceneRenderer
 		{
 			std::vector<BindlessPlacement>& out;
 			std::vector<PaletteRow>& paletteOut;
-			std::vector<std::uint8_t>& rowPrevious;
-			std::vector<std::uint8_t>& rowClock;
-			std::vector<RowTurn>& rowTurn;
-			std::vector<ScenePublish::SampledWrite>& rowWrite;
+			std::vector<SlotSample>& samples;
 			const void* hiddenRoot = nullptr;  // the rows under it are hidden
 			const WriterPublish::ActorTable* actors = nullptr;
 			const WriterPublish::ObjectTable* objects = nullptr;
@@ -892,12 +821,23 @@ namespace SceneRenderer
 			// The skin partitions RaceMenu is copying. An item holding one checks its skin for a swap.
 			const ankerl::unordered_dense::set<const void*>* watched = nullptr;
 		};
+		/** @brief Writes a slot's row if it or its turn changed. A new owner's is written even when equal, so the drawn rows start anew. */
+		static bool WriteRow(const SampleOut& a_out, std::uint32_t a_slot, const BindlessPlacement& a_row, bool a_own, SlotSample a_sample)
+		{
+			auto& row = a_out.out[a_slot];
+			auto& sample = a_out.samples[a_slot];
+			if (a_own && std::memcmp(&row, &a_row, sizeof(row)) == 0 && sample.turn == a_sample.turn)
+				return false;
+			row = a_row;
+			sample = std::move(a_sample);
+			return true;
+		}
 		/**
 		 * @brief Writes a skin's palette block if it changed and lists it in a_blocks. A new owner's block is listed even when its rows match,
-		 * since the drawn rows can hold a class block's last expansion. Returns whether it listed the block.
+		 * since the drawn rows can hold a class block's last expansion.
 		 */
-		static bool WritePalette(const SampleOut& a_out, std::uint32_t a_offset, std::uint32_t a_rows, bool a_own, bool a_continued, std::uint8_t a_clock, const void* a_current,
-			const void* a_previous, std::vector<StagedBlock>& a_blocks,
+		static void WritePalette(const SampleOut& a_out, std::uint32_t a_offset, std::uint32_t a_rows, bool a_own, bool a_continued, std::uint8_t a_clock, const void* a_palette,
+			std::vector<StagedBlock>& a_blocks,
 			const std::shared_ptr<const WriterPublish::BonePivots>& a_pivots = {});
 		struct PaletteRun
 		{
@@ -908,10 +848,9 @@ namespace SceneRenderer
 		struct Deferred
 		{
 			const Listed* listed = nullptr;
-			std::size_t slotsAt = 0, paletteRunsAt = 0, owedAt = 0;
+			std::size_t slotsAt = 0;
 			std::uint32_t paletteClass = 0, write = 0, paletteAt = 0;
 			void* state = nullptr;
-			bool layerChanged = false;
 			bool renderExpands = false;  // its write could hand a copy (PaletteRowsWrite::held)
 			bool hidden = false;
 			BindlessPlacement row{};
@@ -929,25 +868,37 @@ namespace SceneRenderer
 			DeferredChunk* deferred = nullptr;
 			std::array<std::size_t, Api::kPaletteRowsClasses> cursors{};
 		};
-		void ListItem(const Plan::Item& a_item, bool a_settles, bool a_mover, std::size_t a_rows, std::size_t a_blocks, std::vector<Listed>& a_items);
+		void ListItem(const Plan::Item& a_item, bool a_mover, std::size_t a_rows, std::size_t a_blocks, std::vector<Listed>& a_items);
 		void MarkSampledRoots();
-		void ApplyRootViewSamples(const Job& a_job, const SampleOut& a_out, std::uint64_t& a_marked, std::uint64_t& a_paletteMarked);
+		BlendCamera sampledAnchor;  // the last job's first-person anchor
+		void ApplyRootViewSamples(const Job& a_job, const SampleOut& a_out);
 		static void SampleBounds(const std::vector<Listed>& a_items, std::vector<std::size_t>& a_bounds);
 		void SampleItems(const Job& a_job, const std::vector<Listed>& a_items, const SampleOut& a_out, std::vector<Changed>& a_changed);
 		static void BeginPaletteRuns(const Job& a_job, const std::vector<Listed>& a_items, PaletteRuns& a_runs);
 		static void SampleChunk(const Job& a_job, const std::vector<Listed>& a_items, const PaletteRuns& a_runs, std::size_t a_begin, std::size_t a_end,
 			const SampleOut& a_out, Changed& a_mine);
+		/** @brief What an item's transform half is read from this time. */
+		struct RowSource
+		{
+			const float (*transform)[28] = nullptr;  // null: the slot keeps its last
+			PlacementRows::Turn turn;
+			std::uint8_t clock = kNoClock;  // for the presentation blend. A placement's row has none and draws its newest value.
+			bool drawnIsWorld = false;
+			const WriterPublish::ActorGeometry* actor = nullptr;
+			const WriterPublish::ActorRecord* record = nullptr;
+		};
+		/** @brief For a third-person item that no class places. */
+		static RowSource SourceOf(const Listed& a_listed, const SampleOut& a_out, Changed& a_mine);
 		static void SampleListed(const Listed& a_listed, const PaletteRuns& a_runs, const SampleOut& a_out, Changed& a_mine, ItemScratch& a_scratch);
 		static Deferred& Defer(const Listed& a_listed, std::uint32_t a_class, const Api::PaletteRowsItem& a_classItem, ItemScratch& a_scratch);
 		static void WriteDeferred(const Job& a_job, const PaletteRuns& a_runs, DeferredChunk& a_deferred);
 		static void FinishDeferred(const SampleOut& a_out, Changed& a_mine, DeferredChunk& a_deferred);
-		static bool SamplePalette(const Plan::Item& a_item, bool a_continued, bool a_own, const SampleOut& a_out, Changed& a_mine,
+		static void SamplePalette(const Plan::Item& a_item, bool a_continued, bool a_own, const SampleOut& a_out, Changed& a_mine,
 			const WriterPublish::ActorGeometry* a_published, const WriterPublish::ActorRecord* a_record);
-		/** @brief The block had no good sample. A new owner's is zeroed, so it does not draw the last owner's rows. Returns whether it wrote. */
-		static bool UnsampledPalette(const Plan::Item& a_item, bool a_own, const SampleOut& a_out, Changed& a_mine);
+		/** @brief The block had no good sample. A new owner's is zeroed, so it does not draw the last owner's rows. */
+		static void UnsampledPalette(const Plan::Item& a_item, bool a_own, const SampleOut& a_out, Changed& a_mine);
 		void SampleRoots(const SampleOut& a_out, std::vector<std::vector<std::uint32_t>>& a_rootChanged);
-		void MarkSampled(const std::vector<Changed>& a_changed, const std::vector<std::vector<std::uint32_t>>& a_rootChanged, std::uint64_t& a_marked,
-			std::uint64_t& a_paletteMarked);
+		void MarkSampled(const std::vector<Changed>& a_changed, const std::vector<std::vector<std::uint32_t>>& a_rootChanged);
 		// Game half.
 		static void FrameStartRegistered(const std::shared_ptr<const FrameGlobals>& a_globals, bool a_perRender);
 		void ApplyRootViewPlans(const std::vector<std::shared_ptr<const Plan>>& a_plans);
@@ -955,23 +906,19 @@ namespace SceneRenderer
 		void MakeRegistered();
 		void KickRegistered(Job& a_job, const FrameGlobals* a_globals, bool a_perRender);
 		void SampleRootViews(const std::vector<std::shared_ptr<const Plan>>& a_plans, const SetSnapshot& a_claims, std::vector<RootViewSample>& a_out);
-		void WaitTurn(std::uint64_t a_chain);
-		void EndTurn(std::uint64_t a_chain);
-		// Leaves the copy group once it has what it needs from the step.
-		void RunSample(Job& a_job, Snapshot::CopyGroup::Member& a_member);
+		void RunSample(Job& a_job);
 		void RunUpload(Job& a_job);
 		void SampleRenderSide(const Job& a_job, bool a_startsCulls);
-		/** @brief Draws each blend entry at the render's presentation time. After DrawStill. */
+		/** @brief Draws each blend entry at the render's presentation time. */
 		void BlendDrawn(const Job& a_job);
 		/** @brief Turns the rows under billboards, and their palettes, to the render's camera. After BlendDrawn. */
 		void TurnDrawn(const Job& a_job);
-		/** @brief Expands the held class blocks whose copy or camera changed. After BlendDrawn. a_repeat: the render applied no new ticket. */
-		void ExpandHeld(const Job& a_job, bool a_repeat);
-		/** @brief Dispatched once its copy group has started and the chain reaches it. */
+		/** @brief Expands the held class blocks whose copy or camera changed. After BlendDrawn. */
+		void ExpandHeld(const Job& a_job);
+		/** @brief Dispatched once its scene table is made and the chain reaches it. */
 		struct PendingSample
 		{
 			Job job;
-			Snapshot::CopyGroup::Member member;  // released once the job has what it needs from the step
 		};
 		void RunPendingSample(PendingSample& a_pending);
 		void Sample(const Job& a_job);
@@ -998,40 +945,20 @@ namespace SceneRenderer
 		void Upload(const Job& a_job);
 		/** @brief Every buffer's pieces for the scatter, in send order. */
 		void GatherAll(const Job& a_job);
-		// Chain. The runs did not fit the table Kick sized, so the upload sends every version whole.
-		bool sendWhole = false;
-		/** @brief Lets go the held fields whose pool rows this upload's versions hold. Before FollowChanges, which reports the rows it marks. */
-		void ReleaseFields(const Job& a_job);
-		/** @brief Overrides the held fields whose rows the job's versions lack. Drawn builds open. */
-		void HoldFields(const Job& a_job, std::vector<org::StreamingUploadRange>& a_overrides);
 		/** @brief Gather for a registered row set, through its emit. */
 		void GatherPool(const Job& a_job, std::size_t a_pool, std::uint64_t a_contentEpoch, const void* a_view, Api::FrameRowSetProducer::EmitRowsFn a_emit);
 		/** @brief The oldest content the version holds, or nullopt when it is written whole next. */
 		std::optional<std::uint64_t> HeldEpoch(const Job& a_job, std::size_t a_buffer) const;
-		/** @brief The rows a_buffer's version lacks, as scatter pieces. a_overrides are sorted, disjoint ranges sent instead of the rows there. */
+		/** @brief The rows a_buffer's version lacks, as scatter pieces. a_overrides are sorted, disjoint ranges of a_rows sent instead of the rows there. */
 		template <class T>
 		void Gather(const Job& a_job, FrameValueBuffer a_buffer, const KeptWholeArray<T>& a_rows, std::span<const org::StreamingUploadRange> a_overrides = {});
 		/** @brief Queues gatherRanges as a buffer's scatter pieces. */
-		void QueueGathered(const Job& a_job, std::size_t a_buffer, Sent& a_sent, std::uint64_t a_contentEpoch);
+		void QueueGathered(const Job& a_job, std::size_t a_buffer, std::uint64_t a_contentEpoch);
 		std::uint64_t gathered = 0;  // chain: buffers, by bit
-		/** @brief Copies the pieces into the staging and makes the sends pending. False, writing nothing, when they do not fit. */
-		bool WriteScatter(const Job& a_job);
-		/** @brief The most an upload can need: table entries, and bytes of rows with their padding. */
-		struct ScatterBound
-		{
-			std::uint64_t entries = 0, dataBytes = 0;
-		};
-		static ScatterBound FullBound(const FrameValueTargets& a_targets);
-		/** @brief a_at is 16-byte aligned. */
-		static FrameValuesScatter::Layout LayoutAt(std::uint64_t a_at, std::uint64_t a_entries, std::uint64_t a_dataBytes);
-		/**
-		 * @brief Staging of a_bytes for a_layout, in regions of kStagingPartBytes. The first holds the header and table and may be larger for them.
-		 * a_layout.dataBytes becomes the rows that fit whatever the chunks' sizes, since a chunk never spans two regions.
-		 */
-		static RenderGraph::Staging AcquireParts(std::string_view a_area, FrameValuesScatter::Layout& a_layout, std::uint64_t a_bytes,
-			org::FrameArena::OversizeMemory a_memory, StagingParts& a_parts);
-		/** @brief Render thread, at Kick. Together with a lent overflow region it holds any upload. */
-		void ReserveStaging(Job& a_job);
+		/** @brief Copies the pieces into the staging and makes the sends pending. Throws when they outgrow it, which the bound rules out. */
+		void WriteScatter(const Job& a_job);
+		/** @brief What each buffer sends, for WriteScatter's error. */
+		std::string DescribePieces(const Job& a_job) const;
 		/** @brief The oldest content a version holds, by array. nullopt keeps nothing. */
 		std::array<std::optional<std::uint64_t>, kBuiltInPools> DrawnFloors(const Job& a_job, bool a_lateCounted) const;
 		/** @brief The journal keeps only this build's changes, which staging reads. */
@@ -1060,11 +987,9 @@ namespace SceneRenderer
 			Impl& impl;
 			const Job& job;
 		} owner{ *this, a_job };
-		const auto send = [](void* a_owner, std::size_t a_pool, std::size_t a_count, std::uint64_t a_contentEpoch, const void* a_view,
+		const auto send = [](void* a_owner, std::size_t a_pool, std::size_t, std::uint64_t a_contentEpoch, const void* a_view,
 							  Api::FrameRowSetProducer::EmitRowsFn a_emit) {
 			auto& [impl, job] = *static_cast<Owner*>(a_owner);
-			if (const std::size_t b = kFrameValueBuffers + a_pool; b < job.targets.size() && a_count > job.targets[b].units)
-				impl.rowsPastVersion += a_count - job.targets[b].units;
 			impl.GatherPool(job, a_pool, a_contentEpoch, a_view, a_emit);
 		};
 		for (std::size_t i = 0; i < a_job.registered.size(); ++i) {
@@ -1080,11 +1005,9 @@ namespace SceneRenderer
 			if (a_job.upload && kFrameValueBuffers + i < a_job.targets.size())
 				producer.rows = a_job.targets[kFrameValueBuffers + i].units;
 			producer.oldestContentEpoch = part.oldestContentEpoch;
-			producer.kickedSeq = a_job.upload ? &kickedSeq : &sampleKicked;
 			producer.send = send;
 			producer.owner = &owner;
 			producer.pool = i;
-			producer.seeded = &seeded;
 			a_call(entry, producer);
 		}
 	}

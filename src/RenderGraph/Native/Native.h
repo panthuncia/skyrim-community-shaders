@@ -14,11 +14,6 @@
 
 #include <winrt/base.h>
 
-namespace Vram
-{
-	struct OwnImage;
-}
-
 struct DxvkOrgImportDeviceInfo;
 struct NativeVulkanDeviceInfo;
 struct NativeResourceInfo;
@@ -30,7 +25,6 @@ namespace rhi
 	class CommandList;
 	class DevicePtr;
 	class Resource;
-	struct TimelinePoint;
 	struct QueueProgress;
 }
 
@@ -41,7 +35,6 @@ namespace org
 	class Range;
 	class RangeItem;
 	class Runtime;
-	class VersionedTexture;
 }
 
 /** @brief The native renderer. CS makes a BasicRHI device, and the engine's device, context and swap chain are tripwire handles over it. */
@@ -69,15 +62,6 @@ namespace RenderGraph::Engine::Native
 	HRESULT CreateDeviceAndSwapChain(IDXGIAdapter* a_adapter, DXGI_SWAP_CHAIN_DESC* a_desc, IDXGISwapChain** a_swapChain, ID3D11Device** a_device,
 		D3D_FEATURE_LEVEL* a_featureLevel, ID3D11DeviceContext** a_context);
 
-	/** @brief The handles stage 3 gave the game, as addresses to compare with. Null before it. */
-	struct GivenHandles
-	{
-		const void* device = nullptr;
-		const void* context = nullptr;
-		const void* swapChain = nullptr;
-	};
-	GivenHandles Given();
-
 	/** @brief Logs who called CS's device creation hook. A plugin there can replace the objects the hook returns. */
 	void NoteDeviceCreationCaller(const void* a_caller);
 
@@ -95,24 +79,6 @@ namespace RenderGraph::Engine::Native
 
 	/** @brief ORG's runtime, made with the device. RenderGraphRuntime::Initialize takes it once; null after that. */
 	std::shared_ptr<org::Runtime> TakeGraphRuntime();
-
-	/** @brief kFRAMEBUFFER's slot, which every present copies. Native makes its versions until the engine target set adopts it. Render thread. */
-	std::shared_ptr<org::VersionedTexture> BackBufferSlot();
-
-	/**
-	 * @brief The engine target set adopted BackBufferSlot (another slot is fatal). From then on GetBuffer answers a_field, and a resize
-	 * makes no version. Render thread, once, at Engine::Setup.
-	 */
-	void AdoptBackBufferSlot(const std::shared_ptr<org::VersionedTexture>& a_slot, winrt::com_ptr<ID3D11Texture2D> a_field);
-
-	/** @brief The swap chain's format without sRGB, for the set's kFRAMEBUFFER. UNKNOWN without the native device. Any thread after stage 3. */
-	DXGI_FORMAT DeclaredBackBufferFormat();
-
-	/** @brief Resizes the swap chain on the submission thread, after the presents queued so far. Render owner. Fatal on failure. */
-	void ResizeSwapChain(std::uint32_t a_width, std::uint32_t a_height);
-
-	/** @brief Loads GenerateMips' compute programs. Engine mip builds do nothing before this. */
-	void OnShaderCompilerReady();
 
 	/** @brief The Vulkan or D3D12 resource behind a buffer, texture or view the native device made. */
 	bool DescribeResource(const IUnknown* a_object, NativeResourceInfo& a_info);
@@ -134,7 +100,7 @@ namespace RenderGraph::Engine::Native
 	/** @brief An exempt texture as a read-only graph resource whose view has a_srvFormat (UNKNOWN: any). Null for other textures. Any thread. */
 	std::shared_ptr<org::ExternalTextureResource> ImmutableTextureOf(const IUnknown* a_texture, DXGI_FORMAT a_srvFormat);
 
-	/** @brief The graph resource of an exempt texture that the context wrote later. Null for any other. Any thread. */
+	/** @brief The graph resource of an exempt texture that the context wrote later. Null for any other, and until its first contents are in. Any thread. */
 	std::shared_ptr<org::ExternalTextureResource> PromotedTextureOf(const IUnknown* a_object);
 
 	/** @brief False for exempt textures, promoted or not. Any thread. */
@@ -162,18 +128,6 @@ namespace RenderGraph::Engine::Native
 	/** @brief False when native did not make a_object. Any thread. */
 	bool DescribeFacts(const void* a_object, ResourceFacts& a_out);
 
-	/** @brief The engine's Present. */
-	HRESULT Present(UINT a_syncInterval, UINT a_flags);
-
-	/** @brief Render owner: waits until its next present may be queued. Call it before taking Renderer::Lock, which the present would hold meanwhile. */
-	void PacePresent();
-
-	/** @brief Empty without the native device. */
-	rhi::QueueProgress GraphicsProgress();
-
-	/** @brief For a stall report on D3D12: queued and done presents, the swap chain's statistics and the window's state. Any thread; racy. */
-	std::string DescribePresentation();
-
 	/** @name The device, for profilers, vendor SDKs and other plugins' side device. */
 	/** @{ */
 	/** @brief False on D3D12. */
@@ -188,8 +142,8 @@ namespace RenderGraph::Engine::Native
 	/** @brief 0 without an adapter. */
 	std::uint64_t AdapterLuid();
 
-	/** @brief Four 16-bit parts from the highest down, or 0. */
-	std::uint64_t AdapterDriverVersion();
+	/** @brief Whether the device has too few graphics queues for a Streamline feature (an sl::Feature), which must stay unused then. */
+	bool StreamlineLacksQueues(std::uint32_t a_feature);
 
 	/** @brief Null before the native device exists. */
 	HWND Window();
@@ -244,21 +198,22 @@ namespace RenderGraph::Engine::Native
 	/** @brief Updates a WrapGraphTexture handle after a move. Returns the image as ImageRegistry keys it, or 0 for other handles. Render thread. */
 	std::uint64_t FollowGraphTexture(const IUnknown* a_texture);
 
-	/** @brief Null on failure. */
-	winrt::com_ptr<ID3D11Buffer> WrapBuffer(const rhi::Resource& a_buffer, const D3D11_BUFFER_DESC& a_desc, const char* a_name);
-
 	/**
 	 * @brief A handle that holds an object in the geometry pool. It keeps the range that DescribeResource first answers with, since
 	 * whoever asked may keep the address. Null on failure. Any thread.
 	 */
 	winrt::com_ptr<ID3D11Buffer> WrapGeometry(std::shared_ptr<org::RangeItem> a_item, const D3D11_BUFFER_DESC& a_desc, const char* a_name);
 
-	/** @brief Submits a_record now on the graphics queue, between full memory barriers. It runs exactly once on success. */
-	bool EmitCommands(void (*a_record)(void*, rhi::CommandList&), void* a_user, const rhi::TimelinePoint* a_waits, std::uint32_t a_waitCount,
-		const rhi::TimelinePoint* a_signals, std::uint32_t a_signalCount, const char* a_label);
+	/** @brief An image with an allocation of its own, for the memory reports. */
+	struct OwnImage
+	{
+		std::string name;
+		std::string detail;  // extent, mips, layers and format
+		std::uint64_t bytes = 0;
+	};
 
-	/** @brief For the memory reports: the live images native made with an allocation of their own. Any thread. */
-	std::vector<Vram::OwnImage> OwnImages();
+	/** @brief The live images native made that way, which no tracked resource counts. Any thread. */
+	std::vector<OwnImage> OwnImages();
 
 	/** @name Texture streaming shells: textures without storage, read through the window that the streamer sets. */
 	/** @{ */
@@ -266,8 +221,6 @@ namespace RenderGraph::Engine::Native
 	/** @brief a_gone runs with a_user when the shell view's last reference goes. Fails on a view that is no shell or already enabled. */
 	HRESULT StreamEnableView(ID3D11ShaderResourceView* a_shell, void (*a_gone)(std::uint64_t), std::uint64_t a_user);
 	void StreamSetWindow(ID3D11ShaderResourceView* a_shell, ID3D11ShaderResourceView* a_window);
-	/** @brief Adds a reference. */
-	ID3D11ShaderResourceView* StreamGetWindow(ID3D11ShaderResourceView* a_shell);
 	/** @} */
 
 	/** @brief At window close: waits for the last present and destroys the swap chain and back buffer. */

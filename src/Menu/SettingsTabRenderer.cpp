@@ -22,9 +22,7 @@
 #include "IconsTabler.h"
 #include "Menu.h"
 #include "MenuIcons.h"
-#include "RenderGraph/Async/Lanes.h"
 #include "ShaderCache.h"
-#include "ShaderCacheStatusWidget.h"
 #include "State.h"
 #include "ThemeManager.h"
 #include "Utils/UI.h"
@@ -688,31 +686,16 @@ void SettingsTabRenderer::RenderShadersSection()
 						{ { "done", std::to_string(shaderCache->GetCompletedTasks()) }, { "total", std::to_string(shaderCache->GetTotalTasks()) } },
 						"Compiling shaders {done}/{total}")
 					.c_str());
-		} else if (shaderCache->GetTotalTasks() == 0) {
-			Util::Text::Disabled("%s", T("menu.home.shaders_none", "No shaders compiled yet"));
 		} else {
 			ImGui::TextUnformatted(i18n->Format("menu.home.shaders_build_time",
-										   { { "time", shaderCache->GetShaderStatsString(true) } }, "Last build: {time}")
+										   { { "time", shaderCache->GetCompileTime() } }, "Last build: {time}")
 					.c_str());
 		}
 
-		if (shaderCache->GetTotalTasks() > 0) {
-			ShaderCacheStatusWidget::DrawBreakdownBar();
-			ShaderCacheStatusWidget::DrawBreakdownLegend();
-			if (globals::state->IsDeveloperMode()) {
-				MenuFonts::FontRoleGuard subtext(Menu::FontRole::Subtext);
-				ImGui::TextDisabled(T("menu.settings.shader_compile_summary", "Compile jobs: %d of %d at once | scheduler workers: %d | P-cores: %d"),
-					static_cast<int>(shaderCache->GetCompilationJobs()),
-					static_cast<int>(SIE::ShaderCache::GetCompilationJobLimit()),
-					static_cast<int>(RenderGraph::Frame::SharedExecutor().Workers()),
-					static_cast<int>(Util::GetPerformanceCoreCount()));
-			}
-		}
-
 		ImGui::Spacing();
-		if (Util::Button(T("menu.advanced.clear_shader_cache", "Clear Shader Cache")))
+		if (Util::Button(T("menu.advanced.reload_shaders", "Reload shaders")))
 			shaderCache->Clear();
-		Util::HoverTip(T("menu.advanced.clear_shader_cache_tooltip", "Clear all compiled shaders from memory. Forces recompilation of all shaders on next use."));
+		Util::HoverTip(T("menu.advanced.reload_shaders_tooltip", "Reads the shader files again and compiles the shaders that changed. The game keeps drawing with the old ones until the new ones are ready."));
 		ImGui::SameLine();
 		if (Util::Button(T("menu.settings.full_recache", "Full Recache...")))
 			Util::RequestClearShaderCacheConfirmation();

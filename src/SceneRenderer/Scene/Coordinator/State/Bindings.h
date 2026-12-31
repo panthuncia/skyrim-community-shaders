@@ -19,7 +19,6 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const Lookups> publishedLookups;
 		std::shared_ptr<const PipelineCatalog> publishedCatalog;
 		Lookups::Key publishedLookupsKey{};
-		std::uint64_t lookupsChunkCopies = 0;
 		// Texture imports requested during a load, so the bindings made after it find them in the import registry.
 		struct LoadPrewarm
 		{
@@ -27,7 +26,7 @@ namespace SceneRenderer::Scene
 			ankerl::unordered_dense::set<const void*> asked;
 			std::vector<std::shared_ptr<const void>> held;
 			std::uint64_t cookie = 1;
-			std::uint64_t requested = 0, imported = 0, rejected = 0;
+			std::uint64_t requested = 0, imported = 0, givenUp = 0;
 		};
 		LoadPrewarm loadPrewarm;
 	};

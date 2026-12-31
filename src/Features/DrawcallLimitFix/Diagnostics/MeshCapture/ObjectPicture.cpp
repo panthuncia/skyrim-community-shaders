@@ -28,7 +28,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstring>
 #include <fstream>
 
@@ -48,7 +47,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 		constexpr std::uint32_t kConstantWords = sizeof(PictureConstants) / 4;
 		constexpr std::uint32_t kNoDraws = ~0u, kGroup = 64;
 		constexpr std::uint32_t kArgumentWords = 6, kArgumentBytes = kArgumentWords * 4;
-		static_assert(kSequenceDrawOffset == 116 && sizeof(DrawSequence) == 136, "ObjectPictureCS.hlsl's kSequenceArguments and kSequenceBytes");
+		static_assert(kSequenceDrawOffset == 92 && sizeof(DrawSequence) == 112, "ObjectPictureCS.hlsl's kSequenceArguments and kSequenceBytes");
 		// The plain draws' push word that no vertex stage reads: ObjectPicturePS.hlsl's DrawIndex.
 		constexpr std::uint32_t kPicturePushDraw = 17;
 		static_assert(kPicturePushDraw < kDrawPushInstance);
@@ -69,7 +68,6 @@ namespace DCLF::Diagnostics::ObjectPicture
 			std::atomic<bool> built{ false };
 			PicturePipelines pipelines;  // before built
 			std::string error;
-			double pipelineMs = 0.0;
 			std::atomic<std::uint32_t> missing{ 0 }, phaseTwoBase{ 0 };
 			std::atomic<bool> tooSmall{ false };
 
@@ -97,7 +95,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 		{
 			std::vector<Call> calls;
 			for (std::uint32_t phase = 0; phase < (a_phaseTwo ? 2u : 1u); ++phase)
-				for (const auto& call : a_frame.zCalls)
+				for (const auto& call : a_frame.zPlan->calls)
 					calls.push_back({ phase * a_frame.sequenceDraws + call.first, call.capacity, call.bucket, phase, call.pipeline, call.terrainNear });
 			return calls;
 		}
@@ -338,7 +336,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 			a_why = "the main view's GPU resources do not exist yet";
 			return false;
 		}
-		if (GraphBuiltForCpu()) {
+		if (CpuFrame()) {
 			a_why = "this cell is drawn by the CPU-driven pipeline (interiors, and GPUs without the GPU pipeline), which the picture does not cover";
 			return false;
 		}
@@ -368,10 +366,8 @@ namespace DCLF::Diagnostics::ObjectPicture
 			return false;
 		}
 		const bool posted = ::RenderGraph::Frame::Detach(::RenderGraph::Frame::Executor::Streaming, "DCLF object picture pipelines", [shared, catalog, device = org::host::Device(*host)] {
-			const auto start = std::chrono::steady_clock::now();
 			if (const auto pixel = CompilePixelStage(shared->error); !pixel.empty())
 				shared->pipelines = MakePicturePipelines(*catalog, device, pixel, kTarget);
-			shared->pipelineMs = MillisecondsSince(start);
 			shared->built.store(true, std::memory_order_release);
 		});
 		if (!posted) {
@@ -393,7 +389,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 			return state;
 		if (current->pipelines.pipelines.empty())
 			return Fail(fmt::format("no pipeline for it could be built ({})", current->error.empty() ? current->pipelines.error : current->error));
-		if (GraphBuiltForCpu())
+		if (CpuFrame())
 			return Fail("the cell changed to one the CPU-driven pipeline draws");
 		return state = AttachedGraphConditions().objectPicture ? State::Ready : State::Building;
 	}
@@ -425,8 +421,6 @@ namespace DCLF::Diagnostics::ObjectPicture
 		shot.pipelines = static_cast<std::uint32_t>(s.pipelines.pipelines.size());
 		shot.pipelinesFailed = s.pipelines.failed;
 		shot.pipelinesMissing = s.missing.load(std::memory_order_relaxed);
-		shot.stageBytes = s.pipelines.stageBytes;
-		shot.pipelineMs = s.pipelineMs;
 		return shot;
 	}
 

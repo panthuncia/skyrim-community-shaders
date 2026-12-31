@@ -1,7 +1,7 @@
 #pragma once
 
 // The CPU-driven pipeline's recorder: direct indexed draws from CulledBatches, binding a pipeline only when the lane's bucket changes.
-// Colour and depth lists push the sequence's 24 words to the key's own pipeline, others push its address and object word to a pulled one.
+// Colour and depth lists push the sequence's push words to the key's own pipeline, others push its address and object word to a pulled one.
 // It reads only immutable inputs, so any thread may record its own list.
 
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
@@ -106,9 +106,10 @@ namespace SceneRenderer::Direct
 		FocusMark,     // the focus marks (IndirectState::zMarkPipelines by zGroups), with the view's stencil reference
 	};
 
-	/** @brief A draw family's main draw this frame. Null pipelines: not drawn. */
+	/** @brief The main draw of a draw family that the frame draws. */
 	struct FamilyDraw
 	{
+		std::size_t family = 0;
 		std::shared_ptr<const void> pipelines;
 		RenderGraph::BufferRef row;
 		rhi::ResourceHandle arguments{};
@@ -132,11 +133,6 @@ namespace SceneRenderer::Direct
 		std::uint64_t lodFadeFrame = 0;
 		// D3D12 pushes the ref instead, since no layout can turn the address into a view.
 		RenderGraph::BufferRef lodFadeFrameRef;
-		// The frame's animated material rows, 0 for the installed rows.
-		std::uint64_t animatedRows = 0;
-		RenderGraph::BufferRef animatedRowsRef;
-		// The rows in the frame's copy. An animated row past it draws the installed row.
-		std::uint32_t animatedRowsCount = 0;
 		// Terrain Blending's depth offset, for a terrain group 1 twin's recording.
 		bool offsetDepth = false;
 		// Draw the deferred ranges' alternate programs (DeferredRangeContribution::alternate).
@@ -147,17 +143,16 @@ namespace SceneRenderer::Direct
 		std::span<const FamilyDraw> families;
 	};
 
-	/** @brief One recording's state. */
+	/** @brief One recording's state. It adds its counts to the frame's when it goes. */
 	struct RecordContext
 	{
 		rhi::CommandList& list;
 		const ViewBatchSet& set;
 		ViewType view = ViewType::Main;
-		std::uint32_t viewIndex = 0;
 		Site site = Site::Depth;
 		bool depthPass = false;  // with view Decal, the decal depth pass
 		const RecordBindings& bindings;
-		FrameCounters* counters = nullptr;  // atomic, since parallel recordings share it. May be null
+		FrameCounters& counters;
 		// Batches draw their runs from this buffer, and direct draws use the pulled pipelines too. Null draws directly.
 		const IndirectBuffer* indirect = nullptr;
 		// First person's colour pass has only two targets, so its draws keep their view pipelines (VUID-vkCmdDrawIndexed-colorAttachmentCount-06179).
@@ -167,7 +162,6 @@ namespace SceneRenderer::Direct
 		rhi::PipelineLayoutHandle layout{};  // an indirect run's D3D12 signature is made for it
 		std::uint32_t boundBucket = ~0u;
 		rhi::PipelineHandle boundPipeline{};
-		std::uint64_t boundVertexLayout = 0;
 		std::uint32_t stencilRef = ~0u;  // the water passes' last reference set
 		// A focus mark view's stencil reference. Nonzero makes BeginList take the FocusMark pass.
 		std::uint32_t markRef = 0;
@@ -177,10 +171,11 @@ namespace SceneRenderer::Direct
 		std::uint32_t drawn = 0;
 		// sameBinds: binds of the pipeline already bound, for another bucket.
 		std::uint32_t binds = 0, sameBinds = 0, pushes = 0, indirects = 0;
-		std::uint32_t countedBinds = 0, countedSameBinds = 0, countedPushes = 0, countedIndirects = 0;
-		std::uint64_t indices = 0, countedIndices = 0;
+		std::uint64_t indices = 0;
 		// Whether the last pushed draw words are a run's. A direct draw replaces them.
 		bool runWordsPushed = false;
+
+		~RecordContext();
 	};
 
 	RecordPass PassOf(ViewType a_view, bool a_depthPass);
@@ -200,28 +195,26 @@ namespace SceneRenderer::Direct
 	/** @brief A terrain group's colour draws in the second pass. */
 	void RecordTerrainGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches);
 
-	/**
-	 * @brief The batches' forward lanes in the engine's blended order, merged across batches. The block-out hosts (kLaneBlockOutHost)
-	 * come first and the engine's grouped alphas (kLaneForwardLast) last. Within a kind, as ForwardSortCS ranks them: farther first, then a
-	 * plain draw before a group's at equal depth, then by group, ordinal, object and first index. First person's opaque lanes are left
-	 * out: the main set's pipelines would shade them for the G-buffer, over their own colour.
-	 */
-	void RecordForward(RecordContext& a_context, std::span<const CulledBatch* const> a_batches);
-
-	/** @brief A forward draw in RecordForward's order. */
+	/** @brief A blended draw in SortForward's order. */
 	struct StagedForwardDraw
 	{
 		std::uint32_t bucket = 0, sequence = 0, objectWord = 0;
 	};
 
-	/** @brief Any thread. RecordForward's draws in order, for RecordStagedForward. a_bindings' sort rows, view-projection and pool firsts must be final. */
-	void StageForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches, std::vector<StagedForwardDraw>& a_out);
+	/**
+	 * @brief Any thread. The batches' lanes whose flags in a_laneBits equal a_lanes, in the engine's blended order, merged across batches. The
+	 * block-out hosts (kLaneBlockOutHost) come first and the engine's grouped alphas (kLaneForwardLast) last. Within a kind: farther first,
+	 * then a plain draw before a group's at equal depth, then by group, ordinal, object and first index. a_bindings' sort rows,
+	 * view-projection and pool firsts must be final.
+	 */
+	std::vector<StagedForwardDraw> SortForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches,
+		std::uint32_t a_laneBits, std::uint32_t a_lanes);
 
-	void RecordStagedForward(RecordContext& a_context, std::span<const StagedForwardDraw> a_draws);
+	void RecordForward(RecordContext& a_context, std::span<const StagedForwardDraw> a_draws);
 
 	/** @brief One decal group's draws, in the decal list's order. */
 	void RecordDecalGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches);
 
-	/** @brief The draw families' instanced indirect draws. Leaves their pipeline and push data bound. */
-	void RecordFamilyDraws(RecordContext& a_context, std::uint32_t a_families = ~0u);
+	/** @brief Draw families' instanced indirect draws in main depth or colour. Leaves their pipeline and push data bound, so a_context's list ends with them. */
+	void RecordFamilyDraws(RecordContext& a_context, std::span<const FamilyDraw> a_draws);
 }

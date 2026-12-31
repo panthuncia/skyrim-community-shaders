@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace SceneRenderer::Extensions
@@ -20,7 +21,6 @@ namespace SceneRenderer::Extensions
 		std::uint32_t slot = 0;
 		std::string colourRange;  // the full nvperf range name
 		bool depthPrepass = false;
-		Api::ObjectClass objectClass = Api::ObjectClass::Count;
 	};
 
 	struct MainRangeTable
@@ -34,13 +34,13 @@ namespace SceneRenderer::Extensions
 
 	struct HeldGroupEntry
 	{
-		Api::ClassifyInputId heldWhile;
+		Api::ClassifyInput heldWhile = Api::ClassifyInput::Count;
 		std::uint32_t group = 0;  // its slot's terrain group bits: 1 for Appended0, 2 for Appended1
 		std::uint64_t propertyFlags = 0;
 	};
 	// In registration order. The first whose flags match takes the object.
 	std::span<const HeldGroupEntry> HeldGroups();
 
-	// A null graph means none.
-	const Api::NearTwinContribution& NearTwin();
+	// The near twin target's graph name.
+	inline constexpr std::string_view kNearTwinDepth = "cs.dclf.terrain-blending-depth";
 }

@@ -1,67 +1,45 @@
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
+#include "SceneRenderer/EngineAccess/HookSites.h"
+#include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
+#include "Utils/Zones.h"
 
 namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Both written on the main thread by the early hooks, before InstallFeatures reads them.
-		bool entryOwnershipInstalled = false;
-		std::uint32_t hiddenSourceSites = 0;
-		// Per need slot, its channel's index, or ~0u when unbound. Written at the end of InstallFeatures.
-		std::array<std::uint32_t, kEngineChannelNeedSlots> boundChannelNeeds = [] {
-			std::array<std::uint32_t, kEngineChannelNeedSlots> bound;
-			bound.fill(~0u);
-			return bound;
-		}();
+		// Written on the main thread before InstallFeatures reads it.
+		bool updateEntryInstalled = false;
 	}
 
 	static_assert(Api::kNodeFieldFadeAmount == SceneCapture::NodeRecord::kFadeAmount, "the Api's node fields are the capture's");
 
-	void BindEngineChannelNeeds(std::span<const std::string> a_needs)
+	void InstallUpdateEntry()
 	{
-		const auto channels = RegisteredEngineChannels();
-		for (std::size_t n = 0; n < a_needs.size() && n < kEngineChannelNeedSlots; ++n)
-			for (std::uint32_t c = 0; c < channels.size(); ++c)
-				if (channels[c].name == a_needs[n])
-					boundChannelNeeds[n] = c;
-	}
-
-	void PushChannelKey(Api::EngineChannelId a_channel, const void* a_key)
-	{
-		std::uint32_t index = a_channel.index;
-		if (index != ~0u && (index & kEngineChannelNeedBit)) {
-			const std::uint32_t need = index & ~kEngineChannelNeedBit;
-			index = need < kEngineChannelNeedSlots ? boundChannelNeeds[need] : ~0u;
+		// They build the programs and fades the writes need. PostPostLoad fails at its end.
+		if (!MainWalkInstalled() || !RootStatesInstalled()) {
+			HookSites::NoteFailed("the update entry", !MainWalkInstalled() ? "the main walk's hook (Features/Portals) is not installed" :
+																			 "the root states' hooks (Features/Fades) are not installed");
+			return;
 		}
-		const auto channels = RegisteredEngineChannels();
-		if (index < channels.size() && channels[index].push)
-			channels[index].push(a_key);
+		updateEntryInstalled = true;
 	}
 
-	void NoteEntryOwnershipInstalled() { entryOwnershipInstalled = true; }
-	bool EntryOwnershipInstalled() { return entryOwnershipInstalled; }
-	void NoteHiddenSourceSites(std::uint32_t a_sites) { hiddenSourceSites = a_sites; }
-	std::uint32_t HiddenSourceSites() { return hiddenSourceSites; }
+	bool UpdateEntryInstalled() { return updateEntryInstalled; }
 
-	void OwnedRootsChanged(const Api::OwnedRootsChange& a_change)
+	void AtUpdateEntry()
 	{
-		for (const auto& observer : RegisteredOwnedRootsObservers())
-			if (observer.changed)
-				observer.changed(a_change);
-	}
-
-	void OwnedRootsUpdateEntry()
-	{
+		if (!updateEntryInstalled)
+			return;
+		DCLF_ZONE("CS.DCLF.AccumulatedWrites");
+		IndirectDraws::Get().WriteAccumulated();
+		// The tree manager's loop later in this Main::Update reads these. Features/Fades' writers run last.
 		for (const auto& observer : RegisteredOwnedRootsObservers())
 			if (observer.updateEntry)
 				observer.updateEntry();
-	}
-
-	void OwnedRootsAfterWrites()
-	{
 		for (const auto& observer : RegisteredOwnedRootsObservers())
 			if (observer.afterWrites)
 				observer.afterWrites();

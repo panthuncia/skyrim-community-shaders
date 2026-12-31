@@ -213,6 +213,8 @@ public:
 	// Error tracking
 	bool filePresent = false;
 	std::vector<std::string> errors;
+	/** @brief Why the render graph cannot run the loaded file, else empty. Not one of errors, which mean that the file did not load. */
+	std::string graphError;
 
 	/** @brief The preprocessed text after the DXC rewrites (FxRewrite.h), which the ORG FX runtime lowers. */
 	std::string preprocessedSource;

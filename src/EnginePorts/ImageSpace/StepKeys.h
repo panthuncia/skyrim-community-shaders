@@ -7,11 +7,10 @@
 
 #include <compare>
 #include <cstdint>
+#include <string>
 
 namespace RenderGraph::Engine::ImageSpace
 {
-	static_assert(RE::RENDER_TARGET::kTOTAL <= 0x7e, "Variant::InOut has seven bits for the read target, and its 0x7e is kLoadedSource");
-
 	/** @brief The engine scope or call whose draws a step takes, set by the hooks. */
 	enum class WorldScope : std::uint8_t
 	{
@@ -33,7 +32,6 @@ namespace RenderGraph::Engine::ImageSpace
 		LensFlare,  // BSLensFlare's frame function (SE 100274), before the composites
 		// The pre-depth stage's water effects (StartSteps.cpp).
 		WaterDisplacement,  // 31385 / 32176
-		FlowCopy,           // 35561 / 36560
 		UnderwaterMask,     // ISUnderwaterMask over each water shape near the camera (AE 32225, from Main::RenderWaterEffects)
 		// The menu and loading screen composites (MenuSteps.cpp).
 		MenuHdr,   // inside UI3DSceneManager::Render
@@ -44,8 +42,11 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		WorldScope scope = WorldScope::None;
 		Effects::ImageSpaceEffectEnum effect = Effects::ISCopy;
-		std::uint16_t variant = 0;
+		StepVariant variant{};
 
 		friend auto operator<=>(const StepKey&, const StepKey&) = default;
 	};
+
+	/** @brief For messages, after an effect's name: " (index 2, routed 1)", with the fields that are set. Empty when none is. */
+	std::string VariantText(const StepVariant& a_variant);
 }

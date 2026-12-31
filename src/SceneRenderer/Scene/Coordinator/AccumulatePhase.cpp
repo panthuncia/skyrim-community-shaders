@@ -2,9 +2,10 @@
 
 #include "Features/LinearLighting.h"
 #include "Internal.h"
+#include "RenderGraph/Async/Lanes.h"
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
@@ -12,13 +13,13 @@
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Shading/EngineShaders.h"
 #include "SceneRenderer/Shading/MembershipPass.h"
 #include "Utils/ShaderDescriptor.h"
 #include "Utils/Zones.h"
 
 #include <cassert>
+#include <numeric>
 
 namespace SceneRenderer::Scene
 {
@@ -30,88 +31,6 @@ namespace SceneRenderer::Scene
 			static const auto& techniques = Extensions::RegisteredTechniques();
 			return Extensions::TechniqueObjectFlags(techniques, a_technique);
 		}
-
-		std::uint64_t LandscapeLightFlags()
-		{
-			static const std::uint64_t flags = Extensions::LightVolumes().landscapeFlags;
-			return flags;
-		}
-
-		constexpr std::uint32_t kTextureOrder = 1u, kKeyOrder = 2u, kOcclusionOrder = 4u;
-
-		// Returns +1 or -1 when the key appears or goes.
-		template <class Index, class Order, class Key>
-		std::int32_t ShadowMember(Index& a_index, Order& a_order, const Key& a_key, std::uint32_t a_slot, bool a_add, std::uint32_t a_bit, std::uint32_t& a_moved)
-		{
-			constexpr std::uint32_t kNoMember = ~0u;
-			if (a_add) {
-				auto [it, fresh] = a_index.try_emplace(a_key);
-				auto& slots = it->second;
-				const std::uint32_t before = slots.empty() ? kNoMember : *slots.begin();
-				slots.insert(a_slot);
-				if (const std::uint32_t after = *slots.begin(); after != before) {
-					if (before != kNoMember)
-						a_order.erase(before);
-					a_order.insert_or_assign(after, a_key);
-					a_moved |= a_bit;
-				}
-				return fresh ? 1 : 0;
-			}
-			const auto it = a_index.find(a_key);
-			if (it == a_index.end())
-				return 0;
-			auto& slots = it->second;
-			const std::uint32_t before = slots.empty() ? kNoMember : *slots.begin();
-			slots.erase(a_slot);
-			if (slots.empty()) {
-				a_order.erase(before);
-				a_index.erase(it);
-				a_moved |= a_bit;
-				return -1;
-			}
-			if (const std::uint32_t after = *slots.begin(); after != before) {
-				a_order.erase(before);
-				a_order.insert_or_assign(after, a_key);
-				a_moved |= a_bit;
-			}
-			return 0;
-		}
-
-	}
-
-	void Coordinator::ApplyAccumulatePatch(const AccumulatePatch& a_patch)
-	{
-		const std::uint32_t objectId = a_patch.object;
-		const AccumulateSnapshot before(tables, objectId);
-		auto& object = tables.objects[objectId];
-		object.materialIndex = a_patch.material;
-		if (materialMember.size() <= a_patch.material)
-			materialMember.resize(std::size_t(a_patch.material) + 1, 0);
-		materialMember[a_patch.material] = 1;
-		object.pipelineIndex = a_patch.pipeline;
-		object.flags = a_patch.flags;
-		tables.fadeDistance[objectId] = a_patch.fadeDistance;
-		tables.featureBits[objectId] = a_patch.featureBits;
-		tables.draws[objectId].pipelineIndex = a_patch.pipeline;
-		tables.ancestorValue[objectId] = a_patch.ancestorValue;
-		bool extrasWritten = false;
-		if (a_patch.projectedUV || a_patch.landBlend) {
-			stats.projectedUV += a_patch.projectedUV ? 1 : 0;
-			stats.landBlend += a_patch.landBlend ? 1 : 0;
-			if (tables.extraOffset[objectId] == kNoExtraRows)
-				tables.extraOffset[objectId] = tables.AllocateExtras();
-			// Rows rewritten in a kept block change no offset, so without this the uploads would never send them.
-			extrasWritten = WriteObjectExtras(objectId);
-		} else {
-			tables.FreeExtras(objectId);
-		}
-		tables.residentSlot[objectId] = 1;
-		before.NoteWrite(tables, objectId);
-		if (extrasWritten)
-			tables.NoteChange(objectId, kChangeExtras);
-		// The earliest it can join the set is the next frame's values.
-		NameShading(objectId, true);
-		ComponentsAccumulated(objectId, a_patch.decalKey);
 	}
 
 	void Coordinator::RefreshAncestorValues()
@@ -122,7 +41,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::RefreshAncestorValue(Tracked& a_entry)
 	{
-		std::int32_t value = Extensions::AncestorValue()->none;
+		std::int32_t value = Api::kNoAncestorValue;
 		if (ancestorMap && a_entry.ancestorKey)
 			if (const auto found = ancestorMap->find(a_entry.ancestorKey); found != ancestorMap->end())
 				value = found->second;
@@ -133,7 +52,6 @@ namespace SceneRenderer::Scene
 				continue;
 			tables.ancestorValue[slot].value = value;
 			tables.NoteChange(slot, kChangeAncestorValue);
-			channels.accumulateInputs.ancestorValuesMoved.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 
@@ -143,92 +61,29 @@ namespace SceneRenderer::Scene
 		if (auto posted = channels.ancestorMapPosted.Take()) {
 			ancestorMap = posted->map;
 			ancestorMapGeneration = posted->generation;
-			channels.accumulateInputs.ancestorMapsTaken.fetch_add(1, std::memory_order_relaxed);
-			if (Extensions::AncestorValueOn())
+			if (Api::AncestorValueOn())
 				RefreshAncestorValues();
 		}
 	}
 
-	void Coordinator::MakeNewPipelineConstants()
-	{
-		// It draws until the frame's own block supersedes it. Without a sample yet the slot waits.
-		if (!scenePipelineFrame) {
-			for (std::size_t word = 0; word < tables.usedPipelineBits.size(); ++word)
-				for (std::uint64_t remaining = tables.usedPipelineBits[word]; remaining; remaining &= remaining - 1)
-					if (const std::size_t p = word * 64 + static_cast<std::size_t>(std::countr_zero(remaining)); p < tables.pipelines.size() && !tables.PipelineConstantsCurrent(p))
-						channels.accumulateInputs.pipelineBlocksWaited.fetch_add(1, std::memory_order_relaxed);
-			return;
-		}
-		bool wrote = false;
-		for (std::size_t word = 0; word < tables.usedPipelineBits.size(); ++word)
-			for (std::uint64_t remaining = tables.usedPipelineBits[word]; remaining; remaining &= remaining - 1) {
-				const std::size_t p = word * 64 + static_cast<std::size_t>(std::countr_zero(remaining));
-				if (p >= tables.pipelines.size() || p >= tables.pipelineConstants.size() || p >= tables.pipelineBindingVersion.size() || tables.PipelineConstantsCurrent(p))
-					continue;
-				GeometryConstants constants{};
-				if (!GeometryPort::PipelineGeometryConstants(tables.pipelines[p].passDescriptor, *scenePipelineFrame, constants,
-						RasterForward(tables.pipelines[p].rasterFlags)))
-					continue;
-				auto& row = tables.pipelineConstants[p];
-				row.constants = constants;
-				row.key = tables.pipelines[p];
-				row.binding = tables.pipelineBindingVersion[p];
-				row.version = tables.NextVersion();
-				row.valid = true;
-				wrote = true;
-				channels.accumulateInputs.pipelineBlocksMade.fetch_add(1, std::memory_order_relaxed);
-			}
-		if (wrote)
-			tables.NoteConstantsWrite();
-	}
-
-	Coordinator::AccumulateInputStats Coordinator::TakeAccumulateInputStats()
-	{
-		auto& c = channels.accumulateInputs;
-		AccumulateInputStats s;
-		s.ancestorMapsPosted = c.ancestorMapsPosted.exchange(0, std::memory_order_relaxed);
-		s.ancestorMapsTaken = c.ancestorMapsTaken.exchange(0, std::memory_order_relaxed);
-		s.pipelineBlocksMade = c.pipelineBlocksMade.exchange(0, std::memory_order_relaxed);
-		s.pipelineBlocksWaited = c.pipelineBlocksWaited.exchange(0, std::memory_order_relaxed);
-		s.ancestorValuesMoved = c.ancestorValuesMoved.exchange(0, std::memory_order_relaxed);
-		s.ancestorFound = c.ancestorFound.exchange(0, std::memory_order_relaxed);
-		s.ancestorNoKey = c.ancestorNoKey.exchange(0, std::memory_order_relaxed);
-		s.ancestorNotMapped = c.ancestorNotMapped.exchange(0, std::memory_order_relaxed);
-		return s;
-	}
-
 	template <class Result, class Evaluate>
-	void Coordinator::EvaluateJoins(std::size_t a_count, bool a_pool, std::vector<Result>& a_results, Evaluate&& a_evaluate)
+	void Coordinator::EvaluateJoins(std::size_t a_count, std::vector<Result>& a_results, Evaluate&& a_evaluate)
 	{
 		a_results.clear();
 		a_results.resize(a_count);
-		auto body = [&](std::size_t a_begin, std::size_t a_end) {
-			ShardScope scope(*this, a_pool);
+		const auto evaluate = [&](std::size_t a_begin, std::size_t a_end) {
 			for (std::size_t i = a_begin; i < a_end; ++i)
 				a_evaluate(i, a_results[i]);
 		};
-		if (a_pool) {
-			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Accumulate.Joins", a_count, kFanoutGrain, body);
-		} else {
-			for (std::size_t begin = 0; begin < a_count; begin += kFanoutGrain)
-				body(begin, std::min(a_count, begin + kFanoutGrain));
+		if (!UsePool(a_count)) {
+			evaluate(0, a_count);
+			return;
 		}
+		::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Accumulate.Joins", a_count, kFanoutGrain, [&](std::size_t a_begin, std::size_t a_end) {
+			ShardScope scope(*this, true);
+			evaluate(a_begin, a_end);
+		});
 	}
-
-	struct Coordinator::JoinFrame
-	{
-		PartTimer& timer;
-		bool interior;
-		std::uint32_t biasWitness;
-		bool ancestorValueOn;
-		std::uint32_t fadingThisFrame = 0;
-	};
-
-	struct Coordinator::JoinBinding
-	{
-		std::uint32_t pipelineSlot = Tables::kSlotFree, materialSlot = Tables::kSlotFree, staticFlags = 0, featureBits = 0;
-		PipelineKey key{};
-	};
 
 	/** @brief Patches in what the main pass draws the objects with. */
 	void Coordinator::BindObjects()
@@ -237,49 +92,19 @@ namespace SceneRenderer::Scene
 		if (!sceneBuilt)
 			return;  // a load screen, or the feature installed mid-frame
 		ShardScope passScope(*this, false);
-		PartTimer timer(stats.partMs, &stats.accumulatePartMs);
-		TracyCZoneN(captureZone, "CS.DCLF.Accumulate.Capture", true);
-		accumulatedPasses.clear();
-		accumulatedLayerPasses.clear();
-		residentJoining.clear();
-		residentLayerJoining.clear();
-		BindByMembership();
-		timer.Add(BuildPart::Walk);
-
-		TracyCZoneEnd(captureZone);
-
-		const bool ancestorValueOn = Extensions::AncestorValueOn();
-		JoinFrame frame{ timer, frameInterior, DecalBiasWitness(), ancestorValueOn };
-
 		// Every other record keeps its binding, or has none and is only a culling candidate.
-		accumulateOrder.clear();
-		TracyCZoneN(orderZone, "CS.DCLF.Accumulate.Order", true);
-		accumulateOrder.reserve(accumulatedPasses.size());
-		for (auto& [passGeometry, pass] : accumulatedPasses) {
-			auto* mutableGeometry = const_cast<RE::BSGeometry*>(passGeometry);
-			auto trackedIt = tracked.find(mutableGeometry);
-			if (trackedIt != tracked.end())
-				accumulateOrder.push_back({ mutableGeometry, &trackedIt->second, &pass });
+		BindByMembership();
+		{
+			DCLF_ZONE("CS.DCLF.Accumulate.Objects");
+			RunJoins();
 		}
-		for (auto& [passGeometry, pass] : accumulatedLayerPasses) {
-			auto* mutableGeometry = const_cast<RE::BSGeometry*>(passGeometry);
-			auto trackedIt = tracked.find(mutableGeometry);
-			if (trackedIt != tracked.end())
-				accumulateOrder.push_back({ mutableGeometry, &trackedIt->second, &pass, true });
-		}
-		timer.Add(BuildPart::PassLookup);
-		TracyCZoneEnd(orderZone);
-		TracyCZoneN(objectsZone, "CS.DCLF.Accumulate.Objects", true);
-		RunJoins(frame);
-		for (const std::uint32_t slot : rebindingMembers)
-			LeaveMainForRebind(slot);
-		rebindingMembers.clear();
-
-		TracyCZoneEnd(objectsZone);
-		TracyCZoneN(residentsZone, "CS.DCLF.Accumulate.Residents", true);
 		SettleJoinResidency();
-		TracyCZoneEnd(residentsZone);
-		TracyCZoneN(statsZone, "CS.DCLF.Accumulate.StatsAndDecals", true);
+		CountJoins();
+	}
+
+	void Coordinator::CountJoins()
+	{
+		DCLF_ZONE("CS.DCLF.Accumulate.StatsAndDecals");
 		auto countBits = [](const std::vector<std::uint64_t>& a_bits) {
 			std::uint32_t count = 0;
 			for (const auto word : a_bits)
@@ -290,150 +115,114 @@ namespace SceneRenderer::Scene
 		stats.materials = countBits(tables.usedMaterialBits);
 		ComponentsJoinsDone();
 		stats.geometries = static_cast<std::uint32_t>(tables.geometrySlots.ReferencedCount());
-		stats.geometriesAlive = static_cast<std::uint32_t>(tables.geometrySlots.AliveCount());
-		stats.pipelinesAlive = static_cast<std::uint32_t>(tables.pipelineSlots.AliveCount());
-		stats.materialsAlive = static_cast<std::uint32_t>(tables.materialSlots.AliveCount());
-		stats.materialCacheEntries = static_cast<std::uint32_t>(tables.materialSlots.AliveCount());
-		TracyCZoneEnd(statsZone);
 	}
 
-	void Coordinator::RunJoins(JoinFrame& a_frame)
+	void Coordinator::RunJoins()
 	{
 		[[maybe_unused]] const std::size_t geometries = tables.geometries.size();
 		[[maybe_unused]] const std::uint32_t generation = tablesGeneration;
-		const std::size_t count = accumulateOrder.size();
-		auto& f = fanoutStats;
-		++f.joinRounds;
-		f.joinEntries += count;
-		const bool parallel = UsePool(count);
-		joinMaterialPrepared.clear();
-		f.joinParallelRounds += parallel ? 1 : 0;
 		{
-			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinsFanout");
-			EvaluateJoins(count, parallel, joinResults, [&](std::size_t a_index, JoinResult& a_out) { EvaluateJoin(accumulateOrder[a_index], false, a_out); });
+			DCLF_ZONE("CS.DCLF.Accumulate.JoinsFanout");
+			EvaluateJoins(joins.size(), joinResults, [&](std::size_t a_index, JoinResult& a_out) { EvaluateJoin(joins[a_index], false, a_out); });
 		}
 		{
-			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinMaterials");
-			PrepareJoinMaterials(count);
+			DCLF_ZONE("CS.DCLF.Accumulate.JoinMaterials");
+			PrepareJoinMaterials();
 		}
-		DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.JoinsMerge");
-		for (std::size_t i = 0; i < count; ++i)
-			MergeJoin(accumulateOrder[i], joinResults[i], a_frame);
+		DCLF_ZONE("CS.DCLF.Accumulate.JoinsMerge");
+		for (std::size_t i = 0; i < joins.size(); ++i)
+			MergeJoin(joins[i], joinResults[i]);
 		assert(tables.geometries.size() == geometries && tablesGeneration == generation);
 	}
 
-	void Coordinator::MergeJoin(const OrderEntry& a_entry, JoinResult& a_result, JoinFrame& a_frame)
+	void Coordinator::MergeJoin(JoinEntry& a_entry, JoinResult& a_result)
 	{
 		// Runs in order and does everything that reads or writes slots.
-		Tracked* trackedEntry = a_entry.tracked;
-		const bool layer = a_entry.layer;
-		auto& timer = a_frame.timer;
-		timer.Add(BuildPart::LoopTail);
 		if (a_result.kind == JoinResult::Kind::Skip)
 			return;
-		const std::uint32_t objectId = layer ? trackedEntry->layerSlot : trackedEntry->objectId;
-		auto& object = tables.objects[objectId];
+		Tracked& entry = *a_entry.tracked;
+		const bool layer = a_entry.layer;
+		const std::uint32_t slot = a_entry.Slot();
+		auto& derived = layer ? entry.layerDerived : entry.derived;
+		const auto& binding = derived.binding;
 		// Earlier joins in this loop may have re-keyed the cached derivation's slots.
-		auto& derived = layer ? trackedEntry->layerDerived : trackedEntry->derived;
-		bool derivedHit = a_result.derivedWitness && derived.pipelineSlot < tables.pipelines.size() && tables.pipelineSlots.Alive(derived.pipelineSlot) &&
-		                  tables.pipelines[derived.pipelineSlot] == derived.key &&
-		                  derived.materialSlot < tables.materialSlotKey.size() && tables.materialSlots.Alive(derived.materialSlot) &&
-		                  tables.materialSlotKey[derived.materialSlot] == std::pair{ derived.material, derived.descriptors.pass };
-		if (a_result.derivedWitness && !derivedHit && !a_result.classified)
+		const bool derivedHit = a_result.derivedWitness && binding.pipelineSlot < tables.pipelines.size() && tables.pipelineSlots.Alive(binding.pipelineSlot) &&
+		                        tables.pipelines[binding.pipelineSlot] == binding.key &&
+		                        binding.materialSlot < tables.materialSlotKey.size() && tables.materialSlots.Alive(binding.materialSlot) &&
+		                        tables.materialSlotKey[binding.materialSlot] == std::pair{ derived.witness.material, derived.descriptors.pass };
+		if (!derivedHit && !a_result.classified)
 			EvaluateJoin(a_entry, true, a_result);
 
-		LightingDescriptors descriptors;
 		const Ineligible reason = a_result.reason;
-		if (derivedHit) {
-			descriptors = derived.descriptors;
-			++stats.derivedHits;
-		} else {
-			descriptors = a_result.descriptors;
-		}
-		timer.Add(BuildPart::ClassifyStatic);
-		if (!layer && reason != trackedEntry->candidateReason) {
-			--stats.ineligible[static_cast<std::size_t>(trackedEntry->candidateReason)];
+		if (!layer && reason != entry.candidateReason) {
+			--stats.ineligible[static_cast<std::size_t>(entry.candidateReason)];
 			++stats.ineligible[static_cast<std::size_t>(reason)];
 		}
 		if (reason != Ineligible::None) {
-			if (!layer) {
-				trackedEntry->accumulateReason = reason;
-				trackedEntry->accumulateReasonPass = passSerial;
-			}
-			(void)Refuse(a_entry.geometry, reason, true);
+			if (!layer)
+				entry.accumulateReason = reason;
+			(void)Refuse(a_entry.Geometry(), reason, true);
 			derived.valid = false;
 			return;
 		}
-		timer.Add(BuildPart::ClassifyFrame);
 
-		JoinBinding binding;
 		if (derivedHit) {
-			binding.pipelineSlot = derived.pipelineSlot;
-			binding.materialSlot = derived.materialSlot;
-			binding.staticFlags = derived.staticFlags;
-			binding.featureBits = derived.featureBits;
-			binding.key = derived.key;
 			tables.SetMaterialUsed(binding.materialSlot, true);
 			joinMarkedMaterials.push_back(binding.materialSlot);
 			if (!tables.PipelineUsed(binding.pipelineSlot)) {
 				tables.SetPipelineUsed(binding.pipelineSlot, true);
 				joinMarkedPipelines.push_back(binding.pipelineSlot);
 			}
-			timer.Add(BuildPart::DedupHit);
 		} else {
-			binding.key = a_result.key;
-			binding.pipelineSlot = BindJoinPipeline(a_result, descriptors, layer, timer);
+			a_result.binding.pipelineSlot = BindJoinPipeline(a_result, layer);
 			const std::size_t retries = bindRetry.size();
-			if (!BindJoinMaterial(a_entry.geometry, objectId, a_result, descriptors, derived, timer, binding.materialSlot).IsDrawn()) {
+			if (!BindJoinMaterial(a_entry.Geometry(), slot, a_result).IsDrawn()) {
+				derived.valid = false;
 				// Keeps drawing its current binding until the retry binds it.
-				if (bindRetry.size() > retries && rebindingMembers.erase(objectId))
-					residentJoining.erase(a_entry.geometry);
+				a_entry.settled = a_entry.rebinding && bindRetry.size() > retries;
 				return;
 			}
-			binding.staticFlags = a_result.staticFlags;
-			binding.featureBits = a_result.featureBits;
-			RecordJoinDerivation(a_entry, a_result, a_frame, descriptors, binding, derived);
-			if (a_entry.accumulated->fading)
+			derived = { true, a_result.witness, a_result.descriptors, a_result.binding };
+			if (a_entry.pass.fading)
 				RequestSettledPipeline(a_entry, a_result);
 		}
 
-		if (rebindingMembers.erase(objectId)) {
+		a_entry.settled = true;
+		if (a_entry.rebinding) {
 			// A drawn member switches binding in the publication that can draw it, and draws its current one until then.
-			if (MainWaitWith(objectId, binding.pipelineSlot, binding.materialSlot) || RefractionGroupWaits(objectId, trackedEntry->moveKey, binding.pipelineSlot)) {
-				StageBinding(objectId, binding.pipelineSlot, binding.materialSlot);
-				residentJoining.erase(a_entry.geometry);
+			if (MainWaitWith(slot, binding.pipelineSlot, binding.materialSlot) || RefractionGroupWaits(slot, entry.moveKey, binding.pipelineSlot)) {
+				StageBinding(slot, binding.pipelineSlot, binding.materialSlot);
 				return;
 			}
-			LeaveMainForRebind(objectId);
+			LeaveMainForRebind(slot);
 		}
-		PatchJoin(a_entry, a_result, a_frame, object, objectId, descriptors, binding);
+		PatchJoin(a_entry, derived);
 	}
 
-	void Coordinator::RequestSettledPipeline(const OrderEntry& a_entry, const JoinResult& a_result)
+	void Coordinator::RequestSettledPipeline(const JoinEntry& a_entry, const JoinResult& a_result)
 	{
 		// So the settled fade's rebind finds its pipeline ready.
-		const auto settled = MakeSettledMembershipPass(mirror.Leaf(a_entry.geometry), a_entry.tracked->membershipDerived);
+		const auto settled = MakeSettledMembershipPass(mirror.Leaf(a_entry.Geometry()), a_entry.tracked->membershipDerived);
 		if (!settled.ok)
 			return;
-		OrderEntry entry = a_entry;
-		entry.accumulated = &settled.pass;
+		JoinEntry entry = a_entry;
+		entry.pass = settled.pass;
 		JoinResult result;
 		EvaluateJoin(entry, true, result);
-		if (result.kind != JoinResult::Kind::Joined || result.key == a_result.key || pipelineIndex.contains(result.key))
+		const PipelineKey& key = result.binding.key;
+		if (result.kind != JoinResult::Kind::Joined || key == a_result.binding.key || pipelineIndex.contains(key))
 			return;
-		if (settledAsked.insert(result.key).second)
-			DrawPipelines::Get().WarmLighting(result.key);
+		if (settledAsked.insert(key).second)
+			DrawPipelines::Get().WarmLighting(key);
 	}
 
-	std::uint32_t Coordinator::BindJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer, PartTimer& a_timer)
+	std::uint32_t Coordinator::BindJoinPipeline(const JoinResult& a_result, bool a_layer)
 	{
-		const PipelineKey& key = a_result.key;
+		const PipelineKey& key = a_result.binding.key;
 		auto pipelineIt = pipelineIndex.find(key);
 		if (pipelineIt == pipelineIndex.end()) {
-			a_timer.Add(BuildPart::Dedup);
-			const std::uint32_t slot = MakeJoinPipeline(a_result, a_descriptors, a_layer);
+			const std::uint32_t slot = MakeJoinPipeline(a_result, a_layer);
 			pipelineIt = pipelineIndex.emplace(key, slot).first;
-			a_timer.Add(BuildPart::PipelineEval);
 		}
 		const std::uint32_t pipelineSlot = pipelineIt->second;
 		tables.SetPipelineUsed(pipelineSlot, true);
@@ -441,18 +230,17 @@ namespace SceneRenderer::Scene
 		return pipelineSlot;
 	}
 
-	std::uint32_t Coordinator::MakeJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer)
+	std::uint32_t Coordinator::MakeJoinPipeline(const JoinResult& a_result, bool a_layer)
 	{
-		const auto& descriptors = a_descriptors;
-		const PipelineKey& key = a_result.key;
+		const auto& descriptors = a_result.descriptors;
+		const PipelineKey& key = a_result.binding.key;
 		const auto* alpha = a_layer ? nullptr : a_result.leaf.alpha;
 		const bool alphaBlending = alpha && (alpha->flags & 1u);  // GetAlphaBlending
 		const std::uint32_t slot = AllocatePipelineSlot();
 		tables.pipelines[slot] = key;
 
-		// A port's key without technique rows holds the plain technique's, with no shadow mask.
 		const auto& rules = Extensions::PortRules(descriptors.port);
-		tables.pipelineTechnique[slot] = TechniqueRowFor(rules.techniqueRows ? descriptors.pass : 0u);
+		tables.pipelineTechniquePass[slot] = rules.techniqueRows ? descriptors.pass : 0u;
 
 		// Its pulled stages are compiled for them.
 		PipelinePermutation permutation;
@@ -464,280 +252,194 @@ namespace SceneRenderer::Scene
 		if (!rules.rawPermutation && (descriptors.decalGroup == 2 || descriptors.forward) && alphaBlending &&
 			static_cast<RE::NiAlphaProperty::AlphaFunction>((alpha->flags >> 5) & 0xF) == RE::NiAlphaProperty::AlphaFunction::kOne)  // GetDestBlendMode
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::AdditiveLighting);
-		permutation.extraFeatureDescriptor = rules.rawPermutation || RasterRefraction(key.rasterFlags) ? 0u : Extensions::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
+		permutation.extraFeatureDescriptor = rules.rawPermutation || RasterRefraction(key.rasterFlags) ? 0u : Api::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
 		// One key bit with two meanings: only ENABLE_LL's Effect and particle shaders read the first, only Lighting's hair the second.
 		if ((key.rasterFlags & kRasterSourceAlphaBlend) && !RasterRefraction(key.rasterFlags))
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>((key.rasterFlags & (kRasterEffect | kRasterParticleShader)) ?
 																				State::ExtraShaderDescriptors::SourceAlphaBlend :
 																				State::ExtraShaderDescriptors::HairNormalFlow);
+		// The engine's auxiliary-target switch, 1 in its blended draw: the shader marks the TAA mask.
+		if (!Extensions::FamilyRules(key.rasterFlags).kind && RasterForward(key.rasterFlags))
+			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::Forward);
 		tables.permutations[slot] = permutation;
 		tables.pipelineBindingVersion[slot] = tables.NextVersion();
-		// A slot keyed again may keep its used bit.
-		sharedBindings.MarkMask(slot);
 		return slot;
 	}
 
 	std::string Coordinator::DescribeUncaptured(const RE::BSGeometry* a_geometry, const JoinResult& a_result) const
 	{
 		std::string out = Engine::LiveReads::Describe(a_geometry, "geometry");
-		const auto* record = mirror.Property(a_result.property);
-		if (!record || record->material != a_result.material)
-			return out + fmt::format("; its property {:p} {}", static_cast<const void*>(a_result.property), record ? "names another material now" : "has no record");
+		const auto* property = a_result.witness.property;
+		const auto* material = a_result.witness.material;
+		const auto* record = mirror.Property(property);
+		if (!record || record->material != material)
+			return out + fmt::format("; its property {:p} {}", static_cast<const void*>(property), record ? "names another material now" : "has no record");
 		const auto* rtti = static_cast<const RE::NiRTTI*>(record->rtti);  // lifetime-ok: an RTTI is static data
 		return out + fmt::format("; named by the {} {:p}: capture {} of frame {} on thread {}, applied in frame {}; {} properties name it", rtti && rtti->name ? rtti->name : "?",
-						 static_cast<const void*>(a_result.property), record->sequence, record->capturedFrame, record->thread, record->writtenFrame,
-						 mirror.PropertiesOfMaterial(a_result.material).size());
+						 static_cast<const void*>(property), record->sequence, record->capturedFrame, record->thread, record->writtenFrame,
+						 mirror.PropertiesOfMaterial(material).size());
 	}
 
-	Placement Coordinator::BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_objectId, const JoinResult& a_result, const LightingDescriptors& a_descriptors,
-		Tracked::Derived& a_derived, PartTimer& a_timer, std::uint32_t& a_materialSlot)
+	Placement Coordinator::BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_slot, JoinResult& a_result)
 	{
-		const std::uint32_t objectId = a_objectId;
-		const auto& descriptors = a_descriptors;
-		auto& derived = a_derived;
-		const auto* material = a_result.material;
-		auto materialIt = materialIndex.find(std::pair{ material, descriptors.pass });
+		const auto* material = a_result.witness.material;
+		const std::pair key{ material, a_result.descriptors.pass };
+		auto materialIt = materialIndex.find(key);
 		if (materialIt == materialIndex.end()) {
-			a_timer.Add(BuildPart::Dedup);
 			// The material's hooks push its capture before the event that names it, and it is drained first. So a join that finds none is a coverage
 			// gap, and it waits.
-			auto& ms = materialSnapshotStats;
 			const auto held = materialSnapshots.find(material);
 			if (held == materialSnapshots.end() || !held->second.held) {
-				if (materialMissNoted.insert(material).second) {
-					++ms.missing;
+				if (materialMissNoted.insert(material).second)
 					Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Material, material, [&] { return DescribeUncaptured(a_geometry, a_result); });
-				}
-				bindRetry.push_back(objectId);
-				++residentStats.materialWaits;
-				derived.valid = false;
+				bindRetry.push_back(a_slot);
 				return Placement::Waits("the capture of its material");
 			}
 			const MaterialEvaluation* evaluation = nullptr;
 			std::optional<MaterialEvaluation> here;
-			if (const auto prepared = joinMaterialPrepared.find(std::pair{ material, descriptors.pass }); prepared != joinMaterialPrepared.end()) {
+			if (const auto prepared = joinMaterialPrepared.find(key); prepared != joinMaterialPrepared.end()) {
 				evaluation = &joinMaterialResults[prepared->second];
-				++materialRecordStats.joinPrepared;
 			} else {
-				EvaluateMaterial(held->second.held->snapshot, descriptors.pass, FrameGlobals::Current().material, kNoMaterialSlot, here.emplace());
+				EvaluateMaterial(held->second.held->snapshot, key.second, FrameGlobals::Current().material, kNoMaterialSlot, here.emplace());
 				evaluation = &*here;
-				++materialRecordStats.joinInline;
 			}
-			if (evaluation->outcome != MaterialEvaluation::Outcome::Made) {
-				// An input the frame lacks yet is retried later. Else the port does not cover the class.
-				derived.valid = false;
-				if (evaluation->outcome == MaterialEvaluation::Outcome::Retry) {
-					bindRetry.push_back(objectId);
-					++residentStats.materialWaits;
-					return Placement::Waits("an input of its material");
-				}
-				++ms.uncovered;
+			if (!evaluation->made) {
+				++defects.materialsUncovered;
 				auto& waiting = materialUncoveredJoins[material];
-				if (std::find(waiting.begin(), waiting.end(), objectId) == waiting.end())
-					waiting.push_back(objectId);
+				if (std::find(waiting.begin(), waiting.end(), a_slot) == waiting.end())
+					waiting.push_back(a_slot);
 				return LeaveOut(a_geometry, "no port covers its material");
 			}
-			++ms.made;
 			// The character light's t11 view is the frame's, never the record's.
 			const MaterialRecord& record = evaluation->record;
 			const std::uint32_t slot = AllocateMaterialSlot();
 			materialOwners.resize(tables.materials.size());
 			// The capture holds a count, so the material is alive.
 			if (materialOwners[slot])
-				EngineReleases::GatherOwner(std::make_shared<MaterialReference>(std::move(materialOwners[slot])));
+				Snapshot::Retire::PushOwner(std::make_shared<MaterialReference>(std::move(materialOwners[slot])));
 			materialOwners[slot].reset(const_cast<RE::BSShaderMaterial*>(material));
 			tables.materials[slot] = record;
 			PinMaterialViews(slot, *held->second.held, FrameGlobals::Current().material);
 			tables.materialVersion[slot] = ++materialVersions;
 			tables.NoteMaterial(slot);
-			tables.materialSlotKey[slot] = std::pair{ material, descriptors.pass };
-			materialIt = materialIndex.emplace(std::pair{ material, descriptors.pass }, slot).first;
+			tables.materialSlotKey[slot] = key;
+			materialIt = materialIndex.emplace(key, slot).first;
 			ListMaterialDependent(material, slot);
-			NoteMaterialRecord(slot, held->second.held->snapshot);
-			++materialRecordStats.transformsWatched;
-			a_timer.Add(BuildPart::MaterialEval);
 		}
-		a_materialSlot = materialIt->second;
-		tables.SetMaterialUsed(a_materialSlot, true);
-		joinMarkedMaterials.push_back(a_materialSlot);
-		a_timer.Add(BuildPart::DedupHit);
+		const std::uint32_t materialSlot = a_result.binding.materialSlot = materialIt->second;
+		tables.SetMaterialUsed(materialSlot, true);
+		joinMarkedMaterials.push_back(materialSlot);
 		return Placement::Drawn();
 	}
 
-	void Coordinator::RecordJoinDerivation(const OrderEntry& a_entry, const JoinResult& a_result, const JoinFrame& a_frame,
-		const LightingDescriptors& a_descriptors, const JoinBinding& a_binding, Tracked::Derived& a_derived)
+	void Coordinator::PatchJoin(const JoinEntry& a_entry, const Tracked::Derived& a_derived)
 	{
-		const AccumulatedPass* accumulated = a_entry.accumulated;
-		const auto& descriptors = a_descriptors;
-		auto& derived = a_derived;
-		const std::uint32_t pipelineSlot = a_binding.pipelineSlot, materialSlot = a_binding.materialSlot, staticFlags = a_binding.staticFlags;
-		const PipelineKey& key = a_binding.key;
-		derived.valid = true;
-		derived.generation = tablesGeneration;
-		derived.triShape = static_cast<const RE::BSGraphics::TriShape*>(tables.geometrySlotKey[a_result.geometrySlot].shape);
-		derived.property = a_result.property;
-		derived.material = a_result.material;
-		derived.flags = a_result.flags;
-		derived.interior = a_frame.interior;
-		derived.alphaBelowOne = a_result.alphaBelowOne;
-		derived.alphaState = a_result.alphaState;
-		derived.technique = accumulated->technique;
-		derived.subPass = accumulated->subPass;
-		derived.hint = accumulated->hint;
-		derived.fading = accumulated->fading;
-		derived.biasWitness = a_frame.biasWitness;
-		derived.descriptors = descriptors;
-		derived.staticFlags = staticFlags;
-		derived.featureBits = a_binding.featureBits;
-		derived.key = key;
-		derived.geometrySlot = a_result.geometrySlot;
-		derived.pipelineSlot = pipelineSlot;
-		derived.materialSlot = materialSlot;
-	}
-
-	void Coordinator::PatchJoin(const OrderEntry& a_entry, const JoinResult& a_result, JoinFrame& a_frame, ObjectRecord& a_object, std::uint32_t a_objectId,
-		const LightingDescriptors& a_descriptors, const JoinBinding& a_binding)
-	{
-		RE::BSGeometry* geometry = a_entry.geometry;
-		Tracked* trackedEntry = a_entry.tracked;
-		const AccumulatedPass* accumulated = a_entry.accumulated;
-		const bool layer = a_entry.layer;
-		const std::uint32_t objectId = a_objectId;
-		const auto& descriptors = a_descriptors;
-		auto& timer = a_frame.timer;
-		const std::uint32_t pipelineSlot = a_binding.pipelineSlot, materialSlot = a_binding.materialSlot;
-		const bool landBlendRecord = Extensions::TechniqueExtras(descriptors.technique) == Api::ObjectExtras::LandBlend;
-		AccumulatePatch patch;
-		patch.object = objectId;
-		patch.material = materialSlot;
-		patch.pipeline = pipelineSlot;
-		patch.projectedUV = descriptors.projectedUV;
-		patch.landBlend = landBlendRecord;
+		const std::uint32_t slot = a_entry.Slot();
+		const AccumulatedPass& pass = a_entry.pass;
+		const auto& descriptors = a_derived.descriptors;
+		const auto& binding = a_derived.binding;
+		if (Api::AncestorValueOn() && a_entry.tracked->ancestorMapGeneration != ancestorMapGeneration)
+			RefreshAncestorValue(*a_entry.tracked);
+		const auto columnsBefore = tables.ColumnsOf(slot);
+		const bool member = (PhasesIn(tables, slot) & kSetMain) != 0;
+		if (member)
+			++defects.patchedMembers;
+		const bool landBlend = Extensions::TechniqueExtras(descriptors.technique) == Api::ObjectExtras::LandBlend;
+		auto& object = tables.objects[slot];
+		object.materialIndex = binding.materialSlot;
+		object.pipelineIndex = binding.pipelineSlot;
 		// Membership is CommitSet's, which keeps a record being bound out of the set.
-		patch.flags = (a_object.flags & kSceneKeptFlags) | a_binding.staticFlags | (accumulated->sunTest ? kObjectSunTest : 0u) |
-		              (accumulated->fadeDistance != 0.0f ? kObjectFadeTest : 0u) | (accumulated->heightTest ? kObjectHeightTest : 0u) |
-		              (patch.projectedUV ? kObjectProjectedUV : 0u) | (patch.landBlend ? kObjectLandBlend : 0u) |
-		              ((PhasesIn(tables, objectId) & kSetMain) ? kObjectMember : 0u);
-		if (PhasesIn(tables, objectId) & kSetMain)
-			++setStats.patchedMember;
-		patch.fadeDistance = accumulated->fadeDistance;
-		patch.featureBits = a_binding.featureBits;
-		timer.Add(BuildPart::Record);
-		if (a_frame.ancestorValueOn) {
-			if (a_result.ancestorSet) {
-				trackedEntry->ancestorValue = a_result.ancestorValue;
-				trackedEntry->ancestorMapGeneration = ancestorMapGeneration;
-			}
-			patch.ancestorValue.value = trackedEntry->ancestorValue;
+		object.flags = (object.flags & kSceneKeptFlags) | binding.staticFlags | (pass.sunTest ? kObjectSunTest : 0u) |
+		               (pass.fadeDistance != 0.0f ? kObjectFadeTest : 0u) | (pass.heightTest ? kObjectHeightTest : 0u) |
+		               (descriptors.projectedUV ? kObjectProjectedUV : 0u) | (landBlend ? kObjectLandBlend : 0u) | (member ? kObjectMember : 0u);
+		tables.fadeDistance[slot] = pass.fadeDistance;
+		tables.featureBits[slot] = binding.featureBits;
+		tables.draws[slot].pipelineIndex = binding.pipelineSlot;
+		ObjectAncestorValue ancestor{};
+		if (Api::AncestorValueOn())
+			ancestor.value = a_entry.tracked->ancestorValue;
+		tables.ancestorValue[slot] = ancestor;
+		if (descriptors.projectedUV || landBlend) {
+			if (tables.extraOffset[slot] == kNoExtraRows)
+				tables.extraOffset[slot] = tables.AllocateExtras();
+			WriteObjectExtras(slot);
+		} else {
+			tables.FreeExtras(slot);
 		}
-		timer.Add(BuildPart::CapturePatch);
-		if (descriptors.pass & kPassAdditionalAlphaMask) {
-			if (a_frame.fadingThisFrame++ == 0)
-				++stats.fadingFrames;
-			++stats.fadingDrawn;
-		}
+		tables.residentSlot[slot] = 1;
+		tables.NoteWrite(slot, columnsBefore);
+		// The earliest it can join the set is the next frame's values.
+		NameShading(slot, true);
 		// The engine draws a group's buckets in ascending pass enum, so effect decals precede Lighting ones.
+		std::uint64_t decalKey = 0;
 		if (descriptors.decalGroup) {
-			const std::uint32_t passEnum = accumulated->technique + Extensions::PortRules(descriptors.port).passEnumBase;
-			patch.decalKey = (std::uint64_t(descriptors.decalGroup) << 60) | (std::uint64_t(passEnum) << 27) | (std::uint64_t(accumulated->subPass & 7) << 24);
+			const std::uint32_t passEnum = pass.technique + Extensions::PortRules(descriptors.port).passEnumBase;
+			decalKey = (std::uint64_t(descriptors.decalGroup) << 60) | (std::uint64_t(passEnum) << 27) | (std::uint64_t(pass.subPass & 7) << 24);
 		}
-		timer.Add(BuildPart::Record);
-		ApplyAccumulatePatch(patch);
-		UnstageBinding(objectId);
-		timer.Add(BuildPart::ApplyPatch);
-		MarkResidentSlot(objectId, { *accumulated, pipelineSlot, materialSlot });
-		(layer ? residentLayerJoining : residentJoining).erase(geometry);
-		++residentStats.joined;
-		timer.Add(BuildPart::Record);
+		ComponentsAccumulated(slot, decalKey);
+		UnstageBinding(slot);
+		MarkResidentSlot(slot, pass.fading);
 	}
 
 	void Coordinator::SettleJoinResidency()
 	{
-		for (const auto* geometry : residentJoining) {
-			++residentStats.failed;
-			const auto entry = tracked.find(const_cast<RE::BSGeometry*>(geometry));
-			// No record, a verdict of this pass, or else the material or extras rows.
-			const auto cause = entry == tracked.end() || entry->second.objectStamp != objectStamp ? 0u :
-			                   entry->second.accumulateReasonPass == passSerial                   ? 1u :
-			                                                                                        2u;
-			++residentStats.failedBy[cause];
-			if (entry != tracked.end() && entry->second.slot != kNoObjectSlot && IsResidentSlot(entry->second.slot))
-				DropResidentSlot(entry->second.slot, true, "join failed");
+		DCLF_ZONE("CS.DCLF.Accumulate.Residents");
+		for (const auto& entry : joins) {
+			if (entry.settled)
+				continue;
+			if (entry.rebinding)
+				LeaveMainForRebind(entry.Slot());
+			DropResidentSlot(entry.Slot(), true);
 		}
-		residentJoining.clear();
-		for (const auto* geometry : residentLayerJoining) {
-			++residentStats.failed;
-			const auto entry = tracked.find(const_cast<RE::BSGeometry*>(geometry));
-			if (entry != tracked.end() && entry->second.layerSlot != kNoObjectSlot && IsResidentSlot(entry->second.layerSlot))
-				DropResidentSlot(entry->second.layerSlot, true, "layer join failed");
-		}
-		residentLayerJoining.clear();
 		// The set is by geometry, so a base without its layer leaves.
-		for (const auto& entry : accumulateOrder) {
+		for (const auto& entry : joins) {
 			const auto& t = *entry.tracked;
 			if (t.layerSlot == kNoObjectSlot || t.slot == kNoObjectSlot || IsResidentSlot(t.slot) == IsResidentSlot(t.layerSlot))
 				continue;
-			++residentStats.layerUnpaired;
-			DropResidentSlot(IsResidentSlot(t.slot) ? t.slot : t.layerSlot, true, "layer unpaired");
+			DropResidentSlot(IsResidentSlot(t.slot) ? t.slot : t.layerSlot, true);
 		}
 		KeepResidentsAlive();
-		++residentStats.frames;
-		residentStats.resident += residents.size();
-		{
-			// Slots are freed only when unreferenced. Parity neutralises any object that dangles.
-			if (Policy::NeutraliseDanglingSlots(slotsFreedThisFrame, passSerial))
-				CheckObjectSlots();
-			slotsFreedThisFrame = false;
-		}
+		// Slots are freed only when unreferenced.
+		if (DCLF::Diagnostics::Observe().parity && (slotsFreedThisFrame || DCLF::Diagnostics::ParityDue(passSerial)))
+			CheckObjectSlots();
+		slotsFreedThisFrame = false;
 	}
 
-	void Coordinator::PrepareJoinMaterials(std::size_t a_count)
+	void Coordinator::PrepareJoinMaterials()
 	{
 		// Evaluated here once each, so the merges only allocate and store.
-		auto& r = materialRecordStats;
 		auto& items = joinMaterialItems;
 		items.clear();
 		joinMaterialPrepared.clear();
-		for (std::size_t i = 0; i < a_count && i < joinResults.size(); ++i) {
-			const auto& result = joinResults[i];
-			if (result.kind != JoinResult::Kind::Joined || !result.classified || !result.material)
+		for (const auto& result : joinResults) {
+			const auto* material = result.witness.material;
+			if (result.kind != JoinResult::Kind::Joined || !result.classified || !material)
 				continue;
-			const std::pair key{ result.material, result.descriptors.pass };
+			const std::pair key{ material, result.descriptors.pass };
 			if (materialIndex.contains(key))
 				continue;
-			const auto held = materialSnapshots.find(result.material);
+			const auto held = materialSnapshots.find(material);
 			if (held == materialSnapshots.end() || !held->second.held)
 				continue;  // the merge makes the join wait
 			if (joinMaterialPrepared.try_emplace(key, static_cast<std::uint32_t>(items.size())).second)
-				items.push_back({ result.material, &held->second.held->snapshot, result.descriptors.pass });
+				items.push_back({ &held->second.held->snapshot, result.descriptors.pass });
 		}
 		if (items.empty())
 			return;
 		auto& results = joinMaterialResults;
 		results.resize(items.size());
 		const auto& sources = FrameGlobals::Current().material;
-		if (PrepareMaterials("CS.DCLF.Accumulate.JoinMaterialsShards", items.size(), [&](std::size_t a_begin, std::size_t a_end) {
-				for (std::size_t i = a_begin; i < a_end; ++i)
-					EvaluateMaterial(*items[i].snapshot, items[i].pass, sources, kNoMaterialSlot, results[i]);
-			})) {
-			r.evaluationsPooled += items.size();
-			++r.poolRounds;
-		}
+		PrepareMaterials("CS.DCLF.Accumulate.JoinMaterialsShards", items.size(), [&](std::size_t a_begin, std::size_t a_end) {
+			for (std::size_t i = a_begin; i < a_end; ++i)
+				EvaluateMaterial(*items[i].snapshot, items[i].pass, sources, kNoMaterialSlot, results[i]);
+		});
 	}
 
 	void Coordinator::LeaveMainForRebind(std::uint32_t a_slot)
 	{
 		// A join never patches a member, so a rebinding record first leaves the main phases. The commit later readmits it if ready.
-		if (a_slot < setPhasesNext.size() && (setPhasesNext[a_slot] & kSetMain))
-			++setStats.rebinding;
 		// Every view's member draws with its main bindings, so it leaves those too.
-		const auto phases = static_cast<std::uint8_t>(kSetMain | Extensions::Views().phases);
-		LeaveSet(a_slot, phases);
-		if (PhasesIn(tables, a_slot) & phases) {
-			tables.setPhases[a_slot] = 0;
-			tables.objects[a_slot].flags &= ~kObjectMember;
-			tables.NoteChange(a_slot, kChangeBindings);
-		}
+		LeaveSet(a_slot, static_cast<std::uint8_t>(kSetMain | Extensions::Views().phases));
 	}
 
 	bool Coordinator::RefractionGroupWaits(std::uint32_t a_slot, const void* a_group, std::uint32_t a_pipeline) const
@@ -767,7 +469,6 @@ namespace SceneRenderer::Scene
 		// No event promises to lift the limits on a decal's ordered slots and the indirect draw's room.
 		switch (a_why) {
 		case WaitReason::Pipeline:
-		case WaitReason::Constants:
 			{
 				if (a_slot < tables.objects.size() && (tables.objects[a_slot].flags & kObjectNoBindings))
 					return false;
@@ -788,14 +489,15 @@ namespace SceneRenderer::Scene
 
 	bool Coordinator::RebindKeepsDrawing(std::uint32_t a_slot) const
 	{
-		if (a_slot >= tables.objects.size() || a_slot >= setPhasesNext.size() || !(setPhasesNext[a_slot] & kSetMain) || !IsResidentSlot(a_slot))
+		if (a_slot >= tables.objects.size() || !(PhasesIn(tables, a_slot) & kSetMain) || !IsResidentSlot(a_slot))
 			return false;
-		return !tables.IsLayer(a_slot) && (a_slot >= tables.layerOf.size() || tables.layerOf[a_slot] == kNoObjectSlot);
+		return tables.PartnerOf(a_slot) == kNoObjectSlot;
 	}
 
 	void Coordinator::BindByMembership()
 	{
 		DCLF_ZONE("CS.DCLF.Accumulate.BindByMembership");
+		joins.clear();
 		// Every resident rebinds. Each keeps drawing until its new binding is ready.
 		if (const std::uint32_t witness = sceneInputs.membershipWitness; witness != membershipWitness) {
 			for (const std::uint32_t slot : residents)
@@ -804,58 +506,42 @@ namespace SceneRenderer::Scene
 			bindQueue.insert(bindQueue.end(), residents.begin(), residents.end());
 			membershipWitness = witness;
 		}
-		// The material sources know the Lighting shader only from the frame after it was found. Without waiting every record of the load would fail.
-		if (!EngineShaders::Lighting() || !FrameGlobals::Current().material.vanilla.sampled || !FrameGlobals::Current().material.vanilla.shaderKnown)
+		// Before the first sample every record would fail.
+		if (!EngineShaders::Lighting() || !FrameGlobals::Current().material.vanilla.sampled)
 			return;
 		bindQueue.insert(bindQueue.end(), bindRetry.begin(), bindRetry.end());
 		bindRetry.clear();
-		const auto queue = std::exchange(bindQueue, {});
-		// A slot may be queued twice. Evaluations read the state before the merges, and each merge handles what earlier merges changed.
-		auto merge = [&](std::uint32_t a_slot, JoinPre& a_pre) {
-			const std::uint32_t slot = a_slot;
-			// Its partner failed after it was evaluated.
-			if (a_pre.kind == JoinPre::Kind::Kept && !IsResidentSlot(slot))
-				EvaluateJoinPre(slot, a_pre);
-			if (a_pre.kind == JoinPre::Kind::Skip)
-				return;
-			// Skins, faces and movers are rewritten every frame for transforms alone.
-			if (a_pre.kind == JoinPre::Kind::Kept) {
-				++residentStats.membershipKept;
-				return;
-			}
-			auto* geometry = a_pre.geometry;
-			const bool layer = a_pre.layer;
-			auto& entry = tracked.find(geometry)->second;
-			(layer ? entry.membershipLayerDerived : entry.membershipDerived) = a_pre.derived;
-			if (a_pre.kind == JoinPre::Kind::Failed) {
-				// Or the commit would keep it with a binding it no longer has.
-				if (IsResidentSlot(slot))
-					DropResidentSlot(slot, true, "join pre failed");
-				(void)LeaveOut(geometry, layer ? "the pass of its extra layer is not modelled" : "its main pass is not modelled");
-				return;
-			}
-			(layer ? accumulatedLayerPasses : accumulatedPasses).insert_or_assign(geometry, a_pre.pass);
-			(layer ? residentLayerJoining : residentJoining).insert(geometry);
-			if (RebindKeepsDrawing(slot))
-				rebindingMembers.insert(slot);
-			else
-				LeaveMainForRebind(slot);
-			++residentStats.membershipQueued;
-		};
-		const std::size_t count = queue.size();
-		const bool parallel = UsePool(count);
-		auto& f = fanoutStats;
-		++f.joinRounds;
-		f.joinEntries += count;
-		f.joinParallelRounds += parallel ? 1 : 0;
+		// Evaluations read the state before the merges, and each merge handles what earlier merges changed.
+		auto queue = std::exchange(bindQueue, {});
+		SortUnique(queue);
 		{
-			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.BindFanout");
-			EvaluateJoins(count, parallel, joinPres, [&](std::size_t a_index, JoinPre& a_out) { EvaluateJoinPre(queue[a_index], a_out); });
+			DCLF_ZONE("CS.DCLF.Accumulate.BindFanout");
+			EvaluateJoins(queue.size(), joinPres, [&](std::size_t a_index, JoinPre& a_out) { EvaluateJoinPre(queue[a_index], a_out); });
 		}
 		{
-			DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.BindMerge");
-			for (std::size_t i = 0; i < count; ++i)
-				merge(queue[i], joinPres[i]);
+			DCLF_ZONE("CS.DCLF.Accumulate.BindMerge");
+			for (std::size_t i = 0; i < queue.size(); ++i) {
+				const std::uint32_t slot = queue[i];
+				auto& pre = joinPres[i];
+				// Its partner failed after it was evaluated.
+				if (pre.kind == JoinPre::Kind::Kept && !IsResidentSlot(slot))
+					EvaluateJoinPre(slot, pre);
+				// Skins, faces and movers are rewritten every frame for transforms alone, and keep their binding.
+				if (pre.kind == JoinPre::Kind::Skip || pre.kind == JoinPre::Kind::Kept)
+					continue;
+				auto& entry = tracked.find(pre.geometry)->second;
+				(pre.layer ? entry.membershipLayerDerived : entry.membershipDerived) = pre.derived;
+				if (pre.kind == JoinPre::Kind::Failed) {
+					// Or the commit would keep it with a binding it no longer has.
+					DropResidentSlot(slot, true);
+					(void)LeaveOut(pre.geometry, pre.layer ? "the pass of its extra layer is not modelled" : "its main pass is not modelled");
+					continue;
+				}
+				const bool rebinding = RebindKeepsDrawing(slot);
+				if (!rebinding)
+					LeaveMainForRebind(slot);
+				joins.push_back({ .tracked = &entry, .pass = pre.pass, .layer = pre.layer, .rebinding = rebinding });
+			}
 		}
 	}
 
@@ -871,7 +557,7 @@ namespace SceneRenderer::Scene
 		const auto trackedIt = geometry ? tracked.find(geometry) : tracked.end();
 		const bool layer = tables.IsLayer(slot);
 		if (trackedIt == tracked.end() || (layer ? trackedIt->second.layerSlot : trackedIt->second.slot) != slot ||
-			trackedIt->second.objectStamp != objectStamp || trackedIt->second.candidateReason != Ineligible::None)
+			trackedIt->second.candidateReason != Ineligible::None)
 			return;
 		const auto& entry = trackedIt->second;
 		r.geometry = geometry;
@@ -880,54 +566,46 @@ namespace SceneRenderer::Scene
 			r.kind = JoinPre::Kind::Kept;
 			return;
 		}
-		r.leaf = mirror.Leaf(geometry);
+		const auto leaf = mirror.Leaf(geometry);
 		const auto& cached = layer ? entry.membershipLayerDerived : entry.membershipDerived;
-		const auto membership = layer ? MakeMembershipLayerPass(r.leaf, cached) : MakeMembershipPass(r.leaf, cached);
+		const auto membership = layer ? MakeMembershipLayerPass(leaf, cached) : MakeMembershipPass(leaf, cached);
 		r.derived = membership.derived;
 		if (!membership.ok) {
 			r.kind = JoinPre::Kind::Failed;
 			return;
 		}
 		r.pass = membership.pass;
-		if (const auto* fadeNode = r.leaf.fadeNode) {
-			Api::RootTestOutput test;
-			Extensions::RootStatesTest(*fadeNode, FrameGlobals::Current(), test);
+		if (const auto* fadeNode = leaf.fadeNode) {
+			const auto test = Api::TestRoot(*fadeNode);
 			r.pass.fadeDistance = test.distance;
-			r.pass.heightTest = (test.objectFlags & kObjectHeightTest) != 0;
+			r.pass.heightTest = test.height;
 		}
 		r.kind = JoinPre::Kind::Pass;
 	}
 
-	void Coordinator::EvaluateJoin(const OrderEntry& a_entry, bool a_classify, JoinResult& a_out) const
+	void Coordinator::EvaluateJoin(const JoinEntry& a_entry, bool a_classify, JoinResult& a_out) const
 	{
 		// Pure. Anything touching slots or records is the merge's.
-		auto* geometry = a_entry.geometry;
 		const Tracked& entry = *a_entry.tracked;
-		const AccumulatedPass* accumulated = a_entry.accumulated;
+		const AccumulatedPass& pass = a_entry.pass;
 		const bool layer = a_entry.layer;
 		auto& r = a_out;
 		r = JoinResult{};
-		const std::uint32_t objectId = layer ? entry.layerSlot : entry.objectId;
-		r.geometrySlot = tables.objects[objectId].geometryIndex;
-		r.leaf = mirror.Leaf(geometry);
+		r.leaf = mirror.Leaf(a_entry.Geometry());
 		const auto* propertyRecord = layer ? r.leaf.layer : r.leaf.property;
-		r.property = entry.HeldProperty(layer);
-		if (!propertyRecord || !r.property || propertyRecord->key != r.property)
+		if (!propertyRecord || !propertyRecord->key || propertyRecord->key != entry.HeldProperty(layer))
 			return;
-		r.material = static_cast<const RE::BSShaderMaterial*>(propertyRecord->material);  // lifetime-ok: a key: the join looks up its capture by it
-		r.flags = propertyRecord->flags;
-		r.alphaBelowOne = propertyRecord->materialAlpha < 1.0f;  // 1 without a material, or for a port without an alpha
-		// A flora's harvest raises the threshold in place.
-		r.alphaState = layer ? 0u : r.leaf.AlphaState();
+		r.witness = WitnessOf(r.leaf, layer, tables.objects[a_entry.Slot()].geometryIndex);
+		r.witness.technique = pass.technique;
+		r.witness.subPass = pass.subPass;
+		r.witness.fading = pass.fading;
+		r.witness.blendFade = pass.blendFade;
 		const auto& derived = layer ? entry.layerDerived : entry.derived;
-		r.derivedWitness = derived.valid && derived.generation == tablesGeneration && derived.geometrySlot == r.geometrySlot && derived.property == r.property &&
-		                   derived.material == r.material && derived.flags == r.flags && derived.technique == accumulated->technique &&
-		                   derived.subPass == accumulated->subPass && derived.hint == accumulated->hint && derived.fading == accumulated->fading && derived.interior == frameInterior &&
-		                   derived.alphaBelowOne == r.alphaBelowOne && derived.alphaState == r.alphaState && derived.biasWitness == DecalBiasWitness();
+		r.derivedWitness = derived.valid && derived.witness == r.witness;
 		r.classified = a_classify || !r.derivedWitness;
 		Ineligible reason = Ineligible::None;
 		if (r.classified)
-			reason = layer ? Eligibility::Layer(r.leaf, &r.descriptors, accumulated) : Eligibility::Static(r.leaf, &r.descriptors, accumulated, RootAdmitted(entry, r.leaf.Type()));
+			reason = layer ? Eligibility::Layer(r.leaf, &r.descriptors, &pass) : Eligibility::Static(r.leaf, &r.descriptors, &pass);
 		if (r.classified && reason == Ineligible::None && !layer)
 			ViewDecalForward(entry, r.descriptors);
 		// Every time, since an object just hidden must lose its bindings now or DCLF keeps drawing what the engine stopped.
@@ -940,21 +618,7 @@ namespace SceneRenderer::Scene
 		}
 		r.kind = JoinResult::Kind::Joined;
 		if (r.classified)
-			KeyJoin(layer, *propertyRecord, frameInterior, r);
-		if (Extensions::AncestorValueOn() && entry.ancestorMapGeneration != ancestorMapGeneration) {
-			r.ancestorSet = true;
-			r.ancestorValue = Extensions::AncestorValue()->none;
-			auto& counters = channels.accumulateInputs;
-			bool found = false;
-			if (ancestorMap && entry.ancestorKey)
-				if (const auto it = ancestorMap->find(entry.ancestorKey); it != ancestorMap->end()) {
-					r.ancestorValue = it->second;
-					found = true;
-				}
-			(found ? counters.ancestorFound : entry.ancestorKey ? counters.ancestorNotMapped :
-																  counters.ancestorNoKey)
-				.fetch_add(1, std::memory_order_relaxed);
-		}
+			KeyJoin(layer, *propertyRecord, r);
 	}
 
 	namespace
@@ -965,7 +629,7 @@ namespace SceneRenderer::Scene
 		}
 	}
 
-	void Coordinator::KeyJoin(bool a_layer, const SceneCapture::PropertyRecord& a_property, bool a_interior, JoinResult& a_out) const
+	void Coordinator::KeyJoin(bool a_layer, const SceneCapture::PropertyRecord& a_property, JoinResult& a_out) const
 	{
 		auto& r = a_out;
 		const auto& decalBiasMode = frameDecalBias;
@@ -997,7 +661,7 @@ namespace SceneRenderer::Scene
 			rasterFlags |= ShapeRasterFlags(descriptors, r.leaf.Type());
 		// A refraction key never draws its Lighting pipeline.
 		if (!descriptors.port && !descriptors.refraction)
-			rasterFlags |= Extensions::LightingKeyBitsOf(view) << kRasterLightingSpareShift;
+			rasterFlags |= Api::LightingKeyBitsOf(view) << kRasterLightingSpareShift;
 		const auto& family = Extensions::FamilyRulesOfKind(descriptors.port);
 		rasterFlags |= family.keyBit;
 		if (descriptors.port && family.keyBit)
@@ -1007,43 +671,61 @@ namespace SceneRenderer::Scene
 		if (!descriptors.port && !descriptors.refraction && Util::ShaderDescriptor::HasHairNormalFlow(a_property.flags))
 			rasterFlags |= kRasterHairNormalFlow;
 		// The runtime descriptors are the permutation block's, as MakeJoinPipeline writes it.
-		r.key = PipelineKey{ descriptors.vertex, descriptors.pixel, rasterFlags, descriptors.pass,
-			VertexLayoutOf(tables.geometries[r.geometrySlot].vertexDesc), descriptors.rawVertex, descriptors.rawPixel & ~descriptors.pixel };
+		r.binding.key = PipelineKey{ { descriptors.vertex, descriptors.pixel, rasterFlags, descriptors.pass, VertexLayoutOf(tables.geometries[r.witness.geometrySlot].vertexDesc) },
+			descriptors.rawVertex, descriptors.rawPixel & ~descriptors.pixel };
 		// In an interior, external emittance needs an emittance source on the object's reference.
-		const bool suppress = a_interior && (a_property.flags & static_cast<std::uint64_t>(PropertyFlag::kExternalEmittance)) && !r.leaf.node->emittance;
-		r.staticFlags = (alphaTest ? kObjectAlphaTest : 0u) | (twoSided ? kObjectTwoSided : 0u) |
-		                (suppress ? kObjectSuppressExternalEmittance : 0u) |
-		                TechniqueFlags(descriptors.technique) |
-		                // A Blood effect keeps its threshold too, tested or not.
-		                ((alphaTest || (alpha && (descriptors.pass & family.records.alphaRefPassBits))) ?
-								static_cast<std::uint32_t>(alpha->threshold) << kObjectAlphaThresholdShift :
-								0u) |
-		                (alphaTest && alphaBlending ? kObjectAlphaBlended : 0u) |
-		                (descriptors.decalGroup ? kObjectDecal | (descriptors.decalGroup << kObjectDecalGroupShift) : 0u) |
-		                (descriptors.terrainGroup << kObjectTerrainGroupShift) |
-		                (descriptors.forward ? kObjectForward : 0u) |
-		                (!descriptors.port && (a_property.flags & LandscapeLightFlags()) ? kObjectLandscapeLights : 0u) |
-		                (!descriptors.port ? Extensions::LightingObjectFlagsOf(view) : 0u);  // Integrations/SubsurfaceScattering's kObjectBeastRace
-		r.featureBits = Extensions::FeatureObjectBitsOf(view, descriptors.port != 0);
+		const bool suppress = frameInterior && (a_property.flags & static_cast<std::uint64_t>(PropertyFlag::kExternalEmittance)) && !r.leaf.node->emittance;
+		r.binding.staticFlags = (alphaTest ? kObjectAlphaTest : 0u) | (twoSided ? kObjectTwoSided : 0u) |
+		                        (suppress ? kObjectSuppressExternalEmittance : 0u) |
+		                        TechniqueFlags(descriptors.technique) |
+		                        // A Blood effect keeps its threshold too, tested or not.
+		                        ((alphaTest || (alpha && (descriptors.pass & family.records.alphaRefPassBits))) ?
+										static_cast<std::uint32_t>(alpha->threshold) << kObjectAlphaThresholdShift :
+										0u) |
+		                        (alphaTest && alphaBlending ? kObjectAlphaBlended : 0u) |
+		                        (descriptors.decalGroup ? kObjectDecal | (descriptors.decalGroup << kObjectDecalGroupShift) : 0u) |
+		                        (descriptors.terrainGroup << kObjectTerrainGroupShift) |
+		                        (descriptors.forward ? kObjectForward : 0u) |
+		                        (!descriptors.port && (a_property.flags & Api::LandscapeLightFlags()) ? kObjectLandscapeLights : 0u) |
+		                        (!descriptors.port ? Api::LightingObjectFlagsOf(view) : 0u);  // Integrations/SubsurfaceScattering's kObjectBeastRace
+		r.binding.featureBits = Extensions::FeatureObjectBitsOf(view, descriptors.port != 0);
+	}
+
+	Coordinator::Tracked::JoinWitness Coordinator::WitnessOf(const SceneCapture::LeafView& a_leaf, bool a_layer, std::uint32_t a_geometrySlot) const
+	{
+		const auto& record = *(a_layer ? a_leaf.layer : a_leaf.property);
+		Tracked::JoinWitness witness;
+		witness.generation = tablesGeneration;
+		witness.geometrySlot = a_geometrySlot;
+		witness.property = static_cast<const RE::BSShaderProperty*>(record.key);       // lifetime-ok: a key, only compared
+		witness.material = static_cast<const RE::BSShaderMaterial*>(record.material);  // lifetime-ok: a key: the join looks up its capture by it
+		witness.flags = record.flags;
+		// A flora's harvest raises the threshold in place.
+		witness.alphaState = a_layer ? 0u : a_leaf.AlphaState();
+		witness.biasWitness = DecalBiasWitness();
+		witness.interior = frameInterior;
+		witness.alphaBelowOne = record.materialAlpha < 1.0f;  // 1 without a material, or for a port without an alpha
+		return witness;
 	}
 
 	bool Coordinator::MemberBindingStands(std::uint32_t a_slot, const Tracked& a_entry) const
 	{
 		const bool layer = tables.IsLayer(a_slot);
+		const auto& object = tables.objects[a_slot];
 		const auto& derived = layer ? a_entry.layerDerived : a_entry.derived;
 		const auto leaf = mirror.Leaf(a_entry.geometry.get());
 		const auto* record = layer ? leaf.layer : leaf.property;
-		const auto* property = record ? static_cast<const RE::BSShaderProperty*>(record->key) : nullptr;       // lifetime-ok: a key, only compared
-		const auto* material = record ? static_cast<const RE::BSShaderMaterial*>(record->material) : nullptr;  // lifetime-ok: a key, only compared
-		const bool alphaBelowOne = record && record->materialAlpha < 1.0f;
-		const std::uint32_t alphaState = layer ? 0u : leaf.AlphaState();
-		// A fade starting or ending changes the synthetic pass's hint, so the binding goes with it.
-		const bool fading = !layer && ((BlendFading(leaf, record) && Extensions::ObjectClassOn(Api::ObjectClass::Forward)) || DecalFading(leaf, record));
-		return derived.valid && derived.fading == fading && derived.alphaState == alphaState && derived.generation == tablesGeneration && derived.geometrySlot == tables.objects[a_slot].geometryIndex &&
-		       derived.property == property && derived.material == material && derived.flags == (record ? record->flags : 0) &&
-		       derived.alphaBelowOne == alphaBelowOne && derived.interior == frameInterior && derived.pipelineSlot == tables.objects[a_slot].pipelineIndex &&
-		       derived.materialSlot == tables.objects[a_slot].materialIndex &&
-		       (derived.biasWitness == DecalBiasWitness() || !(tables.objects[a_slot].flags & kDecalBindings));
+		if (!derived.valid || !record || derived.binding.pipelineSlot != object.pipelineIndex || derived.binding.materialSlot != object.materialIndex)
+			return false;
+		auto witness = WitnessOf(leaf, layer, object.geometryIndex);
+		witness.technique = derived.witness.technique;
+		witness.subPass = derived.witness.subPass;
+		witness.blendFade = derived.witness.blendFade;
+		// A fade starting or ending changes the synthetic pass, so the binding goes with it.
+		witness.fading = !layer && (BlendFading(leaf, record) || DecalFading(leaf, record));
+		if (!(object.flags & kDecalBindings))
+			witness.biasWitness = derived.witness.biasWitness;
+		return witness == derived.witness;
 	}
 
 	void Coordinator::ResetAccumulatedHalf(std::uint32_t a_slot)
@@ -1066,139 +748,58 @@ namespace SceneRenderer::Scene
 	void Coordinator::RefreshShadowSets()
 	{
 		DCLF_ZONE("CS.DCLF.Capture.ShadowSets");
-		shadowTextureNet.clear();
-		const bool rebuild = shadowIndexNeedsRebuild;
-		std::vector<std::uint32_t> changed = std::move(shadowDirtySlots);
-		shadowDirtySlots.clear();
-		auto& counters = shadowSetStats;
+		std::vector<std::uint32_t> changed = std::exchange(shadowDirtySlots, {});
 		// Every input write journals its slot, and invalidations with no slot set shadowIndexNeedsRebuild.
-		if (!rebuild) {
-			stats.shadowCasters = keptShadowCasters;
-			stats.shadowRejects = keptShadowRejects;
-		}
-		std::uint32_t moved = rebuild ? ~0u : 0u;
-		if (rebuild)
+		if (std::exchange(shadowIndexNeedsRebuild, false))
 			ResetShadowIndex(changed);
-		shadowIndexNeedsRebuild = false;
 		shadowIndexedInputs.resize(tables.objects.size());
-		shadowIndexedLive.resize(tables.objects.size(), 0);
-		std::sort(changed.begin(), changed.end());
-		changed.erase(std::unique(changed.begin(), changed.end()), changed.end());
-		counters.journaled += rebuild ? 0u : changed.size();
-		TracyCZoneN(indexZone, "CS.DCLF.Capture.ShadowSets.Index", true);
+		SortUnique(changed);
 		for (const auto slot : changed) {
 			if (slot >= tables.objects.size())
 				continue;
-			const bool live = !(tables.objects[slot].flags & kObjectFree);
 			const auto inputs = ShadowInputsOf(slot);
-			if ((shadowIndexedLive[slot] != 0) == live && shadowIndexedInputs[slot] == inputs)
+			if (shadowIndexedInputs[slot] == inputs)
 				continue;
-			++counters.applied;
-			ApplyShadowInputs(slot, shadowIndexedInputs[slot], shadowIndexedLive[slot] != 0, false, moved);
-			ApplyShadowInputs(slot, inputs, live, true, moved);
+			ApplyShadowInputs(shadowIndexedInputs[slot], false);
+			ApplyShadowInputs(inputs, true);
 			shadowIndexedInputs[slot] = inputs;
-			shadowIndexedLive[slot] = live;
 		}
-		TracyCZoneEnd(indexZone);
-		shadowSetsDirty = false;
-		TracyCZoneN(emitZone, "CS.DCLF.Capture.ShadowSets.Emit", true);
-		EmitShadowSets(rebuild, moved);
-		TracyCZoneEnd(emitZone);
+		shadowTextures.Take([&](auto* a_view, bool a_present) { tables.shadowTextureChanges.emplace_back(a_view, a_present); });
+		const auto list = [](ShadowKeySet& a_set, std::vector<ShadowPipelineKey>& a_used) {
+			if (!a_set.Take([](const ShadowPipelineKey&, bool) {}))
+				return;
+			a_used.clear();
+			a_set.ForEach([&](const ShadowPipelineKey& a_key) { a_used.push_back(a_key); });
+		};
+		list(shadowKeys, tables.shadowKeysUsed);
+		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
+			list(occlusionKeys[v], tables.occlusionKeysUsed[v]);
 	}
 
 	void Coordinator::ResetShadowIndex(std::vector<std::uint32_t>& a_changed)
 	{
-		DCLF_ZONE("CS.DCLF.Capture.ShadowSets.Rebuild");
-		auto& net = shadowTextureNet;
-		auto& changed = a_changed;
-		++shadowSetStats.rebuilds;
-		for (const auto& entry : shadowTextureMembers)
-			--net[entry.first];
 		shadowIndexedInputs.clear();
-		shadowIndexedLive.clear();
-		shadowTextureMembers.clear();
-		shadowKeyMembers.clear();
-		for (auto& members : occlusionKeyMembers)
-			members.clear();
-		shadowTextureOrder.clear();
-		shadowKeyOrder.clear();
-		for (auto& keyOrder : occlusionKeyOrder)
-			keyOrder.clear();
-		stats.shadowCasters = 0;
-		stats.shadowRejects = {};
-		changed.clear();
-		changed.reserve(tables.objects.size());
-		for (std::uint32_t slot = 0; slot < tables.objects.size(); ++slot)
-			changed.push_back(slot);
+		shadowTextures.ReleaseAll();
+		shadowKeys.ReleaseAll();
+		for (auto& keys : occlusionKeys)
+			keys.ReleaseAll();
+		a_changed.resize(tables.objects.size());
+		std::iota(a_changed.begin(), a_changed.end(), 0u);
 	}
 
-	void Coordinator::ApplyShadowInputs(std::uint32_t a_slot, const ShadowInputs& a_inputs, bool a_live, bool a_add, std::uint32_t& a_moved)
+	void Coordinator::ApplyShadowInputs(const ShadowInputs& a_inputs, bool a_add)
 	{
-		auto& net = shadowTextureNet;
-		if (!a_live)
-			return;
-		auto& rejects = stats.shadowRejects[std::min<std::size_t>(a_inputs.reject, stats.shadowRejects.size() - 1)];
-		a_add ? ++rejects : --rejects;
+		const auto count = [a_add](auto& a_set, const auto& a_key) { a_add ? a_set.Add(a_key) : a_set.Release(a_key); };
 		const bool caster = !(a_inputs.flags & kObjectNoShadow);
-		if (caster)
-			a_add ? ++stats.shadowCasters : --stats.shadowCasters;
 		const bool occluder = std::any_of(a_inputs.occlusionTechnique.begin(), a_inputs.occlusionTechnique.end(), [](std::uint32_t a_t) { return a_t != 0; });
 		if (a_inputs.diffuse && (caster || occluder))
-			if (const std::int32_t membership = ShadowMember(shadowTextureMembers, shadowTextureOrder, a_inputs.diffuse, a_slot, a_add, kTextureOrder, a_moved))
-				net[a_inputs.diffuse] += membership;
+			count(shadowTextures, a_inputs.diffuse);
 		const auto raster = (a_inputs.flags & kObjectTwoSided) ? kRasterTwoSided : 0u;
 		const auto vertex = VertexLayoutOf(a_inputs.vertexDesc);
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
 			if (a_inputs.occlusionTechnique[v])
-				ShadowMember(occlusionKeyMembers[v], occlusionKeyOrder[v], ShadowPipelineKey{ a_inputs.occlusionTechnique[v], raster, vertex }, a_slot, a_add, kOcclusionOrder << v, a_moved);
+				count(occlusionKeys[v], ShadowPipelineKey{ a_inputs.occlusionTechnique[v], raster, vertex });
 		if (caster)
-			ShadowMember(shadowKeyMembers, shadowKeyOrder, ShadowPipelineKey{ a_inputs.technique, raster, vertex }, a_slot, a_add, kKeyOrder, a_moved);
-	}
-
-	void Coordinator::EmitShadowSets(bool a_rebuild, std::uint32_t a_moved)
-	{
-		auto& net = shadowTextureNet;
-		const bool rebuild = a_rebuild;
-		const std::uint32_t moved = a_moved;
-		if (moved & kTextureOrder) {
-			shadowEmittedTextures.clear();
-			shadowEmittedTextures.reserve(shadowTextureOrder.size());
-			for (const auto& [slot, texture] : shadowTextureOrder)
-				shadowEmittedTextures.push_back(texture);
-		}
-		if (rebuild) {
-			shadowEmittedSeen.clear();
-			shadowEmittedSeen.insert(shadowEmittedTextures.begin(), shadowEmittedTextures.end());
-		} else {
-			for (const auto& [texture, change] : net) {
-				if (change < 0)
-					shadowEmittedSeen.erase(texture);
-				else if (change > 0)
-					shadowEmittedSeen.insert(texture);
-			}
-		}
-		if (moved & kKeyOrder) {
-			shadowEmittedKeys.clear();
-			for (const auto& [slot, key] : shadowKeyOrder)
-				shadowEmittedKeys.push_back(key);
-		}
-		for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
-			if (!(moved & (kOcclusionOrder << v)))
-				continue;
-			shadowEmittedOcclusionKeys[v].clear();
-			for (const auto& [slot, key] : occlusionKeyOrder[v])
-				shadowEmittedOcclusionKeys[v].push_back(key);
-		}
-		tables.shadowTextureSet = shadowEmittedTextures;
-		tables.shadowTextureSeen = shadowEmittedSeen;
-		tables.shadowKeysUsed = shadowEmittedKeys;
-		tables.occlusionKeysUsed = shadowEmittedOcclusionKeys;
-		// A texture that went and came back is no change.
-		for (const auto& [texture, change] : net)
-			if (change < 0)
-				tables.shadowTextureChanges.emplace_back(texture, false);
-		for (const auto& [texture, change] : net)
-			if (change > 0)
-				tables.shadowTextureChanges.emplace_back(texture, true);
+			count(shadowKeys, ShadowPipelineKey{ a_inputs.technique, raster, vertex });
 	}
 }

@@ -42,45 +42,16 @@ namespace DCLF::Features::Water
 				return false;
 			}
 
-			for (std::size_t h = 0; h < Family::LitHeaders::kRegisters.size(); ++h) {
-				if (!HeadersRead(a_view)) {
-					auto binding = GpuTextures::Get().NullOf(Family::LitHeaders::kKinds[h]);
-					if (binding.index == GpuTextures::kInvalid) {
-						Refusals().Report(std::format("a {} batch without a null view for t{}", NameOf(a_view), Family::LitHeaders::kRegisters[h]));
-						return false;
-					}
-					a_run.headerIndices[h] = binding.index;
-					if (binding.owner)
-						a_run.owners.push_back(std::move(binding.owner));
-					continue;
-				}
-				Family::Header header;
-				Util::Outcome failure;
-				ID3D11ShaderResourceView* view = nullptr;
-				if (!Family::ResolveHeader(Family::LitHeaders::kRegisters[h], Family::LitHeaders::kKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)),
-						header, a_run.owners, &failure, &view)) {
-					Refusals().Report(Family::ResultOf(failure), std::format("a {} batch whose t{} could not be imported", NameOf(a_view), Family::LitHeaders::kRegisters[h]),
-						GpuTextures::DescribeFailure(view, Family::LitHeaders::kRegisters[h], failure));
-					return false;
-				}
-				a_run.headerIndices[h] = header.index;
-				if (header.publishedId.empty())
-					continue;
-				const auto read = WaterDraws::ReadPublished(a_view, header.publishedId, a_run.headerIndices[h]);
-				if (read != Family::InputResult::Graph) {
-					Refusals().Report(std::format("a {} batch whose t{} holds '{}'", NameOf(a_view), Family::LitHeaders::kRegisters[h], header.publishedId), Family::ReasonOf(read));
-					return false;
-				}
-			}
-			if (!HeadersRead(a_view))
+			if (!HeadersRead(a_view)) {
+				std::ranges::transform(Family::LitHeaders::kKinds, a_run.headerIndices.begin(), [](auto a_kind) { return GpuTextures::Get().NullIndex(a_kind); });
 				return true;
-			const auto readPhysSky = [a_view](std::string_view a_id, std::uint32_t& a_index, std::string& a_why) {
-				const auto result = WaterDraws::ReadPublished(a_view, a_id, a_index);
-				a_why = Family::ReasonOf(result);
-				return result == Family::InputResult::Graph;
-			};
+			}
+			const auto read = WaterDraws::Clients().Reader(a_view);
+			if (!Family::ResolveHeaders(Family::LitHeaders::kRegisters, Family::LitHeaders::kKinds, a_run.headerIndices, read, Refusals(),
+					std::format("a {} batch", NameOf(a_view))))
+				return false;
 			std::string why;
-			if (!Integrations::PhysicalSky::ResolveLatchedHandles(a_run.physSky, a_run.owners, readPhysSky, why, false, true)) {
+			if (!Integrations::PhysicalSky::ResolveLatchedHandles(a_run.physSky, a_run.owners, read, why, false, true)) {
 				Refusals().Report(std::format("a {} batch", NameOf(a_view)), why);
 				return false;
 			}
@@ -93,7 +64,7 @@ namespace DCLF::Features::Water
 			for (auto& owner : a_owners)
 				a_shape.owners.push_back(std::move(owner));
 			if (a_draws.empty() && !a_claimed) {
-				WaterDraws::Keep(std::move(a_shape.owners));
+				WaterDraws::Clients().Keep(std::move(a_shape.owners));
 				return;
 			}
 			auto run = std::make_shared<Run>();
@@ -103,7 +74,7 @@ namespace DCLF::Features::Water
 			run->physSky = a_shape.physSky;
 			run->owners = std::move(a_shape.owners);
 			run->claimed = std::move(a_claimed);
-			WaterDraws::Submit(std::move(run));
+			WaterDraws::Clients().Submit(std::move(run));
 		}
 
 		/** @brief An engine batch: RenderBatches' technique range and its geometry group, or -1. */
@@ -127,22 +98,18 @@ namespace DCLF::Features::Water
 			Native::BatchInputs inputs{ .view = view, .first = a_batch.first, .last = a_batch.last, .group = a_batch.group };
 			if (!claimed && !Native::SceneHasPasses(inputs))
 				return;
-			Family::BeginBatch();
 			Run run;
 			run.view = view;
 			run.owners = std::move(claimedOwners);
-			if (!WaterDraws::CanTake(view)) {
-				WaterDraws::Keep(std::move(run.owners));
+			if (!WaterDraws::Clients().CanTake(view)) {
+				WaterDraws::Clients().Keep(std::move(run.owners));
 				return;
 			}
 			std::vector<Draw> draws;
 			Family::Owners owners;
 			// Claimed water reads none of these inputs, so a missing one only costs the draws computed here.
 			if (Native::SceneHasPasses(inputs) && ReadInputs(view, run, inputs.depthFormat)) {
-				static Deferred::DirectionalShadowLightData directionalShadow{};
-				if (globals::deferred)
-					globals::deferred->GetDirectionalShadowLightData(directionalShadow);
-				inputs.directionalShadow = &directionalShadow;
+				inputs.directionalShadow = &Deferred::Sun().light;
 				inputs.physSky = run.physSky;
 				std::string why;
 				if (const auto built = Native::BuildScene(inputs, draws, owners, why); built != Family::PassResult::Drawn) {
@@ -160,12 +127,11 @@ namespace DCLF::Features::Water
 		BatchPoint({ View::Mask, 0x5c00006d, 0x5c000070 }, true);
 	}
 
-	void NativeSurfaceBatch(RE::BSShaderAccumulator* a_accumulator)
+	void NativeSurfaceBatch()
 	{
-		// Geometry group 10 first when it is a batch, not a pass list (SE 99939 +0x146, AE 106584 +0x143): it holds the wading surface.
-		const auto* batchRenderer = a_accumulator->GetRuntimeData().batchRenderer;
-		if (const auto* group = batchRenderer ? batchRenderer->geometryGroups[10] : nullptr; group && !(group->flags & 1))
-			BatchPoint({ View::Surface, 1, 0x5c006074, 10 }, false);
+		// Geometry group 10 first (SE 99939 +0x126 and +0x146, AE 106584 +0x123 and +0x143): it holds the wading surface. The batch below
+		// leaves that surface out, and the plain surface skips the pixels the wading mask marked, so it must always be drawn here.
+		BatchPoint({ View::Surface, 1, 0x5c006074, 10 }, false);
 		// The post-resolve's RenderBatches of the water techniques (SE 99939 +0x164, AE 106584 +0x161).
 		BatchPoint({ View::Surface, 0x5c000071, 0x5c006071 }, true);
 	}

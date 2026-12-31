@@ -2,11 +2,10 @@
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 
-#include "Features/DrawcallLimitFix/Features/Lod/LodGateTrace.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
-#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include <algorithm>
 
@@ -49,7 +48,9 @@ namespace DCLF::Features::Lod::Gates
 				a_context.Requeue(a_geometry, std::uint8_t(Api::kRequeueReevaluate | Api::kRequeueSlots));
 			} else {
 				gate->second.outgoingGeometries.insert(geometry);
-				// The flip will hold it out again.
+				// The flip will hold it out again. A gate that a swap ended after its flip may hold it out now.
+				if (a_context.TrackedStateOf(a_geometry).veto == Api::kVetoHold)
+					a_context.Requeue(a_geometry, Api::kRequeueSlots);
 				a_context.SetEntryVeto(a_geometry, 0);
 			}
 		}
@@ -72,7 +73,7 @@ namespace DCLF::Features::Lod::Gates
 		}
 
 		void OpenGate(const Context& a_context, GateState& a_state, std::uint64_t a_token, std::span<const void* const> a_incoming, std::span<const void* const> a_outgoing,
-			std::uint64_t a_stampNs)
+			std::int64_t a_stampNs)
 		{
 			auto& lodGates = a_state.lodGates;
 			const auto [it, inserted] = lodGates.try_emplace(a_token);
@@ -85,7 +86,7 @@ namespace DCLF::Features::Lod::Gates
 			}
 			++a_state.gateStats.opened;
 			auto& gate = it->second;
-			gate.stampNs = a_stampNs ? a_stampNs : Util::SteadyNowNs();
+			gate.stampNs = a_stampNs ? a_stampNs : Util::ClockNs();
 			// The commit runs live while any gate stands.
 			a_context.SetCommitLive(true);
 			auto take = [&](std::span<const void* const> a_roots, std::uint8_t a_side) {
@@ -141,7 +142,6 @@ namespace DCLF::Features::Lod::Gates
 					a_state.gateTags.erase(geometry);
 			if (a_forced)
 				++a_state.gateStats.forced;
-			Trace::NoteRetired(a_token, a_forced);
 			lodGates.erase(it);
 			a_context.SetCommitLive(!lodGates.empty());
 		}
@@ -224,7 +224,6 @@ namespace DCLF::Features::Lod::Gates
 					++gate.pending;
 			if (!a_live || gate.pending || gate.unmirrored || gate.incoming.empty())
 				continue;
-			gate.flipNs = Util::SteadyNowNs();
 			// Each slot takes the phases recorded at its last evaluation.
 			for (auto* geometry : gate.incomingGeometries)
 				a_context.SetEntryVeto(geometry, 0);
@@ -232,16 +231,13 @@ namespace DCLF::Features::Lod::Gates
 				const auto entry = a_context.TrackedStateOf(geometry);
 				if (!entry.tracked)
 					continue;
-				// Held out until a LOD drain after the flip's release detaches it.
+				// Held out until a LOD drain detaches it.
 				a_context.SetEntryVeto(geometry, Api::kVetoHold);
 			}
 			gate.state = LodGate::State::Flipped;
 			++state.gateStats.flipped;
 			a_context.PublishDelta(std::make_shared<const GateFlip>(GateFlip{ token }));
 		}
-		if (Trace::Active())
-			for (const auto& [token, gate] : state.lodGates)
-				Trace::NoteGate(token, gate);
 	}
 
 	void Take(const Api::CoordinatorComponentContext& a_context)
@@ -250,10 +246,8 @@ namespace DCLF::Features::Lod::Gates
 		LodGates::DrainOutcomes(a_context.State<GateState>().gateOutcomesHeld);
 	}
 
-	void ApplyOutcomes(const Api::CoordinatorComponentContext& a_context, Api::EngineChannelId a_channel, std::span<const void* const>)
+	void ApplyOutcomes(const Api::CoordinatorComponentContext& a_context)
 	{
-		if (a_channel != channel)
-			return;
 		auto& state = a_context.State<GateState>();
 		for (const auto& outcome : state.gateOutcomesHeld) {
 			// A kept notice can arrive before or after its gate's flip outcome.

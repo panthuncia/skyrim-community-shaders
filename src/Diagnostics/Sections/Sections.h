@@ -29,7 +29,4 @@ namespace Diagnostics::Sections
 
 	/** @brief Install only. a_fill adds to environment.json at the window's end. Render thread. */
 	void AddToEnvironment(std::function<void(nlohmann::json&)> a_fill);
-
-	/** @brief Install only. a_fill adds to features.json at the window's end. Render thread. */
-	void AddToFeatures(std::function<void(nlohmann::json&)> a_fill);
 }

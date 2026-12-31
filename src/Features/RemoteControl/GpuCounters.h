@@ -176,12 +176,12 @@ namespace GpuCounters
 	/// Render thread, after Present: decodes, then begins the next pass.
 	void OnPresentEnd();
 
-	/// Whether to push ranges: a capture is armed, or a timestamp trace times the pass this thread records. Cheap.
+	/// Whether to push ranges: a capture is armed, or the graph times the parts of the pass this thread records. Cheap.
 	bool CommandBufferRangesActive() noexcept;
 	/**
 	 * @brief A range inside a graph pass (e.g. a part of DCLF's colour pass), in its VkCommandBuffer, when a capture selects a_name.
-	 * The profiler measures one nesting level, so select these names without the enclosing pass's. A timestamp trace takes it as a
-	 * nested range (Timestamps::Range::nested).
+	 * The profiler measures one nesting level, so select these names without the enclosing pass's. The graph's own
+	 * timestamps take it as a nested range (GpuTimingSource::RangeKind::Sub).
 	 * @return Whether it was pushed: pass it to PopCommandBufferRange in the same command buffer.
 	 */
 	bool PushCommandBufferRange(void* a_nativeCommandBuffer, const char* a_name);

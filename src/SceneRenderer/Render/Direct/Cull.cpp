@@ -1,20 +1,16 @@
 // The CPU-driven pipeline's cull: BuildDrawsCS.hlsl's per-input decisions over a ViewBatch's lanes. A change to one is a change to both.
 
 #include "SceneRenderer/Render/Direct/Cull.h"
-#include "SceneRenderer/Render/FrameDriver.h"
-#include "Snapshot/Holders.h"
 #include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/Render/Direct/CullSimd.h"
-#include "SceneRenderer/Render/Readback/Readbacks.h"
+#include "SceneRenderer/Render/Direct/StampTable.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 
-#include <ORGModuleServices/Async/PublishedValue.h>
 #include <Tracy/Tracy.hpp>
 
 #include <emmintrin.h>
@@ -26,15 +22,11 @@
 #include <cstring>
 #include <new>
 
-#include <Render/Runtime/PushStack.h>
-
 namespace SceneRenderer::Direct
 {
 	namespace
 	{
 		constexpr std::uint32_t kNoRoot = 0xFFFFFFFFu;
-		constexpr std::uint32_t kNoProgram = 0xFFFFFFFFu;  // must match Portals' kPortalNoProgram
-		constexpr std::uint32_t kDrawAll = 0xFFFFu;
 		constexpr std::uint32_t kStampMask = Draws::kFrustumStampMask;
 		constexpr std::uint32_t kStampFadeHidden = Draws::kFrustumFadeHidden;
 		// Skylighting's occlusion map draws only bounds with a radius above 32.
@@ -50,117 +42,6 @@ namespace SceneRenderer::Direct
 		{
 			return a_type == ViewType::Sun || a_type == ViewType::Spot || a_type == ViewType::Point || a_type == ViewType::SkyOccluder ||
 			       a_type == ViewType::PrecipOccluder;
-		}
-
-		// Per object slot, the frame it was last in the main camera's frustum. Chunks are made on first write and never moved or freed while
-		// DCLF runs.
-
-		class StampTable
-		{
-		public:
-			static constexpr std::uint32_t kChunkShift = 16;
-			static constexpr std::uint32_t kChunk = 1u << kChunkShift;
-			static constexpr std::uint32_t kChunks = (kObjectIndexMask + 1) >> kChunkShift;
-
-			~StampTable()
-			{
-				for (auto& chunk : chunks)
-					delete[] chunk.load(std::memory_order_acquire);
-			}
-			std::uint32_t Load(std::uint32_t a_object) const
-			{
-				const auto* chunk = chunks[(a_object & kObjectIndexMask) >> kChunkShift].load(std::memory_order_acquire);
-				return chunk ? chunk[a_object & (kChunk - 1)].load(std::memory_order_relaxed) : 0u;
-			}
-			void Store(std::uint32_t a_object, std::uint32_t a_word)
-			{
-				Chunk(a_object)[a_object & (kChunk - 1)].store(a_word, std::memory_order_relaxed);
-			}
-
-		private:
-			std::atomic<std::uint32_t>* Chunk(std::uint32_t a_object)
-			{
-				auto& slot = chunks[(a_object & kObjectIndexMask) >> kChunkShift];
-				if (auto* chunk = slot.load(std::memory_order_acquire))
-					return chunk;
-				auto* made = new std::atomic<std::uint32_t>[kChunk]();
-				std::atomic<std::uint32_t>* expected = nullptr;
-				if (slot.compare_exchange_strong(expected, made, std::memory_order_acq_rel, std::memory_order_acquire))
-					return made;
-				delete[] made;
-				return expected;
-			}
-			std::array<std::atomic<std::atomic<std::uint32_t>*>, kChunks> chunks{};
-		};
-		StampTable stamps;
-
-
-		struct Arm
-		{
-			std::shared_ptr<const ViewBatchSet> set;
-			std::uint32_t frame = 0;
-			std::uint64_t lastRender = 0;  // FrameView::RenderSerial of the last armed render
-			bool armed = false, everArmed = false, observer = false;
-		};
-		Arm arm;  // render thread
-		// The frame the reported verdicts start again from, with kResetAsked, until a diff has done it. A frame may end without a diff.
-		constexpr std::uint64_t kResetAsked = 1ull << 32;
-		std::atomic<std::uint64_t> visibilityResetFrame{ 0 };
-		// MainStampBefore's last two distinct stamps. Render owner.
-		std::uint32_t lastMainStamp = kNoPreviousStamp, mainStampBefore = kNoPreviousStamp;
-		std::atomic<std::uint32_t> cpuStatesFrame{ ~0u };
-		struct RowStash
-		{
-			std::uint64_t seq = 0;
-			const BindlessPlacement* rows = nullptr;
-			std::size_t count = 0;
-		};
-		RowStash rowStash;  // one producer at a time
-
-		org::async::PublishedValue<const CullFrame> latest;
-
-		struct Waiter
-		{
-			std::uint32_t frame = 0;
-			std::function<void(const std::shared_ptr<const CullFrame>&)> then;
-			Waiter* next = nullptr;
-		};
-		org::runtime::IntrusiveStack<Waiter, &Waiter::next, org::runtime::QueueTeardown::Leak> waiters;
-
-		void PushWaiter(Waiter* a_waiter) { waiters.Push(a_waiter); }
-		bool Reached(std::uint32_t a_published, std::uint32_t a_wanted) { return static_cast<std::int32_t>(a_published - a_wanted) >= 0; }
-
-		/** @brief Runs every waiter the newest frame satisfies, each once, and puts the rest back. */
-		void RunReady()
-		{
-			for (;;) {
-				const auto current = LatestCullFrame();
-				if (!current)
-					return;
-				Waiter* later = nullptr;
-				for (Waiter* w = waiters.TakeAll(std::memory_order_acq_rel); w;) {
-					Waiter* following = w->next;
-					if (Reached(current->sceneFrame, w->frame)) {
-						w->then(current);
-						delete w;
-					} else {
-						w->next = later;
-						later = w;
-					}
-					w = following;
-				}
-				if (!later)
-					return;
-				for (Waiter* w = later; w;) {
-					Waiter* following = w->next;
-					PushWaiter(w);
-					w = following;
-				}
-				// A frame may have been published while the waiters were out.
-				const auto now = LatestCullFrame();
-				if (!now || now->sceneFrame == current->sceneFrame)
-					return;
-			}
 		}
 
 		/** @brief A bound is outside where dot(n, c) - d < -r. */
@@ -199,7 +80,7 @@ namespace SceneRenderer::Direct
 			return org::cpu::WideFrustum(Simd::Supported());
 		}
 
-		/** @brief Null for the SSE pre-pass and per-lane test. */
+		/** @brief Null for ParabolicSse. */
 		Simd::ParabolicFn WideParabolic()
 		{
 			const Simd::Level level = Simd::Supported();
@@ -212,9 +93,13 @@ namespace SceneRenderer::Direct
 			return ((a_view.cullFlags & Draws::kCullParabolicBothSides) ? Simd::kParabolicBothSides : 0u) | ((a_view.cullFlags & Draws::kCullParabolicBack) ? Simd::kParabolicBack : 0u);
 		}
 
-		/** @brief ParabolicSphereMask's first test, four lanes at a time. */
-		void ParabolicPass(const Spheres& a_spheres, std::uint32_t a_count, const std::array<float, 4>& a_sphere, std::uint8_t* a_pass)
+		/** @brief ParabolicFn for CPUs without AVX2, without the dead lanes: the light's sphere four lanes at a time, then ParabolicKept for what meets it. */
+		void ParabolicSse(const Spheres& a_spheres, std::uint32_t a_count, const std::array<float, 4>& a_sphere, const std::array<float, 4>& a_plane, std::uint32_t a_flags,
+			std::uint8_t* a_pass)
 		{
+			const auto kept = [&](std::uint32_t a_i) {
+				return Simd::ParabolicKept(a_spheres.x[a_i], a_spheres.y[a_i], a_spheres.z[a_i], a_spheres.r[a_i], a_sphere.data(), a_plane.data(), a_flags);
+			};
 			const __m128 sx = _mm_set1_ps(a_sphere[0]), sy = _mm_set1_ps(a_sphere[1]), sz = _mm_set1_ps(a_sphere[2]), sr = _mm_set1_ps(a_sphere[3]);
 			std::uint32_t i = 0;
 			for (; i + 4 <= a_count; i += 4) {
@@ -224,33 +109,10 @@ namespace SceneRenderer::Direct
 				const __m128 reach = _mm_sub_ps(_mm_sub_ps(_mm_sqrt_ps(_mm_add_ps(_mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy)), _mm_mul_ps(dz, dz))), r), sr);
 				const int bits = _mm_movemask_ps(_mm_or_ps(_mm_cmplt_ps(reach, _mm_setzero_ps()), _mm_cmplt_ps(r, _mm_setzero_ps())));
 				for (std::uint32_t k = 0; k < 4; ++k)
-					a_pass[i + k] = static_cast<std::uint8_t>((bits >> k) & 1);
+					a_pass[i + k] = ((bits >> k) & 1) && kept(i + k) ? 1u : 0u;
 			}
-			for (; i < a_count; ++i) {
-				const float dx = a_spheres.x[i] - a_sphere[0], dy = a_spheres.y[i] - a_sphere[1], dz = a_spheres.z[i] - a_sphere[2];
-				a_pass[i] = a_spheres.r[i] < 0.0f || (std::sqrt((dx * dx + dy * dy) + dz * dz) - a_spheres.r[i]) - a_sphere[3] < 0.0f ? 1u : 0u;
-			}
-		}
-
-		/** @brief ViewCull.hlsli's ViewCullParabolicMask (AE 108609). Keep its sqrt, subtraction order and strict comparisons. */
-		std::uint32_t ParabolicSphereMask(const float a_bound[4], const std::array<float, 4>& a_sphere, const std::array<float, 4>& a_plane, bool a_bothSides)
-		{
-			const float dx = a_bound[0] - a_sphere[0], dy = a_bound[1] - a_sphere[1], dz = a_bound[2] - a_sphere[2];
-			if (!((std::sqrt((dx * dx + dy * dy) + dz * dz) - a_bound[3]) - a_sphere[3] < 0.0f))
-				return 0;
-			const float side = ((a_bound[1] * a_plane[1] + a_bound[0] * a_plane[0]) + a_bound[2] * a_plane[2]) - a_plane[3];
-			if (side - a_bound[3] < 0.0f)
-				return a_bothSides ? 3u : 1u;
-			return side > 0.0f ? 1u : (a_bothSides ? 2u : 0u);
-		}
-
-		/** @brief The front hemisphere takes codes 1 and 3, the back one 2 and 3. */
-		bool ParabolicRejected(const CullView& a_view, const float a_bound[4])
-		{
-			if (a_bound[3] < 0.0f)
-				return false;
-			const std::uint32_t code = ParabolicSphereMask(a_bound, a_view.planes[0], a_view.planes[1], (a_view.cullFlags & Draws::kCullParabolicBothSides) != 0);
-			return (a_view.cullFlags & Draws::kCullParabolicBack) ? (code & 2u) == 0 : (code & 1u) == 0;
+			for (; i < a_count; ++i)
+				a_pass[i] = kept(i) ? 1u : 0u;
 		}
 
 		/** @brief The local shadow lights whose sphere the bound meets and whose planes it is inside. */
@@ -273,7 +135,7 @@ namespace SceneRenderer::Direct
 					const float* plane = volume.planes[p];
 					inside = plane[0] * a_bound[0] + plane[1] * a_bound[1] + plane[2] * a_bound[2] - plane[3] >= -radius;
 				}
-				if (inside && volume.portalContext && a_view.strict && a_view.strict->rejects &&
+				if (inside && volume.portalContext && a_view.strict &&
 					a_view.strict->rejects(*a_view.strict, volume.portalContext - 1, a_object, a_bound, radius))
 					inside = false;
 				if (inside)
@@ -312,16 +174,6 @@ namespace SceneRenderer::Direct
 			return a_radius > 0.0f ? a_radius + a_margin : a_radius;
 		}
 
-		bool PortalRejected(const CullFrame& a_frame, std::uint32_t a_root, const float a_bound[4], float a_margin)
-		{
-			if (a_root == kNoRoot || a_root >= a_frame.rootPrograms.size() || a_frame.programs.empty() || !a_frame.portalTest)
-				return false;
-			const std::uint32_t program = a_frame.rootPrograms[a_root];
-			if (program == kNoProgram)
-				return false;
-			return a_frame.portalTest(a_frame.programs, program, a_bound, PortalRadius(a_bound[3], a_margin), 0u) != 1;
-		}
-
 		/** @brief Stamps a main-camera lane and returns the fade drop: the root's OnVisible verdict if it ran, else the fade-out distance test. */
 		bool StampFrustum(const CullFrame& a_frame, std::uint32_t a_object, std::uint32_t a_root, std::uint32_t a_flags, float a_fadeDistance)
 		{
@@ -332,7 +184,7 @@ namespace SceneRenderer::Direct
 				fadeHidden = (rootWord & kRootDrawn) == 0;
 			const auto& eye = a_frame.fadeEye;
 			if (!serviced && (a_flags & kLaneFadeTest) && a_fadeDistance != 0.0f && eye[3] != 0.0f && a_object < a_frame.fadeNode.size()) {
-				const std::uint32_t previous = stamps.Load(a_object);
+				const std::uint32_t previous = frustumStamps.Load(a_object);
 				const bool wasInView = (previous & kStampMask) == a_frame.previousStamp;
 				const bool wasHidden = wasInView && (previous & kStampFadeHidden);
 				const auto& node = a_frame.fadeNode[a_object];
@@ -340,7 +192,7 @@ namespace SceneRenderer::Direct
 				const float distance = std::sqrt(dx * dx + dy * dy + dz * dz) * (a_fadeDistance > 0.0f ? eye[3] : 1.0f);
 				fadeHidden = distance > std::abs(a_fadeDistance) && (!wasInView || wasHidden);
 			}
-			stamps.Store(a_object, a_frame.stamp | (fadeHidden ? kStampFadeHidden : 0u));
+			frustumStamps.Store(a_object, a_frame.stamp | (fadeHidden ? kStampFadeHidden : 0u));
 			return fadeHidden;
 		}
 
@@ -356,7 +208,7 @@ namespace SceneRenderer::Direct
 		 */
 		bool LodMask(const CullFrame& a_frame, std::uint32_t a_ranges, std::uint32_t a_root, bool a_mainFamily, std::uint32_t& a_mask)
 		{
-			a_mask = kDrawAll;
+			a_mask = kDrawAllSequences;
 			if (!(a_ranges & kRangeLod))
 				return true;
 			const std::uint32_t rootWord = a_root != kNoRoot ? RootWordOf(a_frame, a_root) : 0u;
@@ -379,8 +231,6 @@ namespace SceneRenderer::Direct
 
 		bool ShadowDropped(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane)
 		{
-			if (a_view.cullFlags & Draws::kCullNoCasters)
-				return true;
 			// As BuildDrawsCS does.
 			if (((a_lane.flags & kLaneSunCasterExclusionMask) >> kLaneSunCasterExclusionShift) & a_view.excludedFeatureBits)
 				return true;
@@ -403,9 +253,9 @@ namespace SceneRenderer::Direct
 		 * @brief A main-camera lane, stamped for kAccumulated. Main uses the stamp and the height test, water the frustum alone, and the other
 		 * lists also drop a root whose OnVisible stopped.
 		 */
-		bool MainCameraKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inFrustum, const std::uint8_t* a_portalRejected)
+		bool MainCameraKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inFrustum, bool a_portalRejected)
 		{
-			const bool portalPassed = a_inFrustum && !(a_portalRejected ? *a_portalRejected != 0 : PortalRejected(a_frame, a_lane.root, a_lane.bound, a_view.planeMargin));
+			const bool portalPassed = a_inFrustum && !a_portalRejected;
 			bool fadeHidden = false;
 			if (portalPassed && a_frame.reportsVisibility && !a_view.noStamp)
 				fadeHidden = StampFrustum(a_frame, a_lane.object, a_lane.root, a_lane.flags, a_lane.fadeDistance);
@@ -429,24 +279,8 @@ namespace SceneRenderer::Direct
 			       DecalLodFade(a_frame.lodFade, a_frame.decalFade, fadeRows[a_lane.object].data(), a_lane.bound) > 0.0f;
 		}
 
-		/** @brief Whether a view set's reach drops a bound: outside its sphere, or projected smaller than its least size. */
-		bool ReachRejected(const CullView& a_view, const float (&a_bound)[4])
-		{
-			if (a_view.cullFlags & Draws::kCullSphere) {
-				const float dx = a_bound[0] - a_view.reachSphere[0], dy = a_bound[1] - a_view.reachSphere[1], dz = a_bound[2] - a_view.reachSphere[2];
-				if (!((std::sqrt((dx * dx + dy * dy) + dz * dz) - a_bound[3]) - a_view.reachSphere[3] < 0.0f))
-					return true;
-			}
-			if (a_view.cullFlags & Draws::kCullMinProjected) {
-				const float dx = a_bound[0] - a_view.cullEye[0], dy = a_bound[1] - a_view.cullEye[1], dz = a_bound[2] - a_view.cullEye[2];
-				const float distance = std::sqrt((dx * dx + dy * dy) + dz * dz);
-				return distance > a_bound[3] && a_bound[3] * a_view.pixelScale < a_view.minPixels * distance;
-			}
-			return false;
-		}
-
 		/** @brief Any other view's lane. */
-		bool ViewKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inFrustum, bool a_parabolicDecided)
+		bool ViewKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inView)
 		{
 			if (a_lane.flags & kLaneCullOnly)
 				return false;
@@ -454,13 +288,9 @@ namespace SceneRenderer::Direct
 				return false;
 			if (!a_view.frustumCull)
 				return true;
-			// The wide paraboloid pass may already have decided it.
-			const bool rejected = (a_view.cullFlags & Draws::kCullParabolic) && !a_parabolicDecided ? ParabolicRejected(a_view, a_lane.bound) : !a_inFrustum;
-			if (rejected)
+			if (!a_inView)
 				return false;
-			if ((a_view.cullFlags & (Draws::kCullSphere | Draws::kCullMinProjected)) && a_lane.bound[3] >= 0.0f && ReachRejected(a_view, a_lane.bound))
-				return false;
-			if (a_view.strictContext && a_view.strict && a_view.strict->rejects && a_lane.bound[3] >= 0.0f &&
+			if (a_view.strictContext && a_view.strict && a_lane.bound[3] >= 0.0f &&
 				a_view.strict->rejects(*a_view.strict, a_view.strictContext - 1, a_lane.object, a_lane.bound, a_lane.bound[3] + a_view.planeMargin))
 				return false;
 			return true;
@@ -471,8 +301,6 @@ namespace SceneRenderer::Direct
 			std::uint8_t* a_rejected)
 		{
 			std::memset(a_rejected, 0, a_count);
-			if (a_frame.programs.empty() || !a_batch.fadeRoot)
-				return;
 			const std::uint32_t programs = a_frame.programs.size() > 32 ? a_frame.programs[28] : 0u;  // the header's program count, word 112 / 4
 			if (!programs)
 				return;
@@ -482,20 +310,13 @@ namespace SceneRenderer::Direct
 			firsts.assign(std::size_t(programs) + 2, 0u);
 			programOf.resize(a_count);
 			for (std::uint32_t i = 0; i < a_count; ++i) {
-				std::uint32_t program = kNoProgram;
-				if (a_pass[i]) {
-					const std::uint32_t root = a_batch.fadeRoot[i] ? a_batch.fadeRoot[i] - 1 : kNoRoot;
-					if (root != kNoRoot && root < a_frame.rootPrograms.size())
-						program = a_frame.rootPrograms[root];
-				}
+				// Past every program without a root, or for a root that only the frustum tests.
+				std::uint32_t program = ~0u;
+				if (const std::uint32_t root = a_batch.fadeRoot[i]; a_pass[i] && root && root <= a_frame.rootPrograms.size())
+					program = a_frame.rootPrograms[root - 1];
 				programOf[i] = program;
-				if (program == kNoProgram)
-					continue;
-				if (program >= programs) {
-					a_rejected[i] = 1;
-					continue;
-				}
-				++firsts[std::size_t(program) + 2];
+				if (program < programs)
+					++firsts[std::size_t(program) + 2];
 			}
 			for (std::size_t p = 2; p < firsts.size(); ++p)
 				firsts[p] += firsts[p - 1];
@@ -523,9 +344,9 @@ namespace SceneRenderer::Direct
 		{
 			Lane lane;
 			lane.object = a_batch.object[a_i] & kObjectIndexMask;
-			lane.flags = a_batch.flags ? a_batch.flags[a_i] : 0u;
-			lane.root = a_batch.fadeRoot && a_batch.fadeRoot[a_i] ? a_batch.fadeRoot[a_i] - 1 : kNoRoot;
-			lane.fadeDistance = a_batch.fadeDistance ? a_batch.fadeDistance[a_i] : 0.0f;
+			lane.flags = a_batch.flags[a_i];
+			lane.root = a_batch.fadeRoot[a_i] ? a_batch.fadeRoot[a_i] - 1 : kNoRoot;
+			lane.fadeDistance = a_batch.fadeDistance[a_i];
 			lane.bound[0] = a_spheres.x[a_i];
 			lane.bound[1] = a_spheres.y[a_i];
 			lane.bound[2] = a_spheres.z[a_i];
@@ -533,193 +354,6 @@ namespace SceneRenderer::Direct
 			return lane;
 		}
 	}
-
-
-	void KickCpuFrameState(std::shared_ptr<const ViewBatchSet> a_set, bool a_observer)
-	{
-		arm.set = std::move(a_set);
-		arm.frame = Scene::FrameView::Get().SceneStep();
-		arm.armed = arm.set != nullptr;
-		arm.observer = a_observer;
-	}
-
-	std::uint32_t MainStampBefore(std::uint32_t a_stamp)
-	{
-		a_stamp &= kStampMask;
-		if (a_stamp != lastMainStamp)
-			mainStampBefore = std::exchange(lastMainStamp, a_stamp);
-		return mainStampBefore;
-	}
-
-	CpuFrameArm TakeCpuFrameArm()
-	{
-		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
-		if (!arm.armed || arm.frame != frame) {
-			arm.armed = false;
-			arm.set.reset();
-			return {};
-		}
-		arm.armed = false;
-		// The GPU's states stay bound in an observer's frame, and the next CPU frame restarts visibility.
-		if (arm.observer)
-			return { std::move(arm.set), frame, true };
-		// Visibility restarts unless the last armed render was the one before.
-		const std::uint64_t render = Scene::FrameView::Get().RenderSerial();
-		if (!arm.everArmed || arm.lastRender + 1 != render)
-			visibilityResetFrame.store(kResetAsked | frame, std::memory_order_release);
-		CpuFrameArm taken{ std::move(arm.set), frame };
-		arm.everArmed = true;
-		arm.lastRender = render;
-		cpuStatesFrame.store(frame, std::memory_order_release);
-		return taken;
-	}
-
-	void RestartCpuVisibility()
-	{
-		arm.everArmed = false;
-	}
-
-	namespace
-	{
-		std::atomic<StrictGatesSource> strictGatesSource{ nullptr };
-	}
-
-	void SetStrictGatesSource(StrictGatesSource a_source)
-	{
-		strictGatesSource.store(a_source, std::memory_order_release);
-	}
-
-	std::shared_ptr<const StrictGates> FrameStrictGates(const Draws::SceneBuffers& a_scene, std::uint32_t a_frame)
-	{
-		const auto source = strictGatesSource.load(std::memory_order_acquire);
-		if (!source)
-			return nullptr;
-		auto gates = std::make_shared<const StrictGates>(source(a_scene, a_frame));
-		return gates->rejects ? gates : nullptr;
-	}
-
-	bool CpuRootStatesFor(std::uint32_t a_sceneFrame)
-	{
-		return cpuStatesFrame.load(std::memory_order_acquire) == a_sceneFrame;
-	}
-
-	void OnFrameValuesSampled(std::uint64_t a_seq, std::span<const BindlessPlacement> a_rows)
-	{
-		rowStash = { a_seq, a_rows.data(), a_rows.size() };
-	}
-
-	namespace
-	{
-		/** @brief The newest set whose live spheres are written, by serial, and the frame values they come from. */
-		struct LiveSpheres
-		{
-			std::uint64_t set = 0, seq = 0;
-		};
-		org::async::PublishedValue<const LiveSpheres> liveSpheres;
-	}
-
-	void NoteLiveSpheres(const ViewBatchSet& a_set, std::uint64_t a_seq)
-	{
-		liveSpheres.Publish(std::make_shared<const LiveSpheres>(LiveSpheres{ a_set.serial, a_seq }));
-	}
-
-	std::uint64_t LiveSpheresSeq(const ViewBatchSet& a_set)
-	{
-		const auto live = liveSpheres.Load();
-		return live && live->set == a_set.serial ? live->seq : 0u;
-	}
-
-	std::span<const BindlessPlacement> SampledRows(std::uint64_t a_seq)
-	{
-		if (rowStash.seq != a_seq || !rowStash.rows)
-			return {};
-		return { rowStash.rows, rowStash.count };
-	}
-
-	void PublishCullFrame(std::shared_ptr<CullFrame> a_frame)
-	{
-		// The main camera's lists still to cull, plus one dropped after the waiters run.
-		std::uint32_t batches = 1;
-		if (a_frame->set)
-			for (const ViewType type : { ViewType::Main, ViewType::Decal, ViewType::Forward, ViewType::Refraction })
-				batches += static_cast<std::uint32_t>(a_frame->set->List(type).size());
-		// Two sites cull the water list, but only the mask's stamps.
-		if (a_frame->set && a_frame->waterSites)
-			batches += static_cast<std::uint32_t>(a_frame->set->List(ViewType::Water).size());
-		a_frame->pendingStamps.store(batches, std::memory_order_relaxed);
-		latest.Publish(a_frame);
-		RunReady();
-		if (a_frame->pendingStamps.fetch_sub(1, std::memory_order_acq_rel) == 1 && a_frame->reportsVisibility)
-			DiffVisibility(*a_frame);
-	}
-
-	namespace
-	{
-		CullPromise offered;              // render thread
-		std::uint32_t promisedFrame = 0;  // render thread, of the last promise taken
-		bool everPromised = false;
-	}
-
-	void OfferCullFrame(std::uint32_t a_sceneFrame, std::shared_ptr<const ViewBatchSet> a_set)
-	{
-		offered = { a_sceneFrame, std::move(a_set) };
-	}
-
-	CullPromise TakeCullPromise()
-	{
-		if (offered.set) {
-			promisedFrame = offered.sceneFrame;
-			everPromised = true;
-		}
-		return std::exchange(offered, {});
-	}
-
-	bool CullFramePromised(std::uint32_t a_sceneFrame)
-	{
-		return everPromised && promisedFrame == a_sceneFrame;
-	}
-
-	void SettleCullFrame(const CullPromise& a_promise)
-	{
-		if (!a_promise.set)
-			return;
-		const auto newest = LatestCullFrame();
-		if (newest && newest->sceneFrame == a_promise.sceneFrame && newest->set == a_promise.set)
-			return;
-		auto plain = PlainCullFrame(a_promise.set);
-		plain->sceneFrame = a_promise.sceneFrame;
-		plain->stamp = a_promise.sceneFrame & kStampMask;
-		if (newest)
-			plain->previousStamp = newest->stamp;
-		PublishCullFrame(std::move(plain));
-	}
-
-	std::shared_ptr<CullFrame> PlainCullFrame(std::shared_ptr<const ViewBatchSet> a_set)
-	{
-		auto plain = std::make_shared<CullFrame>();
-		plain->frameValuesSeq = LiveSpheresSeq(*a_set);
-		plain->spheresUnknown = plain->frameValuesSeq == 0;
-		plain->set = std::move(a_set);
-		plain->reportsVisibility = false;
-		return plain;
-	}
-
-	void DropCullFrame()
-	{
-		latest.Publish(nullptr);
-	}
-
-	void AfterCullFrame(std::uint32_t a_sceneFrame, std::function<void(const std::shared_ptr<const CullFrame>&)> a_then)
-	{
-		PushWaiter(new Waiter{ a_sceneFrame, std::move(a_then) });
-		RunReady();
-	}
-
-	std::shared_ptr<const CullFrame> LatestCullFrame()
-	{
-		return latest.Load();
-	}
-
 
 	namespace Simd
 	{
@@ -740,13 +374,12 @@ namespace SceneRenderer::Direct
 		}
 	}
 
-
 	namespace
 	{
-		/** @brief Runs the frustum or paraboloid test into a_pass. True when that is a paraboloid view's whole verdict. */
-		bool PassOf(const ViewBatch& a_batch, const Spheres& a_spheres, std::uint32_t a_count, const CullView& a_view, std::uint8_t* a_pass)
+		/** @brief Runs the frustum or paraboloid test into a_pass. */
+		void PassOf(const ViewBatch& a_batch, const Spheres& a_spheres, std::uint32_t a_count, const CullView& a_view, std::uint8_t* a_pass)
 		{
-			bool deadFolded = false, parabolicDecided = false;
+			bool deadFolded = false;
 			if (a_view.frustumCull && !(a_view.cullFlags & Draws::kCullParabolic)) {
 				const PlaneSet planes = PlanesOf(a_view);
 				if (const auto wide = WideFrustum()) {
@@ -758,9 +391,9 @@ namespace SceneRenderer::Direct
 			} else if (a_view.frustumCull) {
 				if (const auto wide = WideParabolic()) {
 					wide(a_spheres.simd, a_count, a_view.planes[0].data(), a_view.planes[1].data(), ParabolicFlagsOf(a_view), a_batch.dead, a_pass);
-					deadFolded = parabolicDecided = true;
+					deadFolded = true;
 				} else {
-					ParabolicPass(a_spheres, a_count, a_view.planes[0], a_pass);
+					ParabolicSse(a_spheres, a_count, a_view.planes[0], a_view.planes[1], ParabolicFlagsOf(a_view), a_pass);
 				}
 			}
 			// A lane gone from this set.
@@ -768,7 +401,6 @@ namespace SceneRenderer::Direct
 				for (std::uint32_t i = 0; i < a_count; ++i)
 					if ((a_batch.dead[i >> 6] >> (i & 63)) & 1u)
 						a_pass[i] = 0;
-			return parabolicDecided;
 		}
 
 		/** @brief Calls a_test(i) for each lane a_pass keeps. */
@@ -787,11 +419,10 @@ namespace SceneRenderer::Direct
 		}
 	}
 
-	const CulledBatch& CullBatch(const ViewBatch& a_batch, std::uint32_t a_parity, const CullView& a_view, const CullFrame& a_frame, CullArena& a_arena)
+	CulledBatch& CullBatch(const ViewBatch& a_batch, std::uint32_t a_parity, const CullView& a_view, const CullFrame& a_frame, CullArena& a_arena)
 	{
 		auto& out = *new (a_arena.Make<CulledBatch>(1)) CulledBatch{};
 		out.batch = &a_batch;
-		out.view = a_view.viewIndex;
 		const std::uint32_t count = a_batch.count;
 		auto* lanes = a_arena.Make<std::uint16_t>(std::max(count, 1u));
 		auto* words = a_arena.Make<std::uint32_t>(std::max(count, 1u));
@@ -799,7 +430,7 @@ namespace SceneRenderer::Direct
 		thread_local std::vector<std::uint8_t> pass;
 		pass.assign(count, 1u);
 		const Spheres spheres = SpheresOf(a_batch, a_parity);
-		const bool parabolicDecided = PassOf(a_batch, spheres, count, a_view, pass.data());
+		PassOf(a_batch, spheres, count, a_view, pass.data());
 		const bool mainCamera = MainCamera(a_view.type) && !a_view.focusMark;
 		const bool mainFamily = mainCamera || IsViewSetType(a_view.type);
 		thread_local std::vector<std::uint8_t> portalRejected;
@@ -822,12 +453,12 @@ namespace SceneRenderer::Direct
 			// A row its ticket hides (kHiddenBoundRadius).
 			if (lane.bound[3] < 0.0f && !(a_view.focusMark && a_frame.spheresUnknown))
 				return;
-			const bool keep = mainCamera ? MainCameraKept(a_view, a_frame, lane, pass[i] != 0, portalBatch ? &portalRejected[i] : nullptr) :
-			                               ViewKept(a_view, a_frame, lane, pass[i] != 0, parabolicDecided);
+			const bool keep = mainCamera ? MainCameraKept(a_view, a_frame, lane, pass[i] != 0, portalBatch && portalRejected[i]) :
+			                               ViewKept(a_view, a_frame, lane, pass[i] != 0);
 			if (!keep)
 				return;
-			std::uint32_t mask = kDrawAll;
-			if (a_batch.ranges && !LodMask(a_frame, a_batch.ranges[i], lane.root, mainFamily, mask))
+			std::uint32_t mask = kDrawAllSequences;
+			if (!LodMask(a_frame, a_batch.ranges[i], lane.root, mainFamily, mask))
 				return;
 			lanes[kept] = static_cast<std::uint16_t>(i);
 			words[kept] = ObjectWordOf(a_view, lane.object, lane.flags, lane.bound);
@@ -849,7 +480,7 @@ namespace SceneRenderer::Direct
 		       a_frame.pendingStamps.fetch_sub(1, std::memory_order_acq_rel) == 1;
 	}
 
-	const CulledBatch& ColourObjectWords(const CulledBatch& a_depth, const CullView& a_colour, const CullFrame& a_frame, CullArena& a_arena)
+	CulledBatch& ColourObjectWords(const CulledBatch& a_depth, const CullView& a_colour, const CullFrame& a_frame, CullArena& a_arena)
 	{
 		auto& out = *new (a_arena.Make<CulledBatch>(1)) CulledBatch(a_depth);
 		auto* words = a_arena.Make<std::uint32_t>(std::max(a_depth.count, 1u));
@@ -860,87 +491,9 @@ namespace SceneRenderer::Direct
 			words[k] = ObjectWordOf(a_colour, lane.object, lane.flags, lane.bound);
 		}
 		out.objectWords = words;
+		out.runs = nullptr;
 		return out;
 	}
-
-
-	namespace
-	{
-		/** @brief One diff runs at a time. A frame that finds one running is skipped, and the next reports its changes. */
-		struct VisibilityDiff
-		{
-			std::atomic<bool> running{ false };
-			std::vector<std::uint32_t> objectReported;                   // kReportedValid | the bits last reported
-			std::vector<std::pair<std::uint32_t, std::uint32_t>> roots;  // the generation and the bits last reported
-		};
-		VisibilityDiff visibilityDiff;
-		constexpr std::uint32_t kReportedValid = 1u << 31;
-
-		void DiffRoots(const CullFrame& a_frame, VisibilityDiff& a_diff, std::vector<Draws::VisibilityEvent>& a_events)
-		{
-			const std::size_t roots = std::min(a_frame.rootWords.size(), a_frame.rootGenerations.size());
-			if (a_diff.roots.size() < roots)
-				a_diff.roots.resize(roots, { 0u, 0u });
-			for (std::uint32_t r = 0; r < roots; ++r) {
-				const std::uint32_t generation = a_frame.rootGenerations[r];
-				const std::uint32_t word = a_frame.rootWords[r];
-				if (!(word & kRootListed) || generation == 0)
-					continue;
-				const std::uint32_t bits = (word & kRootUpdated) ? (Draws::kVisibilityBitVerdict | ((word & kRootInView) ? Draws::kVisibilityBitVisible : 0u)) : 0u;
-				auto& last = a_diff.roots[r];
-				const std::uint32_t lastBits = last.first == generation ? last.second : 0u;
-				if (lastBits != bits)
-					a_events.push_back({ r, generation, Draws::kVisibilityKindRoot, bits });
-				last = { generation, bits };
-			}
-		}
-
-		void DiffObjects(const CullFrame& a_frame, std::size_t a_objects, VisibilityDiff& a_diff, std::vector<Draws::VisibilityEvent>& a_events)
-		{
-			if (a_diff.objectReported.size() < a_objects)
-				a_diff.objectReported.resize(a_objects, 0u);
-			const std::uint32_t stamp = a_frame.stamp & kStampMask;
-			for (std::uint32_t o = 0; o < a_objects; ++o) {
-				const std::uint32_t word = stamps.Load(o);
-				const bool stamped = (word & kStampMask) == stamp;
-				const std::uint32_t bits = stamped ? ((word & kStampFadeHidden) ? Draws::kVisibilityBitFadeHidden : Draws::kVisibilityBitVisible) : 0u;
-				auto& last = a_diff.objectReported[o];
-				const std::uint32_t lastBits = (last & kReportedValid) ? (last & ~kReportedValid) : 0u;
-				if (lastBits != bits)
-					a_events.push_back({ o, 0u, Draws::kVisibilityKindObject, bits });
-				last = kReportedValid | bits;
-			}
-		}
-	}
-
-	void DiffVisibility(const CullFrame& a_frame)
-	{
-		DCLF_ZONE("CS.DCLF.Cpu.DiffVisibility");
-		auto& diff = visibilityDiff;
-		if (bool idle = false; !diff.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel))
-			return;
-		auto* batch = new Draws::VisibilityReadback::Batch();
-		batch->frame = a_frame.sceneFrame;
-		// A frame from before the reset leaves it to a later one.
-		std::uint64_t reset = visibilityResetFrame.load(std::memory_order_acquire);
-		batch->reset = reset && static_cast<std::int32_t>(a_frame.sceneFrame - static_cast<std::uint32_t>(reset)) >= 0;
-		if (batch->reset)
-			visibilityResetFrame.compare_exchange_strong(reset, 0, std::memory_order_acq_rel);
-		batch->tables = a_frame.tables;
-		batch->publication = a_frame.publication;
-		batch->retirement = a_frame.retirement;
-		batch->candidates = a_frame.candidates;
-		if (batch->reset) {
-			diff.objectReported.clear();
-			diff.roots.clear();
-		}
-		DiffRoots(a_frame, diff, batch->events);
-		DiffObjects(a_frame, a_frame.tables ? a_frame.tables->objects.size() : 0u, diff, batch->events);
-		// Posted before the next diff can run, so the lane gets the diffs in the order they were made.
-		Draws::PostCpuVisibility(batch);
-		diff.running.store(false, std::memory_order_release);
-	}
-
 
 	namespace
 	{
@@ -986,12 +539,7 @@ namespace SceneRenderer::Direct
 		view.planeMargin = a_latch.cullEye[3];
 		ApplyPlaneMargin(view);
 		view.excludedFeatureBits = a_latch.viewExcludedFeatureBits;
-		if (a_latch.cullFlags & Draws::kCullSphere)
-			view.reachSphere = { a_latch.cullPlanes[5][0], a_latch.cullPlanes[5][1], a_latch.cullPlanes[5][2], a_latch.cullPlanes[5][3] + view.planeMargin };
-		view.cullEye = { a_latch.cullEye[0], a_latch.cullEye[1], a_latch.cullEye[2] };
-		view.minPixels = a_latch.minPixels;
-		view.pixelScale = a_latch.pixelScale;
-		view.strictContext = a_latch.lightContextsIndex && a_latch.strictGatesIndex ? a_latch.strictContext : 0u;
+		view.strictContext = a_latch.strictGatesIndex ? a_latch.strictContext : 0u;
 		view.sunTest = (a_latch.sunState & Draws::kSunTestOn) != 0;
 		return view;
 	}
@@ -1017,10 +565,5 @@ namespace SceneRenderer::Direct
 			view.sunEntryCount = static_cast<std::uint32_t>(a_sunEntry.size());
 		}
 		return view;
-	}
-
-	namespace
-	{
-		[[maybe_unused]] const bool g_cullFrameHolders = Snapshot::Holders::Register({ .name = "DCLF.Direct.LatestCullFrame", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = LatestCullFrame() ? 1u : 0u }; }, .holds = "the newest cull frame: its draws and tables", .end = &SceneRenderer::FrameDriver::EndCullFrame, .endSide = Snapshot::Holders::Side::Render, .order = Snapshot::Holders::EndOrder::CullFrame });
 	}
 }

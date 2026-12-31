@@ -78,16 +78,11 @@ namespace StreamlineDetail
 		std::atomic<uint32_t> sleptRenderFrameId = { 0 };
 		// Reflex sleeps each frame: low-latency mode or a frame limit is set (UpdateReflex).
 		std::atomic<bool> reflexSleeps = { false };
-		// PCL markers only feed Reflex and DLSS-G latency. With neither active, emitting them is pure per-frame overhead.
-		std::atomic<bool> latencyMarkersNeeded = { false };
-		// Frame generation also needs them for sl.common to recycle its input copies, and sl.common goes on making those once a
-		// plugin has asked for the tags, after the plugin is unloaded too. So they stay on from the first load (2.4 GB of copies otherwise).
-		std::atomic<bool> frameGenerationHasLoaded = { false };
 
 		// The options Reflex last accepted: mode, frame limit in microseconds, markers.
 		std::optional<std::tuple<sl::ReflexMode, uint32_t, bool>> reflexOptions;
 
-		// The mode DLSS-G last accepted. The render thread's alone.
+		// The mode DLSS-G last accepted for its swap chain. The render thread's alone.
 		std::optional<Streamline::DLSSGMode> dlssgMode;
 		bool DlssgOn() const { return dlssgMode && dlssgMode->on; }
 		std::atomic<uint32_t> dlssgMaxFramesToGenerate = 0;
@@ -99,34 +94,29 @@ namespace StreamlineDetail
 		// frame rate: the multiplier above reads 1 on any present that had no prepared frame.
 		std::atomic<uint64_t> fsrTotalPresentedFrames = 0;
 
-		// Present requires either a valid or passthrough tag every frame.
-		bool dlssgTaggedThisFrame = false;
+		// DLSS-G presented with its mode on, so it takes real tags.
 		std::atomic<bool> dlssgCloneTagsPrimed{ false };
 
-		// Whether the render pass prepared an interpolation frame for FSR-FG this present.
-		std::atomic<bool> fsrfgPreparedThisFrame{ false };
-		// Why the frame prepared nothing for FSR-FG, for the log line when the inputs stop. Static strings only.
-		std::atomic<const char*> fsrfgSkipReason{ "unknown" };
+		// Why the frame has no frame generation inputs, or null once they are queued. A string literal. Render thread.
+		const char* inputsSkipped = "no frame has begun";
 	};
 
 	inline SLState g_sl;
 
-	// Feature load changes are applied only while the swapchain is torn down.
-	inline std::atomic<bool> g_dlssgDesiredLoaded{ false };
-	inline std::atomic<bool> g_dlssgCurrentlyLoaded{ false };
-	inline std::atomic<bool> g_fsrfgDesiredLoaded{ false };
-	inline std::atomic<bool> g_fsrfgCurrentlyLoaded{ false };
-	inline std::atomic<bool> g_fsrfgOwnsPresent{ false };
+	// The frame generation plugin that is loaded. It changes only between two swap chains, on the submission thread
+	// (CompleteSwapchainTeardown).
+	inline std::atomic<FrameGen::Method> g_loadedGenerator{ FrameGen::Method::kNone };
 
 	// The last frame whose common constants were set on viewport 0. DLSS-G reads them, and Streamline wants them once a frame.
 	inline std::atomic<uint32_t> g_viewport0ConstantsFrame{ UINT32_MAX };
 
 	// Streamline.cpp
 
-	/** @brief A Streamline frame token for a_frameId, or null when Streamline gives none. */
-	sl::FrameToken* TokenForFrame(uint32_t a_frameId);
-	/** @brief The token of the current render frame (g_sl.renderFrameId). */
-	sl::FrameToken* RenderFrameToken();
+	/**
+	 * @brief The Streamline frame token of a_frameId. Ask for it at each call and never keep it: Streamline has six handles, takes the next
+	 * one whenever another id is asked for, and so gives an older one a new id. Any thread, once initialized.
+	 */
+	const sl::FrameToken& TokenOf(uint32_t a_frameId);
 
 	/** @brief Asks a plugin for one of its functions. False when it gives none. */
 	template <class F>
@@ -143,7 +133,7 @@ namespace StreamlineDetail
 
 	// StreamlineFrameGen.cpp
 
-	/** @brief Whether DLSS-G gave all its functions. They are asked for at each load. */
+	/** @brief Whether DLSS-G gave all its functions. */
 	bool cs_FindDLSSGFunctions();
 	/** @brief FSR-FG's counterpart. */
 	bool cs_FindFSRFrameGenFunctions();

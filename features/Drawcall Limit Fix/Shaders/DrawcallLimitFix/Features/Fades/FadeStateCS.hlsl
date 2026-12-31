@@ -6,7 +6,7 @@
 #include "DrawcallLimitFix/Features/Fades/FadeUpdate.hlsli"
 #include "DrawcallLimitFix/PortalPrograms.hlsli"
 #include "DrawcallLimitFix/PortalQueries.hlsli"
-#include "SceneRenderer/CullEye.hlsli"
+#include "SceneRenderer/BuildDrawsLatch.hlsli"
 #include "SceneRenderer/FadeRoots.hlsli"
 
 // Must match FadeStateConstants (Features/Fades/FadeLayout.h).
@@ -29,7 +29,6 @@ cbuffer FadeStateConstants : register(b0)
 }
 
 static const uint kNoObject = 0xFFFFFFFFu;         // Mirrors Fades::kNoObject
-static const uint kFadeRootEntryOwned = 1u << 19;  // Mirrors kFadeRootEntryOwned
 static const uint kFadeRootMapHiddenShift = 18;    // Mirrors kFadeRootMapHiddenShift
 static const uint kFadeEventHeaderWords = 4;       // Mirrors kFadeEventHeaderWords
 static const uint kFadeEventWords = 8;             // Mirrors kFadeEventWords
@@ -47,18 +46,12 @@ static const uint kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBit
 // As Records.h's MergeFadeSeed. False when there is no seed of the row's generation yet.
 bool MergeSeed(uint a_slot, inout FadeRootStatic a_root)
 {
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint seedsIndex = latch.Load(LatchOffset + kLatchFadeSeeds);
+	const uint seedsIndex = BuildDrawsLatchAt(LatchIndex, LatchOffset).fadeSeedsIndex;
 	if (seedsIndex == 0)
 		return false;
 	StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[seedsIndex];
-	uint count, stride;
-	seeds.GetDimensions(count, stride);
-	const uint at = FadeSeedRow(a_slot, a_root.Bits);
-	if (at >= count)
-		return false;
-	FadeRootStatic seed = seeds[at];
-	if (seed.Generation != a_root.Generation)
+	FadeRootStatic seed;
+	if (!FadeSeedOf(seeds, a_slot, a_root, seed))
 		return false;
 	seed.Object = a_root.Object;
 	seed.FadeAmount = a_root.FadeAmount;
@@ -80,8 +73,7 @@ struct FadeRootBound
 bool RootBound(uint a_slot, uint a_generation, out float4 a_bound)
 {
 	a_bound = float4(0.0f, 0.0f, 0.0f, 0.0f);
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint boundsIndex = latch.Load(LatchOffset + kLatchFadeRootBounds);
+	const uint boundsIndex = BuildDrawsLatchAt(LatchIndex, LatchOffset).fadeRootBoundsIndex;
 	if (boundsIndex == 0)
 		return false;
 	StructuredBuffer<FadeRootBound> bounds = ResourceDescriptorHeap[boundsIndex];
@@ -97,17 +89,15 @@ bool RootBound(uint a_slot, uint a_generation, out float4 a_bound)
 // The cull test without a program. The engine passes a preprocessed actor root by its flags, but the seed's are stale, so it is tested here.
 bool FrustumInView(float3 a_centre, float a_radius, uint a_rootBits)
 {
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	return (a_rootBits & kFadeRootAlwaysDraw) != 0u || LatchInView(latch, LatchOffset, LatchViewProj(latch, LatchOffset), a_centre, a_radius);
+	return (a_rootBits & kFadeRootAlwaysDraw) != 0u || LatchInView(BuildDrawsLatchAt(LatchIndex, LatchOffset), a_centre, a_radius);
 }
 
 // What the write-back is told of, since the engine reads the root's node: 0 faded out, 1 fading, 2 faded in, plus the LOD level and
-// transition. A root DCLF does not own as a whole entry also reports each of 32 fade steps.
-uint FadeMilestone(FadeNodeState a_state, uint a_rootBits)
+// transition.
+uint FadeMilestone(FadeNodeState a_state)
 {
 	const uint fade = a_state.CurrentFade <= 0.0 ? 0u : (a_state.CurrentFade >= 1.0 ? 2u : 1u);
-	const uint step = fade == 1u && (a_rootBits & kFadeRootEntryOwned) == 0u ? min(uint(a_state.CurrentFade * 32.0), 31u) : 0u;
-	return fade | ((a_state.Levels & 0xFu) << 2) | (((a_state.Levels >> 12) & 0x7u) << 6) | (step << 9);
+	return fade | ((a_state.Levels & 0xFu) << 2) | (((a_state.Levels >> 12) & 0x7u) << 6);
 }
 
 // Appends an event when the milestone changed. One that does not fit is tried again next frame.
@@ -121,7 +111,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	// A new listing always writes its first update. The engine may still step the node after the seed was copied from it.
 	if (last.x != a_root.Generation)
 		last = uint2(a_root.Generation, 0xFFFFFFFFu);
-	const uint milestone = FadeMilestone(a_state, a_root.Bits);
+	const uint milestone = FadeMilestone(a_state);
 	const bool report = last.y != milestone;
 	uint2 next = uint2(a_root.Generation, milestone);
 	if (report) {
@@ -245,7 +235,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 		const uint shown = 1u - ((root.Bits >> kFadeRootMapHiddenShift) & F.MapHides);
 		if (min(root.Object ^ kNoObject, root.Generation) * shown != 0u && MergeSeed(slot, root) &&
 			RootBound(slot, root.Generation, bound)) {
-			ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
+			const BuildDrawsLatch latch = BuildDrawsLatchAt(LatchIndex, LatchOffset);
 			query.Bound = bound;
 			uint program = kPortalNoProgram;
 			if (RootProgramsIndex != 0) {
@@ -254,7 +244,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 			}
 			uint programCount = 0;
 			// The frame's published programs, 0 for frustum only.
-			const uint programsIndex = latch.Load(LatchOffset + kLatchPortalPrograms);
+			const uint programsIndex = latch.portalProgramsIndex;
 			if (programsIndex != 0) {
 				ByteAddressBuffer programs = ResourceDescriptorHeap[programsIndex];
 				programCount = programs.Load(kPortalSetBytes);
@@ -262,7 +252,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 			if (program >= programCount || (root.Bits & kFadeRootPreprocessed) != 0u) {
 				query.Program = FrustumInView(query.Bound.xyz, query.Bound.w, root.Bits) ? 1u : 0u;
 			} else {
-				query.Bound.w = PortalRadiusWithMargin(query.Bound.w, LatchCullEye(latch, LatchOffset).w);
+				query.Bound.w = PortalRadiusWithMargin(query.Bound.w, latch.cullEye.w);
 				query.Program = program;
 				query.Flags = ((root.Bits & kFadeRootAlwaysDraw) != 0u ? kPortalNodeAlwaysDraw : 0u) | ((root.Bits & kFadeRootPreprocessed) != 0u ? kPortalNodePreprocessed : 0u) | ((root.Bits & kFadeRootPreprocessHidden) != 0u ? kPortalNodeNotVisible : 0u);
 			}

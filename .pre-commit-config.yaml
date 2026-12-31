@@ -46,9 +46,9 @@ repos:
             language: python
             pass_filenames: false
             files: ^(src/.*\.(cpp|h|hpp|inl)|include/.*\.h|tools/re/address_audit\.py|tools/cpp_code\.py)$
-          # Every hook on the engine's rendering says what becomes of it in native (src/Utils/NativeHooks.h).
+          # Every hook on the engine's rendering is one that is known to run, as CS drives the frame itself.
           - id: native-hooks
-            name: native hook declarations
+            name: hooks on the engine's rendering
             entry: python tools/check-native-hooks.py
             language: python
             pass_filenames: false
@@ -60,6 +60,13 @@ repos:
             language: python
             pass_filenames: false
             files: ^(src/.*\.(cpp|h|hpp|inl)|(package|features)/.*\.hlsli?|tools/(check-shader-constants|cpp_code)\.py)$
+          # No shader needs a file of a feature that is a separate download.
+          - id: separate-shaders
+            name: separate shader downloads
+            entry: python tools/check-separate-shaders.py
+            language: python
+            pass_filenames: false
+            files: ^(src/.*\.cpp|(package|features)/.*\.hlsli?|features/[^/]+/CORE|tools/check-separate-shaders\.py)$
           # The include layers of src/ (tools/layer-rules.txt): no include goes the wrong way.
           - id: layer-check
             name: include layer check
@@ -67,34 +74,14 @@ repos:
             language: python
             pass_filenames: false
             files: ^(src/.*\.(cpp|h|hpp|inl)|tools/layer-(check\.py|rules\.txt))$
-          # Every stored engine reference names the holder-table row that counts it (docs/development/lifetimes.md).
-          - id: holder-check
-            name: holder table check
-            entry: python tools/check-holders.py
+          # No new raw reads or writes of engine memory, no reads of engine pointers without an owner, and no stored engine reference without a row in
+          # the holder table (docs/development/engine-rules.md, lifetimes.md).
+          - id: engine-access
+            name: engine access check
+            entry: python tools/check-engine-access.py
             language: python
             pass_filenames: false
-            files: ^(src/.*\.(cpp|h|hpp|inl)|tools/(check-holders\.py|cpp_code\.py|holders-baseline\.json))$
-          # No new raw reads of engine memory outside the live-read detector (docs/development/engine-rules.md).
-          - id: engine-reads
-            name: engine reads check
-            entry: python tools/check-engine-reads.py
-            language: python
-            pass_filenames: false
-            files: ^(src/.*\.(cpp|h|hpp|inl)|tools/(check-engine-reads\.py|cpp_code\.py|engine-reads-baseline\.json))$
-          # The scene renderer reads engine pointers it holds no reference to through Engine::Lifetime (docs/development/lifetimes.md).
-          - id: engine-lifetimes
-            name: engine lifetimes check
-            entry: python tools/check-engine-lifetimes.py
-            language: python
-            pass_filenames: false
-            files: ^(src/.*\.(cpp|h|hpp|inl)|tools/(check-engine-lifetimes\.py|cpp_code\.py|engine-lifetimes-baseline\.json))$
-          # Engine state is written through GameThread::Write (docs/development/engine-rules.md).
-          - id: game-writes
-            name: game writes check
-            entry: python tools/check-game-writes.py
-            language: python
-            pass_filenames: false
-            files: ^(src/.*\.(cpp|h|hpp|inl)|tools/(check-game-writes|cpp_code)\.py)$
+            files: ^(src/.*\.(cpp|h|hpp|inl)|tools/(check-engine-access\.py|cpp_code\.py|engine-access-baseline\.json))$
 
     - repo: https://github.com/rbubley/mirrors-prettier
       rev: v3.10.3

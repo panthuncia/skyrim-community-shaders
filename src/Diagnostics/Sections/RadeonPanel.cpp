@@ -3,14 +3,16 @@
 
 #include "RadeonPanel.h"
 
+#include "SectionsInternal.h"
+
 #include "Diagnostics/Capture/Section.h"
-#include "DxvkLoader.h"
-#include "Features/GraphicsAPI.h"
 #include "GameExit.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
+#include "RenderGraph/Mode.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
+#include "Utils/Modules.h"
 #include "Utils/Switches.h"
 #include "Utils/UI.h"
 
@@ -33,16 +35,16 @@ namespace Diagnostics::Sections::Radeon
 	{
 		// A tool that prints nothing holds the game's start no longer than this.
 		constexpr auto kReadyTimeout = std::chrono::seconds(15);
-		// A long session's memory trace takes a while to write.
+		// A profile with instruction tracing takes a while to write.
 		constexpr auto kResultTimeout = std::chrono::minutes(3);
 		constexpr DWORD kQuitTimeoutMs = 3000;
 		// A larger file stays where the tool wrote it, and the manifest names it.
 		constexpr std::uintmax_t kZipLimit = 512ull << 20;
-		// Session folders kept, this one included. Memory traces are large.
+		// Session folders kept, this one included. Traced profiles are large.
 		constexpr std::size_t kKeptSessions = 4;
-		constexpr std::size_t kOutputKept = 256u << 10;
 		constexpr const wchar_t* kToolFolder = L"RadeonDeveloperPanel";
 		constexpr const wchar_t* kToolExe = L"RadeonDeveloperPanelCLI.exe";
+		constexpr const wchar_t* kProfile = L"profile.rgp";
 
 		enum class State : std::uint8_t
 		{
@@ -51,16 +53,9 @@ namespace Diagnostics::Sections::Radeon
 			NotFound,     // the tool is not installed
 			StartFailed,  // or it could not start its capture API
 			Starting,     // no ready line yet
-			Listening,    // the game's device has not connected
+			Listening,    // the game's device has not connected. In crash mode the tool says so only at a crash
 			Connected,
 			Exited,
-		};
-
-		/** @brief The tool's reply to a capture request. */
-		struct Result
-		{
-			std::filesystem::path path;  // empty on failure
-			std::string line;
 		};
 
 		struct Tool
@@ -68,17 +63,12 @@ namespace Diagnostics::Sections::Radeon
 			std::mutex mutex;
 			std::condition_variable changed;
 			State state = State::Off;
-			std::string detail;             // the connected process, or why it failed
-			std::uint32_t connections = 0;  // the process's connections: more than one restarts a memory trace
-			std::uint32_t exitCode = 0;
-			std::vector<Result> results;  // capture replies, in order
-			std::string output;           // the tail of its output
-			std::filesystem::path dir;    // this session's folder
-			std::filesystem::path previousDir;
-			// The capture whose file is awaited: its id, whether the request went out, and the replies before it.
+			std::string detail;         // the connected process, why it failed, or its exit code
+			std::filesystem::path dir;  // this session's folder
+			// The capture whose profile is awaited: its id, whether the request went out, and the tool's reply. Empty: the profile is saved.
 			std::uint32_t captureId = 0;
 			bool requested = false;
-			std::size_t resultsBefore = 0;
+			std::optional<std::string> reply;
 
 			std::mutex writeMutex;  // the tool's input
 			HANDLE process = nullptr;
@@ -99,7 +89,7 @@ namespace Diagnostics::Sections::Radeon
 
 		const char* Key(Mode a_mode)
 		{
-			constexpr std::array kKeys{ "off", "profile", "memory", "crash", "profile-traced" };
+			constexpr std::array kKeys{ "off", "profile", "crash", "profile-traced" };
 			static_assert(kKeys.size() == static_cast<std::size_t>(Mode::Count));
 			return kKeys[static_cast<std::size_t>(a_mode)];
 		}
@@ -131,7 +121,7 @@ namespace Diagnostics::Sections::Radeon
 					a_fromSwitch = true;
 					return *mode;
 				}
-				logger::warn("[AMD capture] CS_AMD_GPU_CAPTURE={} is not off, profile, profile-traced, memory or crash; ignored", *value);
+				logger::warn("[AMD capture] CS_AMD_GPU_CAPTURE={} is not off, profile, profile-traced or crash; ignored", *value);
 			}
 			const auto path = SettingPath();
 			std::error_code error;
@@ -145,7 +135,7 @@ namespace Diagnostics::Sections::Radeon
 				return Mode::Off;
 			if (const auto mode = FromKey(found->get<std::string>()))
 				return *mode;
-			logger::warn("[AMD capture] {}: Mode {} is not off, profile, profile-traced, memory or crash; the capture is off", Util::PathHelpers::ToUtf8(path), found->get<std::string>());
+			logger::warn("[AMD capture] {}: Mode {} is not off, profile, profile-traced or crash; the capture is off", Util::PathHelpers::ToUtf8(path), found->get<std::string>());
 			return Mode::Off;
 		}
 
@@ -157,28 +147,10 @@ namespace Diagnostics::Sections::Radeon
 				logger::info("[AMD capture] {} saved for the next launch", Key(a_mode));
 		}
 
-		std::string StateText(State a_state, const std::string& a_detail, std::uint32_t a_exitCode)
+		/** @brief In English, for the log and the manifest. */
+		std::string StateText(const Tool& a_tool)
 		{
-			switch (a_state) {
-			case State::Off:
-				return "off";
-			case State::NotAmd:
-				return "not started: no AMD display adapter";
-			case State::NotFound:
-				return "not started: RadeonDeveloperPanelCLI.exe is not installed";
-			case State::StartFailed:
-				return "failed to start: " + a_detail;
-			case State::Starting:
-				return "running, it never said it was ready";
-			case State::Listening:
-				// In crash mode the tool holds its output back until a crash, so its connection is never seen.
-				return g_session == Mode::Crash ? "running; crash mode shows no connection until a crash" : "running, no graphics device connected";
-			case State::Connected:
-				return "running, connected to " + a_detail + (Get().connections > 1 ? fmt::format(" ({} connections)", Get().connections) : std::string());
-			case State::Exited:
-				return fmt::format("exited with code {}", a_exitCode);
-			}
-			return {};
+			return fmt::format("{}{}{}", magic_enum::enum_name(a_tool.state), a_tool.detail.empty() ? "" : ": ", a_tool.detail);
 		}
 
 		enum class Vendor : std::uint8_t
@@ -237,8 +209,8 @@ namespace Diagnostics::Sections::Radeon
 			}
 		}
 
-		/** @brief Makes room for this session among kKeptSessions folders. Returns the newest left, or empty. */
-		std::filesystem::path PruneSessions(const std::filesystem::path& a_root)
+		/** @brief Makes room for this session among kKeptSessions folders. */
+		void PruneSessions(const std::filesystem::path& a_root)
 		{
 			std::vector<std::filesystem::path> folders;
 			std::error_code error;
@@ -251,7 +223,6 @@ namespace Diagnostics::Sections::Radeon
 				std::filesystem::remove_all(folders.front(), error);
 				folders.erase(folders.begin());
 			}
-			return folders.empty() ? std::filesystem::path{} : folders.back();
 		}
 
 		/** @brief The text after a_key in a_line, trimmed. */
@@ -283,18 +254,9 @@ namespace Diagnostics::Sections::Radeon
 				else
 					a_tool.detail = *name;
 				a_tool.state = State::Connected;
-				++a_tool.connections;
-			} else if (const auto saved = After(a_line, "Trace saved to: ")) {
-				// The next capture would overwrite this one, so it is numbered now. The printed path is not used: its encoding is the tool's choice,
-				// and a user name can be in it.
-				const auto path = a_tool.dir / saved->substr(saved->find_last_of("\\/") + 1);
-				auto numbered = path;
-				numbered.replace_filename(path.stem().wstring() + L"-" + std::to_wstring(a_tool.results.size() + 1) + path.extension().wstring());
-				std::error_code error;
-				std::filesystem::rename(path, numbered, error);
-				a_tool.results.push_back({ error ? path : numbered, std::string(a_line) });
-			} else if (a_line.contains("Memory trace is not actively tracing")) {
-				a_tool.results.push_back({ {}, "the memory trace was already written this launch (one per launch): " + std::string(a_line) });
+			} else if (a_line.contains("Trace saved to: ")) {
+				if (!a_tool.reply)
+					a_tool.reply.emplace();
 			} else if (a_line.contains("Failed to initialize capture API") || a_line.contains("Failed to get capture API function table") ||
 					   a_line.contains("Failed to initialize capture context")) {
 				a_tool.state = State::StartFailed;
@@ -302,7 +264,8 @@ namespace Diagnostics::Sections::Radeon
 			} else if (a_line.contains("Failed to trigger capture") || a_line.contains("Failed to write trace file") || a_line.contains("Capture failed") ||
 					   a_line.contains("trace failed with result") || a_line.contains("Feature is not ready for capture") ||
 					   a_line.contains("A capture is already in progress")) {
-				a_tool.results.push_back({ {}, std::string(a_line) });
+				if (!a_tool.reply)
+					a_tool.reply.emplace(a_line);
 			}
 		}
 
@@ -320,9 +283,6 @@ namespace Diagnostics::Sections::Radeon
 				log.flush();
 				pending.append(buffer, read);
 				std::lock_guard lock(tool.mutex);
-				tool.output.append(buffer, read);
-				if (tool.output.size() > 2 * kOutputKept)
-					tool.output.erase(0, tool.output.size() - kOutputKept);
 				for (auto end = pending.find('\n'); end != std::string::npos; end = pending.find('\n')) {
 					OnLine(tool, std::string_view(pending).substr(0, end));
 					pending.erase(0, end + 1);
@@ -340,9 +300,10 @@ namespace Diagnostics::Sections::Radeon
 				std::lock_guard lock(tool.mutex);
 				if (!pending.empty())
 					OnLine(tool, pending);
-				tool.exitCode = code;
-				if (tool.state != State::StartFailed)
+				if (tool.state != State::StartFailed) {
 					tool.state = State::Exited;
+					tool.detail = std::to_string(code);
+				}
 			}
 			tool.changed.notify_all();
 			logger::info("[AMD capture] the tool exited with code {}", code);
@@ -369,9 +330,11 @@ namespace Diagnostics::Sections::Radeon
 				if (tool.captureId != a_id || tool.requested)
 					return;
 				tool.requested = true;
-				tool.resultsBefore = tool.results.size();
+				tool.reply.reset();
+				// Of a capture that did not wait for it.
+				std::error_code error;
+				std::filesystem::remove(tool.dir / kProfile, error);
 			}
-			tool.changed.notify_all();
 			Send("c");
 		}
 
@@ -483,47 +446,6 @@ namespace Diagnostics::Sections::Radeon
 			a_writer.Note(a_section, error ? fmt::format("failed: {}", error.message()) : fmt::format("ok, {:.1f} MB", size / 1048576.0));
 		}
 
-		/** @brief a_path when it exists, else the newest file with a_extension: the path printed may not convert. */
-		std::filesystem::path Resolve(const std::filesystem::path& a_path, const std::filesystem::path& a_dir, std::wstring_view a_extension)
-		{
-			std::error_code error;
-			if (!a_path.empty() && std::filesystem::exists(a_path, error))
-				return a_path;
-			std::filesystem::path newest;
-			std::filesystem::file_time_type newestTime{};
-			for (const auto& entry : std::filesystem::directory_iterator(a_dir, error)) {
-				if (!entry.is_regular_file(error) || _wcsicmp(entry.path().extension().c_str(), a_extension.data()) != 0)
-					continue;
-				const auto time = entry.last_write_time(error);
-				if (newest.empty() || time > newestTime) {
-					newest = entry.path();
-					newestTime = time;
-				}
-			}
-			return newest;
-		}
-
-		/** @brief Returns how many files it added. */
-		std::size_t AddCrashFiles(Capture::Writer& a_writer, const std::filesystem::path& a_from, std::string_view a_label)
-		{
-			if (a_from.empty())
-				return 0;
-			std::size_t added = 0;
-			std::error_code error;
-			for (const auto& entry : std::filesystem::directory_iterator(a_from, error)) {
-				if (!entry.is_regular_file(error))
-					continue;
-				const auto name = entry.path().filename().wstring();
-				const auto extension = entry.path().extension().wstring();
-				if (_wcsnicmp(name.c_str(), L"cli.", 4) == 0)
-					continue;
-				if (_wcsicmp(extension.c_str(), L".rgd") != 0 && _wcsicmp(extension.c_str(), L".txt") != 0 && _wcsicmp(extension.c_str(), L".json") != 0)
-					continue;
-				AddFile(a_writer, entry.path(), a_writer.Folder() / "amd" / a_label, fmt::format("amd/{}/{}", a_label, Util::PathHelpers::ToUtf8(entry.path().filename())));
-				++added;
-			}
-			return added;
-		}
 	}
 
 	void Launch()
@@ -545,7 +467,7 @@ namespace Diagnostics::Sections::Radeon
 			logger::info("[AMD capture] no AMD display adapter: the tool is not started");
 			return;
 		}
-		const auto runtime = DxvkLoader::GetRuntimeDir();
+		const auto runtime = Util::PathHelpers::GetRuntimeDir();
 		const auto toolDir = runtime.empty() ? std::filesystem::path{} : runtime / kToolFolder;
 		const auto exe = toolDir / kToolExe;
 		std::error_code error;
@@ -559,9 +481,9 @@ namespace Diagnostics::Sections::Radeon
 			setState(State::StartFailed, "no log folder");
 			return;
 		}
-		const auto root = *logDir / "AmdGpuCapture";
+		const auto root = *logDir / kFolder;
 		StopLeftovers(root);
-		const auto previous = PruneSessions(root);
+		PruneSessions(root);
 		const auto dir = root / Util::FileStamp();
 		std::filesystem::create_directories(dir, error);
 		if (error) {
@@ -572,11 +494,10 @@ namespace Diagnostics::Sections::Radeon
 		{
 			std::lock_guard lock(tool.mutex);
 			tool.dir = dir;
-			tool.previousDir = previous;
 			tool.state = State::Starting;
 		}
 
-		const bool d3d12 = GraphicsAPI::BootMode() == GraphicsAPI::Mode::NativeD3D12;
+		const bool d3d12 = RenderGraph::Mode::NativeD3D12();
 		if (IsProfile(g_session)) {
 			// Each pipeline's registers and spills in the log, to read the profile's shaders against. The device enables them when it is made.
 			if (!::Switches::IsSet("DXVK_PIPELINE_STATS"))
@@ -587,21 +508,16 @@ namespace Diagnostics::Sections::Radeon
 				logger::info("[AMD capture] native D3D12: the profile has no pass names (RGP reads AMD's marker extension, not D3D12 events)");
 		}
 
-		wchar_t self[MAX_PATH]{};
-		GetModuleFileNameW(nullptr, self, MAX_PATH);
-		const auto processName = std::filesystem::path(self).stem().wstring();
+		const auto processName = std::filesystem::path(Util::ModulePath(::GetModuleHandleW(nullptr))).stem().wstring();
 		std::wstring arguments;
 		const auto quoted = [](const std::filesystem::path& a_path) { return L"\"" + a_path.wstring() + L"\""; };
 		switch (g_session) {
 		case Mode::Profile:
-			arguments = L"-m profiling -o " + quoted(dir / L"profile.rgp");
+			arguments = L"-m profiling -o " + quoted(dir / kProfile);
 			break;
 		case Mode::ProfileTraced:
 			// The larger trace buffer keeps a busy frame's waves from overflowing it.
-			arguments = L"-m profiling --rgp-instruction-tracing --rgp-sqtt-buffer-size high -o " + quoted(dir / L"profile.rgp");
-			break;
-		case Mode::Memory:
-			arguments = L"-m memory -o " + quoted(dir / L"memory.rmv");
+			arguments = L"-m profiling --rgp-instruction-tracing --rgp-sqtt-buffer-size high -o " + quoted(dir / kProfile);
 			break;
 		default:
 			// Enhanced crash analysis stays off on native D3D12, where a crash capture can lock the whole machine.
@@ -621,7 +537,7 @@ namespace Diagnostics::Sections::Radeon
 		if (!tool.changed.wait_for(lock, kReadyTimeout, [&] { return tool.state != State::Starting; }))
 			logger::warn("[AMD capture] the tool did not say it was listening within {} s; the game goes on", kReadyTimeout.count());
 		else
-			logger::info("[AMD capture] the tool is {}; its files go to {}", StateText(tool.state, tool.detail, tool.exitCode), Util::PathHelpers::ToUtf8(dir));
+			logger::info("[AMD capture] the tool is {}; its files go to {}", StateText(tool), Util::PathHelpers::ToUtf8(dir));
 	}
 
 	namespace
@@ -633,19 +549,15 @@ namespace Diagnostics::Sections::Radeon
 			{
 				half = false;
 				middle = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<std::int64_t>(a_context.Seconds() * 500.0f));
-				if (g_session == Mode::Off || g_session == Mode::Crash)
+				if (!IsProfile(g_session))
 					return;
 				Tell(a_context, [](std::uint32_t a_id) {
 					auto& tool = Get();
-					{
-						std::lock_guard lock(tool.mutex);
-						if (tool.state != State::Starting && tool.state != State::Listening && tool.state != State::Connected)
-							return;
-						tool.captureId = a_id;
-						tool.requested = false;
-					}
-					if (g_session == Mode::Memory)
-						Send("s dclf-capture-start");
+					std::lock_guard lock(tool.mutex);
+					if (tool.state != State::Starting && tool.state != State::Listening && tool.state != State::Connected)
+						return;
+					tool.captureId = a_id;
+					tool.requested = false;
 				});
 			}
 
@@ -659,20 +571,9 @@ namespace Diagnostics::Sections::Radeon
 
 			void End(Capture::Context& a_context) override
 			{
-				if (g_session == Mode::Off || g_session == Mode::Crash)
-					return;
 				// RequestCapture does nothing when the profile was taken.
-				Tell(a_context, [](std::uint32_t a_id) {
-					{
-						auto& tool = Get();
-						std::lock_guard lock(tool.mutex);
-						if (tool.captureId != a_id)
-							return;
-					}
-					if (g_session == Mode::Memory)
-						Send("s dclf-capture-end");
-					RequestCapture(a_id);
-				});
+				if (IsProfile(g_session))
+					Tell(a_context, &RequestCapture);
 			}
 
 			void Write(Capture::Writer& a_writer) override
@@ -682,51 +583,39 @@ namespace Diagnostics::Sections::Radeon
 					return;
 				}
 				auto& tool = Get();
-				std::optional<Result> result;
 				bool requested = false;
-				std::filesystem::path dir, previousDir;
+				std::optional<std::string> reply;
+				std::filesystem::path dir;
 				{
 					std::unique_lock lock(tool.mutex);
 					requested = tool.captureId == a_writer.Id() && tool.requested;
-					if (requested)
-						tool.changed.wait_for(lock, kResultTimeout, [&] { return tool.results.size() > tool.resultsBefore || tool.state == State::Exited; });
-					if (requested && tool.results.size() > tool.resultsBefore)
-						result = tool.results[tool.resultsBefore];
-					a_writer.Note("amd", fmt::format("{} mode; the tool is {}", Key(g_session), StateText(tool.state, tool.detail, tool.exitCode)));
+					if (requested) {
+						tool.changed.wait_for(lock, kResultTimeout, [&] { return tool.reply || tool.state == State::Exited; });
+						reply = tool.reply;
+					}
+					a_writer.Note("amd", fmt::format("{} mode; the tool is {}", Key(g_session), StateText(tool)));
 					dir = tool.dir;
-					previousDir = tool.previousDir;
 				}
 				if (dir.empty())
 					return;
-				const auto out = a_writer.Folder() / "amd";
-				if (g_session == Mode::Crash) {
-					const auto added = AddCrashFiles(a_writer, dir, "this-session") + AddCrashFiles(a_writer, previousDir, "previous-session");
-					if (!added)
-						a_writer.Note("amd/crash", "ok: no crash dumps in this session or the one before");
-				} else {
-					const auto section = IsProfile(g_session) ? std::string("amd/profile.rgp") : std::string("amd/memory.rmv");
-					const wchar_t* extension = IsProfile(g_session) ? L".rgp" : L".rmv";
-					if (!requested)
-						a_writer.Note(section, "skipped: the tool was not running when the window started");
-					else if (!result) {
-						// No reply: the newest file of the kind may still be this capture's.
-						if (const auto file = Resolve({}, dir, extension); !file.empty())
-							AddFile(a_writer, file, out, section + " (unconfirmed: the tool did not say it saved it)");
-						else
-							a_writer.Note(section, "failed: the tool did not answer the capture command in time, or exited");
-					} else if (result->path.empty())
-						a_writer.Note(section, "failed: " + result->line);
-					else if (const auto file = Resolve(result->path, dir, extension); !file.empty())
-						AddFile(a_writer, file, out, section);
+				if (g_session == Mode::Crash)
+					a_writer.Note("amd/crash", "skipped: a dump is offered at the start after the crash (\"Package its logs\")");
+				else if (!requested)
+					a_writer.Note("amd/profile.rgp", "skipped: the tool was not running when the window started");
+				else if (reply && !reply->empty())
+					a_writer.Note("amd/profile.rgp", "failed: " + *reply);
+				else {
+					// The next capture's has the same name.
+					const auto kept = dir / fmt::format("profile-{}.rgp", a_writer.Id());
+					std::error_code error;
+					std::filesystem::rename(dir / kProfile, kept, error);
+					if (error)
+						a_writer.Note("amd/profile.rgp", reply ? "failed: the tool said it saved the profile, but it is not there: " + error.message() :
+																 "failed: the tool did not answer the capture command in time, or exited");
 					else
-						a_writer.Note(section, "failed: the tool said it saved the file, but it is not there: " + result->line);
+						AddFile(a_writer, kept, a_writer.Folder() / "amd", reply ? "amd/profile.rgp" : "amd/profile.rgp (the tool did not say it saved it)");
 				}
-				std::string output;
-				{
-					std::lock_guard lock(tool.mutex);
-					output = tool.output;
-				}
-				a_writer.Text("amd/cli.log", std::move(output));
+				a_writer.Text("amd/cli.log", ReadClipped(dir / "cli.log").value_or(std::string{}));
 			}
 
 		private:
@@ -752,7 +641,6 @@ namespace Diagnostics::Sections::Radeon
 		const std::array<const char*, static_cast<std::size_t>(Mode::Count)> labels = {
 			T(TKEY("mode_off"), "Off"),
 			T(TKEY("mode_profile"), "Profile (RGP)"),
-			T(TKEY("mode_memory"), "Memory trace (RMV)"),
 			T(TKEY("mode_crash"), "Crash dump (RGD)"),
 			T(TKEY("mode_profile_traced"), "Profile with instruction tracing (RGP)"),
 		};
@@ -771,8 +659,6 @@ namespace Diagnostics::Sections::Radeon
 				"capture. Applies at the next launch.\n"
 				"Profile: an RGP profile of one frame in the middle of the capture, with each pass named. The game stops for a moment while "
 				"it is taken, and the zip grows by about 100 MB.\n"
-				"Memory trace: an RMV trace of every GPU allocation since the game started, written at the capture's end. It can be "
-				"hundreds of MB.\n"
 				"Crash dump: an RGD dump and its summaries when the GPU crashes or hangs. The GPU runs somewhat slower with it on.\n"
 				"Profile with instruction tracing: the profile, plus the time each shader spends on each instruction. The game stops for "
 				"longer while it is taken, and the file is several times larger; past 512 MB it stays in the tool's folder and the capture "
@@ -786,12 +672,10 @@ namespace Diagnostics::Sections::Radeon
 		auto& tool = Get();
 		State state;
 		std::string detail;
-		std::uint32_t exitCode = 0;
 		{
 			std::lock_guard lock(tool.mutex);
 			state = tool.state;
 			detail = tool.detail;
-			exitCode = tool.exitCode;
 		}
 		const auto* i18n = I18n::GetSingleton();
 		std::string text;
@@ -815,7 +699,7 @@ namespace Diagnostics::Sections::Radeon
 			text = i18n->Format(TKEY("status_connected"), { { "process", detail } }, "Capture tool: running, connected to {process}.");
 			break;
 		case State::Exited:
-			text = i18n->Format(TKEY("status_exited"), { { "code", std::to_string(exitCode) } }, "Capture tool: exited (code {code}).");
+			text = i18n->Format(TKEY("status_exited"), { { "code", detail } }, "Capture tool: exited (code {code}).");
 			break;
 		default:
 			break;

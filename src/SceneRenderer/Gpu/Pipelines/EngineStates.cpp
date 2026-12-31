@@ -5,6 +5,7 @@
 
 #include "Deferred.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
+#include "EnginePorts/Pipeline/StateConversion.h"
 
 namespace SceneRenderer
 {
@@ -14,37 +15,62 @@ namespace SceneRenderer
 		return *states;
 	}
 
-	namespace
+	const EngineStateTable::Blend* EngineStateTable::BlendAt(const std::vector<Blend>& a_table, std::uint32_t a_blendMode, std::uint32_t a_alphaToCoverage,
+		std::uint32_t a_writeMode, std::uint32_t a_extra)
 	{
-		using BlendStateArray = ID3D11BlendState* [7][2][13][2];  // [blend mode][alpha to coverage][write mode][extra]
-
-		ID3D11BlendState* BlendStateAt(const BlendStateArray& a_table, std::uint32_t a_blendMode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra)
-		{
-			if (a_blendMode >= std::extent_v<BlendStateArray, 0> || a_alphaToCoverage >= std::extent_v<BlendStateArray, 1> || a_writeMode >= std::extent_v<BlendStateArray, 2> ||
-				a_extra >= std::extent_v<BlendStateArray, 3>)
-				return nullptr;
-			return a_table[a_blendMode][a_alphaToCoverage][a_writeMode][a_extra];
-		}
+		if (a_blendMode >= kBlendModes || a_alphaToCoverage >= 2 || a_writeMode >= kWriteModes || a_extra >= 2)
+			return nullptr;
+		return &a_table[((a_blendMode * 2 + a_alphaToCoverage) * kWriteModes + a_writeMode) * 2 + a_extra];
 	}
 
-	ID3D11BlendState* DeferredBlendState(std::uint32_t a_blendMode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra)
+	const EngineStateTable::DepthStencil* EngineStateTable::DepthStencilAt(std::uint32_t a_depthMode, std::uint32_t a_stencilMode) const
 	{
-		auto* deferred = globals::deferred;
-		return deferred ? BlendStateAt(deferred->deferredBlendStates, a_blendMode, a_alphaToCoverage, a_writeMode, a_extra) : nullptr;
+		return a_depthMode < kDepthModes && a_stencilMode < kStencilModes ? &depthStencil[a_depthMode * kStencilModes + a_stencilMode] : nullptr;
 	}
 
-	ID3D11BlendState* ForwardBlendState(std::uint32_t a_blendMode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra)
+	std::shared_ptr<const EngineStateTable> ReadEngineStateTable()
 	{
-		auto* deferred = globals::deferred;
-		// Entry [0][0][1][0] always exists, so it tells whether the table is kept.
-		if (deferred && deferred->forwardBlendStates[0][0][1][0])
-			return BlendStateAt(deferred->forwardBlendStates, a_blendMode, a_alphaToCoverage, a_writeMode, a_extra);
-		return ::RenderGraph::Engine::Pipeline::EngineBlendState(a_blendMode, a_alphaToCoverage, a_writeMode, a_extra);
+		namespace Pipeline = ::RenderGraph::Engine::Pipeline;
+		auto table = std::make_shared<EngineStateTable>();
+		for (std::size_t mode = 0; mode < table->depthBias.size(); ++mode)
+			if (auto* state = EngineRasterStates()[0][1][mode][0]) {
+				D3D11_RASTERIZER_DESC desc{};
+				state->GetDesc(&desc);
+				table->depthBias[mode] = { static_cast<float>(desc.DepthBias), desc.DepthBiasClamp, desc.SlopeScaledDepthBias, true };
+				if (!table->frontCCW)
+					table->frontCCW = desc.FrontCounterClockwise != FALSE;
+			}
+		const auto read = [](auto* a_stateOf, std::vector<EngineStateTable::Blend>& a_into) {
+			a_into.reserve(EngineStateTable::kBlendModes * 2 * EngineStateTable::kWriteModes * 2);
+			for (std::uint32_t mode = 0; mode < EngineStateTable::kBlendModes; ++mode)
+				for (std::uint32_t alphaToCoverage = 0; alphaToCoverage < 2; ++alphaToCoverage)
+					for (std::uint32_t writeMode = 0; writeMode < EngineStateTable::kWriteModes; ++writeMode)
+						for (std::uint32_t extra = 0; extra < 2; ++extra) {
+							auto& out = a_into.emplace_back();
+							const auto blend = Pipeline::FindBlend(a_stateOf(mode, alphaToCoverage, writeMode, extra));
+							if (!blend) {
+								out.error = "there is no engine state object";
+								continue;
+							}
+							out.state = blend->rhi;
+							out.error = blend->error.empty() && blend->dualSource ? std::string("it reads a second source") : blend->error;
+							out.readsBlendFactor = Pipeline::ReadsBlendFactor(blend->d3d);
+						}
+		};
+		read(&Pipeline::EngineBlendState, table->forward);
+		read(&Deferred::BlendState, table->deferred);
+		table->depthStencil.reserve(EngineStateTable::kDepthModes * EngineStateTable::kStencilModes);
+		for (std::uint32_t depth = 0; depth < EngineStateTable::kDepthModes; ++depth)
+			for (std::uint32_t stencil = 0; stencil < EngineStateTable::kStencilModes; ++stencil) {
+				const auto state = Pipeline::FindDepthStencil(Pipeline::EngineDepthStencilState(depth, stencil));
+				table->depthStencil.push_back(state ? EngineStateTable::DepthStencil{ state->rhi, true } : EngineStateTable::DepthStencil{});
+			}
+		return table;
 	}
 
 	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup)
 	{
-		return DecalDepthBiasMode(a_decalGroup, CS_ENGINE_READ(Camera, CapturePoint, RE::DrawWorld::GetSingleton()).disableSunShadows);
+		return DecalDepthBiasMode(a_decalGroup, CS_ENGINE_READ(Camera, RE::DrawWorld::GetSingleton()).disableSunShadows);
 	}
 
 	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup, bool a_variant)

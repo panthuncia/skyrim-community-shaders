@@ -9,7 +9,7 @@
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Snapshot/EngineReads.h"
 
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneTreeQueries.h"
 
 #include "CrashDump.h"
 #include "Globals.h"
@@ -21,14 +21,12 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "Snapshot/CopyGroup.h"
 #include "Utils/D3D.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
 
 #include <atomic>
 #include <bit>
-#include <chrono>
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
@@ -43,9 +41,7 @@ namespace SceneRenderer::SceneCapture
 		// Bits of +0x109 written every frame: 0x40 by the cull (AE 70270), 0x20 by strip particles and the cell update pass (AE 18894).
 		constexpr std::uint8_t kFade109FrameBits = 0x60;
 
-		std::atomic<std::uint64_t> attaches{ 0 }, records{ 0 }, ns{ 0 }, mainThreadCaptures{ 0 }, mainThreadNs{ 0 }, outOfWorld{ 0 };
-		std::atomic<std::uint64_t> materialsFreed{ 0 }, materialsUncounted{ 0 };
-		std::atomic<std::uint32_t> mainThread{ 0 };
+		std::atomic<std::uint64_t> materialsFreed{ 0 };
 
 		bool NonFixedBody(const RE::NiAVObject& a_object)
 		{
@@ -146,10 +142,10 @@ namespace SceneRenderer::SceneCapture
 		static_assert(Api::kNodeFieldCaptured == NodeRecord::kCaptured, "the Api's node fields are the capture's");
 
 		/** @brief In place of the children. */
-		void CaptureContributed(const Extensions::NodeCaptureEntry& a_capture, const RE::NiAVObject& a_node, NodeRecord& r)
+		void CaptureListOf(const RE::NiAVObject& a_node, NodeRecord& r)
 		{
 			r.captured.clear();
-			a_capture.capture(&a_node, r.captured);
+			Api::CaptureOrderedList(a_node, r.captured);
 		}
 
 		void CaptureSwitch(const RE::NiNode& a_node, NodeRecord& r)
@@ -175,7 +171,6 @@ namespace SceneRenderer::SceneCapture
 
 	NodeRecord CaptureNodeFields(const RE::NiAVObject& a_object, std::uint32_t a_fields)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::CaptureNodeFields");
 		using F = NodeRecord::Field;
 		auto& object = const_cast<RE::NiAVObject&>(a_object);
 		NodeRecord r;
@@ -200,22 +195,18 @@ namespace SceneRenderer::SceneCapture
 			if (const auto* node = object.AsNode())
 				CaptureSwitch(*node, r);
 		if (a_fields & F::kCaptured)
-			if (const auto* capture = Extensions::NodeCaptureOf(object.GetRTTI()))
-				CaptureContributed(*capture, a_object, r);
+			if (Api::HasOrderedList(object.GetRTTI()))
+				CaptureListOf(a_object, r);
 		return r;
 	}
 
 	NodeRecord CaptureNode(const RE::NiAVObject& a_object)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::CaptureNode");
 		auto& object = const_cast<RE::NiAVObject&>(a_object);
 		NodeRecord r;
 		r.key = &a_object;
-		r.capturedFrame = SceneClock::Step();
-		r.thread = ::GetCurrentThreadId();
 		r.parent = a_object.parent;
 		r.rtti = object.GetRTTI();
-		r.onVisible = (*reinterpret_cast<const std::uintptr_t* const*>(&a_object))[0x34];
 		r.flags = FlagsOf(a_object);
 		r.name = a_object.name;
 		r.controllers = object.GetControllers() != nullptr;
@@ -243,9 +234,9 @@ namespace SceneRenderer::SceneCapture
 			r.children.push_back(children[i].get());
 		while (!r.children.empty() && !r.children.back())
 			r.children.pop_back();
-		if (const auto* capture = Extensions::NodeCaptureOf(r.rtti)) {
+		if (Api::HasOrderedList(r.rtti)) {
 			r.kind |= kKindCaptured;
-			CaptureContributed(*capture, a_object, r);
+			CaptureListOf(a_object, r);
 		}
 		if (node->AsSwitchNode()) {
 			r.kind |= kKindSwitch;
@@ -275,7 +266,6 @@ namespace SceneRenderer::SceneCapture
 
 	GeometryRecord CaptureGeometry(const RE::BSGeometry& a_geometry, bool a_copy)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::CaptureGeometry");
 		auto& geometry = const_cast<RE::BSGeometry&>(a_geometry);
 		const auto& data = a_geometry.GetGeometryRuntimeData();
 		GeometryRecord r;
@@ -387,7 +377,7 @@ namespace SceneRenderer::SceneCapture
 	bool CapturesMaterial(const RE::BSShaderProperty& a_property)
 	{
 		return netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property) ||
-		       Extensions::PortOn(Extensions::PortOfRtti(const_cast<RE::BSShaderProperty&>(a_property).GetRTTI()));
+		       Extensions::PortOfRtti(const_cast<RE::BSShaderProperty&>(a_property).GetRTTI()) != 0;
 	}
 
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property)
@@ -397,7 +387,6 @@ namespace SceneRenderer::SceneCapture
 
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material, bool a_readMaterial)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::CaptureProperty");
 		auto& property = const_cast<RE::BSShaderProperty&>(a_property);
 		PropertyRecord r;
 		r.key = &a_property;
@@ -416,9 +405,9 @@ namespace SceneRenderer::SceneCapture
 			// Read once: the main thread may clear it meanwhile.
 			const auto* effectData = lighting->effectData.get();
 			r.effectData = effectData != nullptr;
+			r.alpha = a_property.alpha;
 			// The property flag that adds no membrane pass (bit 17) adds no holes either.
 			r.blockOut = effectData && effectData->blockOutTexture && !(r.flags & (1ull << 17));
-			r.alpha = a_property.alpha;  // GetRenderPasses' update carries it
 			r.emissive = lighting->emissiveColor;
 			const auto& params = lighting->projectedUVParams;
 			const auto& colour = lighting->projectedUVColor;
@@ -469,7 +458,6 @@ namespace SceneRenderer::SceneCapture
 
 	AlphaRecord CaptureAlpha(const RE::NiAlphaProperty& a_alpha)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::CaptureAlpha");
 		AlphaRecord r;
 		r.key = &a_alpha;
 		r.flags = a_alpha.alphaFlags;
@@ -543,8 +531,6 @@ namespace SceneRenderer::SceneCapture
 			const auto taken = MaterialPort::TakeMaterial(property);
 			if (taken.freed)
 				materialsFreed.fetch_add(1, std::memory_order_relaxed);
-			else if (taken.material && !taken.referenced)
-				materialsUncounted.fetch_add(1, std::memory_order_relaxed);
 			a_out.properties.push_back(CaptureProperty(property, taken.freed ? nullptr : taken.material, taken.referenced));
 			if (!taken.referenced)
 				return;
@@ -563,7 +549,6 @@ namespace SceneRenderer::SceneCapture
 
 	LiveLeaf::LiveLeaf(const RE::BSGeometry& a_geometry)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::LiveLeaf");
 		CaptureLeaf(a_geometry, records);
 		const auto& g = records.geometries.back();
 		const RE::NiAVObject* parent = a_geometry.parent;
@@ -604,14 +589,13 @@ namespace SceneRenderer::SceneCapture
 		static std::atomic<const RE::NiAVObject*> made{ nullptr };
 		if (const auto* root = made.load(std::memory_order_acquire))
 			return root;
-		const auto* root = static_cast<const RE::NiAVObject*>(CS_ENGINE_READ(Data, CapturePoint, RE::Main::WorldRootNode()));
+		const auto* root = static_cast<const RE::NiAVObject*>(CS_ENGINE_READ(Data, RE::Main::WorldRootNode()));
 		made.store(root, std::memory_order_release);
 		return root;
 	}
 
 	bool InWorld(const RE::NiAVObject* a_object)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::InWorld");
 		const auto* root = WorldRoot();
 		const RE::NiAVObject* top = nullptr;
 		for (std::uint32_t depth = 0; root && a_object && depth <= kMaxDepth; ++depth, a_object = a_object->parent) {
@@ -627,11 +611,8 @@ namespace SceneRenderer::SceneCapture
 
 	std::unique_ptr<Records> CaptureAttached(const RE::NiAVObject& a_root, bool a_loaded)
 	{
-		if (!InWorld(&a_root)) {
-			outOfWorld.fetch_add(1, std::memory_order_relaxed);
+		if (!InWorld(&a_root))
 			return nullptr;
-		}
-		const auto start = std::chrono::steady_clock::now();
 		auto out = std::make_unique<Records>();
 		out->sequence = NextSequence();
 		out->pinning = true;
@@ -640,18 +621,16 @@ namespace SceneRenderer::SceneCapture
 		// A geometry's owner and the fade node its property names can be above the root, and the scene work takes their references here.
 		for (const auto* ancestor = a_root.parent; ancestor; ancestor = ancestor->parent)
 			out->pins.emplace_back(const_cast<RE::NiNode*>(ancestor));
-		NoteCapture(out->nodes.size() + out->geometries.size() + out->properties.size() + out->alphas.size(),
-			static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()));
 		return out;
 	}
 
 	Update CaptureChildEdit(const RE::NiNode& a_parent, const RE::NiAVObject& a_child, std::uint64_t a_sequence)
 	{
-		// A switch's selected child and a contributed node's list are read through the children.
+		// A switch's selected child and an ordered list are read through the children.
 		std::uint32_t fields = NodeRecord::kChildren;
 		if (const_cast<RE::NiNode&>(a_parent).AsSwitchNode())
 			fields |= NodeRecord::kSwitch;
-		if (Extensions::NodeCaptureOf(const_cast<RE::NiNode&>(a_parent).GetRTTI()))
+		if (Api::HasOrderedList(const_cast<RE::NiNode&>(a_parent).GetRTTI()))
 			fields |= NodeRecord::kCaptured;
 		Update update{ fields, CaptureNodeFields(a_parent, fields & ~NodeRecord::kChildren) };
 		update.sequence = a_sequence;
@@ -664,17 +643,6 @@ namespace SceneRenderer::SceneCapture
 			std::get<NodeRecord>(update.record).children = CaptureNode(a_parent).children;
 		}
 		return update;
-	}
-
-	void NoteCapture(std::uint64_t a_records, std::uint64_t a_ns)
-	{
-		attaches.fetch_add(1, std::memory_order_relaxed);
-		records.fetch_add(a_records, std::memory_order_relaxed);
-		ns.fetch_add(a_ns, std::memory_order_relaxed);
-		if (::GetCurrentThreadId() == mainThread.load(std::memory_order_relaxed)) {
-			mainThreadCaptures.fetch_add(1, std::memory_order_relaxed);
-			mainThreadNs.fetch_add(a_ns, std::memory_order_relaxed);
-		}
 	}
 
 	namespace
@@ -720,22 +688,8 @@ namespace SceneRenderer::SceneCapture
 			::GetCurrentThreadId(), reading.name, static_cast<const void*>(a_object), line + 1 == kLines ? " (later ones are not logged)" : "");
 	}
 
-	void SetMainThread(std::uint32_t a_thread)
+	std::uint64_t TakeMaterialsFreed()
 	{
-		mainThread.store(a_thread, std::memory_order_relaxed);
-	}
-
-	Counters TakeCounters()
-	{
-		Counters c;
-		c.attaches = attaches.exchange(0, std::memory_order_relaxed);
-		c.records = records.exchange(0, std::memory_order_relaxed);
-		c.ns = ns.exchange(0, std::memory_order_relaxed);
-		c.mainThread = mainThreadCaptures.exchange(0, std::memory_order_relaxed);
-		c.mainThreadNs = mainThreadNs.exchange(0, std::memory_order_relaxed);
-		c.outOfWorld = outOfWorld.exchange(0, std::memory_order_relaxed);
-		c.materialsFreed = materialsFreed.exchange(0, std::memory_order_relaxed);
-		c.materialsUncounted = materialsUncounted.exchange(0, std::memory_order_relaxed);
-		return c;
+		return materialsFreed.exchange(0, std::memory_order_relaxed);
 	}
 }

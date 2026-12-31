@@ -66,13 +66,10 @@ namespace SceneRenderer
 
 	void FrameValues::Impl::ApplyPlan(const Plan& a_plan)
 	{
-		++plansApplied;
 		if (a_plan.reset || !a_plan.moversLeft.empty() || !a_plan.rootsLeft.empty() || !a_plan.dependentsLeft.empty() || !a_plan.movers.empty() || !a_plan.roots.empty())
 			keptChanged = true;
-		if (a_plan.reset) {
-			++planResets;
+		if (a_plan.reset)
 			ClearKept();
-		}
 		// First, so an item that names a released owner is stale from here.
 		for (const auto& released : a_plan.slotsReleased) {
 			ReleaseOwner(rowOwners, released.at, released.generation);
@@ -83,7 +80,6 @@ namespace SceneRenderer
 			ReleaseOwner(blockOwners, released.at, released.generation);
 			sampledRetired.push_back({ released.at, released.rows, true });
 		}
-		planItems += a_plan.moversLeft.size() + a_plan.rootsLeft.size() + a_plan.dependentsLeft.size() + a_plan.movers.size() + a_plan.roots.size();
 		for (const void* geometry : a_plan.moversLeft)
 			RemoveMover(geometry);
 		for (const void* node : a_plan.rootsLeft)
@@ -107,11 +103,11 @@ namespace SceneRenderer
 			auto& kept = it->second;
 			const bool listedAgain = std::exchange(kept.listedAt, writtenJobs) == writtenJobs;
 			// Written again with another slot, layer, root or palette, the entry takes the newest item, which the list holds first.
-			if (!added && (listedAgain || Plan::Key::Of(kept.item) == Plan::Key::Of(item)))
+			if (!added && (listedAgain || kept.item.AsKey() == item.AsKey()))
 				continue;
 			ReleaseItem(kept.item);
 			kept.item = item;
-			// Written and settling items too: their other half comes from later records.
+			// Their other half comes from later records too.
 			keptChanged = true;
 			// The nearest reference above the geometry, as a key.
 			const void* const actorBefore = kept.actor;
@@ -242,9 +238,6 @@ namespace SceneRenderer
 		writtenSlots.clear();
 		writtenKeys.clear();
 		dueWritten.clear();
-		for (auto& item : settling)
-			ReleaseItem(item);
-		settling.clear();
 	}
 
 	void FrameValues::Impl::ClearKept()
@@ -471,7 +464,7 @@ namespace SceneRenderer
 
 	void FrameValues::Impl::HandKeptSet()
 	{
-		chainHeld.store(liveMovers + liveRoots + writtenSlots.size() + writtenItems.size() + settling.size(), std::memory_order_relaxed);
+		chainHeld.store(liveMovers + liveRoots + writtenSlots.size() + writtenItems.size(), std::memory_order_relaxed);
 		if (!std::exchange(keptChanged, false))
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.SceneKept");
@@ -510,15 +503,5 @@ namespace SceneRenderer
 			return;
 		if (!std::exchange(rootDue[a_root], 1))
 			dueRoots.push_back(a_root);
-	}
-
-	bool FrameValues::Impl::OwnedByPlayer(const RE::NiAVObject* a_object) const
-	{
-		static const void* const player = RE::PlayerCharacter::GetSingleton();
-		ScenePublish::ChainFacts facts;
-		if (ScenePublish::ChainFactsOf(a_object, facts) != ScenePublish::ChainState::Unknown)
-			return facts.owner == player;
-		Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::ChainFacts, a_object, [&] { return Engine::LiveReads::Describe(a_object, "player ownership"); });
-		return false;
 	}
 }

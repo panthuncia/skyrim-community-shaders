@@ -1,4 +1,4 @@
-// The shadow engine as a revision participant, on the snapshot builder. PostInputs and PrepareAhead run on the render thread.
+// The shadow engine as a revision participant, on the snapshot builder. PostInputs and UpdateAheadInputs run on the render thread.
 
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -9,7 +9,6 @@ namespace SceneRenderer
 	void ShadowEngine::RequireSequences(RevisionMake& a_make, GrowthBuild& a_build)
 	{
 		auto& producer = a_make.producer.producer;
-		const auto& request = a_make.publication.revision;
 		const auto& inputs = producer.inputs;
 		const auto& latches = producer.latches;
 		auto& scratch = revisionScratch;
@@ -34,8 +33,7 @@ namespace SceneRenderer
 		if (shadowState && scratch.indirect.valid) {
 			RequireShadowSequences(a_make.producer, a_build);
 			// For every view, key slot, registered state and sun process the epoch could name.
-			const std::size_t slotKeys = std::max(a_make.lookups.shadowSlotKeys.size(), request.shadowSlotKeys);
-			const std::size_t keys = slotKeys + request.shadowKeys;
+			const std::size_t keys = a_make.lookups.shadowSlotKeys.size() + a_make.tables.ShadowKeyCount();
 			const auto views = static_cast<std::uint32_t>(inputs.shadowPlacements.size());
 			ReserveShadowLatch(a_make.producer, a_build, *shadowState, views, static_cast<std::uint32_t>(keys), inputs.shadowRasterStates,
 				std::max(views, latches.shadow.sunProcesses));
@@ -66,7 +64,6 @@ namespace SceneRenderer
 
 	void ShadowEngine::MixShapesKey(const RevisionMake& a_make, Draws::ShapesKeyMixer& a_mixer) const
 	{
-		auto& group = a_mixer.group;
 		auto mix = [&a_mixer](std::uint64_t a_value) { a_mixer.Mix(a_value); };
 		auto ptr = [&a_mixer](const void* a_pointer) { a_mixer.Ptr(a_pointer); };
 		auto raw = [&a_mixer]<class T>(const T& a_value) { a_mixer.Raw(a_value); };
@@ -74,9 +71,7 @@ namespace SceneRenderer
 		const auto& producer = owner.producer;
 		const auto& inputs = producer.inputs;
 		const auto& latches = producer.latches;
-		group = ImplProducer::kKeyPipelines;
 		a_mixer.Fields(revisionScratch.indirect);
-		group = ImplProducer::kKeyShadow;
 		if (const auto& s = inputs.shadow) {
 			ptr(s.get());
 			raw(latches.shadow);
@@ -92,7 +87,6 @@ namespace SceneRenderer
 		for (const auto active : producer.recentActiveViews)
 			mix(active);
 		mix(inputs.shadowHoldableViews);
-		group = ImplProducer::kKeyBound;
 		mix(owner.shadowBoundOutgrown);
 	}
 
@@ -233,44 +227,39 @@ namespace SceneRenderer
 		return postedShadowSlots;
 	}
 
-	void ShadowEngine::PrepareAhead(ImplSnapshotBuilder::AheadContext& a_context)
+	void ShadowEngine::UpdateAheadInputs(AheadInputs& a_inputs)
 	{
-		auto& c = a_context;
-		const auto& tables = Scene::FrameView::Get().GetTables();
-		// The publication's tables. A new world's frames have none until its first one installs, but the scenes made meanwhile need shadows too.
-		if (shadow && lastShadow.known && TicketUtilityShader() && tables.shadowTechnique.size() == tables.objects.size()) {
-			c.shadowInputs = PrepareShadowInputs(*shadow, lastShadow.modes, lastShadow.rasterStates);
-			c.shadowTarget = shadow;
-			c.shadow = true;
-		}
+		a_inputs.shadow = shadow && lastShadow.known;
+		a_inputs.shadowModes = lastShadow.modes;
+		a_inputs.shadowRasterStates = lastShadow.rasterStates;
 	}
 
 	void ShadowEngine::BuildPayloadShared(const AheadBuild& a_build)
 	{
-		const auto& c = a_build.context;
-		if (!c.shadow || !c.shadowTarget || !c.shadowTarget->scene)
+		if (!a_build.shadow)
 			return;
 		const auto oldest = [](PayloadPart a_part) { return PayloadPools::OldestContentEpoch(a_part).value_or(~std::uint64_t{ 0 }); };
 		auto& a = aheadShadow;
 		auto& in = a.in;
-		in = c.shadowInputs;
+		in.modeUsed = a_build.inputs.shadowModes;
+		in.modeRasterStates = a_build.inputs.shadowRasterStates;
+		in.addresses = *a_build.shadow;
+		const std::uint64_t flip = postedTextureFlip.load(std::memory_order_relaxed);
+		in.textureBuffer = static_cast<std::uint32_t>(flip & 1);
+		in.textureFlips = flip >> 1;
 		in.tablesGeneration = a_build.generation;
 		in.materialRowsOldestContentEpoch = oldest(PayloadPart::ShadowRows);
 		in.inputsOldestContentEpoch = oldest(PayloadPart::Inputs);
 		a.payload = AcquireShadowPayload();
 		a.publication = &a_build.out;
 		a.frame = a_build.frame;
-		const auto shadowStart = std::chrono::steady_clock::now();
 		BuildShadowPayloadShared(in, a_build.tables, a_build.lookups, *a.payload, a_build.out.streams, shadowKept, a.split);
-		a_build.stats.shadowMs += MillisecondsSince(shadowStart);
 	}
 
 	void ShadowEngine::BuildPayload(const AheadBuild& a_build)
 	{
-		const auto& c = a_build.context;
-		if (!c.shadow || !c.shadowTarget || !c.shadowTarget->scene)
+		if (!a_build.shadow)
 			return;
-		auto& pairStats = a_build.stats;
 		const auto& tables = a_build.tables;
 		auto& a = aheadShadow;
 		{
@@ -278,9 +267,7 @@ namespace SceneRenderer
 			// The region half writes into the finished main region.
 			if (!a.split.pending || a.publication != &a_build.out || a.frame != a_build.frame)
 				BuildPayloadShared(a_build);
-			const auto shadowStart = std::chrono::steady_clock::now();
 			BuildShadowPayloadRegion(a.in, tables, a_build.lookups, *a.payload, shadowKept, a_build.mainRegion, a.split);
-			pairStats.shadowMs += MillisecondsSince(shadowStart);
 		}
 		a.publication = nullptr;
 		auto payload = std::move(a.payload);

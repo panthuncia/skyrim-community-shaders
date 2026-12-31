@@ -120,28 +120,6 @@ namespace SceneRenderer::Draws
 				service->RetireDescriptorSlotWithOwner(slot, owner);
 	}
 
-	std::string FrameConstantsPart(std::uint64_t a_offset)
-	{
-		const auto slot = static_cast<std::uint32_t>(a_offset / kFrameSlotBytes);
-		const std::uint64_t within = a_offset % kFrameSlotBytes;
-		if (slot == kFrameFogRegister)
-			return within < sizeof(FrameFog) ? "frame constants VS b13 (fog)" : "frame constants VS b13 (features' rows)";
-		if (slot < kConstantBufferRegisters)
-			return fmt::format("frame constants VS b{}", slot);
-		if (slot < 2 * kConstantBufferRegisters)
-			return fmt::format("frame constants PS b{}", slot - kConstantBufferRegisters);
-		if (slot == kFrameSlotSharedLight)
-			return within < kSharedLightBlockBytes ? "frame constants: zero block" : "frame constants: shared light block (PS b3)";
-		if (slot == kFrameSlotLighting)
-			return within < sizeof(FrameLighting)                        ? "frame constants: frame lighting" :
-			       within < sizeof(FrameLighting) + sizeof(LodFadeFrame) ? "frame constants: LOD fade frame" :
-			       within < kExtrasPixelFrameOffset % kFrameSlotBytes    ? "frame constants: view bits, decal fade" :
-			                                                               "frame constants PS b13 (features' rows)";
-		if (slot == kFrameSlotRecord)
-			return "frame constants: frame record";
-		return "frame constants: ?";
-	}
-
 	namespace
 	{
 		template <class View>
@@ -158,12 +136,11 @@ namespace SceneRenderer::Draws
 
 	Capture CaptureTargets()
 	{
-		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::Capture);
 		Capture capture;
 		// Never from what is bound.
 		if (RenderGraph::Engine::Native::WorldPass::InRenderWorld()) {
-			// Deferred::StartDeferred's set and the main depth.
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			// The deferred pass's set and the main depth.
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			const auto& set = Deferred::kTargets;
 			for (std::uint32_t i = 0; i < set.size() && i < kColorTargets; ++i) {
 				capture.targets[i] = TextureOf(renderer->GetRuntimeData().renderTargets[set[i]].RTV);
@@ -172,7 +149,7 @@ namespace SceneRenderer::Draws
 			}
 			capture.depth = TextureOf(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].views[0]);
 		} else if (RenderGraph::Engine::Native::WorldPass::InRenderDepth()) {
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			capture.depth = TextureOf(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].views[0]);
 		} else {
 			RenderGraph::Fatal("DCLF capture", "the targets were read outside the depth pass and the world pass");
@@ -195,5 +172,50 @@ namespace SceneRenderer::Draws
 		for (const auto& data : Extensions::RegisteredFrameData())
 			result.push_back({ .textureRegister = data.textureRegister, .stride = data.stride, .elements = data.elements, .contents = data.contents });
 		return result;
+	}
+
+	std::array<std::uint32_t, kFramePushWords> MainFramePushWords(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews* a_blocks)
+	{
+		return FramePushWords(a_frameConstants, a_frameConstantsRef, a_blocks ? a_blocks->TableBase(0) : 0u);
+	}
+
+	void MainShadowLayoutPush(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, std::uint32_t (&a_out)[kShadowPushWords])
+	{
+		auto split = [](std::uint32_t* a_words, std::uint64_t a_value) {
+			a_words[0] = static_cast<std::uint32_t>(a_value);
+			a_words[1] = static_cast<std::uint32_t>(a_value >> 32);
+		};
+		split(a_out + kShadowPushFrameRecord, a_frameConstants + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes);
+		const RenderGraph::BufferRef recordRef = a_frameConstantsRef + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes;
+		a_out[kShadowPushFrameRecordRef] = recordRef.viewSlot;
+		a_out[kShadowPushFrameRecordRef + 1] = recordRef.byteOffset;
+		split(a_out + kShadowPushViewBlock, a_frameConstants + FrameSlotOffset(false, 0));
+		split(a_out + kShadowPushPerFrame, a_frameConstants + FrameSlotOffset(false, kPerFrameVertexRegister));
+		split(a_out + kShadowPushZeros, a_frameConstants + std::uint64_t(kFrameSlotSharedLight) * kFrameSlotBytes);
+		split(a_out + kShadowPushSharedData, a_frameConstants + FrameSlotOffset(false, kSharedDataRegister));
+		split(a_out + kShadowPushFeatureData, a_frameConstants + FrameSlotOffset(false, kFeatureDataRegister));
+	}
+
+	void MainShadowLayoutViews(RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews& a_blocks, std::uint32_t (&a_out)[kShadowPushWords])
+	{
+		auto ref = [&](std::uint32_t a_word, RenderGraph::BufferRef a_ref) {
+			a_out[a_word] = a_ref.viewSlot;
+			a_out[a_word + 1] = a_ref.byteOffset;
+		};
+		ref(kShadowPushViewBlock, a_frameConstantsRef + FrameSlotOffset(false, 0));
+		ref(kShadowPushPerFrame, a_frameConstantsRef + FrameSlotOffset(false, kPerFrameVertexRegister));
+		ref(kShadowPushZeros, a_frameConstantsRef + std::uint64_t(kFrameSlotSharedLight) * kFrameSlotBytes);
+		auto view = [&](std::uint32_t a_word, std::uint32_t a_register) {
+			a_out[a_word] = a_blocks.indices[FrameBlockOrdinal(false, a_register)];
+			a_out[a_word + 1] = 0;
+		};
+		view(kShadowPushSharedData, kSharedDataRegister);
+		view(kShadowPushFeatureData, kFeatureDataRegister);
+		a_out[kShadowPushRecordView] = a_blocks.TableBase(0) + kFrameTableRecord;
+	}
+
+	std::uint64_t LodFadeFrameAddress(std::uint64_t a_frameConstants)
+	{
+		return a_frameConstants + std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes + sizeof(FrameLighting);
 	}
 }

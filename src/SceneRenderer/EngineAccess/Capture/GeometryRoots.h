@@ -1,6 +1,6 @@
 #pragma once
 
-// Parentless nodes that a geometry draws, such as the node of a mesh particle system's meshes (GeometryRootContribution).
+// Parentless nodes that a geometry draws, such as the node of a mesh particle system's meshes (Api::GeometryRootOf).
 //
 // No child edit names such a node: its geometry's subtree joins and leaves the world, and the node with it. So the tracker's hooks ask
 // here at those edits, and the node joins and leaves as an attached parentless root. It counts as hidden while its geometry is, or anything
@@ -36,10 +36,10 @@ namespace SceneRenderer
 		void JoinedUnder(const RE::NiAVObject& a_root);
 		/** @brief In the hook of a detach out of the world, before the engine's: the nodes drawn by geometries under a_root leave it. */
 		void Leaving(const RE::NiAVObject& a_root);
-		/** @brief In the hook of a hidden bit's write on a_object, after it. a_site is the event's. */
-		void NoteHidden(const RE::NiAVObject& a_object, std::uint32_t a_site);
+		/** @brief In the hook of a hidden bit's write on a_object, after it. */
+		void NoteHidden(const RE::NiAVObject& a_object);
 		/** @brief Main thread, for the hidden sweep: a_geometry's node follows the hidden bits above it as they are now, whoever wrote them. */
-		void Recheck(const RE::BSGeometry& a_geometry, std::uint32_t a_site);
+		void Recheck(const RE::BSGeometry& a_geometry);
 
 		/** @brief Main thread, in a category capture. The nodes in the world now. Each is held until it has left. */
 		const std::vector<RE::NiPointer<RE::NiNode>>& Take();

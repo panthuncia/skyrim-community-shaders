@@ -6,6 +6,8 @@
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 
+#include <set>
+
 // Types and helpers for the shadow build, which runs on DCLF's pool. Included by Internal.h, in its order.
 
 namespace SceneRenderer::Draws
@@ -103,7 +105,6 @@ namespace SceneRenderer::Draws
 		LogCursor cursor;
 		const void* identity = nullptr;
 		SceneFit fit;  // at the last build. Growth forces every object to be read again
-		std::uint64_t build = 0;
 		KeptArray<ShadowMaterialRow> rows;
 		ankerl::unordered_dense::map<const RE::BSShaderMaterial*, std::uint32_t> slotOf;
 		std::vector<const RE::BSShaderMaterial*> slotMaterial;
@@ -112,13 +113,10 @@ namespace SceneRenderer::Draws
 		std::vector<std::uint32_t> slotRefs;
 		std::vector<std::uint8_t> slotReady;
 		std::vector<std::shared_ptr<const void>> slotOwner;  // keeps the diffuse texture alive while the row names it
-		std::vector<std::uint32_t> freeSlots;                // min-heap, so the table stays dense
-		// Rows are rewritten only on events. A texture transform stays watched for 2 builds after its last change, so both row buffers
-		// catch up.
+		std::set<std::uint32_t> freeSlots;                   // reused lowest first, so the table stays dense
+		// Rows are rewritten only on events, and a moving texture transform's at every build until it rests.
 		std::vector<std::uint32_t> rowDirty;
 		std::vector<std::uint8_t> rowDirtyMark;
-		std::vector<std::uint32_t> transformWatch;
-		std::vector<std::uint64_t> transformWatchBuild;  // build of the slot's last event, 0 when unwatched
 		std::uint64_t lookupsGeneration = ~0ull;
 		std::shared_ptr<const std::vector<std::shared_ptr<const void>>> owners;
 		bool ownersChanged = true;
@@ -150,18 +148,14 @@ namespace SceneRenderer::Draws
 			return static_cast<std::uint32_t>(slotMaterial.size() - 1);
 		}
 		bool Holds(std::uint32_t a_mode, std::uint32_t a_object) const { return a_object < heldModes.size() && ((heldModes[a_object] >> a_mode) & 1); }
-		/** @brief Every object is then read again. The journals and report counters carry on. */
+		/** @brief Every object is then read again. The journal carries on. */
 		void Reset()
 		{
 			auto keptRows = std::move(rows);
-			const auto counters = std::tuple{ build, builds, entriesWritten, rowsWritten, resyncs };
 			*this = ShadowKept{};
 			rows = std::move(keptRows);
 			rows.Clear();
-			std::tie(build, builds, entriesWritten, rowsWritten, resyncs) = counters;
 		}
-		// Counters since the last report.
-		std::uint64_t builds = 0, entriesWritten = 0, rowsWritten = 0, resyncs = 0;
 	};
 
 	/** @brief What the shared half passes to the region half. Reused across builds. */
@@ -169,7 +163,6 @@ namespace SceneRenderer::Draws
 	{
 		std::vector<std::uint32_t> changed;
 		std::vector<std::uint32_t> touched;  // in touch order, which sets the region's entry order
-		std::uint64_t build = 0;
 		std::uint32_t transformBuffer = 0;
 		bool resync = false;   // the kept state was emptied, so the region half clears the shadow words first
 		bool pending = false;  // the shared half ran and the region half has not
@@ -212,9 +205,8 @@ namespace SceneRenderer::Draws
 	void ResolveShadowLookups(const SceneTables& a_tables, const PipelineCatalog* a_catalog, const ShadowLookupInputs& a_inputs, LookupsResolveState& a_state,
 		Lookups& a_lookups);
 
-	// Resync reasons for the resident region, in order: log, segment, shrunk, fit.
-	constexpr std::size_t kResyncReasons = 4;
+	// Resync reasons for the resident region, in order: log, shrunk, fit.
+	constexpr std::size_t kResyncReasons = 3;
 	constexpr std::size_t kAsyncColour = 0;
 	constexpr std::size_t kAsyncZPrepass = 1;
-	constexpr std::size_t kAsyncShadow = 2;
 }

@@ -10,23 +10,7 @@
 #define ORG_HEADER_RESOURCES
 #define VIEW_ATMOSPHERE_ORG_HANDLES
 #include "Common/OrgResources.hlsli"
-
-// Mirrors SkyTable() in RealRainPasses.cpp
-#define RAIN_SKY_TABLE(X)                            \
-	X(TexTrLut)                                      \
-	X(TexSvLut)                                      \
-	X(TexSkyTail)                                    \
-	X(TexVolTr)                                      \
-	X(TexVolLum)                                     \
-	X(TexMediumCloudDepth)                           \
-	X(TexVolCubeTr)                                  \
-	X(TexVolCubeLum)                                 \
-	X(TexVolCubeDepth)                               \
-	X(ViewAtmosphereLuminance)                       \
-	X(ViewAtmosphereTransmittance)                   \
-	X(ViewAtmosphereData)                            \
-	X(ExponentialHeightFogIntegratedLightScattering) \
-	X(ExponentialHeightFogIntegratedLightScatteringFar)
+#include "RealRain/SkyTableList.hlsli"
 
 #define RAIN_SKY_TABLE_FIELD(N) uint OrgHandle_##N;
 struct RainSkyTable

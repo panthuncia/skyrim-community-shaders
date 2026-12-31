@@ -1,112 +1,56 @@
 #pragma once
 
-
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
 
+#include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 
 namespace SceneRenderer
 {
-	/** @brief Why an epoch did not draw an object candidate. */
-	enum class DrawSkip : std::uint32_t
+	/** @brief The count words that must stay 0, summed. */
+	struct CountedFaults
 	{
-		Pipeline,  // not in the pipeline set yet
-		Geometry,  // no stable vertex or index buffer
-		Texture,   // a texture the shaders read is not resolved
-		Sampler,
-		Constants,  // a constant buffer the shaders read is not available
-		Capacity,
-		NotInSet,       // bound but not in this frame's DCLF set, so not drawn
-		CandidateOnly,  // kept for the GPU culling to reject, but not drawable, so it has no bindings
-		Count
+		// Colour draws dropped: no bucket for their set index, or the bucket was full.
+		std::uint64_t unplannedDraws = 0, bucketOverflow = 0;
+		std::uint64_t deferredDropped = 0;            // deferred range draws dropped for want of a bucket or room
+		std::uint64_t foliageBadIds = 0;              // pixels that name no draw or vertex
+		std::array<std::uint32_t, 4> foliageBadId{};  // one of them: its words, the draws numbered, the vertices of its draw
 	};
-
-	/** @brief The timed parts of a main epoch's commit, in the order the report prints them. */
-	enum class CommitPart : std::uint8_t
-	{
-		FrameTextures,
-		FrameBlocks,
-		Uploads,
-		Rest,
-		Count
-	};
-	inline constexpr std::array<const char*, static_cast<std::size_t>(CommitPart::Count)> kCommitPartNames{ "frame textures and patches", "frame blocks", "payload uploads", "rest" };
 
 	/** @brief The main epochs' counters, per report interval unless noted. */
 	struct IndirectDrawStats
 	{
 		std::uint32_t epochs = 0;
-		std::uint32_t drawn = 0;  // last epoch
-		std::array<std::uint32_t, static_cast<std::size_t>(DrawSkip::Count)> skipped{};
-		std::array<std::uint32_t, 4> missingTextures{};  // registers of the last unresolved textures
-		std::uint32_t missingVertexConstants = 0;        // constant buffer registers without an address (bits)
-		std::uint32_t missingPixelConstants = 0;
-		std::uint32_t records = 0;      // binding records built, last epoch
-		std::uint64_t uploadBytes = 0;  // last epoch
-		double cpuMs = 0.0;             // last epoch, assembly and epoch
-		// Render thread, summed since the last report.
-		std::array<double, static_cast<std::size_t>(CommitPart::Count)> commitUs{};
-		std::uint32_t commitEpochs = 0;
+		std::uint32_t drawn = 0;     // last epoch
+		std::uint32_t records = 0;   // binding records built, last epoch
 		std::uint32_t notReady = 0;  // epochs skipped (mirrors, targets or pipelines not ready)
 		// Frame textures (t16 up) a record reads that were not bound at the commit, last epoch.
 		std::uint32_t frameTexturesMissing = 0;
 		std::array<std::uint64_t, 2> frameTexturesMissingRegisters{};  // as a bit set
-		std::uint32_t cullDrawn = 0;                                   // sequences BuildDraws wrote, last sampled epoch
-		std::uint32_t cullRejected = 0;                                // draws its culling rejected (CS_DCLF_CULL)
-		std::uint32_t cullTested = 0;                                  // 0 means the culling did not run
-		std::uint32_t cullOccluded = 0;                                // rejected by the HZB rather than by the frustum
-		// Phase two re-tests what phase one rejected against the rebuilt HZB.
-		std::uint32_t cullDrawnPhaseTwo = 0;      // depth draws it added
-		std::uint32_t cullRescuedByPhaseTwo = 0;  // objects it brought back
-		std::uint32_t cullRetests = 0;            // left OccludedRetest by phase 1
-		// The foliage visibility path (GpuLayouts.h, kCountFoliageNumbersWord on).
-		std::uint32_t foliageNumbers = 0, foliagePoseGroups = 0, foliageRaster = 0, foliagePixels = 0, foliageBadIds = 0, foliageUnlit = 0;
-		std::array<std::uint32_t, 4> foliageBadId{};  // one of them: its words, the draws numbered, the vertices of its draw
-		// Decals submitted to the second colour pass, and what its single-phase culling did with them.
-		std::uint32_t decalsDrawn = 0;
-		std::uint32_t decalsCulled = 0;
-		std::uint32_t decalsTested = 0;
-		// The GPU sun test against the same test on the CPU, where sunCpu says it ran. sunBorder counts the CPU's results that another
-		// rounding may turn around.
-		std::uint32_t sunTested = 0, sunMissed = 0, sunCpuTested = 0, sunCpuMissed = 0, sunBorderMissed = 0, sunBorderMet = 0;
-		bool sunCpu = false;
-		// Terrain inputs within Terrain Blending's near distance, against the CPU's test (CS_DCLF_PARITY).
-		std::uint32_t terrainNearTested = 0, terrainNear = 0, terrainCpuTested = 0, terrainCpuNear = 0;
-		bool terrainCpu = false;
-		// Colour draws dropped: no bucket for their set index, or the bucket was full.
-		std::uint32_t unplannedDraws = 0, bucketOverflow = 0;
-		// Deferred range inputs through the culling, and their draws dropped for want of a bucket or room.
-		std::uint32_t deferredTested = 0, deferredInView = 0, deferredOccluded = 0, deferredDropped = 0;
-		// Inputs under a fade root, and those dropped past their fade-out distance.
-		std::uint32_t fadeTested = 0, fadeHidden = 0;
-		std::uint32_t fadeRoots = 0;
+		// BuildDraws' count words (GpuLayouts.h) of the newest colour run read back. All 0 while the CPU culls.
+		std::array<std::uint32_t, Draws::kCountWords> counts{};
+		CountedFaults faults;           // of every colour run read since the last report
+		std::uint32_t decalsDrawn = 0;  // submitted to the second colour pass
 		// Persistent resident draws. Last epoch, except the resync counts, which run since the start.
-		std::uint32_t residentInputs = 0, residentDraws = 0, residentPairs = 0, residentUndrawable = 0;
+		std::uint32_t residentInputs = 0, residentDraws = 0, residentUndrawable = 0;
 		std::uint64_t residentEpochs = 0, residentResyncs = 0;
-		std::array<std::uint64_t, 4> residentResyncBy{};  // since the start, by reason (MainBuild::UpdateRegionEntries)
+		std::array<std::uint64_t, 3> residentResyncBy{};  // since the start, by reason (MainBuild::UpdateRegionEntries)
 		std::uint64_t residentDecalRetakes = 0;           // since the start, decal group counts moved
 		std::array<std::uint64_t, 2> residentLastEpoch{};
-		std::uint32_t extraRows = 0;  // extras rows uploaded by the last epoch
-		// All near or all far means the HZB build is wrong.
-		std::uint32_t hzbNear = 0, hzbFar = 0, hzbSampled = 0;
-		// One rejection in full.
-		struct HzbSample
+
+		void NoteCounts(const std::array<std::uint32_t, Draws::kCountWords>& a_words)
 		{
-			bool valid = false;
-			float farthest = 0.0f, nearestZ = 0.0f;
-			float uvMin[2]{}, uvMax[2]{};
-			std::uint32_t mip = 0;
-		} hzbSample;
-		// Pairs whose pipeline's constant tables differ from the ones their material row was packed with. They are not drawn.
-		std::uint32_t rowTableConflicts = 0;
-		struct Async
-		{
-			// Commits of a payload built ahead.
-			std::uint32_t used = 0;
-		};
-		std::array<Async, 3> async{};
+			counts = a_words;
+			faults.unplannedDraws += a_words[Draws::kCountUnplannedWord];
+			faults.bucketOverflow += a_words[Draws::kCountBucketOverflowWord];
+			faults.deferredDropped += a_words[Draws::kCountDeferredDroppedWord];
+			faults.foliageBadIds += a_words[Draws::kCountFoliageBadIdsWord];
+			if (a_words[Draws::kCountFoliageBadIdsWord])
+				std::copy_n(a_words.begin() + Draws::kCountFoliageBadIdWord, faults.foliageBadId.size(), faults.foliageBadId.begin());
+		}
 	};
 
 	enum class ShadowViewNotReady : std::uint32_t
@@ -120,44 +64,21 @@ namespace SceneRenderer
 
 	struct ShadowDrawStats
 	{
-		std::uint32_t views = 0;           // views captured, per report interval
+		std::uint32_t views = 0;  // views captured, per report interval
 		std::uint32_t viewsDrawn = 0;
-		std::uint32_t narrowedEpochs = 0;  // drew a variant recording only the placements in use (ShadowFrame::activeViews)
-		std::uint32_t retainedViews = 0;   // view slots kept in a shape with no work
-		std::uint32_t epochs = 0;          // one per frame with views
-		std::uint32_t notReady = 0;        // captured views no epoch drew
+		std::uint32_t notReady = 0;  // captured views no epoch drew
 		std::array<std::uint32_t, static_cast<std::size_t>(ShadowViewNotReady::Count)> notReadyReasons{};
-		std::uint32_t faceUploads = 0;  // a head's snapshot changed, per report interval
-		// One sampled view's culling, read back a few frames later.
-		std::uint32_t cullDrawn = 0, cullRejected = 0, cullTested = 0;
-		// Its caster inputs dropped before culling, by reason.
-		std::uint32_t cullCasters = 0, cullSunEntryOut = 0, cullMinRadius = 0, cullRootFading = 0, cullRowsLost = 0;
-		std::uint32_t cullSampledView = ~0u, cullSampledMode = 0;
 		// Per render mode at the last epoch. setWaiting counts set members a mode could not draw, which is a defect.
 		std::array<std::uint32_t, 3> casters{};
 		std::uint64_t setWaiting = 0;
 		std::string setWaitingFirst;
-		std::uint32_t inputs = 0;           // casters submitted over the modes the last shadow commit used
-		std::uint32_t skippedPipeline = 0;  // casters without a ready shadow pipeline, last view
-		std::uint32_t records = 0;          // material rows, last frame
-		double cpuMs = 0.0;                 // per report interval, all views
-		double captureMs = 0.0;             // per report interval, the captures
-		double prepareMs = 0.0;             // of which the once-per-frame preparation
-		double inputsMs = 0.0;              // of which building (per mode) and uploading the inputs
-		double blocksMs = 0.0;              // of which the view's constant blocks and their uploads
-		double executeMs = 0.0;             // of which the graph's own execution (compile, prepare, record)
-		// Occlusion maps per occlusion view and report interval.
-		std::array<std::uint32_t, kOcclusionViews> occlusionDrawn{};     // maps DCLF drew
-		std::array<std::uint32_t, kOcclusionViews> occlusionNotReady{};  // maps taken at the shadow maps that the epoch could not draw
-		std::array<std::uint32_t, kOcclusionViews> occlusionInputs{};    // occluders, last map
-		double occlusionMs = 0.0;                                        // render thread, their latches in the shadow commits
-		std::uint32_t occlusionEpochs = 0;                               // shadow epochs that drew a map
+		std::uint32_t inputs = 0;             // casters submitted over the modes the last shadow commit used
+		std::uint32_t deferredPipelines = 0;  // casters without a ready shadow pipeline, last commit
+		std::uint32_t skippedTexture = 0;     // alpha-tested casters whose diffuse could not be resolved, last commit
+		std::uint32_t records = 0;            // material rows, last frame
 	};
 
 	inline constexpr std::array<const char*, static_cast<std::size_t>(ShadowViewNotReady::Count)> kShadowNotReadyNames{
 		"setup", "pipelines", "tables", "epoch"
 	};
-
-	inline constexpr std::array<const char*, static_cast<std::size_t>(DrawSkip::Count)> kSkipNames{ "pipeline", "geometry", "texture", "sampler",
-		"constants", "capacity", "not-in-set", "candidate-only" };
 }

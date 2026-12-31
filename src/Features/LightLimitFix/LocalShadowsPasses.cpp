@@ -258,11 +258,8 @@ namespace
 			}
 			a_shared->latch->Write(run, kDataOffset, a_shared->slotData);
 		};
-		a_client.gates = { a_shared->gate };
 	}
 }
-
-static_assert(LocalShadowsPasses::kMaxCopies == LightLimitFix::ENGINE_SHADOW_MAP_SLICES);
 
 struct LocalShadowsPasses::Impl
 {

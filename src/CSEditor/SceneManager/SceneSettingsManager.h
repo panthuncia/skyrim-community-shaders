@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -23,7 +24,6 @@ using json = nlohmann::json;
 #include "Feature.h"
 #include "Globals.h"
 #include "Presets/UnifiedPresetCatalog.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneOverwriteFiles.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameSnapshot.h"
@@ -139,7 +139,7 @@ public:
 				return true;
 
 			static MenuOpenCloseEventHandler singleton;
-			auto ui = CS_ENGINE_READ(UI, Other, globals::game::ui);
+			auto ui = CS_ENGINE_READ(UI, globals::game::ui);
 			if (!ui) {
 				logger::error("[SceneSettings] UI event source not found");
 				return false;
@@ -537,7 +537,7 @@ public:
 		bool operator==(const LocationTarget&) const = default;
 	};
 
-	/** @brief What the resolver reads from the game, captured into the frame snapshot. */
+	/** @brief What the resolver and the editor read of the game's clock, sky and cell, captured into the frame snapshot. */
 	struct ContextBlock
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::SceneSettings;
@@ -545,10 +545,18 @@ public:
 		bool skyReady = false;
 		bool hasPlayerCell = false;
 		bool interior = false;
+		bool interiorCell = false;  // the cell is one, whichever sky it shows
+		bool hasCalendar = false;
+		bool fullSky = false;  // not an interior's
 		RE::FormID cellId = 0, locationId = 0, worldspaceId = 0, regionId = 0;
+		RE::FormID lightingTemplateId = 0;  // the cell's
 		RE::FormID currentWeatherId = 0, lastWeatherId = 0;
+		RE::FormID climateId = 0;
 		float currentWeatherPct = 0.0f;
 		float gameHour = 12.0f;  // the calendar's, else the sky's, in [0, 24)
+		float timeScale = 20.0f;
+		float skyGameHour = 12.0f;  // currentGameHour, which lags the calendar's while time is paused
+		float skyWindSpeed = 0.0f;
 		std::array<float, kPeriodCount> periodStarts{};
 		std::shared_ptr<const std::vector<LocationTarget>> locationTargets;  // GetCurrentLocationTargetKeys, set with hasPlayerCell
 
@@ -563,6 +571,8 @@ public:
 
 	/** @brief The adopted snapshot's, null before the first. */
 	static const ContextBlock* CapturedContext();
+	/** @brief CapturedContext, or an empty one. For the menu, which looks its forms up where it draws them. */
+	static const ContextBlock& ContextOrEmpty();
 
 	/** @brief A location target's entries plus the identity needed to persist and display it. */
 	struct LocationSceneConfig : PeriodicSceneConfig
@@ -1048,9 +1058,8 @@ private:
 	bool locationUserSettingsModified = false;
 	bool locationTransitionModified = false;
 	std::optional<PresetMetadata> activePresetMetadata;
-	std::shared_ptr<const SceneOverwriteFiles> overwriteFiles;  // held until every layer has its entries
+	std::shared_ptr<const SceneOverwriteFiles> overwriteFiles;  // the last complete read
 	Util::FileRead<std::shared_ptr<const SceneOverwriteFiles>> overwriteRead;
-	bool overwriteReloadPending = false;
 	TransitionControlValues userTransitionControls;
 	std::array<float, kTransitionControlCount> transitionControls = GetDefaultTransitionControls();
 	bool dataLoaded = false;
@@ -1105,7 +1114,7 @@ private:
 	ResolvedSettingMap appliedSettings;
 	/// The features appliedSettings names, sorted, as last posted to the game's side.
 	std::vector<std::string> postedControlledFeatures;
-	RenderGraph::Frame::LatestSlot<std::vector<std::string>, RenderGraph::Frame::WholeValue> controlledFeatures;
+	org::async::LatestSlot<std::vector<std::string>> controlledFeatures;
 	std::vector<std::string> gameControlledFeatures;  ///< The game's side: the newest list it took.
 	void PostControlledFeatures();
 	/// Pre-map values lifted by a suspend while the map is open; the map cannot re-resolve them on resume.
@@ -1162,6 +1171,7 @@ private:
 	RE::FormID lastResolvedWorldspaceId = 0;
 	RE::FormID lastResolvedRegionId = 0;
 	float lastResolvedHour = -1.0f;
+	std::array<float, kPeriodCount> lastResolvedTimeOfDayFactors{};
 	RE::FormID lastResolvedCurrentWeatherId = 0;
 	RE::FormID lastResolvedPreviousWeatherId = 0;
 	float lastResolvedWeatherLerp = -1.0f;
@@ -1485,14 +1495,11 @@ private:
 		std::string_view formKey);
 	/** @brief The active packs' scene folders. */
 	static std::vector<std::filesystem::path> GetOverwriteRoots();
-	/** @brief Reads them on a worker. */
-	void RequestOverwriteFiles();
-	/** @brief Once a frame: takes over what a worker read. */
+	/** @brief Once a frame: takes over what a worker read, and applies it. */
 	void TakeOverwriteFiles();
-	/** @brief Whether the files are held. Asks for them otherwise. */
-	bool HoldOverwriteFiles();
-	void ReleaseOverwriteFiles();
-	/** @brief Replaces the mod layer with what the held files say. */
+	/** @brief Whether the files are read and no newer read is under way. */
+	bool OverwriteFilesReady() const { return overwriteFiles && !overwriteRead.Pending(); }
+	/** @brief Replaces the mod layer with what the files say. */
 	void ApplyOverwriteReload();
 	/** @brief Loads the active pack's location overwrites, one folder per target. */
 	void DiscoverLocationOverwrites();

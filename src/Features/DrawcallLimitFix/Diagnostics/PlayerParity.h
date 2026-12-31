@@ -5,6 +5,7 @@
 // CS_DCLF_DIAGNOSTICS off compiles it out.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Observe/Hooks.h"
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -50,12 +51,18 @@ namespace DCLF::Diagnostics::PlayerParity
 		std::uint32_t sessionFrame = 0;
 	};
 
-	/** @brief Installs the frame-start hook and seeds the request from CS_DCLF_PLAYER_PARITY. PostPostLoad. */
+	/** @brief Subscribes the monitor's own observer. PostPostLoad. */
 	void Install();
 
-	/** @brief From the next frame. */
+	/** @brief From the next frame with a probe point. */
 	void Request(bool a_on);
 	bool Requested();
+
+	/** @brief Turns the monitor's observers on or off as last requested, or on with CS_DCLF_PARITY. Game half, at the mirror's probe point. */
+	void TakeRequest();
+
+	/** @brief On while the monitor runs. */
+	Arm& Monitor();
 
 	/** @brief On this frame. */
 	bool Active();

@@ -19,6 +19,9 @@ namespace FrameTiming
 	/** @brief The calling thread has this role now. Cheap when it already had. */
 	void RegisterThread(Thread a_thread);
 
+	/** @brief The role's system thread id, 0 before the thread registered. Any thread. */
+	std::uint32_t ThreadId(Thread a_thread);
+
 	bool SameThread(Thread a_a, Thread a_b);
 
 	/** @brief The thread that handed a frame to the swap chain, right after the call returned. One producer at a time. */
@@ -29,9 +32,6 @@ namespace FrameTiming
 
 	/** @brief The render thread's wait for the GPU or the display (frame pacing, a blocking present), in ms. Render thread. */
 	void AddWaitMs(double a_ms);
-
-	/** @brief The waits added since the last call, in ms. Render thread. */
-	double TakeWaitMs();
 
 	/** @brief Every wait added so far, in ms. Render thread. */
 	double TotalWaitMs();

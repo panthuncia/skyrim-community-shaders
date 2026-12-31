@@ -56,6 +56,9 @@ To update the RenderDoc version:
 2. Update the `SHA512` hash (vcpkg will provide the correct hash on first build attempt)
 3. Update the `version` in `vcpkg.json`
 4. Test the build with `vcpkg install renderdoc --overlay-ports=cmake/ports`
+5. Take `renderdoc.dll` out of the same version's zip and replace the one in `package/SKSE/Plugins/CommunityShaders/bin/`
+6. Update its version and hash in `package/SKSE/Plugins/CommunityShaders/Licenses/THIRD_PARTY.md`, and the version in this README
+7. Compare `features/Developer Tools/Renderdoc/LICENSE.md` with RenderDoc's current license
 
 ## License
 

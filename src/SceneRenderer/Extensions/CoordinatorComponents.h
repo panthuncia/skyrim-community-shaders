@@ -3,7 +3,6 @@
 // What a component's hooks receive: the live tables, their own state and a few coordinator services, never the coordinator itself.
 
 #include "SceneRenderer/Api/CoordinatorComponents.h"
-#include "SceneRenderer/Api/EntryRanges.h"
 #include "SceneRenderer/Api/MainRanges.h"
 
 #include <ankerl/unordered_dense.h>
@@ -15,7 +14,7 @@
 
 namespace SceneRenderer
 {
-	struct SceneTables;
+	struct LiveTables;
 	struct FadeSeedItem;
 	class SceneMirror;
 	namespace Scene
@@ -30,10 +29,10 @@ namespace SceneRenderer::Api
 	class CoordinatorComponentContext
 	{
 	public:
-		CoordinatorComponentContext(SceneTables& a_tables, const std::shared_ptr<void>& a_state, Scene::Coordinator& a_coordinator, std::uint32_t a_component) :
+		CoordinatorComponentContext(LiveTables& a_tables, const std::shared_ptr<void>& a_state, Scene::Coordinator& a_coordinator, std::uint32_t a_component) :
 			tables(a_tables), state(a_state), coordinator(a_coordinator), component(a_component) {}
 
-		SceneTables& tables;
+		LiveTables& tables;
 		const std::shared_ptr<void>& state;
 
 		template <class T>
@@ -41,14 +40,14 @@ namespace SceneRenderer::Api
 		{
 			return *static_cast<T*>(state.get());
 		}
+		// Another component's state.
+		const std::shared_ptr<void>& StateOf(CoordinatorComponentId a_component) const;
 
 		// The fade node of a_slot's property as the mirror holds it, and its capture kind. Reads no engine memory.
 		const void* MirroredFadeNode(std::uint32_t a_slot, std::uint32_t& a_kind) const;
 		// A reference to a_node held by a_slot's entry, for a newly listed owner. Null when the entry holds a different node: the render
 		// thread is then asked, and the component is called again as resident.
 		RE::NiPointer<RE::NiAVObject> HoldFadeNode(std::uint32_t a_slot, const void* a_node) const;
-		// Recounts a_slot at the next KeepResidentsAlive, because its keys may have changed.
-		void NoteTouched(std::uint32_t a_slot) const;
 		// Releases an engine reference through the retirement chain and the retire queue, on the main thread.
 		void HandBack(RE::NiPointer<RE::NiAVObject>&& a_reference) const;
 		void HandBack(std::vector<RE::NiPointer<RE::NiAVObject>>& a_references) const;
@@ -68,8 +67,6 @@ namespace SceneRenderer::Api
 		void RetireRange(std::uint32_t a_first, std::uint32_t a_count) const;
 		// For the next frame's start to hand to this component.
 		void RequestSeed(FadeSeedItem&& a_seed) const;
-		// Whether KeepResidentsAlive counted a_slot, meaning a resident with a pipeline.
-		bool Counted(std::uint32_t a_slot) const;
 		// As this pass's events left it. No engine memory.
 		const SceneMirror& Mirror() const;
 		MirroredNode MirroredNodeOf(const void* a_key) const;
@@ -88,16 +85,6 @@ namespace SceneRenderer::Api
 		void NoteRangeOrdinalChanged(std::uint32_t a_slot) const;
 		// Never 0, for a check run once per pass.
 		std::uint32_t PassStamp() const;
-
-		// Drawn index ranges kept per tracked entry, such as object LOD's sub-index shapes. Erased with the entry.
-		using EntryRangesMap = ankerl::unordered_dense::map<const RE::BSGeometry*, std::vector<EntryRange>>;
-		const EntryRangesMap& EntryRanges() const;
-		// Null when none are kept. Only a tracked entry with ranges is known alive.
-		const std::vector<EntryRange>* EntryRangesOf(const void* a_entry) const;
-		// From the mirror's record of a_entry, or null.
-		const std::vector<EntryRange>* MirroredRanges(const void* a_entry) const;
-		// a_rewrite rewrites a_entry's range slot chain this walk.
-		void SetEntryRanges(const void* a_entry, std::vector<EntryRange>&& a_ranges, bool a_rewrite) const;
 
 		// Marks on scene roots, written only while the mirror's events are applied, before the adds.
 		// a_ownHide makes the mirror count the subtree's hide as the component's. Returns the mark it displaced.
@@ -150,23 +137,10 @@ namespace SceneRenderer::Api
 		bool written;  // the slot's scene half was rewritten
 	};
 
-	// With rebuild, every resident is counted from nothing. Otherwise the touched slots, sorted and unique, are all uncounted first and
-	// then counted as they are now.
-	class ResidentRecount
-	{
-	public:
-		bool rebuild;
-		std::span<const std::uint32_t> touched;    // without rebuild
-		std::span<const std::uint32_t> residents;  // with rebuild, in residents' order
-	};
-
 	class WalkScheduling
 	{
 	public:
 		bool full;
-		std::uint64_t events = 0;   // these three are the component's own counts, for its report lines
-		std::uint64_t updated = 0;  // slots updated in place
-		std::uint64_t written = 0;  // writes scheduled through ScheduleWrite
 	};
 
 	// A walk's write of an entry of the followed class, and the second vertex stream resolve gives it. Lives on the merge's stack.
@@ -187,8 +161,6 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	// Whether the component that follows a_class takes its objects.
-	bool EntryClassTaken(Api::EntryClass a_class);
 	// Game thread, in the game half, in registration order.
 	void ComponentsAdopt(std::span<const std::vector<std::shared_ptr<const void>>> a_deltas);
 }

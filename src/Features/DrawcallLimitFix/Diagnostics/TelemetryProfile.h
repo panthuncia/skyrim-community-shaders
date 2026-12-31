@@ -10,6 +10,4 @@ namespace DCLF::Diagnostics
 	void StartTelemetry(const std::filesystem::path& a_directory);
 	/** @brief Ends the session and writes its files. Does nothing without one. Present's thread. */
 	void StopTelemetry();
-	/** @brief At each Present. */
-	void TelemetryFrame();
 }

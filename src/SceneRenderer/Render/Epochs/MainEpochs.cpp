@@ -1,4 +1,4 @@
-// The main epochs on the render thread: the Z-prepass and colour pass, and the epochs that share a main shape, such as Forward.
+// The main epochs on the render thread: the Z-prepass and colour pass, and the forward epoch, which draws the colour pass's shape.
 
 #include "Diagnostics/History/History.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -51,97 +51,85 @@ namespace SceneRenderer
 		RunEpoch(false);
 	}
 
-	SharedEpochResult IndirectDraws::SubmitSharedEpoch(std::uint32_t a_epoch, const SharedEpochSubmit& a_submit)
+	const MainPayload* IndirectDraws::Impl::CommittedColour() const
 	{
-		if (a_epoch >= EpochCount())
-			return {};
-		const auto& traits = EpochTraitsOf(a_epoch);
-		auto& f = impl->sharedEpochs[a_epoch];
+		const auto& frame = Scene::FrameView::Get();
+		return committedFrame[kAsyncColour] == frame.SceneStep() && !frame.NotDrawingYet() ? committedPayload[kAsyncColour] : nullptr;
+	}
+
+	bool IndirectDraws::SubmitForward()
+	{
+		DCLF_ZONE("CS.DCLF.ExecuteForward");
+		static const std::uint32_t epoch = EpochById("forward");
+		auto& f = impl->forward;
 		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
 		// Once a frame: before the water when under it, otherwise after it.
 		if (f.submittedFrame == frame)
-			return {};
+			return false;
 		++f.reached;
-		// Without this frame's commit of the shared epoch there are no claims.
-		const std::uint32_t source = traits.sharesWith;
-		const bool mainSource = source != kNoEpoch && EpochTraitsOf(source).shape == ShapeKind::Main;
-		const std::size_t jobIndex = mainSource && EpochTraitsOf(source).index == kColourShape ? kAsyncColour : kAsyncZPrepass;
-		const MainPayload* shared = mainSource ? impl->committedPayload[jobIndex] : nullptr;
-		if (!shared || impl->committedFrame[jobIndex] != frame || Scene::FrameView::Get().NotDrawingYet()) {
-			++f.noSharedPayload;
-			return {};
+		// Without this frame's colour commit there are no claims.
+		const MainPayload* colour = impl->CommittedColour();
+		if (!colour) {
+			++f.noColour;
+			return false;
 		}
-		const auto revision = impl->RevisionOf(a_epoch);
-		if (!revision) {
+		const auto revision = impl->RevisionOf(epoch);
+		const auto& shape = revision.shape.main;
+		if (!revision || !shape) {
 			++f.noRecording;
-			return {};
+			return false;
 		}
-		const auto shape = revision.shape ? revision.shape->Value<PassFrame>() : nullptr;
-		if (a_submit.empty && shape && a_submit.empty(*shape)) {
+		// Nothing to draw, so the submission's boundary is saved too.
+		if (!shape->forwardCapacity && !shape->refractionCapacity) {
 			++f.empty;
-			return {};
+			return false;
 		}
-		// Its draws read what the shared commit bound.
-		const std::array<const MainPayload*, 1> payloads{ shared };
-		auto owners = [&] {
-			DCLF_ZONE("CS.DCLF.Shared.Owners");
-			return impl->EpochOwners(payloads);
-		}();
+		// Its draws read what the colour commit bound.
+		auto owners = impl->EpochOwners();
 		if (!owners) {
 			++f.failed;
-			return {};
+			return false;
 		}
-		SharedEpochResult result{};
-		if (a_submit.prepare) {
-			DCLF_ZONE("CS.DCLF.Shared.Prepare");
-			result.optional = a_submit.prepare(impl->resources.get(), shape.get());
-		}
-		bool drawn = true;
+		const auto* resources = impl->resources.get();
+		const bool refraction = shape->refractionCapacity && resources && resources->refractionNormals && resources->pool && shape->indirect.refraction.valid() &&
+		                        shape->indirect.refractionFormat == resources->refractionFormat;
+		if (shape->refractionCapacity && !refraction)
+			++f.noRefraction;
 		// The CPU draws the GPU-driven graph's forward family. Its run is handed to the epoch's late pass ahead of its execution.
-		const bool cpuForwardHandOff = a_submit.forwardSite && !revision.direct;
-		if (cpuForwardHandOff && ![&] {
-				DCLF_ZONE("CS.DCLF.Shared.ForwardReached");
-				return Direct::ForwardReached(result.optional);
-			}()) {
-			++f.noSharedPayload;
-			return {};
-		}
-		const bool ok = Direct::ExecuteEpoch(traits.segment, [&] {
-			if (revision.direct && a_submit.forwardSite)
-				drawn = Direct::ForwardReached(result.optional);
+		const bool handOff = !Draws::CpuFrame();
+		bool reached = !handOff || Direct::ForwardReached(refraction);
+		const bool ok = reached && Direct::ExecuteEpoch(EpochTraitsOf(epoch).segment, [&] {
+			if (!handOff)
+				reached = Direct::ForwardReached(refraction);
 			if (revision.recordings && !revision.recordings->recordings.empty())
-				impl->SubmitRevisionRecording(a_epoch, *revision.recordings, 0);
+				impl->SubmitRevisionRecording(epoch, *revision.recordings, 0);
 			owners.Seal(impl->scene.get()); }, owners.Handle());
-		if (!drawn) {
-			++f.noSharedPayload;
-			return {};
+		if (!reached) {
+			++f.noColour;
+			return false;
 		}
 		if (!ok) {
-			if (cpuForwardHandOff)
+			if (handOff)
 				Direct::ForwardHandOffCancel();
 			++f.failed;
-			return {};
+			return false;
 		}
 		f.submittedFrame = frame;
 		++f.epochs;
-		result.submitted = true;
-		return result;
+		f.refraction += refraction;
+		return refraction;
 	}
 
 	ColourCommit IndirectDraws::TakeColourCommit(std::uint32_t a_range)
 	{
 		ColourCommit out;
-		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
-		const MainPayload* shared = impl->committedPayload[kAsyncColour];
-		if (!shared || impl->committedFrame[kAsyncColour] != frame || Scene::FrameView::Get().NotDrawingYet() || AttachedGraphConditions().cpuPipeline)
+		const MainPayload* colour = impl->CommittedColour();
+		if (!colour || Draws::CpuFrame())
 			return out;
 		// The one the colour epoch was submitted from, since a frame adopts only at its start.
-		using R = Impl::SceneRevisions;
-		const auto& active = impl->revisions.active;
 		const auto revision = impl->RevisionOf(EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(kColourShape)));
-		const auto& versionsFragment = active ? active->Fragment(R::kVersionsSlot) : nullptr;
-		out.shape = revision.shape ? revision.shape->Value<PassFrame>() : nullptr;
-		out.versions = versionsFragment ? versionsFragment->Value<NamedVersions>() : nullptr;
+		out.shape = revision.shape.main;
+		out.versions = impl->adoptedSnapshot ? impl->adoptedSnapshot->versions : nullptr;
 		out.resources = impl->resources;
 		if (!out.shape || !out.versions || !out.resources) {
 			out.missing = ColourCommit::Missing::NoShape;
@@ -152,8 +140,7 @@ namespace SceneRenderer
 			out.missing = ColourCommit::Missing::Empty;
 			return out;
 		}
-		const std::array<const MainPayload*, 1> payloads{ shared };
-		auto owners = impl->EpochOwners(payloads);
+		auto owners = impl->EpochOwners();
 		if (!owners) {
 			out.missing = ColourCommit::Missing::NoOwners;
 			return out;
@@ -180,8 +167,6 @@ namespace SceneRenderer
 	{
 		const auto segment = a_depthOnly ? RenderGraphRuntime::Segment::ZPrepass : RenderGraphRuntime::Segment::MainOpaque;
 		DCLF_ZONE("CS.DCLF.RunEpoch");
-		ScopedPerfEvent event(segment == RenderGraphRuntime::Segment::ZPrepass ? "CS DCLF: Z-prepass (CPU)" : "CS DCLF: main opaque (CPU)");
-		const auto start = std::chrono::steady_clock::now();
 		const std::size_t jobIndex = a_depthOnly ? kAsyncZPrepass : kAsyncColour;
 		if (!impl->pending)
 			return;
@@ -205,11 +190,8 @@ namespace SceneRenderer
 		}
 
 		auto resources = impl->resources;
-		stats.skipped = {};
-		stats.missingTextures = {};
-		stats.missingVertexConstants = stats.missingPixelConstants = 0;
 
-		// Their slot mask feeds the build, and the commit uploads their bytes.
+		// The commit uploads their bytes.
 		FrameBlocks blocks;
 		impl->PackFrameBlocks(a_depthOnly, blocks);
 		// Revision inputs only the capture has. Taken whether or not the epoch is submitted, so revisions never wait for a commit. The block
@@ -233,23 +215,17 @@ namespace SceneRenderer
 				sizes.ps[slot] = std::max(sizes.ps[slot], static_cast<std::uint32_t>(blocks.ps[slot].size()));
 			}
 			inputs.known[shape] = true;
+			// Taken without claims too, so the first payloads exist before any frame is DCLF's.
 			if (!knownBefore || viewportsBefore != inputs.viewport || sizesBefore != inputs.blockSizes[shape])
 				impl->PostRevisionInputs();
 		}
-		// The builds ahead are made for these. Taken without claims too, so the first payloads exist before any frame is DCLF's.
-		auto& masks = impl->epochMasks[jobIndex];
-		masks.vsMask = blocks.vsMask;
-		masks.psMask = blocks.psMask;
-		masks.known = true;
-		// Post it now, so the next frame's adoption has its context.
 		const bool newResources = resources != resourcesBefore && resourcesBefore;
-		if (newResources)
-			impl->PostResourcesAhead();
 		if (Scene::FrameView::Get().NotDrawingYet())
 			return;
 		// DecideCoverage has checked the revision and payload. A payload built for other main resources names their buffers.
 		const auto revision = impl->RevisionOf(EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(a_depthOnly ? kDepthShape : kColourShape)));
-		std::shared_ptr<MainPayload> ahead = impl->installedDraws ? impl->installedDraws->payloads[jobIndex] : nullptr;
+		const auto* draws = impl->InstalledDraws();
+		std::shared_ptr<const MainPayload> ahead = draws ? draws->main : nullptr;
 		if (!revision || !ahead || ahead->inputs.addresses.identity != resources.get()) {
 			// Only resources made at this frame's Setup lead here. A payload adopted mid-frame would not match the claims, so a later Begin adopts
 			// a matching snapshot. Anything else is a defect.
@@ -263,8 +239,6 @@ namespace SceneRenderer
 					a_depthOnly ? "Z-prepass" : "colour", Scene::FrameView::Get().SceneStep());
 			return;
 		}
-		MainInputs in = impl->PrepareMainInputs(a_depthOnly, *resources, blocks.vsMask, blocks.psMask);
-		auto& async = stats.async[jobIndex];
 		const MainPayload* committed = nullptr;
 
 		auto owners = ExecutionOwners::Make();
@@ -273,14 +247,11 @@ namespace SceneRenderer
 			return;
 		}
 		const bool ok = Direct::ExecuteEpoch(segment, [&] {
-			++async.used;
 			committed = ahead.get();
-			// Copied, since a frame that keeps the publication commits the payload again.
-			owners.AddPayload(*ahead);
 			owners.Add(ahead);
-			// Released through the cleanup queue after the GPU is done.
+			// Its lookups own the descriptors the rows name. Released through the cleanup queue after the GPU is done.
 			owners.Add(impl->adoptedSnapshot);
-			impl->CommitMainPayload(capture, blocks, in, *ahead, resources, stats, owners.List(), revision);
+			impl->CommitMainPayload(capture, blocks, a_depthOnly, *ahead, resources, stats, owners.List(), revision);
 			// An earlier frame's depth commit may have latched them.
 			owners.Seal(impl->scene.get()); }, owners.Handle());
 		impl->committedPayload[jobIndex] = committed;
@@ -288,10 +259,9 @@ namespace SceneRenderer
 		++stats.epochs;
 		// Both epochs write the same count buffer.
 		if (ok && committed) {
-			const MainPayload* depth = !a_depthOnly && impl->committedFrame[kAsyncZPrepass] == Scene::FrameView::Get().SceneStep() ? impl->committedPayload[kAsyncZPrepass] : nullptr;
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, depth, a_depthOnly, stats });
+			const bool afterDepth = !a_depthOnly && impl->committedFrame[kAsyncZPrepass] == Scene::FrameView::Get().SceneStep() && impl->committedPayload[kAsyncZPrepass] == committed;
+			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, afterDepth, a_depthOnly });
 		}
-		stats.cpuMs = MillisecondsSince(start);
 	}
 
 	const Draws::SceneBuffers* IndirectDraws::Scene() const
@@ -321,7 +291,7 @@ namespace SceneRenderer
 					a_out.ps[kFeatureDataRegister].assign(feature, feature + state->lastFeatureData.size());
 				}
 			}
-			// Latched by the commit. In the mask, since a pipeline that reads an unsupplied slot fails the constants check.
+			// Latched by the commit. In the mask, so the frame record names it.
 			a_out.vs[kFrameFogRegister].clear();
 			a_out.vsMask |= 1u << kFrameFogRegister;
 		}
@@ -329,7 +299,6 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::PackFrameBlocks(bool a_depthOnly, FrameBlocks& a_out)
 	{
-		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::Capture);
 		SupplyFixedBlocks(a_out);
 		// The post-resolve (SE 99939, AE 106584) runs the blended draw right after writing the per-frame block with flag 4 (AE 77258), which
 		// makes FrameParams.z 1. Lighting's forward stage needs it for fog and fade, and the deferred colour epoch does not notice.
@@ -342,22 +311,5 @@ namespace SceneRenderer
 				a_out.psMask |= 1u << slot;
 		}
 		a_out.vsMask |= a_out.psMask & kStageSharedBlocks;
-	}
-
-	MainInputs IndirectDraws::Impl::PrepareMainInputs(bool a_depthOnly, const Resources& a_resources, std::uint32_t a_vsMask, std::uint32_t a_psMask)
-	{
-		MainInputs in;
-		in.frameNumber = Scene::FrameView::Get().SceneStep();
-		in.depthOnly = a_depthOnly;
-		in.vsFrameMask = a_vsMask;
-		in.psFrameMask = a_psMask;
-		// From the sealed set and layout. Their contents are the installed payload's.
-		in.addresses.frameConstants = a_resources.frameConstantsAddress;
-		in.addresses.placementsIndex = FrameValues::Get().PlacementsIndex();
-		in.addresses.palettesIndex = FrameValues::Get().PalettesIndex();
-		in.addresses.shadingIndex = FrameValues::Get().ShadingIndex();
-		in.addresses.identity = &a_resources;
-		in.tablesGeneration = Scene::FrameView::Get().GetTablesGeneration();
-		return in;
 	}
 }

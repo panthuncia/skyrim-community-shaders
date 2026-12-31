@@ -44,30 +44,6 @@ namespace RenderGraph::Frame
 					a_what, ::GetCurrentThreadId());
 		}
 
-		const org::services::VariableSnapshot* DeclaredSnapshotOf(const void* a_snapshot)
-		{
-			return static_cast<const org::services::VariableSnapshot*>(a_snapshot);
-		}
-
-		std::uint32_t IndexOfDependency(const Dependency& a_dependency, std::string_view a_owner)
-		{
-			if (!a_dependency.frameVariable.empty()) {
-				const auto index = Vars::Lane::IndexOf(a_dependency.frameVariable);
-				if (index == UINT32_MAX)
-					Refuse("{} depends on {}, which is no frame variable", a_owner, a_dependency.frameVariable);
-				return index;
-			}
-			if (!a_dependency.setting)
-				Refuse("{} depends on a setting that is not bound (CS::Setting::Bind)", a_owner);
-			std::vector<std::byte> bytes(a_dependency.settingSize);
-			if (!CS::SettingRegistry::RaisedBytes(a_dependency.setting, bytes.data(), bytes.size()))
-				Refuse("{} depends on the setting {}, whose binding is not {} bytes", a_owner, CS::SettingRegistry::Name(a_dependency.setting),
-					a_dependency.settingSize);
-			if (bytes.size() > Vars::Lane::SettingValue::kCapacity)
-				Refuse("{} depends on the setting {}, which is too big to travel with a revision", a_owner, CS::SettingRegistry::Name(a_dependency.setting));
-			return Vars::Lane::SettingIndex(a_dependency.setting, CS::SettingRegistry::Name(a_dependency.setting), bytes.data(), bytes.size());
-		}
-
 		struct DependencyState
 		{
 			std::vector<std::uint32_t> indices;
@@ -75,8 +51,10 @@ namespace RenderGraph::Frame
 
 			void Resolve(const Dependencies& a_dependencies, std::string_view a_owner)
 			{
-				for (const auto& dependency : a_dependencies)
-					indices.push_back(IndexOfDependency(dependency, a_owner));
+				for (const auto& dependency : a_dependencies) {
+					Detail::RequireBound(dependency.variable, a_owner);
+					indices.push_back(dependency.variable);
+				}
 				serials.assign(indices.size(), 0);
 			}
 
@@ -108,31 +86,30 @@ namespace RenderGraph::Frame
 			}
 
 			/** @brief For the declaration a_owner's functions, which may read only these dependencies. */
-			Inputs ValuesOf(const void* a_snapshot, std::string_view a_owner) const { return Inputs(a_snapshot, indices, a_owner); }
+			Inputs ValuesOf(const org::services::VariableSnapshot* a_snapshot, std::string_view a_owner) const { return Inputs(a_snapshot, indices, a_owner); }
 		};
 
 		using DeclaredExtent = std::array<unsigned int, 3>;
 
 		/** @brief Fatal when a size depends on a variable that holds constants only, such as the shader generation. */
-		void RequireSizes(const Dependencies& a_dependencies, const DependencyState& a_state, std::string_view a_owner)
+		void RequireSizes(const DependencyState& a_state, std::string_view a_owner)
 		{
-			for (std::size_t i = 0; i < a_state.indices.size() && i < a_dependencies.size(); ++i)
-				if (!a_dependencies[i].frameVariable.empty() && Vars::Lane::ConstantsOnly(a_state.indices[i]))
-					Refuse(
-						"{} depends on {}, which holds constants only and may not size a texture or a buffer; size it by a "
-						"sizing variable such as RenderSize or DisplaySize",
-						a_owner, a_dependencies[i].frameVariable);
+			try {
+				org::services::RequireSizes(Vars::Store(), a_state.indices, a_owner);
+			} catch (const std::invalid_argument& a_error) {
+				Refuse("{}; size it by a sizing variable such as RenderSize or DisplaySize", a_error.what());
+			}
 		}
 	}
 
 	namespace Detail
 	{
-		struct TextureDeclaration
+		/** @brief A texture's or a buffer's. A buffer's extent is its element count, one high and deep. */
+		struct ResourceDeclaration
 		{
 			std::string name;
 			DependencyState dependencies;
-			Texture2DDescFn desc2D;
-			Texture3DDescFn desc3D;
+			std::function<DeclaredExtent(const Inputs&)> extent;  // fatal when anything else of the description changed
 			RenewFn renew;
 			std::shared_ptr<GraphResources::Resource> twin;
 			DeclaredExtent asked{};     // the extent of the last version asked for
@@ -141,27 +118,6 @@ namespace RenderGraph::Frame
 			bool bornPending = false;
 			// The version a submitted run wrote (NoteWritten). Weak, since a later version may be made at a freed one's address.
 			std::weak_ptr<const void> writtenVersion;
-		};
-
-		struct BufferDeclaration
-		{
-			std::string name;
-			DependencyState dependencies;
-			BufferDescFn desc;
-			D3D11_BUFFER_DESC shape{};  // the first description: only ByteWidth may change
-			std::shared_ptr<GraphResources::StructuredBuffer> twin;
-			std::uint32_t asked = 0;                   // the element count of the last version asked for
-			bool zero = false;                         // every version is uploaded as zeros on the lane
-			bool bornPending = false;                  // as a texture's
-			std::weak_ptr<const void> writtenVersion;  // as a texture's
-		};
-
-		/** @brief Kept while a schedule or a build may still run the registration. */
-		struct RegistrationState
-		{
-			std::uint64_t generation = 0;
-			std::weak_ptr<const void> registration;  // ClientDesc::registration
-			ErasedState state;
 		};
 
 		struct ClientDeclaration
@@ -175,15 +131,14 @@ namespace RenderGraph::Frame
 			bool adoptPending = false;           // the registration's adopted call has not run yet
 			std::uint64_t registeredSerial = 0;  // the change serial of the values the registration was made for
 			std::uint64_t generation = 0;        // the newest registration's
-			// Of a client with makeState: its registrations' states, oldest first, and the adopted one's.
-			std::deque<RegistrationState> states;
-			ErasedState adoptedState;
+			ErasedState state;                   // the newest registration's, null for a client without one
+			ErasedState adoptedState;            // the adopted registration's
 		};
 
 		struct ProgramBuild
 		{
 			ErasedKey key;
-			std::shared_ptr<Programs::Detail::Slot> slot;
+			std::shared_ptr<org::services::ProgramSlot> slot;
 		};
 
 		/** @brief A key and the dependencies' serials it was given for. */
@@ -198,7 +153,8 @@ namespace RenderGraph::Frame
 			std::string name;
 			DependencyState dependencies;
 			ProgramFunctions functions;
-			// Render thread only. Every key built, kept for the session.
+			KeepPrograms keep = KeepPrograms::Session;
+			// Render thread only.
 			std::vector<std::pair<ErasedKey, ErasedProgram>> built;
 			std::vector<ProgramBuild> building;
 			ErasedKey wanted;     // the key of the newest values checked
@@ -217,8 +173,7 @@ namespace RenderGraph::Frame
 		struct DeclarationRegistry
 		{
 			// Render thread only.
-			std::vector<std::weak_ptr<Detail::TextureDeclaration>> textures;
-			std::vector<std::weak_ptr<Detail::BufferDeclaration>> buffers;
+			std::vector<std::weak_ptr<Detail::ResourceDeclaration>> resources;
 			std::vector<std::weak_ptr<Detail::ClientDeclaration>> clients;
 			std::vector<std::weak_ptr<Detail::ProgramDeclaration>> programs;
 			struct StartCheck
@@ -247,7 +202,7 @@ namespace RenderGraph::Frame
 		/** @brief The newest key given for the same serials. Asks the key function only for values no revision start evaluated. */
 		Detail::ErasedKey KeyAt(const Detail::ProgramDeclaration& a_program, const Inputs& a_values)
 		{
-			if (const auto* values = DeclaredSnapshotOf(a_values.Snapshot())) {
+			if (const auto* values = a_values.Snapshot()) {
 				const auto serials = a_program.dependencies.SerialsIn(*values);
 				for (auto it = a_program.keys.rbegin(); it != a_program.keys.rend(); ++it)
 					if (it->serials == serials)
@@ -265,6 +220,20 @@ namespace RenderGraph::Frame
 				if (a_program.functions.equal(key.get(), a_key.get()))
 					return &program;
 			return nullptr;
+		}
+
+		/** @brief Forgets the keys from before the adopted one and, unless they are kept for the session, the programs that no remaining key names. */
+		void DropUnused(Detail::ProgramDeclaration& a_program)
+		{
+			const auto adopted = std::ranges::find(a_program.keys, a_program.adoptedKey->serials, &Detail::ProgramKeyAt::serials);
+			if (adopted != a_program.keys.end())
+				a_program.keys.erase(a_program.keys.begin(), adopted);
+			if (a_program.keep == KeepPrograms::Session)
+				return;
+			std::erase_if(a_program.built, [&](const auto& a_built) {
+				const auto same = [&](const Detail::ErasedKey& a_key) { return a_key && a_program.functions.equal(a_key.get(), a_built.first.get()); };
+				return !same(a_program.wanted) && !same(a_program.adoptedKey->key) && std::ranges::none_of(a_program.keys, same, &Detail::ProgramKeyAt::key);
+			});
 		}
 
 		/** @brief Takes the builds Programs::Collect collected, which is fatal there when one failed. */
@@ -286,7 +255,7 @@ namespace RenderGraph::Frame
 				if (a_program.functions.equal(running.key.get(), a_key.get()))
 					return;
 			logger::info("[ORG] frame declaration: program {} is built for new values; the next revision starts once it is", a_program.name);
-			auto slot = Programs::Detail::Queue(a_program.name, [key = a_key, build = a_program.functions.build]() -> std::shared_ptr<const void> {
+			auto slot = Programs::Service().Queue(a_program.name, [key = a_key, build = a_program.functions.build]() -> std::shared_ptr<const void> {
 				ZoneScopedN("CS.Frame.Program.Build");
 				return build(key.get()); }, true);
 			a_program.building.push_back({ a_key, std::move(slot) });
@@ -330,26 +299,40 @@ namespace RenderGraph::Frame
 			return extent;
 		}
 
-		template <class Twin, class DescFn>
-		DeclaredTexture<Twin> DeclareTexture(std::string a_name, Dependencies a_dependencies, DescFn a_desc, GraphResources::Options a_options, RenewFn a_renew)
+		std::shared_ptr<Detail::ResourceDeclaration> NewDeclaration(const std::string& a_name, const Dependencies& a_dependencies, bool a_described)
 		{
 			RequireRenderOwner(fmt::format("the declaration of {}", a_name));
-			if (!a_desc)
+			if (!a_described)
 				Refuse("{} has no description", a_name);
-			auto declaration = std::make_shared<Detail::TextureDeclaration>();
+			auto declaration = std::make_shared<Detail::ResourceDeclaration>();
 			declaration->name = a_name;
 			declaration->dependencies.Resolve(a_dependencies, a_name);
-			RequireSizes(a_dependencies, declaration->dependencies, a_name);
+			RequireSizes(declaration->dependencies, a_name);
+			return declaration;
+		}
+
+		template <class Twin>
+		DeclaredTwin<Twin> Declared(std::shared_ptr<Detail::ResourceDeclaration> a_declaration, std::shared_ptr<Twin> a_twin)
+		{
+			a_declaration->asked = a_twin->CurrentExtent();
+			a_declaration->bornPending = a_twin->BirthOf().Writes();
+			auto* typed = a_twin.get();
+			a_declaration->twin = std::move(a_twin);
+			auto& registry = DeclarationsOf();
+			registry.resources.push_back(a_declaration);
+			registry.dirty = true;
+			return { std::move(a_declaration), typed };
+		}
+
+		template <class Twin, class DescFn>
+		DeclaredTwin<Twin> DeclareTexture(std::string a_name, Dependencies a_dependencies, DescFn a_desc, GraphResources::Options a_options, RenewFn a_renew)
+		{
+			auto declaration = NewDeclaration(a_name, a_dependencies, static_cast<bool>(a_desc));
 			// Versions are what a revision changes.
 			a_options.versioned = true;
-			// A Transient's memory may be shared within a frame, so its first writer of each frame fills it, and no birth may. An export has a
-			// user outside the graphs, whose handle follows the placed image only when the versions are ORG textures (nativeOwned).
-			if (a_options.lifetime == GraphResources::Lifetime::Transient &&
-				((a_options.d3d11 != GraphResources::Export::None && !a_options.nativeOwned) || a_options.birth.Writes()))
-				Refuse(
-					"{} is declared Transient with a D3D11 export or a birth that writes it; a Transient "
-					"declared texture is graph-only (or a native-owned export) and born undefined, so declare it "
-					"Persistent or History",
+			// A Transient's memory may be shared within a frame, so its first writer of each frame fills it, and no birth may.
+			if (a_options.lifetime == GraphResources::Lifetime::Transient && a_options.birth.Writes())
+				Refuse("{} is declared Transient with a birth that writes it; a Transient texture is born undefined, so declare it Persistent or History",
 					a_name);
 			const auto newest = declaration->dependencies.ValuesOf(nullptr, declaration->name);
 			const auto desc = a_desc(newest);
@@ -358,40 +341,23 @@ namespace RenderGraph::Frame
 				Refuse("{} could not be made", a_name);
 			if (const auto why = twin->WhyUnborn())
 				Refuse("{} cannot be born as declared: {}", a_name, *why);
-			declaration->bornPending = twin->BirthOf().Writes();
-			auto* typed = twin.get();
-			declaration->asked = ExtentOfDesc(desc);
 			if (a_renew)
 				declaration->renewed = a_renew(newest);
 			declaration->renew = std::move(a_renew);
-			declaration->twin = std::move(twin);
-			if constexpr (std::is_same_v<Twin, GraphResources::Texture3D>)
-				declaration->desc3D = std::move(a_desc);
-			else
-				declaration->desc2D = std::move(a_desc);
-			auto& registry = DeclarationsOf();
-			registry.textures.push_back(declaration);
-			registry.dirty = true;
-			return { std::move(declaration), typed };
+			declaration->extent = [name = a_name, desc, next = std::move(a_desc)](const Inputs& a_inputs) { return ExtentOfSameShape(next(a_inputs), desc, name); };
+			return Declared(std::move(declaration), std::move(twin));
 		}
 
-		DeclaredExtent EvaluateTexture(Detail::TextureDeclaration& a_texture, const Inputs& a_values)
-		{
-			if (a_texture.desc3D)
-				return ExtentOfSameShape(a_texture.desc3D(a_values), static_cast<GraphResources::Texture3D&>(*a_texture.twin).Desc(), a_texture.name);
-			return ExtentOfSameShape(a_texture.desc2D(a_values), static_cast<GraphResources::Texture2D&>(*a_texture.twin).Desc(), a_texture.name);
-		}
-
-		/** @brief The description's element count. */
-		std::uint32_t BufferElements(const Detail::BufferDeclaration& a_buffer, const D3D11_BUFFER_DESC& a_desc)
+		/** @brief The description's element count, as an extent. Fatal when a_desc differs from a_base in more than its size. */
+		DeclaredExtent BufferExtent(const D3D11_BUFFER_DESC& a_desc, const D3D11_BUFFER_DESC& a_base, std::string_view a_name)
 		{
 			auto shape = a_desc;
-			shape.ByteWidth = a_buffer.shape.ByteWidth;
-			if (std::memcmp(&shape, &a_buffer.shape, sizeof(D3D11_BUFFER_DESC)) != 0)
-				Refuse("{}'s description changed more than its size", a_buffer.name);
+			shape.ByteWidth = a_base.ByteWidth;
+			if (std::memcmp(&shape, &a_base, sizeof(D3D11_BUFFER_DESC)) != 0)
+				Refuse("{}'s description changed more than its size", a_name);
 			if (!a_desc.ByteWidth || a_desc.ByteWidth % a_desc.StructureByteStride != 0)
-				Refuse("{}'s size, {} bytes, is no whole number of {}-byte elements", a_buffer.name, a_desc.ByteWidth, a_desc.StructureByteStride);
-			return a_desc.ByteWidth / a_desc.StructureByteStride;
+				Refuse("{}'s size, {} bytes, is no whole number of {}-byte elements", a_name, a_desc.ByteWidth, a_desc.StructureByteStride);
+			return { a_desc.ByteWidth / a_desc.StructureByteStride, 1, 1 };
 		}
 
 		/** @brief One texel at the last mip. */
@@ -442,29 +408,25 @@ namespace RenderGraph::Frame
 				a_client.registered = false;
 				a_client.adoptPending = false;
 				a_client.key.reset();
+				a_client.state.reset();
 				a_client.adoptedState.reset();
 				logger::info("[ORG] frame declaration: client {} removed for the next revision", a_client.id);
 				return FrameAnchors::StageBuildNeed{ before, FrameAnchors::ClientsSerial(), fmt::format("the removal of client '{}'", a_client.id) };
 			}
 			FrameAnchors::ClientDesc desc{};
 			Detail::ErasedState state;
-			const bool made = a_client.functions.makeState ? static_cast<bool>(state = a_client.functions.makeState(key.get(), desc)) :
-			                                                 a_client.functions.make(key.get(), desc);
-			if (!made)
+			if (!a_client.functions.make(key.get(), desc, state))
 				Refuse("client {} could not be made for its new key", a_client.id);
 			desc.id = a_client.id;
-			// A schedule that still holds the old registration keeps running it until the new build is in. Held finds its state by the generation.
+			// A schedule that still holds the old registration keeps running it, with its state, until the new build is in.
 			desc.generation = ++a_client.generation;
-			if (state) {
-				auto registration = std::make_shared<const std::uint64_t>(desc.generation);
-				a_client.states.push_back({ desc.generation, registration, std::move(state) });
-				desc.registration = std::move(registration);
-			}
+			desc.state = state;
+			a_client.state = std::move(state);
 			if (!FrameAnchors::Register(std::move(desc)))
 				Refuse("client {} was refused by the frame anchors", a_client.id);
 			a_client.registered = true;
-			a_client.adoptPending = a_client.functions.adopted || a_client.functions.makeState;
-			const auto* values = DeclaredSnapshotOf(a_values.Snapshot());
+			a_client.adoptPending = a_client.functions.adopted || a_client.state;
+			const auto* values = a_values.Snapshot();
 			a_client.registeredSerial = values ? values->Serial() : 0;
 			a_client.key = std::move(key);
 			logger::info("[ORG] frame declaration: client {} registered for the next revision", a_client.id);
@@ -476,69 +438,30 @@ namespace RenderGraph::Frame
 		{
 			a_client.adoptPending = false;
 			// The newest registration has the registered key.
-			if (!a_client.states.empty())
-				a_client.adoptedState = a_client.states.back().state;
+			a_client.adoptedState = a_client.state;
 			if (a_client.functions.adopted)
 				a_client.functions.adopted(a_client.key.get(), a_client.adoptedState);
 		}
 	}
 
-	void Inputs::CheckDeclared([[maybe_unused]] std::uint32_t a_index, [[maybe_unused]] std::string_view a_variable) const
+	void Detail::RequireBound(std::uint32_t a_index, std::string_view a_reader)
 	{
+		if (a_index == org::services::kNoVariable)
+			Refuse("{} depends on a setting that is not bound (CS::Setting::Bind)", a_reader);
+	}
+
+	void Inputs::CheckRead(std::uint32_t a_index) const
+	{
+		Detail::RequireBound(a_index, declared ? reader : std::string_view("a read of a revision's values"));
 #ifndef CS_RELEASE_PROFILE
 		if (!declared || std::ranges::contains(*declared, a_index))
 			return;
 		// Render owner only.
-		static std::set<std::pair<std::string, std::string>> s_logged;
-		if (s_logged.emplace(reader, a_variable).second)
-			logger::error("[ORG] frame declaration: {} reads {}, which it does not declare: a change of it leaves the old result in place", reader, a_variable);
+		static std::set<std::pair<std::string, std::uint32_t>> s_logged;
+		if (s_logged.emplace(reader, a_index).second)
+			logger::error("[ORG] frame declaration: {} reads {}, which it does not declare: a change of it leaves the old result in place", reader,
+				Vars::Store().Name(a_index));
 #endif
-	}
-
-	template <class T>
-	T Inputs::Get(Vars::Var<T> a_variable) const
-	{
-		// Only a derived variable has no table index.
-		const auto index = a_variable.index != Vars::kNoTableIndex ? a_variable.index : Vars::Lane::IndexOf(a_variable.name);
-		if (index == UINT32_MAX)
-			Refuse("{} is no frame variable", a_variable.name);
-		CheckDeclared(index, a_variable.name);
-		const org::services::Variable<T> variable{ index };
-		if (const auto* values = DeclaredSnapshotOf(snapshot); values && index < values->Size())
-			return values->Get(variable);
-		if (a_variable.index != Vars::kNoTableIndex)
-			return Vars::Written(a_variable);
-		return Vars::Lane::Set().Get(variable);
-	}
-
-	template Vars::Extent2D Inputs::Get(Vars::Var<Vars::Extent2D>) const;
-	template Vars::Extent3D Inputs::Get(Vars::Var<Vars::Extent3D>) const;
-	template Vars::Upscaler Inputs::Get(Vars::Var<Vars::Upscaler>) const;
-	template bool Inputs::Get(Vars::Var<bool>) const;
-	template Vars::ShadowMapShape Inputs::Get(Vars::Var<Vars::ShadowMapShape>) const;
-	template Vars::CubemapShape Inputs::Get(Vars::Var<Vars::CubemapShape>) const;
-	template Vars::HeightMapIdentity Inputs::Get(Vars::Var<Vars::HeightMapIdentity>) const;
-	template Vars::ImageSpaceShape Inputs::Get(Vars::Var<Vars::ImageSpaceShape>) const;
-	template Vars::SurfaceFormat Inputs::Get(Vars::Var<Vars::SurfaceFormat>) const;
-	template std::uint32_t Inputs::Get(Vars::Var<std::uint32_t>) const;
-	template ::RenderGraph::Engine::Targets::ShapeTable Inputs::Get(Vars::Var<::RenderGraph::Engine::Targets::ShapeTable>) const;
-
-	void Inputs::ReadSetting(CS::SettingVariableId a_id, void* a_out, std::size_t a_size) const
-	{
-		if (!a_id)
-			Refuse("a read of a setting that is not bound (CS::Setting::Bind)");
-		const auto index = Vars::Lane::SettingIndex(a_id, {}, nullptr, 0);
-		CheckDeclared(index, CS::SettingRegistry::Name(a_id));
-		if (const auto* values = DeclaredSnapshotOf(snapshot); values && index != UINT32_MAX && index < values->Size()) {
-			const auto& value = values->Get(org::services::Variable<Vars::Lane::SettingValue>{ index });
-			if (value.size != a_size)
-				Refuse("the setting {} holds {} bytes in its revision, not {}", CS::SettingRegistry::Name(a_id), value.size, a_size);
-			std::memcpy(a_out, value.bytes.data(), a_size);
-			return;
-		}
-		// Not in a revision yet.
-		if (!CS::SettingRegistry::RaisedBytes(a_id, a_out, a_size))
-			Refuse("the setting {} is not bound at {} bytes", CS::SettingRegistry::Name(a_id), a_size);
 	}
 
 	DeclaredTexture2D DeclareTexture2D(std::string a_name, Dependencies a_dependencies, Texture2DDescFn a_desc, const GraphResources::Options& a_options,
@@ -582,10 +505,10 @@ namespace RenderGraph::Frame
 			return { DependsOn(a_size), [a_size, a_desc, divisor](const Inputs& a_inputs) {
 						const auto size = a_inputs.Get(a_size);
 						if (!size.width || !size.height)
-							Refuse("{} is zero; the engine target set writes the display size before the first declaration", a_size.name);
+							Refuse("{} is zero; the engine target set writes the display size before the first declaration", Vars::Store().Name(a_size.index));
 						auto desc = a_desc;
-						desc.Width = (std::max)(size.width / divisor, 1u);
-						desc.Height = (std::max)(size.height / divisor, 1u);
+						desc.Width = (size.width + divisor - 1) / divisor;
+						desc.Height = (size.height + divisor - 1) / divisor;
 						return desc;
 					} };
 		}
@@ -601,176 +524,23 @@ namespace RenderGraph::Frame
 		return SizedBy(Vars::RenderSize(), a_desc, a_divisor);
 	}
 
-	namespace Detail
-	{
-		struct TransientDeclaration
-		{
-			std::string name;
-			Dependencies dependencies;
-			DependencyState resolved;
-			Texture2DDescFn desc2D;
-			Texture3DDescFn desc3D;
-			// Make changes only the extent.
-			D3D11_TEXTURE2D_DESC base2D{};
-			D3D11_TEXTURE3D_DESC base3D{};
-			GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Transient };
-		};
-	}
-
-	namespace
-	{
-		void RequireTransientOptions(std::string_view a_name, const GraphResources::Options& a_options)
-		{
-			if (a_options.lifetime == GraphResources::Lifetime::Persistent || a_options.versioned || a_options.d3d11 != GraphResources::Export::None ||
-				a_options.joinSlot)
-				Refuse(
-					"{} is a declared transient with a lifetime, versions or an export it cannot have; it is "
-					"Transient (or History to keep it apart), graph-only and unversioned",
-					a_name);
-		}
-
-		std::shared_ptr<Detail::TransientDeclaration> MakeTransientDeclaration(std::string a_name, Dependencies a_dependencies,
-			const GraphResources::Options& a_options)
-		{
-			RequireRenderOwner(fmt::format("the declaration of {}", a_name));
-			RequireTransientOptions(a_name, a_options);
-			// A dependency that is no variable is fatal here.
-			DependencyState state;
-			state.Resolve(a_dependencies, a_name);
-			RequireSizes(a_dependencies, state, a_name);
-			auto declaration = std::make_shared<Detail::TransientDeclaration>();
-			declaration->name = std::move(a_name);
-			declaration->resolved = std::move(state);
-			declaration->dependencies = std::move(a_dependencies);
-			declaration->options = a_options;
-			return declaration;
-		}
-
-		/** @brief What this thread registered for the graph being built. */
-		thread_local std::vector<std::string> t_buildTransients;
-	}
-
-	DeclaredTransient2D DeclareTransient2D(std::string a_name, SizedDesc2D a_desc, const GraphResources::Options& a_options)
-	{
-		if (!a_desc.desc)
-			Refuse("{} has no description", a_name);
-		auto declaration = MakeTransientDeclaration(std::move(a_name), std::move(a_desc.dependencies), a_options);
-		declaration->base2D = a_desc.desc(declaration->resolved.ValuesOf(nullptr, declaration->name));
-		declaration->desc2D = std::move(a_desc.desc);
-		return DeclaredTransient2D(std::move(declaration));
-	}
-
-	DeclaredTransient3D DeclareTransient3D(std::string a_name, Dependencies a_dependencies, Texture3DDescFn a_desc, const GraphResources::Options& a_options)
-	{
-		if (!a_desc)
-			Refuse("{} has no description", a_name);
-		auto declaration = MakeTransientDeclaration(std::move(a_name), std::move(a_dependencies), a_options);
-		declaration->base3D = a_desc(declaration->resolved.ValuesOf(nullptr, declaration->name));
-		declaration->desc3D = std::move(a_desc);
-		return DeclaredTransient3D(std::move(declaration));
-	}
-
-	template <class Twin>
-	const std::string& DeclaredTransient<Twin>::Name() const
-	{
-		return declaration->name;
-	}
-
-	template <class Twin>
-	const Dependencies& DeclaredTransient<Twin>::Depends() const
-	{
-		return declaration->dependencies;
-	}
-
-	template <class Twin>
-	typename DeclaredTransient<Twin>::Extent DeclaredTransient<Twin>::ExtentAt(const Inputs& a_values) const
-	{
-		const auto values = declaration->resolved.ValuesOf(a_values.Snapshot(), declaration->name);
-		if constexpr (std::is_same_v<Twin, GraphResources::Texture3D>)
-			return ExtentOfSameShape(declaration->desc3D(values), declaration->base3D, declaration->name);
-		else
-			return ExtentOfSameShape(declaration->desc2D(values), declaration->base2D, declaration->name);
-	}
-
-	template <class Twin>
-	typename DeclaredTransient<Twin>::Extent DeclaredTransient<Twin>::AdoptedExtent() const
-	{
-		return ExtentAt(Inputs(Vars::Lane::Adopted().get()));
-	}
-
-	template <class Twin>
-	std::shared_ptr<Twin> DeclaredTransient<Twin>::Make(const Extent& a_extent) const
-	{
-		std::shared_ptr<Twin> twin;
-		if constexpr (std::is_same_v<Twin, GraphResources::Texture3D>)
-			twin = std::make_shared<Twin>(WithExtent(declaration->base3D, a_extent), declaration->name, declaration->options);
-		else
-			twin = std::make_shared<Twin>(WithExtent(declaration->base2D, a_extent), declaration->name, declaration->options);
-		if (!*twin)
-			Refuse("the declared transient {} could not be made at {}x{}x{}", declaration->name, a_extent[0], a_extent[1], a_extent[2]);
-		return twin;
-	}
-
-	template class DeclaredTransient<GraphResources::Texture2D>;
-	template class DeclaredTransient<GraphResources::Texture3D>;
-
-	void RegisterTransients(org::RenderGraph& a_graph, const std::vector<const GraphResources::Resource*>& a_transients)
-	{
-		for (const auto* twin : a_transients) {
-			if (!twin)
-				continue;
-			twin->Register(a_graph);
-			const auto extent = twin->CurrentExtent();
-			t_buildTransients.push_back(fmt::format("{} {}x{}x{}{}", twin->Name(), extent[0], extent[1], extent[2], twin->Aliasable() ? "" : " (kept apart)"));
-		}
-	}
-
-	void Detail::LogBuildTransients(std::string_view a_build)
-	{
-		if (t_buildTransients.empty())
-			return;
-		std::string list;
-		for (const auto& entry : t_buildTransients)
-			list += fmt::format("{}{}", list.empty() ? "" : ", ", entry);
-		t_buildTransients.clear();
-		logger::info("[ORG] frame declaration: the {} build places declared transients in its alias pool: {}", a_build, list);
-	}
-
 	DeclaredBuffer DeclareBuffer(std::string a_name, Dependencies a_dependencies, BufferDescFn a_desc, const GraphResources::Options& a_options)
 	{
-		RequireRenderOwner(fmt::format("the declaration of {}", a_name));
-		if (!a_desc)
-			Refuse("{} has no description", a_name);
-		auto declaration = std::make_shared<Detail::BufferDeclaration>();
-		declaration->name = a_name;
-		declaration->dependencies.Resolve(a_dependencies, a_name);
-		RequireSizes(a_dependencies, declaration->dependencies, a_name);
+		auto declaration = NewDeclaration(a_name, a_dependencies, static_cast<bool>(a_desc));
 		const auto desc = a_desc(declaration->dependencies.ValuesOf(nullptr, declaration->name));
 		if (!(desc.MiscFlags & D3D11_RESOURCE_MISC_BUFFER_STRUCTURED) || !desc.StructureByteStride)
 			Refuse("{} is no structured buffer", a_name);
-		declaration->shape = desc;
-		const auto elements = BufferElements(*declaration, desc);
 		auto options = a_options;
 		options.versioned = true;
-		auto twin = std::make_shared<GraphResources::StructuredBuffer>(desc, elements, a_name, options);
+		auto twin = std::make_shared<GraphResources::StructuredBuffer>(desc, BufferExtent(desc, desc, a_name)[0], a_name, options);
 		if (!*twin)
 			Refuse("{} could not be made", a_name);
 		if (!twin->BufferVersions())
 			Refuse("{} has no versions: a declared buffer is not a transient", a_name);
-		using BirthKind = Birth::Kind;
-		const auto birth = a_options.birth.GetKind();
-		if (birth == BirthKind::Value || birth == BirthKind::Fill)
-			Refuse("{} is a buffer born with a value or contents; a buffer is born Zero or Undefined", a_name);
-		declaration->zero = birth == BirthKind::Zero;
-		declaration->bornPending = declaration->zero;
-		auto* typed = twin.get();
-		declaration->asked = elements;
-		declaration->desc = std::move(a_desc);
-		declaration->twin = std::move(twin);
-		auto& registry = DeclarationsOf();
-		registry.buffers.push_back(declaration);
-		registry.dirty = true;
-		return { std::move(declaration), typed };
+		if (a_options.birth.GetKind() == Birth::Kind::Value)
+			Refuse("{} is a buffer born with a value; a buffer is born Zero or Undefined", a_name);
+		declaration->extent = [name = a_name, desc, next = std::move(a_desc)](const Inputs& a_inputs) { return BufferExtent(next(a_inputs), desc, name); };
+		return Declared(std::move(declaration), std::move(twin));
 	}
 
 	bool DeclaredClient::Registered() const
@@ -778,22 +548,11 @@ namespace RenderGraph::Frame
 		return declaration && declaration->registered;
 	}
 
-	Detail::ErasedHeld Detail::HeldOf(ClientDeclaration* a_client, FrameAnchors::Anchor a_anchor)
+	FrameAnchors::Placement Detail::PlacementOf(const ClientDeclaration* a_client, FrameAnchors::Anchor a_anchor)
 	{
-		ErasedHeld out;
-		if (!a_client || !a_client->registered) {
-			out.placement.reason = FrameAnchors::Reason::Unregistered;
-			return out;
-		}
-		out.placement = FrameAnchors::Place(a_client->id, a_anchor);
-		if (!out.placement.draws || !a_client->functions.makeState)
-			return out;
-		const auto generation = out.placement.generation;
-		const auto found = std::ranges::find(a_client->states, generation, &RegistrationState::generation);
-		if (found == a_client->states.end())
-			Refuse("the frame's schedule holds registration {} of client {}, which it never made", generation, a_client->id);
-		out.state = found->state;
-		return out;
+		if (!a_client || !a_client->registered)
+			return { .reason = FrameAnchors::Reason::Unregistered };
+		return FrameAnchors::Place(a_client->id, a_anchor);
 	}
 
 	Detail::ErasedState Detail::AdoptedOf(const ClientDeclaration* a_client)
@@ -812,7 +571,7 @@ namespace RenderGraph::Frame
 	DeclaredClient Detail::DeclareClient(std::string a_id, Dependencies a_dependencies, ClientFunctions a_functions)
 	{
 		RequireRenderOwner(fmt::format("the declaration of client {}", a_id));
-		if (!a_functions.key || !a_functions.equal || (!a_functions.make && !a_functions.makeState))
+		if (!a_functions.key || !a_functions.equal || !a_functions.make)
 			Refuse("client {} has no key or make function", a_id);
 		auto declaration = std::make_shared<ClientDeclaration>();
 		declaration->id = std::move(a_id);
@@ -824,7 +583,8 @@ namespace RenderGraph::Frame
 		return DeclaredClient(std::move(declaration));
 	}
 
-	std::shared_ptr<Detail::ProgramDeclaration> Detail::DeclareProgram(std::string a_name, Dependencies a_dependencies, ProgramFunctions a_functions)
+	std::shared_ptr<Detail::ProgramDeclaration> Detail::DeclareProgram(std::string a_name, Dependencies a_dependencies, ProgramFunctions a_functions,
+		KeepPrograms a_keep)
 	{
 		RequireRenderOwner(fmt::format("the declaration of program {}", a_name));
 		if (!a_functions.key || !a_functions.equal || !a_functions.build)
@@ -833,6 +593,7 @@ namespace RenderGraph::Frame
 		declaration->name = std::move(a_name);
 		declaration->dependencies.Resolve(a_dependencies, declaration->name);
 		declaration->functions = std::move(a_functions);
+		declaration->keep = a_keep;
 		// The next revision start evaluates the key and queues the build.
 		auto& registry = DeclarationsOf();
 		registry.programs.push_back(declaration);
@@ -855,84 +616,36 @@ namespace RenderGraph::Frame
 		return a_program ? a_program->adopted : nullptr;
 	}
 
-	Vars::Var<std::uint32_t> Detail::DeriveFromSetting(std::string_view a_name, const Dependency& a_setting, std::function<std::uint32_t(const void*)> a_fn)
-	{
-		// A Var holds a view of its name, so the names live for the process.
-		static std::deque<std::string> s_names;
-		const auto name = fmt::format("Derived.{}", a_name);
-		for (const auto& known : s_names)
-			if (known == name)
-				return { known };
-		if (!a_fn)
-			Refuse("{} has no function", name);
-		const auto setting = IndexOfDependency(a_setting, name);
-		const auto size = a_setting.settingSize;
-		const auto& stored = s_names.emplace_back(name);
-		Vars::Lane::DeriveUint(stored, setting, [fn = std::move(a_fn), setting, size, label = std::string_view(stored)](const org::services::VariableSnapshot& a_values) {
-			const auto& value = a_values.Get(org::services::Variable<Vars::Lane::SettingValue>{ setting });
-			if (value.size != size)
-				Refuse("{} reads a setting of {} bytes, which holds {}", label, size, value.size);
-			return fn(value.bytes.data());
-		});
-		return { stored };
-	}
-
 	Inputs AdoptedRevision::Values() const
 	{
 		return Inputs(Vars::Lane::Adopted().get());
 	}
 
-	std::array<std::uint32_t, 3> AdoptedRevision::ExtentOf(const Detail::TextureDeclaration* a_texture) const
+	std::array<std::uint32_t, 3> AdoptedRevision::ExtentOf(const Detail::ResourceDeclaration* a_resource) const
 	{
-		if (!a_texture || !a_texture->twin)
-			return {};
-		const auto extent = a_texture->twin->CurrentExtent();
-		return { extent[0], extent[1], extent[2] };
+		return a_resource ? a_resource->twin->CurrentExtent() : std::array<std::uint32_t, 3>{};
 	}
 
-	const void* AdoptedRevision::VersionOf(const Detail::TextureDeclaration* a_texture) const
+	const void* AdoptedRevision::VersionOf(const Detail::ResourceDeclaration* a_resource) const
 	{
-		return a_texture && a_texture->twin ? a_texture->twin->Graph().get() : nullptr;
+		return a_resource ? a_resource->twin->Graph().get() : nullptr;
 	}
 
-	bool AdoptedRevision::WrittenOf(const Detail::TextureDeclaration* a_texture) const
+	bool AdoptedRevision::WrittenOf(const Detail::ResourceDeclaration* a_resource) const
 	{
-		const void* version = VersionOf(a_texture);
-		return version && a_texture->writtenVersion.lock().get() == version;
+		const void* version = VersionOf(a_resource);
+		return version && a_resource->writtenVersion.lock().get() == version;
 	}
 
-	std::uint32_t AdoptedRevision::Elements(const DeclaredBuffer& a_buffer) const
+	void Detail::NoteWritten(ResourceDeclaration* a_resource, const void* a_version)
 	{
-		return a_buffer ? a_buffer->Count() : 0;
-	}
-
-	const void* AdoptedRevision::Version(const DeclaredBuffer& a_buffer) const
-	{
-		return a_buffer ? a_buffer->Graph().get() : nullptr;
-	}
-
-	bool AdoptedRevision::Written(const DeclaredBuffer& a_buffer) const
-	{
-		const void* version = Version(a_buffer);
-		return version && a_buffer.Declaration()->writtenVersion.lock().get() == version;
-	}
-
-	void Detail::NoteWritten(TextureDeclaration* a_texture, const void* a_version)
-	{
-		if (a_texture && a_version && a_texture->twin && a_texture->twin->Graph().get() == a_version)
-			a_texture->writtenVersion = a_texture->twin->Graph();
-	}
-
-	void NoteWritten(const DeclaredBuffer& a_buffer, const void* a_version)
-	{
-		if (a_buffer && a_version && a_buffer->Graph().get() == a_version)
-			a_buffer.Declaration()->writtenVersion = a_buffer->Graph();
+		if (a_resource && a_version && a_resource->twin->Graph().get() == a_version)
+			a_resource->writtenVersion = a_resource->twin->Graph();
 	}
 
 	namespace Declarations
 	{
-		std::vector<FrameAnchors::StageBuildNeed> Evaluate(const org::services::VariableSnapshot& a_values, const TextureExtentFn& a_textures,
-			const BufferElementsFn& a_buffers)
+		std::vector<FrameAnchors::StageBuildNeed> Evaluate(const org::services::VariableSnapshot& a_values, const ExtentFn& a_extents)
 		{
 			RequireRenderOwner("the evaluation of the declarations");
 			auto& registry = DeclarationsOf();
@@ -942,35 +655,22 @@ namespace RenderGraph::Frame
 				return {};
 			registry.evaluated = values;
 			registry.dirty = false;
-			std::erase_if(registry.textures, [](const auto& a_weak) { return a_weak.expired(); });
-			for (const auto& weak : registry.textures) {
-				const auto texture = weak.lock();
-				const bool changed = texture->dependencies.Changed(a_values);
-				const bool born = std::exchange(texture->bornPending, false);
+			std::erase_if(registry.resources, [](const auto& a_weak) { return a_weak.expired(); });
+			for (const auto& weak : registry.resources) {
+				const auto resource = weak.lock();
+				const bool changed = resource->dependencies.Changed(a_values);
+				const bool born = std::exchange(resource->bornPending, false);
 				if (!changed && !born)
 					continue;
-				const auto inputs = texture->dependencies.ValuesOf(&a_values, texture->name);
-				const auto extent = EvaluateTexture(*texture, inputs);
-				const auto renewed = texture->renew ? texture->renew(inputs) : texture->renewed;
-				const bool renew = renewed != texture->renewed || born;
-				if (extent == texture->asked && !renew)
+				const auto inputs = resource->dependencies.ValuesOf(&a_values, resource->name);
+				const auto extent = resource->extent(inputs);
+				const auto renewed = resource->renew ? resource->renew(inputs) : resource->renewed;
+				const bool renew = renewed != resource->renewed || born;
+				if (extent == resource->asked && !renew)
 					continue;
-				texture->asked = extent;
-				texture->renewed = renewed;
-				a_textures(*texture->twin, extent, renew);
-			}
-			std::erase_if(registry.buffers, [](const auto& a_weak) { return a_weak.expired(); });
-			for (const auto& weak : registry.buffers) {
-				const auto buffer = weak.lock();
-				const bool changed = buffer->dependencies.Changed(a_values);
-				const bool born = std::exchange(buffer->bornPending, false);
-				if (!changed && !born)
-					continue;
-				const auto elements = BufferElements(*buffer, buffer->desc(buffer->dependencies.ValuesOf(&a_values, buffer->name)));
-				if (elements == buffer->asked && !born)
-					continue;
-				buffer->asked = elements;
-				a_buffers(*buffer->twin, elements, buffer->zero);
+				resource->asked = extent;
+				resource->renewed = renewed;
+				a_extents(*resource->twin, extent, renew);
 			}
 			std::vector<FrameAnchors::StageBuildNeed> needs;
 			std::erase_if(registry.clients, [](const auto& a_weak) { return a_weak.expired(); });
@@ -1003,7 +703,7 @@ namespace RenderGraph::Frame
 				}
 				if (FindProgram(*program, program->wanted))
 					continue;
-				// A build for older values keeps running and is kept.
+				// A build for older values keeps running, and its program is kept like the others.
 				StartProgramBuild(*program, program->wanted);
 				ready = false;
 			}
@@ -1062,7 +762,8 @@ namespace RenderGraph::Frame
 					auto key = KeyAt(*program, inputs);
 					if (const auto* found = FindProgram(*program, key)) {
 						program->adopted = *found;
-						program->adoptedKey = Detail::ProgramKeyAt{ program->dependencies.SerialsIn(*DeclaredSnapshotOf(adopted.get())), std::move(key) };
+						program->adoptedKey = Detail::ProgramKeyAt{ program->dependencies.SerialsIn(*adopted), std::move(key) };
+						DropUnused(*program);
 					}
 				}
 			// A registration is the frame's once the adopted values give its key. Only values as new as the registration's are asked: the
@@ -1070,9 +771,6 @@ namespace RenderGraph::Frame
 			const auto clients = registry.clients;
 			for (const auto& weak : clients) {
 				const auto client = weak.lock();
-				// Nothing can run a registration again once its last build and schedule are gone.
-				if (client)
-					std::erase_if(client->states, [](const Detail::RegistrationState& a_state) { return a_state.registration.expired(); });
 				if (!client || !client->adoptPending || !client->registered || adopted->Serial() < client->registeredSerial)
 					continue;
 				const auto key = client->functions.key(client->dependencies.ValuesOf(adopted.get(), client->id));

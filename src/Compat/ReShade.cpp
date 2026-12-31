@@ -4,6 +4,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Mode.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Modules.h"
 #include "Utils/WinApi.h"
 
 #include <Psapi.h>
@@ -17,20 +18,13 @@ namespace Compat::ReShade
 		std::string g_idleFile;
 		bool g_wrapsD3D12 = false;
 
-		std::filesystem::path PathOf(HMODULE a_module)
-		{
-			std::wstring path(1024, L'\0');
-			path.resize(::GetModuleFileNameW(a_module, path.data(), static_cast<DWORD>(path.size())));
-			return path;
-		}
-
 		/** @brief Whether a ReShade at this path was loaded in place of a DirectX DLL, and not as the Vulkan layer. */
 		bool StandsInForDirectX(const std::filesystem::path& a_path)
 		{
 			auto name = a_path.stem().wstring();
 			::CharLowerBuffW(name.data(), static_cast<DWORD>(name.size()));
 			// ReShade knows its role by these names too. A loader such as OptiScaler takes it from the game folder under its own name.
-			return name == L"dxgi" || name.starts_with(L"d3d") || _wcsicmp(a_path.parent_path().c_str(), PathOf(nullptr).parent_path().c_str()) == 0;
+			return name == L"dxgi" || name.starts_with(L"d3d") || _wcsicmp(a_path.parent_path().c_str(), std::filesystem::path(Util::ModulePath(::GetModuleHandleW(nullptr))).parent_path().c_str()) == 0;
 		}
 
 		/** @brief The loaded ReShade that stands in for a DirectX DLL, or null. ReShade marks itself with the export. */
@@ -41,7 +35,7 @@ namespace Compat::ReShade
 			if (!::K32EnumProcessModules(::GetCurrentProcess(), modules.data(), static_cast<DWORD>(modules.size() * sizeof(HMODULE)), &bytes))
 				return nullptr;
 			modules.resize((std::min)(modules.size(), bytes / sizeof(HMODULE)));
-			const auto found = std::ranges::find_if(modules, [](HMODULE a_module) { return ::GetProcAddress(a_module, "ReShadeVersion") && StandsInForDirectX(PathOf(a_module)); });
+			const auto found = std::ranges::find_if(modules, [](HMODULE a_module) { return ::GetProcAddress(a_module, "ReShadeVersion") && StandsInForDirectX(Util::ModulePath(a_module)); });
 			return found != modules.end() ? *found : nullptr;
 		}
 
@@ -61,9 +55,7 @@ namespace Compat::ReShade
 			// ReShade returns an object of its own, or replaces this entry in DXGI's.
 			constexpr std::size_t kCreateSwapChainForHwnd = 15;
 			const auto* const entry = (*reinterpret_cast<const void* const* const*>(factory.get()))[kCreateSwapChainForHwnd];
-			HMODULE owner = nullptr;
-			::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(entry), &owner);
-			return owner == a_reshade;
+			return Util::ModuleAt(entry) == a_reshade;
 		}
 	}
 
@@ -72,7 +64,7 @@ namespace Compat::ReShade
 		const HMODULE reshade = Find();
 		if (!reshade)
 			return;
-		const auto path = PathOf(reshade);
+		const std::filesystem::path path(Util::ModulePath(reshade));
 		const auto file = Util::PathHelpers::ToUtf8(path.filename());
 		const auto version = Util::GetDllVersion(path.wstring()).value_or(REL::Version{});
 		if (RenderGraph::Mode::NativeD3D12()) {

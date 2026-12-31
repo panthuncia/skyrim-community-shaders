@@ -1,5 +1,7 @@
 // A capture taken at the load and used at the attach, against hooked writes in every order: WriteStamps and LoadedTable.
 #include "Check.h"
+#include "Fibers.h"
+#include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedKeys.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedTable.h"
 #include "SceneRenderer/EngineAccess/Capture/WriteStamps.h"
@@ -20,7 +22,75 @@ namespace
 {
 	using Stamps = SceneRenderer::WriteStamps<10>;
 
-	// ---- One object, its hooks, a loader and an attach, as steps that a test can put in any order.
+	// ---- One object, its hooks, a loader and an attach. All run the plugin's steps (LoadedKeys.h, ChangeOrder.h).
+
+	/** @brief Stops the loader and the attach before each of their steps, where the hooks' steps that a schedule puts there run. */
+	class Stops
+	{
+	public:
+		using Steps = std::vector<std::function<void()>>;
+		/** @brief a_schedule names the actor of each step: 0 for the loader and then the attach, n for a_hooks[n - 1]. */
+		Stops(const std::vector<int>& a_schedule, std::vector<Steps> a_hooks) :
+			schedule(a_schedule), hooks(std::move(a_hooks)), done(hooks.size(), 0) {}
+		/** @brief Before a step of the loader or the attach. */
+		void operator()()
+		{
+			while (at < schedule.size() && schedule[at])
+				Hook();
+			if (at < schedule.size())
+				++at;
+		}
+		/** @brief After the attach. */
+		void Rest()
+		{
+			while (at < schedule.size())
+				if (schedule[at])
+					Hook();
+				else
+					++at;
+		}
+
+	private:
+		void Hook()
+		{
+			const auto hook = static_cast<std::size_t>(schedule[at++] - 1);
+			hooks[hook][done[hook]++]();
+		}
+		const std::vector<int>& schedule;
+		std::vector<Steps> hooks;
+		std::vector<std::size_t> done;
+		std::size_t at = 0;
+	};
+
+	/** @brief A hook's write on its own fiber. Each call goes on to the write's next Stop, or to its end. Then the next call starts it again. */
+	class Writer
+	{
+	public:
+		Writer(Fibers& a_fibers, std::function<void()> a_write) :
+			fibers(a_fibers), write(std::move(a_write)), thread(a_fibers.Start([this] {
+				while (!over) {
+					write();
+					fibers.Stop();
+				}
+			})) {}
+		Writer(const Writer&) = delete;
+		Writer& operator=(const Writer&) = delete;
+		/** @brief No write may be half done. */
+		~Writer()
+		{
+			over = true;
+			fibers.Resume(thread);
+		}
+		void operator()() { fibers.Resume(thread); }
+
+	private:
+		Fibers& fibers;
+		std::function<void()> write;
+		bool over = false;
+		Fibers::Thread& thread;
+	};
+	struct NoHold
+	{};
 
 	struct Update
 	{
@@ -43,47 +113,83 @@ namespace
 		TestBeforeNumber,  // the attach asks Moved, then takes its number
 	};
 
-	struct Step
+	constexpr int kWriteSteps = 4;
+	/** @brief The hook of one write of a_value. It stops after the store, the mark and the read. */
+	void Write(Fibers& a_fibers, World& a_world, int a_value, Fault a_fault)
 	{
-		int actor;
-		std::function<void()> run;
-	};
-
-	// The hook of one write of a_value.
-	std::vector<std::function<void()>> Write(World& a_world, int a_value, Fault a_fault)
-	{
-		auto update = std::make_shared<Update>();
-		const auto store = [&a_world, a_value] { a_world.field = a_value; };
-		const auto mark = [&a_world] { a_world.stamps.Mark(&a_world.field); };
-		const auto number = [&a_world, update] { *update = { ++a_world.sequence, a_world.field }; };
-		const auto push = [&a_world, update] { a_world.updates.push_back(*update); };
-		if (a_fault == Fault::NumberBeforeMark)
-			return { store, number, mark, push };
-		return { store, mark, number, push };
+		const auto mark = [&] {
+			a_world.stamps.Mark(&a_world.field);
+			a_fibers.Stop();
+		};
+		a_world.field = a_value;
+		a_fibers.Stop();
+		SceneRenderer::ChangeOrder::PushWrite<NoHold>(
+			[&] {
+				if (a_fault != Fault::NumberBeforeMark)
+					mark();
+			},
+			[&] { return ++a_world.sequence; },
+			[&] {
+				const int read = a_world.field;
+				a_fibers.Stop();
+				return read;
+			},
+			[&](int a_read, std::uint64_t a_number) {
+				if (a_fault == Fault::NumberBeforeMark)
+					mark();
+				a_world.updates.push_back({ a_number, a_read });
+			});
 	}
 
 	struct Attach
 	{
-		Stamps::Stamp stamp;
-		int loaded = 0, captured = 0;
+		int captured = 0;
 		std::uint64_t number = 0;
 		bool moved = false;
 	};
 
 	// One after the other, as the engine orders them.
-	std::vector<std::function<void()>> LoadThenAttach(World& a_world, Attach& a_attach, Fault a_fault)
+	Attach LoadThenAttach(World& a_world, Fault a_fault, Stops& a_stop)
 	{
-		const auto stamp = [&] { a_attach.stamp = a_world.stamps.Of(&a_world.field); };
-		const auto read = [&] { a_attach.loaded = a_world.field; };
-		const auto number = [&] { a_attach.number = ++a_world.sequence; };
-		const auto test = [&] { a_attach.moved = a_world.stamps.Moved(&a_world.field, a_attach.stamp); };
-		const auto use = [&] { a_attach.captured = a_attach.moved ? a_world.field : a_attach.loaded; };
-		std::vector<std::function<void()>> steps{ stamp, read, number, test, use };
+		struct Uses
+		{
+			bool Changed(std::size_t) const { return false; }
+			bool Root() const { return true; }
+			void Alpha(std::uint32_t) const {}
+			void Property(std::uint32_t) const {}
+			void Material(std::size_t) const {}
+		} uses;
+		SceneRenderer::LoadedKeys<Stamps> keys;
+		int loaded = 0;
+		const auto read = [&] {
+			a_stop();
+			loaded = a_world.field;
+		};
 		if (a_fault == Fault::ReadBeforeStamp)
-			std::swap(steps[0], steps[1]);
+			read();
+		SceneRenderer::StampThenRead(
+			[&] {
+				a_stop();
+				keys.structure.push_back({ &a_world.field, a_world.stamps.Of(&a_world.field) });
+			},
+			[&] {
+				if (a_fault != Fault::ReadBeforeStamp)
+					read();
+			});
+		Attach attach;
+		const auto number = [&] {
+			a_stop();
+			attach.number = ++a_world.sequence;
+		};
+		if (a_fault != Fault::TestBeforeNumber)
+			number();
+		a_stop();
+		attach.moved = !SceneRenderer::UseLoaded(a_world.stamps, keys, uses);
 		if (a_fault == Fault::TestBeforeNumber)
-			std::swap(steps[2], steps[3]);
-		return steps;
+			number();
+		a_stop();
+		attach.captured = attach.moved ? a_world.field : loaded;
+		return attach;
 	}
 
 	/** @brief What the mirror holds at the end: the attach's capture, then the updates numbered above the attach in push order. */
@@ -100,18 +206,22 @@ namespace
 	{
 		std::vector<int> schedule(5, 0);
 		for (int write = 1; write <= a_writes; ++write)
-			schedule.insert(schedule.end(), 4, write);
+			schedule.insert(schedule.end(), kWriteSteps, write);
 		std::ranges::sort(schedule);
 		std::size_t wrong = 0;
+		std::optional<World> held;
+		Fibers fibers(0, 1);
+		std::vector<std::unique_ptr<Writer>> writers;
+		std::vector<Stops::Steps> hooks;
+		for (int write = 1; write <= a_writes; ++write) {
+			writers.push_back(std::make_unique<Writer>(fibers, [&, write] { Write(fibers, *held, write, a_fault); }));
+			hooks.emplace_back(kWriteSteps, std::ref(*writers.back()));
+		}
 		do {
-			World world;
-			Attach attach;
-			std::vector<std::vector<std::function<void()>>> actors{ LoadThenAttach(world, attach, a_fault) };
-			for (int write = 1; write <= a_writes; ++write)
-				actors.push_back(Write(world, write, a_fault));
-			std::vector<std::size_t> at(actors.size(), 0);
-			for (const int actor : schedule)
-				actors[actor][at[actor]++]();
+			auto& world = held.emplace();
+			Stops stop(schedule, hooks);
+			const auto attach = LoadThenAttach(world, a_fault, stop);
+			stop.Rest();
 			++a_orders;
 			a_used += attach.moved ? 0 : 1;
 			// Two writers that race on one field push in either order. Only orders whose last store is also pushed last have one right answer.
@@ -147,8 +257,8 @@ namespace
 			for (int round = 1; round <= kRounds; ++round) {
 				start.arrive_and_wait();
 				value.store(round, std::memory_order_relaxed);
-				stamps.Mark(&value);
-				writeNumber = sequence.fetch_add(1, std::memory_order_acq_rel) + 1;
+				SceneRenderer::ChangeOrder::PushWrite<NoHold>([] { stamps.Mark(&value); }, [] { return sequence.fetch_add(1, std::memory_order_acq_rel) + 1; },
+					[] { return value.load(std::memory_order_relaxed); }, [](int, std::uint64_t a_number) { writeNumber = a_number; });
 				end.arrive_and_wait();
 			}
 		});
@@ -213,73 +323,117 @@ namespace
 		int cells[12]{ 0, 0, 0, 0, 10, 0, 0, 0, 20, 0, 0, 0 };
 		std::vector<MaterialCapture> captures;  // the materials' queue
 		std::vector<Update> names;              // the property's updates
+		std::uint64_t attached = 0;             // the attach's number
 
 		int& Named() { return cells[0]; }
 		int& Value(int a_material) { return cells[4 + a_material * 4]; }
 	};
-	struct SharedAttach
+	// The loader and the attach have at most this many steps.
+	constexpr std::size_t kSharedSteps = 7;
+
+	/** @brief Returns the material that the attach's record names. a_whole: nothing was read again. */
+	int SharedLoadThenAttach(SharedWorld& a_world, RepairFault a_fault, Stops& a_stop, bool& a_whole)
 	{
 		SceneRenderer::LoadedKeys<Stamps> keys;
-		SceneRenderer::LoadedVerdict verdict;
 		int named = 0, value = 0;
-		std::uint64_t number = 0;
-	};
+		// A property's record and its material's, as the load and a repair read them.
+		const auto read = [&](bool a_keepsMaterial, Stamps::Stamp& a_stamp) {
+			a_stop();
+			if (!a_keepsMaterial)
+				named = a_world.Named();
+			SceneRenderer::StampThenRead([&] { a_stamp = a_world.stamps.Of(&a_world.Value(named)); }, [&] {
+				a_stop();
+				value = a_world.Value(named); });
+		};
+		SceneRenderer::StampThenRead(
+			[&] {
+				a_stop();
+				keys.properties.push_back({ { &a_world.Named(), a_world.stamps.Of(&a_world.Named()) }, 0 });
+			},
+			[&] {
+				Stamps::Stamp stamp;
+				read(false, stamp);
+				keys.materials.push_back({ &a_world.Value(named), stamp });
+			});
 
-	std::vector<std::function<void()>> SharedLoadThenAttach(SharedWorld& a_world, SharedAttach& a_attach, RepairFault a_fault)
-	{
-		using Property = SceneRenderer::LoadedKeys<Stamps>::Property;
-		const auto stampProperty = [&] { a_attach.keys.properties.push_back(Property{ { &a_world.Named(), a_world.stamps.Of(&a_world.Named()) }, 0 }); };
+		struct Uses
+		{
+			const std::function<void()> again;
+			bool whole = true;
+			bool Changed(std::size_t) const { return false; }
+			bool Root() const { return true; }
+			void Alpha(std::uint32_t) const {}
+			void Property(std::uint32_t)
+			{
+				whole = false;
+				again();
+			}
+			void Material(std::size_t) const {}
+		} uses{ [&] {
+			Stamps::Stamp stamp;
+			read(a_fault == RepairFault::KeepsMaterial, stamp);
+		} };
+		std::uint64_t number = 0;
 		const auto take = [&] {
-			a_attach.named = a_world.Named();
-			const int* material = &a_world.Value(a_attach.named);
-			a_attach.keys.materials.push_back({ material, a_world.stamps.Of(material) });
+			a_stop();
+			number = ++a_world.sequence;
 		};
-		const auto read = [&] { a_attach.value = a_world.Value(a_attach.named); };
-		const auto number = [&] { a_attach.number = ++a_world.sequence; };
-		const auto judge = [&] { a_attach.verdict = SceneRenderer::JudgeLoaded(a_world.stamps, a_attach.keys, [](std::size_t) { return false; }); };
-		const auto nameAgain = [&, a_fault] {
-			if (!a_attach.verdict.properties.empty() && a_fault != RepairFault::KeepsMaterial)
-				a_attach.named = a_world.Named();
-		};
-		const auto valueAgain = [&] {
-			if (!a_attach.verdict.properties.empty())
-				a_attach.value = a_world.Value(a_attach.named);
-		};
-		const auto push = [&] { a_world.captures.push_back({ a_attach.number, a_attach.named, a_attach.value }); };
-		// The push still carries the number, as a capture numbered late would.
+		if (a_fault != RepairFault::ReadBeforeNumber)
+			take();
+		a_stop();
+		(void)SceneRenderer::UseLoaded(a_world.stamps, keys, uses);
 		if (a_fault == RepairFault::ReadBeforeNumber)
-			return { stampProperty, take, read, [=] { judge(), nameAgain(), valueAgain(); }, number, push };
-		return { stampProperty, take, read, number, judge, nameAgain, [=] { valueAgain(), push(); } };
+			take();
+		// The one capture is either the load's or the repair's.
+		a_world.captures.push_back({ number, named, value });
+		a_world.attached = number;
+		a_whole = uses.whole;
+		return named;
 	}
 
 	std::size_t WrongSharedOrders(RepairFault a_fault, int a_written, std::size_t& a_orders, std::size_t& a_whole)
 	{
 		std::size_t wrong = 0;
-		SharedWorld probe;
-		SharedAttach none;
-		std::vector<int> schedule(SharedLoadThenAttach(probe, none, a_fault).size(), 0);
-		schedule.insert(schedule.end(), 4, 1);
-		schedule.insert(schedule.end(), 3, 2);
+		std::vector<int> schedule(kSharedSteps, 0);
+		constexpr int kSwapSteps = 4, kMaterialSteps = 3;
+		schedule.insert(schedule.end(), kSwapSteps, 1);
+		schedule.insert(schedule.end(), kMaterialSteps, 2);
+		std::optional<SharedWorld> held;
+		Fibers fibers(0, 1);
+		const auto push = [&](int a_material) { held->captures.push_back({ ++held->sequence, a_material, held->Value(a_material) }); };
+		// The swap's hook pushes the new material's capture before the update that names it.
+		Writer swap(fibers, [&] {
+			auto& world = *held;
+			world.Named() = 1;
+			fibers.Stop();
+			push(1);
+			fibers.Stop();
+			SceneRenderer::ChangeOrder::PushWrite<NoHold>(
+				[&] {
+					world.stamps.Mark(&world.Named());
+					fibers.Stop();
+				},
+				[&] { return ++world.sequence; }, [&] { return world.Named(); }, [&](int a_name, std::uint64_t a_number) { world.names.push_back({ a_number, a_name }); });
+		});
+		Writer material(fibers, [&] {
+			held->Value(a_written) = 99;
+			fibers.Stop();
+			held->stamps.Mark(&held->Value(a_written));
+			fibers.Stop();
+			push(a_written);
+		});
+		const std::vector<Stops::Steps> hooks{ Stops::Steps(kSwapSteps, std::ref(swap)), Stops::Steps(kMaterialSteps, std::ref(material)) };
 		do {
-			SharedWorld world;
-			SharedAttach attach;
-			std::array<std::vector<std::function<void()>>, 3> actors;
-			actors[0] = SharedLoadThenAttach(world, attach, a_fault);
-			// The swap's hook pushes the new material's capture before the update that names it.
-			actors[1] = { [&] { world.Named() = 1; }, [&] { world.captures.push_back({ ++world.sequence, 1, world.Value(1) }); }, [&] { world.stamps.Mark(&world.Named()); },
-				[&] { world.names.push_back({ ++world.sequence, world.Named() }); } };
-			int* written = &world.Value(a_written);
-			actors[2] = { [written] { *written = 99; }, [&, written] { world.stamps.Mark(written); },
-				[&, written] { world.captures.push_back({ ++world.sequence, a_written, *written }); } };
-			std::array<std::size_t, 3> at{};
-			for (const int actor : schedule)
-				actors[actor][at[actor]++]();
+			auto& world = held.emplace();
+			Stops stop(schedule, hooks);
+			bool whole = false;
+			int name = SharedLoadThenAttach(world, a_fault, stop, whole);
+			stop.Rest();
 			++a_orders;
-			a_whole += attach.verdict.properties.empty() ? 1 : 0;
+			a_whole += whole;
 			// The mirror: the property's name from the attach or a later update, and the newest capture of that material.
-			int name = attach.named;
 			for (const auto& update : world.names)
-				if (update.number > attach.number)
+				if (update.number > world.attached)
 					name = update.value;
 			const MaterialCapture* newest = nullptr;
 			for (const auto& capture : world.captures)
@@ -439,6 +593,11 @@ namespace
 
 int main()
 {
+	if (a_count > 1 && std::strcmp(a_args[1], "bench") == 0) {
+		Bench();
+		return 0;
+	}
+	Require(ConvertThreadToFiber(nullptr) != nullptr, "no fiber for the test");
 	Orders();
 	Threads();
 	Sharing();

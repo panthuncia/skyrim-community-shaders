@@ -159,14 +159,14 @@ namespace Snapshot::PrecipitationOcclusion
 
 	RE::BSGeometry* FadingFall(const RE::Precipitation& a_precipitation)
 	{
-		const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+		const auto* tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 		return tes && tes->interiorCell ? nullptr : a_precipitation.lastPrecip.get();
 	}
 
 	void Capture(Builder& a_builder)
 	{
 		Block block{};
-		auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
+		auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 		auto* precip = sky ? sky->precip : nullptr;
 		const auto& main = a_builder.GameCamera();
 		auto* camera = precip ? precip->occlusionData.camera.get() : nullptr;
@@ -177,7 +177,6 @@ namespace Snapshot::PrecipitationOcclusion
 			block.engineMask = object && EngineMask(*sky);
 			auto* property = object ? netimmerse_cast<RE::BSParticleShaderProperty*>(object->GetGeometryRuntimeData().shaderProperty.get()) : nullptr;
 			auto* rain = property ? reinterpret_cast<RE::BSParticleShaderRainEmitter*>(property->particleEmitter) : nullptr;
-			block.rainEmitter = rain != nullptr;
 			if (camera && main.valid) {
 				static std::optional<RE::NiPoint3> previousForward;
 				const auto& r = camera->world.rotate.entry;

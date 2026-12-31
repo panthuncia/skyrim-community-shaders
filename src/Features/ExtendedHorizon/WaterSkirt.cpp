@@ -296,8 +296,7 @@ namespace
 		Control control;
 		float farWaterDistance = 0.0f;       // the radius while the skirt is shown
 		RE::TESWorldSpace* world = nullptr;  // the exterior the skirt was built for
-		const RE::TESWorldSpace* checkedWorld = nullptr;
-		bool checkedAllowed = false;
+		Util::WorldspaceFilter allowedWorldspaces;  // control's
 		RE::NiPointer<RE::NiNode> root;
 		RE::NiPointer<RE::BSTriShape> donor;
 		// Root children: tile clones first, then the merged far tiles.
@@ -312,16 +311,6 @@ namespace
 		bool mainMenuOpen = false;
 		bool loading = false;
 		std::chrono::steady_clock::time_point nextSearch{};
-
-		/** @brief The world itself, not its LOD parent: walled cities can inherit Tamriel's water. */
-		bool IsAllowed(const RE::TESWorldSpace* a_world)
-		{
-			if (a_world != checkedWorld) {
-				checkedWorld = a_world;
-				checkedAllowed = Util::IsWorldspaceListed(control.allowedWorldspaces, a_world);
-			}
-			return checkedAllowed;
-		}
 
 		void Detach()
 		{
@@ -589,7 +578,7 @@ namespace
 			const bool mainMenu = event->menuName == RE::MainMenu::MENU_NAME;
 			if (map || mainMenu || event->menuName == RE::LoadingMenu::MENU_NAME) {
 				// The sink runs on the UI job's thread.
-				GameThread::Write(GameWrite::kExtendedHorizonMenus, [this, map, mainMenu, opening = event->opening] {
+				GameThread::Queue("Extended Horizon's menus", [this, map, mainMenu, opening = event->opening] {
 					// The map renders with its own camera and pauses sky updates. The root shows again once the fast-travel destination is checked.
 					(map ? mapOpen : mainMenu ? mainMenuOpen :
 												loading) = opening;
@@ -610,7 +599,7 @@ namespace
 
 void ExtendedHorizon::DataLoaded()
 {
-	if (auto ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton()))
+	if (auto ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton()))
 		ui->AddEventSink<RE::MenuOpenCloseEvent>(&skirt);
 }
 
@@ -635,9 +624,9 @@ void ExtendedHorizon::Reset()
 	if (sent == next)
 		return;
 	sent = next;
-	GameThread::Write(GameWrite::kExtendedHorizonSettings, [this, next = std::move(next)]() mutable {
+	GameThread::Queue("Extended Horizon's settings", [this, next = std::move(next)]() mutable {
 		skirt.control = std::move(next);
-		skirt.checkedWorld = nullptr;
+		skirt.allowedWorldspaces.Set(skirt.control.allowedWorldspaces);
 		OnSkyUpdate();
 	});
 }
@@ -648,11 +637,12 @@ void ExtendedHorizon::OnSkyUpdate()
 	if (skirt.mapOpen)
 		return;
 	const auto& control = skirt.control;
-	const auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+	const auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 	const auto world = control.enabled && !skirt.mainMenuOpen && !skirt.loading && tes && !tes->interiorCell && tes->objLODWaterRoot ?
 	                       tes->GetRuntimeData2().worldSpace :
 	                       nullptr;
-	if (!world || !skirt.IsAllowed(world)) {
+	// The world itself is listed, not its LOD parent: walled cities can inherit Tamriel's water.
+	if (!world || !skirt.allowedWorldspaces.Lists(world)) {
 		skirt.Clear();
 		return;
 	}
@@ -661,7 +651,7 @@ void ExtendedHorizon::OnSkyUpdate()
 		skirt.world = world;
 	}
 	const float height = control.heightOverride ? *control.heightOverride : GetLODWaterHeight(world);
-	const auto player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+	const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	if (!player || !std::isfinite(height) || std::abs(height) > kMaxHeight) {
 		skirt.Clear();
 		return;
@@ -680,7 +670,7 @@ void ExtendedHorizon::Capture(Snapshot::Builder& a_builder)
 	if (!globals::features::extendedHorizon.loaded)
 		return;
 	Block block{ .farWaterDistance = skirt.farWaterDistance };
-	const auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+	const auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 	if (const auto world = tes && !tes->interiorCell ? tes->GetRuntimeData2().worldSpace : nullptr) {
 		block.automaticHeight = GetLODWaterHeight(world);
 		block.hasHeight = std::isfinite(block.automaticHeight) && std::abs(block.automaticHeight) <= kMaxHeight;

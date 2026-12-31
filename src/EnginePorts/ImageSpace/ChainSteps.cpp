@@ -9,7 +9,7 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Targets/DisplayFill.h"
@@ -25,7 +25,6 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/OneShot.h"
-#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
@@ -43,6 +42,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -122,7 +122,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return std::nullopt;
 			const auto temporal = TemporalOf(a_values);
 			return ChainKey{ a_values.Get(Frame::Vars::DisplaySize()), Frame::Vars::WorldSize(a_values), Engine::UiTargets::With(a_values.Get(Frame::Vars::HdrEnabled())).hdr,
-				shape->luminanceLevels, shape->effects, shape->states, temporal.taa, temporal.taaWater,
+				shape->luminanceLevels, shape->effects, shape->states, temporal.taa, temporal.taaWater, shape->ldrSlots,
 				Engine::Targets::DisplayFill::WorldAtDisplaySize(a_values) && a_values.Get(Frame::Vars::UpscaleMethod()) <= Frame::Vars::Upscaler::TAA,
 				PostProcessingPasses::PostsScene(a_values) };
 		}
@@ -138,7 +138,7 @@ namespace RenderGraph::Engine::ImageSpace
 		* @brief The chain groups on for post fields read at Begin. Groups the engine can start later stay on. A group that is on but not drawn costs
 		* nothing, as its passes are gated.
 		*/
-		std::array<bool, ChainGroup::kCount> ChainGroupsOn(const Frame::PostFields& a_post)
+		std::array<bool, ChainGroup::kCount> ChainGroupsOn(const PostChain::PostFields& a_post)
 		{
 			std::array<bool, ChainGroup::kCount> on{};
 			on[ChainGroup::kComposite] = true;
@@ -161,7 +161,7 @@ namespace RenderGraph::Engine::ImageSpace
 			// Refraction turns on when a refracting object is drawn.
 			on[SlotGroup(Slot::kRefraction, false)] = true;
 			// The tonemap form and the last luminance form are picked late, so both stay on. So does the game's tonemap while Effects11 owns it: a
-			// frame that Effects11's chain lags draws it (Effects11::RenderTonemap).
+			// frame that Effects11's chain lags draws it (FxRuntime::RanThisFrame).
 			on[ChainGroup::kHdrLum] |= a_post.hdr;
 			on[ChainGroup::kHdrAdapt] |= a_post.hdr;
 			on[ChainGroup::kTonemap] |= a_post.hdr;
@@ -173,7 +173,7 @@ namespace RenderGraph::Engine::ImageSpace
 		* @brief A key routes when the frame has TAA, or a depth of field after the tonemap, with the HDR effect and CS's tonemap. A frame uses the
 		* routing its build holds.
 		*/
-		bool ChainRouted(const StepPart& a_part, const Frame::PostFields& a_post, bool a_key)
+		bool ChainRouted(const StepPart& a_part, const PostChain::PostFields& a_post, bool a_key)
 		{
 			const bool ldrDof = a_post.ldr && (a_post.slots >> 3 & 1u);
 			const bool wanted = (a_post.taa || ldrDof) && a_post.hdr && !a_post.effects11;
@@ -195,25 +195,25 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief Variants picked late, such as the parities, are all on. TAA only gets the history that the described slot's parity selects. */
 		void ChainRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows)
 		{
-			const auto& frame = Frame::Driver::Current();
+			const auto& post = PostChain::Current();
 			const bool key = FrameAnchors::DescribingKey();
-			auto on = ChainGroupsOn(frame.post);
+			auto on = ChainGroupsOn(post);
 			// The world map's passes and the full-screen blur stay in every build, so opening the map or a menu that blurs the world asks for none.
 			// The map's passes only use textures the stage always has. The blur adds two of its own, which can share the memory of other transients.
 			if (key) {
 				on[SlotGroup(Slot::kWorldMap, false)] = true;
-				on[SlotGroup(Slot::kFullScreenBlur, frame.post.ldr)] = true;
+				on[SlotGroup(Slot::kFullScreenBlur, post.ldr)] = true;
 			}
-			const bool routed = ChainRouted(a_part, frame.post, key);
+			const bool routed = ChainRouted(a_part, post, key);
 			for (std::uint32_t entry = 0; entry < a_part.count; ++entry) {
 				const auto group = a_part.group[entry];
 				if (!on[group])
 					continue;
 				const auto route = a_part.route[entry];
-				if (route == ChainRoute::kDofRouted ? !routed || frame.post.taa : route != ChainRoute::kAny && (route == ChainRoute::kRouted) != routed)
+				if (route == ChainRoute::kDofRouted ? !routed || post.taa : route != ChainRoute::kAny && (route == ChainRoute::kRouted) != routed)
 					continue;
 				// A frame slot writes one history and reads the other.
-				if (group == ChainGroup::kTaa && !key && !a_part.copy[entry] && Variant::HighParity(a_part.keys[entry].variant) != FrameAnchors::DescribedParity())
+				if (group == ChainGroup::kTaa && !key && !a_part.copy[entry] && a_part.keys[entry].variant.parity != FrameAnchors::DescribedParity())
 					continue;
 				const auto row = a_part.rowBase + entry;
 				if (row < 256)
@@ -292,19 +292,19 @@ namespace RenderGraph::Engine::ImageSpace
 			void AddLensFlares()
 			{
 				// SE 100274, before the composites. The visibility pass writes a texel per light. One sprite pass draws all the frame's sprites
-				// additively into kMAIN, each from its own latch record (StageLensFlareSprite).
+				// additively into kMAIN, each from its own latch record (StageLensFlares).
 				// The visibility pass writes one channel of kLENSFLAREVIS a frame, in turn (write mode 5 + c). The sprites weigh the channels by
 				// how many frames in a row their flare was seen.
 				for (std::uint16_t c = 0; c < 4; ++c) {
 					StepDesc v{ .name = fmt::format("lensflare.visibility.c{}", c), .output = Engine(T::kLENSFLAREVIS), .blend = PackBlend(0, 0, 5u + c, 0) };
 					v.Read(0, mainDepth, kPoint);
-					Add(0, ChainGroup::kLensFlare, WorldScope::LensFlare, E::ISLensFlareVisibility, c, std::move(v));
+					Add(0, ChainGroup::kLensFlare, WorldScope::LensFlare, E::ISLensFlareVisibility, { .index = c }, std::move(v));
 				}
 				// The sprite texture is clamped and trilinear (BSLensFlare's constructor). t1 is read by Load.
 				StepDesc s{ .name = "lensflare.sprites", .output = Engine(T::kMAIN), .blend = PackBlend(5, 0, 2, 0), .latched = 0b01 };
 				s.inputs[1] = Engine(T::kLENSFLAREVIS);
 				s.samplers[0] = { 0, 2 };
-				Add(0, ChainGroup::kLensFlare, WorldScope::LensFlare, E::ISLensFlare, 0, std::move(s));
+				Add(0, ChainGroup::kLensFlare, WorldScope::LensFlare, E::ISLensFlare, {}, std::move(s));
 			}
 
 			/** @brief Part 0. */
@@ -314,7 +314,7 @@ namespace RenderGraph::Engine::ImageSpace
 				for (std::uint16_t p = 0; p < 2; ++p) {
 					StepDesc d{ .name = fmt::format("composite.vl.p{}", p), .output = Engine(T::kMAIN), .blend = PackBlend(5, 0, 2, 0), .area = StepArea::Render };
 					d.Read(0, Engine(T::kIMAGESPACE_VOLUMETRIC_LIGHTING + p), kLinear);
-					Add(0, ChainGroup::kComposite, WorldScope::Composite, E::ISCompositeVolumetricLighting, p, std::move(d));
+					Add(0, ChainGroup::kComposite, WorldScope::Composite, E::ISCompositeVolumetricLighting, { .parity = p }, std::move(d));
 				}
 			}
 
@@ -331,14 +331,12 @@ namespace RenderGraph::Engine::ImageSpace
 					StepDesc d{ .name = "refraction.direct", .output = displayMain, .area = StepArea::Render };
 					d.Read(0, Engine(T::kMAIN), kLinear);
 					d.Read(1, Engine(T::kREFRACTION_NORMALS), kPoint);
-					AddSlot(Slot::kRefraction, false, E::ISRefraction, Variant::kRefractionDirect, std::move(d));
+					AddSlot(Slot::kRefraction, false, E::ISRefraction, { .direct = true }, std::move(d));
 				}
 				Single(Slot::kFxaa, false, E::ISFXAA, "fxaa", kLinear);
 				SlotCopy(Slot::kFxaa, false, "fxaa");
-				Dof(false);
-				Radial(false);
-				FullBlur(false);
-				GetHit(false);
+				if (!key.ldrSlots)
+					AddBlurs(false);
 			}
 
 			/** @brief Part 1. */
@@ -347,7 +345,7 @@ namespace RenderGraph::Engine::ImageSpace
 				// For the HDR switch 513463 / 391301 off.
 				StepDesc d{ .name = "hdr.copy", .output = Engine(kFinal), .area = StepArea::Render };
 				d.inputs[0] = displayMain;
-				Add(1, ChainGroup::kHdrCopy, WorldScope::HdrCopy, E::ISCopy, 0, std::move(d));
+				Add(1, ChainGroup::kHdrCopy, WorldScope::HdrCopy, E::ISCopy, {}, std::move(d));
 			}
 
 			/** @brief Part 1. */
@@ -356,7 +354,7 @@ namespace RenderGraph::Engine::ImageSpace
 				// The luminance targets stay the engine's because DCLF's character light reads them.
 				StepDesc d{ .name = "hdr.downsample", .output = Engine(T::kHDR_DOWNSAMPLE0) };
 				d.Read(0, displayMain, kLinear);
-				Add(1, ChainGroup::kHdr, WorldScope::Hdr, E::ISHDRDownSample4, 0, std::move(d));
+				Add(1, ChainGroup::kHdr, WorldScope::Hdr, E::ISHDRDownSample4, {}, std::move(d));
 				AddHdrSteps({}, key.levels, { .adapted = { Owned(chain.adapt[0]), Owned(chain.adapt[1]) }, .bloomSwap = Owned(chain.bloomSwap), .bloom = Owned(chain.bloom) },
 					[&](const HdrStep& a_step, StepDesc a_desc) { Add(1, a_step.group, a_step.key.scope, a_step.key.effect, a_step.key.variant, std::move(a_desc)); });
 			}
@@ -378,7 +376,7 @@ namespace RenderGraph::Engine::ImageSpace
 								d.inputs[1] = posted ? Owned(chain.posted) : displayMain;
 								d.Read(2, Owned(chain.adapt[p]), kLinear);
 								Add(2, fade ? ChainGroup::kTonemapFade : ChainGroup::kTonemap, WorldScope::Tonemap, fade ? E::ISHDRTonemapBlendCinematicFade : E::ISHDRTonemapBlendCinematic,
-									static_cast<std::uint16_t>(Variant::Tonemap(p) | (routed ? Variant::kTonemapRouted : 0) | (posted ? Variant::kTonemapPosted : 0)), std::move(d));
+									{ .parity = p, .routed = routed, .posted = posted }, std::move(d));
 								steps.back().route = routed ? ChainRoute::kRouted : ChainRoute::kDirect;
 							}
 				}
@@ -390,7 +388,7 @@ namespace RenderGraph::Engine::ImageSpace
 				if (key.taa)
 					AddTaaSteps();
 				// For a routed frame where nothing read the scratch into the final target.
-				steps.push_back({ .part = 2, .group = ChainGroup::kTonemap, .key = { WorldScope::None, E::ISCopy, 2 }, .desc = { .name = "taa.through" }, .copy = true, .ldr = true, .through = true, .route = ChainRoute::kRouted });
+				steps.push_back({ .part = 2, .group = ChainGroup::kTonemap, .key = { WorldScope::None, E::ISCopy }, .desc = { .name = "taa.through" }, .copy = true, .ldr = true, .through = true, .route = ChainRoute::kRouted });
 			}
 
 			void AddTaaSteps()
@@ -418,7 +416,7 @@ namespace RenderGraph::Engine::ImageSpace
 									d.Read(6, Owned(chain.taaWaterHistory[1 - h]), { 3, 1 });
 								}
 								Add(2, ChainGroup::kTaa, WorldScope::Taa, water ? E::ISTemporalAA_Water : E::ISTemporalAA,
-									static_cast<std::uint16_t>(Variant::Taa(h, n) | (routed ? Variant::kTaaRouted : 0)), std::move(d), !routed);
+									{ .parity = h, .normals = n, .routed = routed }, std::move(d), !routed);
 								steps.back().route = routed ? ChainRoute::kRouted : ChainRoute::kDirect;
 							}
 					}
@@ -435,22 +433,20 @@ namespace RenderGraph::Engine::ImageSpace
 				// As the engine does, copies the final target after TAA and before the post-tonemap slots.
 				StepDesc d{ .name = "screenshot", .output = Engine(T::kSAVE_GAME_SCREENSHOT) };
 				d.inputs[0] = Engine(kFinal);
-				Add(2, ChainGroup::kScreenshot, WorldScope::Screenshot, E::ISCopy, 0, std::move(d));
+				Add(2, ChainGroup::kScreenshot, WorldScope::Screenshot, E::ISCopy, {}, std::move(d));
 			}
 
 			/** @brief Part 2 (usesLDR). */
 			void AddPostTonemapSlots()
 			{
-				Dof(true);
-				Radial(true);
-				FullBlur(true);
-				GetHit(true);
+				if (key.ldrSlots)
+					AddBlurs(true);
 			}
 
 			/** @brief Last in part 2, where the image is final. */
 			void AddCapture()
 			{
-				steps.push_back({ .part = 2, .group = ChainGroup::kCapture, .key = { WorldScope::None, E::ISCopy, 1 }, .desc = { .name = "capture.menubg" }, .capture = true });
+				steps.push_back({ .part = 2, .group = ChainGroup::kCapture, .key = { WorldScope::None, E::ISCopy }, .desc = { .name = "capture.menubg" }, .capture = true });
 			}
 
 			std::vector<ChainStep> steps;
@@ -473,7 +469,7 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief For an effect that cannot write its image. */
 			StepTexture Scratch(bool a_ldr) const { return Owned(a_ldr ? chain.ldrScratch : chain.hdrScratch); }
 
-			void Add(std::uint8_t a_part, std::uint8_t a_group, WorldScope a_scope, E::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, StepDesc a_desc,
+			void Add(std::uint8_t a_part, std::uint8_t a_group, WorldScope a_scope, E::ImageSpaceEffectEnum a_effect, const StepVariant& a_variant, StepDesc a_desc,
 				bool a_final = false)
 			{
 				a_desc.effect = a_effect;
@@ -483,7 +479,7 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief The client of the slots before or after the tonemap. */
 			static std::uint8_t SlotPart(bool a_ldr) { return a_ldr ? 2 : 1; }
 
-			void AddSlot(std::uint32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, StepDesc a_desc, bool a_final = false)
+			void AddSlot(std::uint32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, const StepVariant& a_variant, StepDesc a_desc, bool a_final = false)
 			{
 				const auto scope = a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot;
 				Add(SlotPart(a_ldr), SlotGroup(a_slot, a_ldr), scope, a_effect, a_variant, std::move(a_desc), a_final);
@@ -492,7 +488,7 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief Goes after the group's writers. */
 			void CopyBack(std::uint8_t a_part, std::uint8_t a_group, bool a_ldr, std::string a_name)
 			{
-				steps.push_back({ .part = a_part, .group = a_group, .key = { WorldScope::None, E::ISCopy, 0 }, .desc = { .name = std::move(a_name) }, .copy = true, .ldr = a_ldr });
+				steps.push_back({ .part = a_part, .group = a_group, .key = { WorldScope::None, E::ISCopy }, .desc = { .name = std::move(a_name) }, .copy = true, .ldr = a_ldr });
 			}
 
 			void Single(std::uint32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, const char* a_name, StepSampler a_sampler,
@@ -502,12 +498,21 @@ namespace RenderGraph::Engine::ImageSpace
 				d.Read(0, Image(a_ldr), a_sampler);
 				if (a_second)
 					d.Read(1, a_second, a_secondSampler);
-				AddSlot(a_slot, a_ldr, a_effect, 0, std::move(d), true);
+				AddSlot(a_slot, a_ldr, a_effect, {}, std::move(d), true);
 			}
 			void SlotCopy(std::uint32_t a_slot, bool a_ldr, const char* a_name)
 			{
 				CopyBack(SlotPart(a_ldr), SlotGroup(a_slot, a_ldr), a_ldr, fmt::format("{}.copyback", a_name));
 			}
+			/** @brief Slots 3 to 7. */
+			void AddBlurs(bool a_ldr)
+			{
+				Dof(a_ldr);
+				Radial(a_ldr);
+				FullBlur(a_ldr);
+				GetHit(a_ldr);
+			}
+
 			// The masked composites (under water) read the underwater mask at t4. The raster blur has no CS pass.
 			void Dof(bool a_ldr)
 			{
@@ -515,7 +520,7 @@ namespace RenderGraph::Engine::ImageSpace
 				constexpr std::array<bool, 2> kRoutedFirst{ true, false };
 				const auto forms = std::span(kRoutedFirst).subspan(a_ldr ? 0 : 1);
 				const auto addForm = [&](E::ImageSpaceEffectEnum a_effect, bool a_routed, StepDesc a_desc, bool a_final) {
-					AddSlot(Slot::kDepthOfField, a_ldr, a_effect, a_routed ? Variant::kDofRouted : std::uint16_t{ 0 }, std::move(a_desc), a_final);
+					AddSlot(Slot::kDepthOfField, a_ldr, a_effect, { .routed = a_routed }, std::move(a_desc), a_final);
 					if (a_routed)
 						steps.back().route = ChainRoute::kDofRouted;
 				};
@@ -528,16 +533,16 @@ namespace RenderGraph::Engine::ImageSpace
 					StepDesc h{ .name = "dof.blur.h", .output = Owned(chain.dofSwap) };
 					h.inputs[0] = Owned(chain.dofDown);
 					h.inputs[1] = displayDepth;
-					AddSlot(Slot::kDepthOfField, a_ldr, E::ISDepthOfFieldBlurHCS, 0, std::move(h));
+					AddSlot(Slot::kDepthOfField, a_ldr, E::ISDepthOfFieldBlurHCS, {}, std::move(h));
 					StepDesc v{ .name = "dof.blur.v", .output = Owned(chain.dofDown) };
 					v.inputs[0] = Owned(chain.dofSwap);
 					v.inputs[1] = displayDepth;
-					AddSlot(Slot::kDepthOfField, a_ldr, E::ISDepthOfFieldBlurVCS, 0, std::move(v));
+					AddSlot(Slot::kDepthOfField, a_ldr, E::ISDepthOfFieldBlurVCS, {}, std::move(v));
 				}
 				constexpr std::array<E::ImageSpaceEffectEnum, 4> kComposites{ E::ISDepthOfField, E::ISDepthOfFieldFogged, E::ISDistantBlur, E::ISDistantBlurFogged };
 				// t3 is kSAO_CAMERAZ_MIP_LEVEL_10 in the engine, whose first texel is the dynamic depth of field's focus distance. CS computes it
-				// into WorldSteps::focus. Below 1024 pixels wide there is no mip 10. The slot then reads zero, as the engine's black texture does.
-				const auto farDepth = EngineSaoLevels() > kFocusLevel ? Owned(World().focus) : StepTexture::Engine(kDefaultTextureInput | 0);
+				// into WorldSteps::focus. On a screen under 1024 pixels there is no mip 10. The slot then reads zero, as the engine's black texture does.
+				const auto farDepth = HasFocusDistance(key.display) ? Owned(World().focus) : StepTexture::Engine(kDefaultTextureInput | 0);
 				constexpr std::array<E::ImageSpaceEffectEnum, 2> kMaskedComposites{ E::ISDepthOfFieldMaskedFogged, E::ISDistantBlurMaskedFogged };
 				const auto composite = [&](E::ImageSpaceEffectEnum a_effect, bool a_masked, bool a_routed) {
 					StepDesc d{ .name = fmt::format("dof.composite{}{}", static_cast<std::uint32_t>(a_effect), a_routed ? ".routed" : ""),
@@ -570,7 +575,7 @@ namespace RenderGraph::Engine::ImageSpace
 			void Inner(std::uint32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, std::uint32_t a_occurrence, bool a_blended,
 				StepDesc a_desc, bool a_final = false)
 			{
-				AddSlot(a_slot, a_ldr, a_effect, Variant::Inner(a_slot, a_occurrence, a_blended), std::move(a_desc), a_final);
+				AddSlot(a_slot, a_ldr, a_effect, { .index = a_occurrence, .slot = a_slot, .blended = a_blended }, std::move(a_desc), a_final);
 			}
 			void GetHit(bool a_ldr)
 			{
@@ -778,8 +783,8 @@ namespace RenderGraph::Engine::ImageSpace
 					continue;
 				}
 				if (table->entries.contains(step.key))
-					RenderGraph::Fatal("ImageSpace", fmt::format("post step {} has the key of an earlier step (variant {:#x}), so the hook would only find that one",
-														 step.desc.name, step.key.variant));
+					RenderGraph::Fatal("ImageSpace", fmt::format("post step {} has the key of an earlier step{}, so the hook would only find that one",
+														 step.desc.name, VariantText(step.key.variant)));
 				AddStep(*table, a_p, step.key, spec);
 				part.group[entry] = step.group;
 				part.route[entry] = step.route;
@@ -802,7 +807,6 @@ namespace RenderGraph::Engine::ImageSpace
 			// The registration's own table, never a newer one's.
 			desc.rows = [rows = std::shared_ptr<const StepTable<3>>(table), a_p](std::array<std::uint64_t, 4>& a_rows) { ChainRows(rows->parts[a_p], a_rows); };
 			desc.repeats = true;
-			desc.segmentOnly = true;
 			if (!desc.passes.empty())
 				a_build.descs[a_p] = std::move(desc);
 		}
@@ -862,95 +866,55 @@ namespace RenderGraph::Engine::ImageSpace
 		};
 		static_assert(sizeof(LensFlareSpriteRecord) == kLatchStride);
 
-		/**
-		* @brief Stages a sprite's record, and opens the sprite pass for every sprite so far. The batch stays open across the sprites' scopes
-		* (LeaveScope), so the pass opens once a run with all of them.
-		*/
-		void StageLensFlareSprite(PostClient& a_client, std::uint32_t a_entry, std::uint32_t a_passes)
+		/** @brief A sprite's record, the vertices it draws and what it reads. */
+		struct LensFlareSpriteDraw
 		{
-			auto& state = IS();
-			auto& chain = Chain();
+			LensFlareSpriteRecord record;
+			std::uint32_t vertices = 0;
+			std::shared_ptr<const void> owners;
+		};
+
+		/** @brief None, with a tap error, for a sprite that cannot be drawn, and none while its texture is loading. */
+		std::optional<LensFlareSpriteDraw> LensFlareSpriteOf(const StepInput& a_input)
+		{
 			constexpr auto segment = Frame::SegmentId::Ui;
-			const auto frame = Frame::Driver::Current().frame;
-			if (chain.lensFrame != frame) {
-				chain.lensFrame = frame;
-				chain.lensSprites = 0;
-				chain.lensVerticesPerSprite = 0;
-			}
-			const auto isPass = [a_entry](const Pending& a_pending) { return a_pending.entry == a_entry && a_pending.open; };
-			// This frame's sprite pass has already run.
-			if (chain.lensSprites > 0 && std::ranges::none_of(a_client.batch, isPass)) {
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
-					fmt::format("lens flare sprite {} of the frame came after the batch with its sprite pass ran; it draws nothing", chain.lensSprites));
-				return;
-			}
-			const auto sprite = chain.lensSprites;
-			if (sprite >= kLensFlareSprites || a_passes > kLensFlareRecordFirst) {
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
-					fmt::format("lens flare sprite {} of the frame is past the sprite pass's {} records; it draws nothing", sprite, kLensFlareSprites));
-				return;
-			}
-			Constants::Location pixelAt, vertexAt;
-			if (const char* why = StepSource::SpriteConstants(pixelAt, vertexAt)) {
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment, why);
-				return;
+			const auto pixelAt = Constants::Upload(a_input.rows.Bytes()), vertexAt = Constants::Upload(a_input.sprite.vertex.Bytes());
+			if (!pixelAt || !vertexAt) {
+				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment, "a lens flare sprite has no PerGeometry for a stage; it draws nothing");
+				return std::nullopt;
 			}
 			SceneRenderer::Family::Geometry geometry;
 			auto owners = std::make_shared<SceneRenderer::Family::Owners>();
-			if (const auto why = LatchShape(geometry, *owners); !why.empty()) {
+			if (const auto why = LatchShape(a_input.sprite, geometry, *owners); !why.empty()) {
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
 					fmt::format("a lens flare sprite's quad could not be staged: {}; it draws nothing", why));
-				return;
-			}
-			// The vertex stage finds a vertex's sprite by dividing by one vertex count.
-			if (chain.lensVerticesPerSprite && geometry.indexCount != chain.lensVerticesPerSprite) {
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
-					fmt::format("lens flare sprite {} draws {} vertices, and the frame's first sprite drew {}; it draws nothing", sprite, geometry.indexCount,
-						chain.lensVerticesPerSprite));
-				return;
+				return std::nullopt;
 			}
 			// The engine binds none for a flare without a texture, and D3D11 then reads zero.
 			auto& textures = ::DCLF::GpuTextures::Get();
 			::DCLF::GpuTextures::Binding binding;
-			const auto outcome = textures.OrNull(textures.ResolveBinding(NativeSteps::Get().sprite.view, kImageSpaceTag)).Take(binding);
-			// A texture that is still loading.
+			const auto outcome = textures.OrNull(textures.ResolveBinding(a_input.sprite.view, kImageSpaceTag)).Take(binding);
 			if (outcome.Waits())
-				return;
-			if (!outcome.Ready())
-				RenderGraph::Fatal("ISLensFlare", "the zero Texture2D view could not be made");
+				return std::nullopt;
 			if (binding.owner)
 				owners->push_back(std::move(binding.owner));
-			const LensFlareSpriteRecord record{ .pixelSrv = pixelAt.srvIndex,
-				.pixelOffset = pixelAt.offset,
-				.pixelSize = pixelAt.size,
-				.texture = binding.index,
-				.vertexSrv = vertexAt.srvIndex,
-				.vertexOffset = vertexAt.offset,
-				.vertexSize = vertexAt.size,
-				.firstIndex = geometry.firstIndex,
-				.vertexBuffer = geometry.vertexRef.viewSlot,
-				.vertexBufferOffset = geometry.vertexRef.byteOffset,
-				.indexBuffer = geometry.indexRef.viewSlot,
-				.indexBufferOffset = geometry.indexRef.byteOffset,
-				.layoutLow = static_cast<std::uint32_t>(geometry.layout),
-				.layoutHigh = static_cast<std::uint32_t>(geometry.layout >> 32),
-				.stride = geometry.stride };
-			a_client.batch.push_back(
-				Pending{ .entry = kLensFlareRecordFirst + sprite, .source = std::move(owners), .record = std::bit_cast<LatchWords>(record), .open = false });
-			chain.lensSprites = sprite + 1;
-			chain.lensVerticesPerSprite = geometry.indexCount;
-			const LensFlareSpritesAt at{ .recordOffset = (kLensFlareRecordFirst - a_entry) * kLatchStride,
-				.sprites = chain.lensSprites,
-				.verticesPerSprite = chain.lensVerticesPerSprite,
-				.viewport = { 1.0f, 1.0f, 0.0f, 0.0f } };
-			Pending pass{ .entry = a_entry, .vertices = chain.lensSprites * chain.lensVerticesPerSprite, .record = std::bit_cast<LatchWords>(at) };
-			if (const auto staged = std::ranges::find_if(a_client.batch, isPass); staged != a_client.batch.end())
-				*staged = std::move(pass);
-			else
-				a_client.batch.push_back(std::move(pass));
-			state.postKeep.push_back(pixelAt.owner);
-			state.postKeep.push_back(vertexAt.owner);
-			++state.taken;
+			return LensFlareSpriteDraw{ .record = { .pixelSrv = pixelAt.srvIndex,
+											.pixelOffset = pixelAt.offset,
+											.pixelSize = pixelAt.size,
+											.texture = binding.index,
+											.vertexSrv = vertexAt.srvIndex,
+											.vertexOffset = vertexAt.offset,
+											.vertexSize = vertexAt.size,
+											.firstIndex = geometry.firstIndex,
+											.vertexBuffer = geometry.vertexRef.viewSlot,
+											.vertexBufferOffset = geometry.vertexRef.byteOffset,
+											.indexBuffer = geometry.indexRef.viewSlot,
+											.indexBufferOffset = geometry.indexRef.byteOffset,
+											.layoutLow = static_cast<std::uint32_t>(geometry.layout),
+											.layoutHigh = static_cast<std::uint32_t>(geometry.layout >> 32),
+											.stride = geometry.stride },
+				.vertices = geometry.indexCount,
+				.owners = std::move(owners) };
 		}
 	}
 
@@ -1023,25 +987,25 @@ namespace RenderGraph::Engine::ImageSpace
 	}
 
 	std::optional<HdrStep> HdrStepOf(const HdrPlace& a_place, Effects::ImageSpaceEffectEnum a_effect, std::uint32_t a_parity, std::uint32_t a_level,
-		std::uint32_t a_levels, std::optional<bool> a_last)
+		std::uint32_t a_levels)
 	{
 		using E = Effects;
 		const auto scope = [&](WorldScope a_world) { return a_place.menu ? WorldScope::MenuHdr : a_world; };
 		switch (a_effect) {
 		case E::ISHDRDownSample4:
-			return HdrStep{ { scope(WorldScope::Hdr), a_effect, a_place.menu ? Variant::InOut(a_place.source, 0) : std::uint16_t{ 0 } }, ChainGroup::kHdr };
+			return HdrStep{ { scope(WorldScope::Hdr), a_effect, { .in = a_place.menu ? a_place.source : 0 } }, ChainGroup::kHdr };
 		case E::ISHDRDownSample4RGB2Lum:
 		case E::ISHDRDownSample16Lum:
 		case E::ISHDRDownSample16LightAdapt:
 			{
-				const bool last = a_last.value_or(a_level + 1 == a_levels);
+				const bool last = a_level + 1 == a_levels;
 				const auto group = last ? (a_effect == E::ISHDRDownSample16LightAdapt ? ChainGroup::kHdrAdapt : ChainGroup::kHdrLum) : ChainGroup::kHdr;
-				return HdrStep{ { scope(WorldScope::Hdr), a_effect, Variant::Luminance(a_level, a_levels, a_parity) }, group };
+				return HdrStep{ { scope(WorldScope::Hdr), a_effect, { .parity = last ? a_parity : 0, .index = a_level, .last = last } }, group };
 			}
 		case E::ISHDRTonemapBlendCinematic:
 		case E::ISHDRTonemapBlendCinematicFade:
 			return HdrStep{ { scope(WorldScope::Tonemap), a_effect,
-								a_place.menu ? Variant::MenuParity(a_parity, a_place.source, a_place.final) : Variant::Tonemap(a_parity) },
+								{ .parity = a_parity, .in = a_place.menu ? a_place.source : 0, .out = a_place.menu ? a_place.final : 0 } },
 				a_effect == E::ISHDRTonemapBlendCinematicFade ? ChainGroup::kTonemapFade : ChainGroup::kTonemap };
 		default:
 			break;
@@ -1049,7 +1013,7 @@ namespace RenderGraph::Engine::ImageSpace
 		for (std::uint8_t r = 0; r < kBloomBlurs.size(); ++r) {
 			const bool bright = a_effect == kBrightPasses[r];
 			if (bright || a_effect == kBloomBlurs[r])
-				return HdrStep{ { scope(WorldScope::Hdr), a_effect, bright ? Variant::BrightPass(a_parity) : std::uint16_t{ 0 } }, static_cast<std::uint8_t>(ChainGroup::kBloom + r) };
+				return HdrStep{ { scope(WorldScope::Hdr), a_effect, { .parity = bright ? a_parity : 0 } }, static_cast<std::uint8_t>(ChainGroup::kBloom + r) };
 		}
 		return std::nullopt;
 	}
@@ -1068,18 +1032,17 @@ namespace RenderGraph::Engine::ImageSpace
 		if (Frame::Driver::Current().kind == Frame::Kind::FrozenWorld)
 			return false;
 		// A build holds both parities and the fade form, in one route.
-		for (const auto route : { std::uint16_t{ 0 }, Variant::kTonemapRouted }) {
+		for (const bool routed : { false, true }) {
 			const auto found = chain.group.Find({ WorldScope::Tonemap, Effects::ISHDRTonemapBlendCinematic,
-				static_cast<std::uint16_t>(Variant::Tonemap(0) | Variant::kTonemapPosted | route) });
+				{ .routed = routed, .posted = true } });
 			if (found.found == StepFound::Draw && RowOn(Frame::SegmentId::Ui, found.Part().RowOf(found.at.entry)))
 				return true;
 		}
 		return false;
 	}
 
-	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
+	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, const StepInput& a_input)
 	{
-		auto& state = IS();
 		auto& chain = Chain();
 		const auto segment = Frame::SegmentId::Ui;
 		auto key = a_key;
@@ -1088,62 +1051,49 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto found = chain.group.Find(a_form);
 			return found.found == StepFound::Draw && RowOn(segment, found.Part().RowOf(found.at.entry));
 		};
-		const auto takeRouted = [&](std::uint16_t a_flag) {
+		const auto takeRouted = [&] {
 			auto routed = key;
-			routed.variant |= a_flag;
+			routed.variant.routed = true;
 			if (!heldOn(routed))
 				return false;
 			key = routed;
 			return true;
 		};
 		bool routedTonemap = false, routedReader = false, direct = false;
-		if (key.scope == WorldScope::PreSlot && key.effect == Effects::ISRefraction && key.variant == Variant::kRefractionDirect) {
+		if (key.scope == WorldScope::PreSlot && key.effect == Effects::ISRefraction && key.variant.direct) {
 			direct = heldOn(key);
 			if (!direct)
-				key.variant = 0;
+				key.variant.direct = false;
 		} else if (key.scope == WorldScope::Tonemap) {
 			if (PostProcessingPasses::Get().Posted())
-				key.variant |= Variant::kTonemapPosted;
-			routedTonemap = takeRouted(Variant::kTonemapRouted);
+				key.variant.posted = true;
+			routedTonemap = takeRouted();
 		} else if (key.scope == WorldScope::Taa) {
-			routedReader = takeRouted(Variant::kTaaRouted);
+			routedReader = takeRouted();
 			// Without the routed tonemap's scratch, draw no TAA.
 			if (routedReader && !chain.scratchWritten)
 				return false;
 		} else if (key.scope == WorldScope::LdrSlot && !kEffects[a_effect].compute && chain.scratchWritten && !chain.scratchRead) {
 			// The downsample only reads the scratch, and the composite after it writes the final target. Any other effect reads the final target, so
 			// the image goes there first.
-			if (a_group == SlotGroup(Slot::kDepthOfField, true) && takeRouted(Variant::kDofRouted))
+			if (a_group == SlotGroup(Slot::kDepthOfField, true) && takeRouted())
 				routedReader = key.effect != Effects::ISHDRDownSample4;
 			else
 				QueueThrough();
 		}
-		const auto what = [&] { return fmt::format("post step {} (variant {:#x}, {})", kEffects[a_effect].effectName, key.variant, ChainGroupName(a_group)); };
-		const auto find = chain.group.Find(key);
-		// Behind: such as new luminance levels.
-		if (!chain.group.Draws(find, segment, what, "in the world post chain"))
+		const auto what = [&] { return fmt::format("post step {}{} of {}", kEffects[a_effect].effectName, VariantText(key.variant), ChainGroupName(a_group)); };
+		// The description at Begin has the group on, or the build was made for a key without it.
+		const auto find = chain.group.Take(key, segment, what, "in the world post chain", [&] { return ChainGroupsOn(PostChain::Current())[a_group]; });
+		if (!find)
 			return false;
-		const auto entry = find.at.entry;
-		const auto& part = find.Part();
-		auto& client = state.post[static_cast<std::size_t>(chain.group.PartOf(find.at.part))];
-		if (!RowOn(segment, part.RowOf(entry))) {
-			// The description at Begin has the group on, so the build was made for a key without it: lag. Else a mismatch.
-			if (ChainGroupsOn(Frame::Driver::Current().post)[a_group])
-				Frame::Driver::NoteStepLag(segment, client.id, what());
-			else
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,
-					fmt::format("{} is drawn, and the frame's description at Begin has its group off", what()));
-			return false;
-		}
-		if (!part.Made(entry)) {
-			Frame::Driver::NoteStepLag(segment, client.id, what());
-			return false;
-		}
+		const auto entry = find->at.entry;
+		const auto& part = find->Part();
+		auto& client = chain.group.ClientOf(*find);
 		// The save screenshot copies the final target, so a routed image has to go there first.
 		const bool saveShot = key.scope == WorldScope::Screenshot;
 		if (saveShot)
 			QueueThrough();
-		StageStep(client, entry, part.SpecOf(entry), a_effect, a_groups);
+		StageStep(client, entry, part.SpecOf(entry), a_effect, a_input);
 		if (saveShot)
 			client.batch.back().shot = &NativePost::SaveShot();
 		if (part.copyBack[entry] != kNoCopy)
@@ -1156,30 +1106,49 @@ namespace RenderGraph::Engine::ImageSpace
 		return true;
 	}
 
-	void TakeLensFlareStep(std::size_t a_effect)
+	void StageLensFlares(std::uint32_t a_channel, const StepInput& a_visibility, std::span<const StepInput> a_sprites)
 	{
-		auto& state = IS();
-		auto& chain = Chain();
-		const auto id = kEffects[a_effect].id;
+		auto& group = Chain().group;
 		constexpr auto segment = Frame::SegmentId::Ui;
-		const StepKey key{ WorldScope::LensFlare, id, id == Effects::ISLensFlareVisibility ? chain.lensVisibilityChannel : std::uint16_t{ 0 } };
-		const auto what = [&] { return fmt::format("lens flare step {}", kEffects[a_effect].effectName); };
-		const auto find = chain.group.Find(key);
-		// Behind: such as a new size.
-		if (!chain.group.Draws(find, segment, what, "in the world post chain"))
+		const auto take = [&](Effects::ImageSpaceEffectEnum a_effect, const StepVariant& a_variant, std::string_view a_what) {
+			// The group is always on.
+			return group.Take({ WorldScope::LensFlare, a_effect, a_variant }, segment, [&] { return a_what; }, "in the world post chain", [] { return true; });
+		};
+		if (const auto find = take(Effects::ISLensFlareVisibility, { .index = a_channel }, "the lens flares' visibility pass"))
+			StageStep(group.ClientOf(*find), find->at.entry, find->Part().SpecOf(find->at.entry), NativePost::EffectIndex(Effects::ISLensFlareVisibility), a_visibility);
+		if (a_sprites.empty())
 			return;
-		const auto entry = find.at.entry;
-		const auto& part = find.Part();
-		auto& client = state.post[static_cast<std::size_t>(chain.group.PartOf(find.at.part))];
-		// The group is always on: a build without its row or pass lags.
-		if (!RowOn(segment, part.RowOf(entry)) || !part.Made(entry) || !part.SpecOf(entry)) {
-			Frame::Driver::NoteStepLag(segment, client.id, what());
+		const auto find = take(Effects::ISLensFlare, {}, "the lens flares' sprite pass");
+		if (!find)
 			return;
+		if (find->Part().count > kLensFlareRecordFirst)
+			RenderGraph::Fatal("ISLensFlare", "the composites' passes take the latch entries of the sprites' records");
+		auto& client = group.ClientOf(*find);
+		std::uint32_t sprites = 0, vertices = 0;
+		for (const auto& input : a_sprites) {
+			auto sprite = LensFlareSpriteOf(input);
+			if (!sprite)
+				continue;
+			// The vertex stage finds a vertex's sprite by dividing by one vertex count.
+			if (sprites && sprite->vertices != vertices) {
+				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
+					fmt::format("a lens flare sprite draws {} vertices, and the frame's first drew {}; it draws nothing", sprite->vertices, vertices));
+				continue;
+			}
+			if (sprites == kLensFlareSprites) {
+				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
+					fmt::format("the frame has more than {} lens flare sprites; the rest draw nothing", kLensFlareSprites));
+				break;
+			}
+			vertices = sprite->vertices;
+			client.batch.push_back(
+				{ .entry = kLensFlareRecordFirst + sprites++, .source = std::move(sprite->owners), .record = std::bit_cast<LatchWords>(sprite->record), .open = false });
 		}
-		if (id == Effects::ISLensFlareVisibility)
-			StageStep(client, entry, part.SpecOf(entry), a_effect, {});
-		else
-			StageLensFlareSprite(client, entry, part.count);
+		if (!sprites)
+			return;
+		const LensFlareSpritesAt at{ .recordOffset = (kLensFlareRecordFirst - find->at.entry) * kLatchStride, .sprites = sprites, .verticesPerSprite = vertices };
+		client.batch.push_back({ .entry = find->at.entry, .vertices = sprites * vertices, .record = std::bit_cast<LatchWords>(at) });
+		++IS().taken;
 	}
 
 	Effects::ImageSpaceEffectEnum SlotBlurOf(std::uint32_t a_radiusIndex)
@@ -1222,7 +1191,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		auto& chain = Chain();
 		auto& state = IS();
-		auto& background = Frame::PostChain::MenuBackground();
+		auto& background = PostChain::MenuBackground();
 		background.Offer();
 		constexpr auto segment = Frame::SegmentId::Ui;
 		constexpr std::size_t p = 2;
@@ -1255,12 +1224,11 @@ namespace RenderGraph::Engine::ImageSpace
 		return { chain.adapt[0].texture, chain.adapt[1].texture };
 	}
 
-	std::string LatchShape(SceneRenderer::Family::Geometry& a_geometry, std::vector<std::shared_ptr<const void>>& a_owners)
+	std::string LatchShape(const NativeSteps::Sprite& a_sprite, SceneRenderer::Family::Geometry& a_geometry, std::vector<std::shared_ptr<const void>>& a_owners)
 	{
 		using namespace SceneRenderer::Family;
-		const auto& sprite = NativeSteps::Get().sprite;
 		std::string detail;
-		const auto result = LatchGeometry(static_cast<const TriShape*>(sprite.shape), 0, sprite.triangles, kEveryAttribute,
+		const auto result = LatchGeometry(static_cast<const TriShape*>(a_sprite.shape), 0, a_sprite.triangles, kEveryAttribute,
 			D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, a_geometry, a_owners, &detail);
 		return result == GeometryResult::Ok ? std::string{} : fmt::format("{} ({})", ReasonOf(result), detail);
 	}

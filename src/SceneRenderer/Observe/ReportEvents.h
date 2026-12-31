@@ -3,7 +3,6 @@
 // The points where Core hands work to the diagnostics' reports and captures. Diagnostics subscribes to them at Install (Hooks.h),
 // so Core names no diagnostics code: with nothing subscribed each point costs one flag test.
 
-#include "SceneRenderer/Api/EntryRanges.h"
 
 #include <array>
 #include <cstdint>
@@ -30,38 +29,11 @@ namespace DCLF::Diagnostics
 		std::uint32_t frame;
 	};
 
-	/** @brief The game half's lines are due, for the frame's scene step. Game half, frame start. */
-	struct GameHalfReport
-	{
-		std::uint32_t frame;
-	};
-
 	/** @brief A coordinator pass ended at sceneFrame. Coordinator. */
 	struct ScenePassReport
 	{
 		SceneRenderer::Scene::Coordinator& store;
 		std::uint32_t sceneFrame;
-	};
-
-	/** @brief Main pass pipeline statistics per frame, over samples frames each. */
-	struct PassStatsReport
-	{
-		const std::array<std::array<std::uint64_t, 4>, 4>& totals;
-		const std::array<std::uint32_t, 4>& samples;
-	};
-
-	/** @brief The colour commits whose sun test ran without the sun's cascades since the last report. */
-	struct ColourSunTestReport
-	{
-		std::uint32_t empty;
-		std::uint32_t frames;  // the commits the report covers
-	};
-
-	/** @brief A shape's entry ranges changed, for the mesh history. */
-	struct EntryRangesChanged
-	{
-		const void* shape;
-		std::span<const SceneRenderer::Api::EntryRange> ranges;
 	};
 
 	/**

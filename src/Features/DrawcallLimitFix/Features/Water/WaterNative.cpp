@@ -26,6 +26,7 @@
 #include "Utils/Zones.h"
 
 #include "EnginePorts/Pipeline/Descriptions.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
@@ -36,6 +37,7 @@
 #include "Utils/Logging.h"
 #include "Utils/ShaderDescriptor.h"
 
+#include <Render/Runtime/NullViews.h>
 #include <ankerl/unordered_dense.h>
 
 #include <algorithm>
@@ -56,11 +58,13 @@ namespace DCLF::Features::Water::Native
 		// BSWaterShaderMaterial's texture fields, and the byte that picks the global cube.
 		constexpr std::size_t kStaticCube = 0x38, kNormal1 = 0x40, kNormal2 = 0x48, kNormal3 = 0x50, kFlowNormals = 0x58, kGlobalCubeByte = 0x17D;
 
+		constexpr std::uint32_t kFlowMapSlot = 8;
+
 		template <std::size_t N>
 		void PutRows(const std::array<Port::Row, N>& a_rows, float (*a_out)[4])
 		{
 			for (std::size_t r = 0; r < N; ++r)
-				std::ranges::copy(a_rows[r].OrZero(), a_out[r]);
+				std::ranges::copy(a_rows[r], a_out[r]);
 		}
 
 		/** @brief What decides a draw's program and key. */
@@ -227,7 +231,7 @@ namespace DCLF::Features::Water::Native
 			a_slots = {};
 			if (a_frame.inputs.view != View::Surface)
 				return true;
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
 			const auto& targets = renderer->GetRuntimeData().renderTargets;
 			const auto bind = [&](std::uint32_t a_slot, ID3D11ShaderResourceView* a_view, std::uint32_t a_address, std::uint32_t a_filter) {
 				a_slots[a_slot] = { Unwrap(a_view), a_address, a_filter };
@@ -243,7 +247,7 @@ namespace DCLF::Features::Water::Native
 				const void* cube = Engine::At<const void*>(a_material, kStaticCube);
 				auto* view = !Engine::At<std::uint8_t>(a_material, kGlobalCubeByte) && cube ? Family::ViewOf(cube) : Unwrap(reflections);
 				// The cubemap fix leaves kREFLECTIONS unbound in interiors, outside the map menu.
-				if (a_frame.port.cubemapFixInterior && !a_frame.port.mapMenuOpen && view == Unwrap(reflections))
+				if (a_frame.port.inInterior && !a_frame.port.mapMenuOpen && view == Unwrap(reflections))
 					view = nullptr;
 				bind(3, view, 0, 1);
 			}
@@ -262,8 +266,6 @@ namespace DCLF::Features::Water::Native
 				bind(7, REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV), 0, 0);
 			const bool flowmap = (a_descriptor & Port::Flag::kFlowmap) != 0;
 			if (flowmap) {
-				if (a_frame.game->flowMapView)
-					bind(8, a_frame.game->flowMapView, 3, 0);
 				normal(9, kFlowNormals);
 				normal(4, kNormal1);
 			}
@@ -336,7 +338,7 @@ namespace DCLF::Features::Water::Native
 				return Failed;
 			}
 			const ProgramInputs inputs{ .blend = blend, .depthStencil = depthStencil, .raster = raster, .shader = &a_shader, .descriptor = vertexDescriptor, .colourFormats = a_frame.colourFormats, .depthFormat = a_frame.inputs.depthFormat };
-			if (const auto* cached = s_programs.Find(WaterDraws::ProgramEpoch(), inputs)) {
+			if (const auto* cached = s_programs.Find(WaterDraws::Programs().Epoch(), inputs)) {
 				a_draw.key = cached->key;
 				a_draw.program = cached->program;
 			} else {
@@ -350,7 +352,10 @@ namespace DCLF::Features::Water::Native
 				a_draw.key.colourFormats = a_frame.colourFormats;
 				a_draw.key.depthFormat = a_frame.inputs.depthFormat;
 				bool building = false;
-				a_draw.program = WaterDraws::Program(a_draw.key, &building);
+				{
+					DCLF_ZONE("CS.DCLF.Water.Program");
+					a_draw.program = WaterDraws::Programs().Get(a_draw.key, &building);
+				}
 				if (!a_draw.program) {
 					a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 					return building ? LeftOut : Failed;
@@ -375,11 +380,11 @@ namespace DCLF::Features::Water::Native
 			PutRows(rows.psGeometry, c.psGeometry);
 			a_frame.StrictLights(a_object.room, a_draw.latch.strictLights);
 			std::memcpy(a_draw.latch.directionalShadow, a_frame.inputs.directionalShadow, Family::LitHeaders::kDirectionalShadowBytes);
-			// CS's permutation block, as its BeginTechnique hook sets it. The shaders read the extra descriptor's InWorld and WaterFlowmapAtlas bits.
+			// CS's permutation block, as its BeginTechnique hook sets it. The shaders read the extra descriptor's InWorld bit.
 			const auto& permutation = globals::state->permutationData;
 			c.descriptors[0] = descriptor;
 			c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, pixelDescriptor, State::GetRuntimePixelBits(a_shader));
-			c.descriptors[2] = Port::ExtraShaderDescriptor(permutation.ExtraShaderDescriptor, frame);
+			c.descriptors[2] = permutation.ExtraShaderDescriptor;
 			c.descriptors[3] = permutation.ExtraFeatureDescriptor;
 			c.physSky = a_frame.inputs.physSky;
 
@@ -390,10 +395,16 @@ namespace DCLF::Features::Water::Native
 			std::array<Slot, kMaterialSlots> slots;
 			if (!SlotsOf(a_frame, descriptor, a_object.material->data(), slots, a_why))
 				return Failed;
-			const auto read = [&](std::string_view a_id, std::uint32_t& a_index) { return WaterDraws::ReadPublished(a_frame.inputs.view, a_id, a_index); };
+			const auto read = WaterDraws::Clients().Reader(a_frame.inputs.view);
 			for (std::uint32_t t = 0; t < kMaterialSlots; ++t)
 				if (const auto bound = Family::BindSlot(slots[t].view, MaterialKind(t), t, slots[t].address, slots[t].filter, read, c, a_owners, a_why); bound != Drawn)
 					return bound;
+			// t8 is a buffer, null for a draw that finds no flow.
+			auto& flowMap = c.textures[kFlowMapSlot];
+			if (!(descriptor & Port::Flag::kFlowmap) || !frame.flow)
+				flowMap = GpuTextures::Get().NullIndex(org::runtime::NullViewKind::StructuredBuffer);
+			else if (!read(WaterFlowMap::kId, flowMap, a_why))
+				return Failed;
 			a_draw.viewport = Family::LatchViewport(a_modes.depthBias);
 			return Drawn;
 		}
@@ -419,7 +430,7 @@ namespace DCLF::Features::Water::Native
 		 */
 		struct SceneShapes
 		{
-			std::vector<SceneShape> shapes;      // neither claimed nor waiting to be
+			std::vector<SceneShape> shapes;      // neither claimed, waiting to be, nor kept out by a LOD gate
 			std::vector<SceneShape> stamps;      // claimed, with a water-type bit that a wading shape above may test (Stamps)
 			std::deque<MaterialCopy> materials;  // one per material: a lake's tiles share theirs. The shapes point into it.
 		};
@@ -435,17 +446,19 @@ namespace DCLF::Features::Water::Native
 		};
 
 		/**
-		 * @brief Whether the main camera's cull would reach an object: it hangs under the world root, and nothing above it is app-culled. A shape
+		 * @brief Whether the main camera's cull would reach an object: it hangs under the world root, and nothing above it is app-culled, except
+		 * by a LOD gate, whose own veto keeps the shape out for as long as that is meant to. A shape
 		 * detached by a cell change stays tracked until Core lets it go. The answers are kept for one capture, since some 1,400 water tiles
 		 * share a few ancestors.
 		 */
 		class ReachedMemo
 		{
 		public:
-			void Clear(const RE::NiAVObject* a_worldRoot)
+			void Clear(const RE::NiAVObject* a_worldRoot, std::shared_ptr<const SetSnapshot> a_claims)
 			{
 				answers.clear();
 				worldRoot = a_worldRoot;
+				claims = std::move(a_claims);
 			}
 			bool operator()(const RE::NiAVObject* a_object)
 			{
@@ -457,7 +470,7 @@ namespace DCLF::Features::Water::Native
 						break;
 					}
 					chain.push_back(a_object);
-					if (a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden))
+					if (a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) && !claims->ownHidden.contains(a_object))
 						break;
 					if (a_object == worldRoot) {
 						reached = true;
@@ -473,6 +486,7 @@ namespace DCLF::Features::Water::Native
 			ankerl::unordered_dense::map<const RE::NiAVObject*, bool> answers;
 			std::vector<const RE::NiAVObject*> chain;
 			const RE::NiAVObject* worldRoot = nullptr;
+			std::shared_ptr<const SetSnapshot> claims;
 		};
 
 		/** @brief Bit 0 is not a water type's. */
@@ -487,7 +501,7 @@ namespace DCLF::Features::Water::Native
 			std::vector<const void*> tracked;
 			std::uint64_t version = 0;
 			std::shared_ptr<const SetSnapshot> claims;  // held, so no other set can take its address
-			std::vector<const void*> undrawn;           // neither claimed nor waiting to be
+			std::vector<const void*> undrawn;           // neither claimed, waiting to be, nor kept out by a LOD gate
 			std::vector<const void*> drawn;             // members of the main phase
 
 			void Update(std::shared_ptr<const SetSnapshot> a_claims)
@@ -501,6 +515,8 @@ namespace DCLF::Features::Water::Native
 				drawn.clear();
 				for (const void* entry : tracked) {
 					const auto* geometry = static_cast<const RE::BSGeometry*>(entry);  // lifetime-ok: a key, only looked up
+					if (claims->vetoed.contains(geometry))
+						continue;
 					if (!(claims->ClaimedPhasesOf(geometry) & kSetMain))
 						undrawn.push_back(entry);
 					else if (claims->PhasesOf(geometry) & kSetMain)
@@ -517,10 +533,10 @@ namespace DCLF::Features::Water::Native
 				return std::make_shared<ScenePart>(ScenePart{ std::make_shared<SceneShapes>(), {} });
 			static TrackedByClaim byClaim;
 			byClaim.Update(std::move(claims));
-			CS_ENGINE_READ_MARK(Scene, CapturePoint);
-			const auto* worldRoot = static_cast<const RE::NiAVObject*>(CS_ENGINE_READ(Data, CapturePoint, RE::Main::WorldRootNode()));
+			CS_ENGINE_READ_MARK(Scene);
+			const auto* worldRoot = static_cast<const RE::NiAVObject*>(CS_ENGINE_READ(Data, RE::Main::WorldRootNode()));
 			static ReachedMemo reached;
-			reached.Clear(worldRoot);
+			reached.Clear(worldRoot, byClaim.claims);
 			// Refilled once no render holds them, so an update allocates nothing.
 			static std::array<std::shared_ptr<SceneShapes>, 4> spares;
 			std::shared_ptr<SceneShapes> out;

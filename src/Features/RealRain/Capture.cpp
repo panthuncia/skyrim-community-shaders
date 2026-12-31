@@ -117,7 +117,7 @@ namespace
 
 std::uint32_t RealRain::CollectRainLights(const RE::NiPoint3& a_eye, std::span<RainLight> a_out)
 {
-	const auto* smState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+	const auto* smState = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 	auto* shadowSceneNode = smState ? smState->shadowSceneNode[0] : nullptr;
 	if (!shadowSceneNode)
 		return 0;
@@ -197,10 +197,10 @@ void RealRain::Capture(Snapshot::Builder& a_builder)
 	if (!globals::features::realRain.loaded)
 		return;
 	Block block{};
-	const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
+	const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 	block.weather = GetWeatherRain(sky);
 	block.sky = GetSkyColors(sky);
-	if (const auto* timer = CS_ENGINE_READ(Timer, CapturePoint, RE::BSTimer::GetSingleton());
+	if (const auto* timer = CS_ENGINE_READ(Timer, RE::BSTimer::GetSingleton());
 		timer && std::isfinite(timer->realTimeDelta) && timer->realTimeDelta > 0.0f && std::isfinite(timer->delta) && timer->delta > 0.0f)
 		block.gameRate = timer->delta / timer->realTimeDelta;
 	if (const auto* emitter = GetRainEmitter(sky)) {
@@ -257,8 +257,7 @@ RealRain::FrameInputs RealRain::SnapshotInputs()
 	const std::span<const RainLight> captured{ block->lights.data(), block->lightCount };
 	inputs.lights.assign(captured.begin(), captured.end());
 	auto& track = LightTrack();
-	track.BeginRender(Snapshot::PresentationClock::Current());
-	if (track.BeginFeed(snapshot->id)) {
+	if (track.Begin(snapshot->id)) {
 		using Clock = Snapshot::PresentationTrack::Clock;
 		const double mainTime = Snapshot::PresentationClock::MainTime(*snapshot);
 		const double laneTime = snapshot->sim ? Snapshot::PresentationClock::LaneTime(*snapshot->sim) : 0.0;

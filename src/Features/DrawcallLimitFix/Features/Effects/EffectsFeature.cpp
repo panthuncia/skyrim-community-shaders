@@ -16,7 +16,7 @@ namespace DCLF::Features::Effects
 		 */
 		RE::NiNode* WeatherNode()
 		{
-			const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+			const auto* state = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);
 			auto* sceneNode = state ? state->shadowSceneNode[0] : nullptr;
 			if (!sceneNode)
 				return nullptr;
@@ -37,9 +37,7 @@ namespace DCLF::Features::Effects
 		void Install(Api::InstallContext& a_context)
 		{
 			// The Weather node's precipitation is refused here (an emitter) and drawn by Features/Precipitation.
-			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::Effect, .categoryRoots = &GatherRoots });
-			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::OpaqueEffect });
-			// After the object class.
+			a_context.RegisterCategoryRoots({ .gather = &GatherRoots });
 			RegisterPort(a_context);
 			RegisterPrograms(a_context);
 			RegisterFrame(a_context);

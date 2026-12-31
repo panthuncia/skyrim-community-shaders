@@ -4,7 +4,10 @@
 // features, Light Limit Fix's block and the directional shadow record. Water.hlsl and Particle.hlsl declare them in this order.
 
 #include "EnginePorts/Textures/GpuTextures.h"
+#include "RenderGraph/ShaderBindings.h"
+#include "RenderGraph/SharedConstants.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -49,4 +52,40 @@ namespace SceneRenderer::Family::LitHeaders
 
 	/** @brief DirectionalShadowLightData (t98), 352 bytes. */
 	inline constexpr std::size_t kDirectionalShadowBytes = 352;
+
+	/** @brief A run's heap index per header register: an import, a published id's or a null view. */
+	using Indices = std::array<std::uint32_t, kRegisters.size()>;
+
+	/** @brief One draw's latch region: its values, its Light Limit Fix block, then the directional shadow record. */
+	template <class Constants>
+	struct DrawLatch
+	{
+		Constants constants;
+		std::byte strictLights[kStrictLightBytes];
+		std::byte directionalShadow[kDirectionalShadowBytes];
+	};
+
+	/** @brief The push block of WATER_ORG_RESOURCES and PARTICLE_ORG_RESOURCES. */
+	struct Block
+	{
+		::SharedConstants::Handles shared;
+		ShaderBindings::Latch draw, strictLights;
+		std::array<ShaderBindings::Handle, kBeforeShadow> headers;                          // t17 to t77
+		ShaderBindings::Latch directionalShadow;                                            // t98
+		std::array<ShaderBindings::Handle, kRegisters.size() - kBeforeShadow> lateHeaders;  // t102, t103
+	};
+	static_assert(sizeof(Block) == 116, "the push block of Water.hlsl and Particle.hlsl is 116 bytes");
+
+	/** @brief All but shared, for the draw whose DrawLatch is at a_offset of a_run's region. */
+	template <class Constants>
+	void Fill(Block& a_block, const Indices& a_headers, const org::LatchBlock& a_latch, const org::RunRef& a_run, std::uint32_t a_offset)
+	{
+		using Latch = DrawLatch<Constants>;
+		static_assert(sizeof(Latch) % 16 == 0, "a draw's latch region keeps 16-byte rows");
+		a_block.draw = ShaderBindings::LatchOf(a_latch, a_run, a_offset);
+		a_block.strictLights = ShaderBindings::LatchOf(a_latch, a_run, a_offset + static_cast<std::uint32_t>(offsetof(Latch, strictLights)));
+		a_block.directionalShadow = ShaderBindings::LatchOf(a_latch, a_run, a_offset + static_cast<std::uint32_t>(offsetof(Latch, directionalShadow)));
+		std::copy_n(a_headers.begin(), kBeforeShadow, a_block.headers.begin());
+		std::copy(a_headers.begin() + kBeforeShadow, a_headers.end(), a_block.lateHeaders.begin());
+	}
 }

@@ -201,7 +201,7 @@ namespace SceneRenderer::Draws::detail
 	 */
 	struct RowBases
 	{
-		std::uint64_t pipelineRows = 0, materialRows = 0, shadowRows = 0;
+		std::uint64_t pipelineRows = 0, materialRows = 0;
 		RenderGraph::BufferRef pipelineRowsRef, materialRowsRef, shadowRowsRef;  // the direct draws' bases
 		const std::vector<ShadowPipelineKey>* slotKeys = nullptr;
 
@@ -219,7 +219,7 @@ namespace SceneRenderer::Draws::detail
 			           RenderGraph::MakeBufferRef(org::host::Device(*host), version->lease->buffer->GetAPIResource().GetHandle(), 0, std::source_location::current()) :
 			           RenderGraph::BufferRef{};
 		}
-		/** @brief A main input's rows. The draw resolves an animated row to the frame's copy. */
+		/** @brief A main input's rows. */
 		DrawSequence Main(const DrawInput& a_input) const
 		{
 			DrawSequence s{};
@@ -243,27 +243,13 @@ namespace SceneRenderer::Draws::detail
 		}
 	};
 
-	/** @brief Fills a set's animated material rows from the main payload's row headers. */
-	inline void FillAnimatedRows(Direct::ViewBatchSet& a_set, const ViewBatchInputs& a_in)
-	{
-		a_set.animatedRowOf.clear();
-		if (!a_in.main || !a_in.main->body)
-			return;
-		const auto& rows = a_in.main->body->materialRows;
-		a_set.animatedRowOf.assign(rows.Count(), ~0u);
-		for (std::size_t m = 0; m < rows.Count(); ++m)
-			if (const auto* row = rows.At(m); row && row->bytes.size() >= kMaterialRowHeader + sizeof(MaterialRowHeader))
-				a_set.animatedRowOf[m] = reinterpret_cast<const MaterialRowHeader*>(row->bytes.data() + kMaterialRowHeader)->animatedRow;
-	}
-
-	inline const GeometryDrawsOut& GeometriesOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->body->geometryDraws : a_in.shadow->geometries; }
+	inline const GeometryDrawsOut& GeometriesOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->geometryDraws : a_in.shadow->geometries; }
 
 	inline RowBases RowBasesOf(const ViewBatchInputs& a_in)
 	{
 		RowBases rows;
 		rows.pipelineRows = RowBases::AddressOf(*a_in.payload, PayloadPart::PipelineRows);
 		rows.materialRows = RowBases::AddressOf(*a_in.payload, PayloadPart::MaterialRows);
-		rows.shadowRows = RowBases::AddressOf(*a_in.payload, PayloadPart::ShadowRows);
 		rows.pipelineRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::PipelineRows);
 		rows.materialRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::MaterialRows);
 		rows.shadowRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::ShadowRows);
@@ -272,21 +258,17 @@ namespace SceneRenderer::Draws::detail
 	}
 
 	/** @brief A new set of a_in, with what holds for every list. */
-	inline std::shared_ptr<Direct::ViewBatchSet> NewSet(const ViewBatchInputs& a_in, const RowBases& a_rows, std::uint32_t a_lanes)
+	inline std::shared_ptr<Direct::ViewBatchSet> NewSet(const ViewBatchInputs& a_in, const RowBases& a_rows)
 	{
 		auto set = std::make_shared<Direct::ViewBatchSet>();
-		set->lanes = a_lanes;
 		set->keep = a_in.keep;
 		set->indexContents = Direct::IndexContentsOf(a_in.tables->geometries);  // the tables the payloads were built from
-		static Direct::IndexContentsSerials s_contentsSerials;
-		set->geometrySerial = s_contentsSerials.Of(set->indexContents);
+		set->geometrySerial = Direct::IndexContentsSerial(set->indexContents);
 		set->pipelineRowsBase = a_rows.pipelineRows;
 		set->materialRowsBase = a_rows.materialRows;
-		set->shadowRowsBase = a_rows.shadowRows;
 		set->pipelineRowsRef = a_rows.pipelineRowsRef;
 		set->materialRowsRef = a_rows.materialRowsRef;
 		set->shadowRowsRef = a_rows.shadowRowsRef;
-		FillAnimatedRows(*set, a_in);
 		return set;
 	}
 
@@ -318,13 +300,10 @@ namespace SceneRenderer::Draws::detail
 			for (std::size_t i = 0, n = a_view.Count(); i < n; ++i)
 				a_visit(*a_view.At(i));
 		};
-		if (a_in.main) {
+		if (a_in.main)
 			visit(a_in.main->resident);
-			for (const auto& input : a_in.main->body->inputList)
-				a_visit(input);
-		} else if (a_in.shadow) {
+		else if (a_in.shadow)
 			visit(a_in.shadow->regionInputs);
-		}
 		if (a_in.shadow)
 			for (const auto& input : a_in.shadow->inputList)
 				a_visit(input);
@@ -343,15 +322,8 @@ namespace SceneRenderer::Draws::detail
 			for (std::uint32_t v = 0; v < Api::kMaxViewSets; ++v)
 				if (const auto set = Api::ViewSetAt(v); Extensions::ViewInCpuPipeline(set)) {
 					setBits[v] = Extensions::ViewEntryOf(set).viewBit;
-					setForward[v] = Extensions::ViewEntryOf(set).shape.forwardPart;
+					setForward[v] = Extensions::ViewEntryOf(set).shape.OverMainView();
 				}
-			for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
-				const std::uint32_t bit = Extensions::OcclusionMapOf(v).viewBit;
-				// Must match GpuLayouts.h.
-				occlusionBits[v] = bit;
-				occlusionView[v] = bit == (1u << 5) ? ViewType::SkyOccluder : bit == (1u << 6) ? ViewType::PrecipOccluder :
-				                                                                                 ViewType::kCount;
-			}
 		}
 
 		/** @brief Redirect where Add pushes lanes and emits sequences. */
@@ -439,11 +411,11 @@ namespace SceneRenderer::Draws::detail
 			}
 			for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
 				const std::uint32_t key = a_input.view.occlusionKey[v];
-				if (key == kNoKey || !occlusionBits[v] || !(mask & occlusionBits[v]) || occlusionView[v] == ViewType::kCount)
+				if (key == kNoKey || !(mask & (kViewSkyOccluder << v)))
 					continue;
 				if (occlusionRuns[v].first == kNoKey)
 					occlusionRuns[v] = sink.EmitRanges(rows.Shadow(a_input, key), a_input);
-				AddShadow(occlusionView[v], a_input, occlusionRuns[v], key);
+				AddShadow(Direct::OccluderViewType(v), a_input, occlusionRuns[v], key);
 			}
 			return out;
 		}
@@ -506,12 +478,10 @@ namespace SceneRenderer::Draws::detail
 		const SceneTables* tables = nullptr;
 		std::array<std::uint32_t, Api::kMaxViewSets> setBits{};
 		std::array<bool, Api::kMaxViewSets> setForward{};
-		std::array<std::uint32_t, kOcclusionViews> occlusionBits{};
-		std::array<ViewType, kOcclusionViews> occlusionView{};
 	};
 
 	/** @brief The bytes a lane takes in its batch. Must match LayOut's columns. */
-	constexpr std::size_t kLaneWords = 19;  // object, sequence, pipelineBucket, flags, fadeRoot, fadeDistance, ranges, 4 spheres, 8 live
+	constexpr std::size_t kLaneWords = 15;  // object, sequence, pipelineBucket, flags, fadeRoot, fadeDistance, ranges, 8 live spheres
 	constexpr std::size_t kLaneHalves = 1;  // sequenceCount
 	constexpr std::size_t kLaneBytes = kLaneWords * 4 + kLaneHalves * 2;
 
@@ -531,10 +501,6 @@ namespace SceneRenderer::Draws::detail
 		a_batch.fadeRoot = column();
 		a_batch.fadeDistance = floats();
 		a_batch.ranges = column();
-		a_batch.cx = floats();
-		a_batch.cy = floats();
-		a_batch.cz = floats();
-		a_batch.r = floats();
 		for (auto& live : a_batch.liveSpheres) {
 			live.cx = floats();
 			live.cy = floats();
@@ -574,20 +540,13 @@ namespace SceneRenderer::Draws::detail
 				batch.sequence[l] = lane.sequence;
 				batch.sequenceCount[l] = lane.sequenceCount;
 				batch.pipelineBucket[l] = lane.bucketKey;
+				batch.flags[l] = lane.flags;
 				batch.fadeRoot[l] = lane.fadeRoot;
 				batch.fadeDistance[l] = lane.fadeDistance;
 				batch.ranges[l] = lane.ranges;
 				std::array<float, 4> sphere{ 0.0f, 0.0f, 0.0f, -1.0f };
-				std::uint32_t flags = lane.flags;
-				if (!SnapshotSphere(a_tables, a_spheres, lane.object, sphere)) {
-					flags |= Direct::kLaneMover;
+				if (!SnapshotSphere(a_tables, a_spheres, lane.object, sphere))
 					a_movers.push_back({ static_cast<std::uint16_t>(a_view), batch.index, static_cast<std::uint16_t>(l) });
-				}
-				batch.flags[l] = flags;
-				batch.cx[l] = sphere[0];
-				batch.cy[l] = sphere[1];
-				batch.cz[l] = sphere[2];
-				batch.r[l] = sphere[3];
 				for (const auto& live : batch.liveSpheres) {
 					live.cx[l] = sphere[0];
 					live.cy[l] = sphere[1];

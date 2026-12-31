@@ -216,5 +216,4 @@ private:
 	static std::vector<legit::ProfilerTask> BuildFeatureTasks(const std::string& featurePrefix, const FeatureTimings& timings);
 	/** @brief Graph, per-pass table, overlay toggle and the Profiling page link. */
 	static void RenderFeatureTimersPopover(const std::string& featurePrefix, GraphState& state, const FeatureTimings& timings);
-	static bool IsFeatureTimerResult(const Profiler::TimerResult& result, std::string_view prefix);
 };

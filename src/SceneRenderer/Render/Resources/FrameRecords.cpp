@@ -5,9 +5,10 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "Utils/Zones.h"
 
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Extensions/Commits.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <algorithm>
@@ -39,7 +40,7 @@ namespace SceneRenderer::Draws
 		{
 			static GpuPointLightTable table{};
 			static std::array<Api::PointLight, kPointLightTableLights> lights{};
-			const std::uint32_t count = Extensions::SamplePointLights(lights.data(), kPointLightTableLights);
+			const std::uint32_t count = Api::SamplePointLights(lights.data(), kPointLightTableLights);
 			const auto shadowChannel = [](const Api::PointLight& a_light) { return a_light.shadowMaskIndex < 4 ? a_light.shadowMaskIndex + 1 : 0u; };
 			std::stable_partition(lights.begin(), lights.begin() + count, [&](const Api::PointLight& a_light) { return shadowChannel(a_light) != 0; });
 			table = {};
@@ -77,12 +78,9 @@ namespace SceneRenderer::Draws
 
 	void FillEmptyRegisters(std::span<std::uint32_t, kTextureRegisters> a_textures)
 	{
-		for (std::uint32_t t = 0; t < kTextureRegisters; ++t) {
+		for (std::uint32_t t = 0; t < kTextureRegisters; ++t)
 			if (a_textures[t] == kInvalidIndex)
 				a_textures[t] = FrameNullIndex(t);
-			if (a_textures[t] == kInvalidIndex)
-				a_textures[t] = 0;
-		}
 	}
 
 	DrawBindings FrameRecordOf(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews& a_blocks, std::uint32_t a_vsMask, std::uint32_t a_psMask, std::span<const std::uint32_t, kTextureRegisters> a_frameTextures,
@@ -119,8 +117,6 @@ namespace SceneRenderer::Draws
 		const auto& shadowRows = a_parts[PayloadPart::ShadowRows];
 		backing(kBackingPipelineRows, pipelineRows.ref, pipelineRows.address, pipelineRows.units * kPipelineRowBytes);
 		backing(kBackingMaterialRows, materialRows.ref, materialRows.address, materialRows.units * kMaterialRowBytes);
-		const auto animatedRows = PassAnimatedRows();
-		backing(kBackingAnimatedRows, animatedRows.ref, animatedRows.address, std::uint64_t(animatedRows.count) * kMaterialRowBytes);
 		backing(kBackingShadowRows, shadowRows.ref, shadowRows.address, shadowRows.units * sizeof(ShadowMaterialRow));
 	}
 
@@ -131,7 +127,7 @@ namespace SceneRenderer::Draws
 		static const std::array<std::uint32_t, kZeroBlockBytes / 4> zeroLight{};
 		// The zero block, and Light Limit Fix's StrictLightData at PS b3.
 		a_uploads(a_target, zeroLight.data(), sizeof(zeroLight), std::uint64_t(kFrameSlotSharedLight) * kFrameSlotBytes);
-		if (!Extensions::PointLightsActive())
+		if (!Api::PointLightsActive())
 			a_uploads(a_target, zeroLight.data(), sizeof(zeroLight), kSharedLightBlockOffset);
 		a_zeroed = true;
 	}
@@ -148,18 +144,24 @@ namespace SceneRenderer::Draws
 		a_latched(a_target, viewBits, sizeof(viewBits), kViewBitsPixelFrameOffset);
 		const DecalFadeFrame decalFade = SampleDecalFadeFrame();
 		a_latched(a_target, &decalFade, sizeof(decalFade), kDecalFadePixelFrameOffset);
-		// The technique rows keep their fog.
 		a_latched(a_target, frameCapture.fog.data(), sizeof(FrameFog), FrameSlotOffset(false, kFrameFogRegister));
 		const ExtrasFrame extrasFrame = SampleExtrasFrame();
 		a_latched(a_target, &extrasFrame, kExtrasFrameVertexBytes, FrameSlotOffset(false, kFrameFogRegister) + sizeof(FrameFog));
+		const auto lightingVertex = SampleLightingFrameVertex(Scene::FrameView::Get().GetTables().techniqueFrame.highDetailRange);
+		a_latched(a_target, &lightingVertex, sizeof(lightingVertex), kLightingFrameVertexOffset);
 		a_latched(a_target, extrasFrame.projectedGlobals, sizeof(extrasFrame.projectedGlobals), kExtrasPixelFrameOffset);
 		// In ascending order, as FrameRowWrites lays them out.
 		for (const auto& row : Extensions::RegisteredFrameConstantRows()) {
 			float value[4]{};
-			row.sample(value);
+			if (row.capture)
+				std::memcpy(value, &FrameGlobals::Current().features[row.first], sizeof(value));
+			else
+				row.sample(value);
 			a_latched(a_target, value, sizeof(value), FrameConstantRowOffset(row.row));
 		}
-		if (Extensions::PointLightsActive()) {
+		const auto lightingPixel = SampleLightingFramePixel(frameCapture.fog);
+		a_latched(a_target, &lightingPixel, sizeof(lightingPixel), kLightingFramePixelOffset);
+		if (Api::PointLightsActive()) {
 			const auto& table = SamplePointLightTable();
 			a_latched(a_target, &table, sizeof(table), kSharedLightBlockOffset);
 		}
@@ -173,10 +175,12 @@ namespace SceneRenderer::Draws
 		a_add(a_context, sizeof(DecalFadeFrame), kDecalFadePixelFrameOffset);
 		a_add(a_context, sizeof(FrameFog), FrameSlotOffset(false, kFrameFogRegister));
 		a_add(a_context, kExtrasFrameVertexBytes, FrameSlotOffset(false, kFrameFogRegister) + sizeof(FrameFog));
+		a_add(a_context, sizeof(LightingFrameVertex), kLightingFrameVertexOffset);
 		a_add(a_context, sizeof(ExtrasFrame::projectedGlobals), kExtrasPixelFrameOffset);
 		for (const auto& row : Extensions::RegisteredFrameConstantRows())
 			a_add(a_context, sizeof(float[4]), FrameConstantRowOffset(row.row));
-		if (Extensions::PointLightsActive())
+		a_add(a_context, sizeof(LightingFramePixel), kLightingFramePixelOffset);
+		if (Api::PointLightsActive())
 			a_add(a_context, sizeof(GpuPointLightTable), kSharedLightBlockOffset);
 	}
 
@@ -200,25 +204,17 @@ namespace SceneRenderer::Draws
 		return state ? std::as_bytes(std::span(state->lastFeatureData)) : std::span<const std::byte>();
 	}
 
-	std::uint32_t HoldFrameTexture(ID3D11ShaderResourceView*& a_heldView, DCLF::GpuTextures::Binding& a_held, ID3D11ShaderResourceView* a_view, std::uint32_t a_register,
-		std::vector<std::shared_ptr<const void>>& a_owners)
+	std::uint32_t FrameTextureAt(const Api::FrameTexture* a_texture, std::uint32_t a_register, bool a_faces)
 	{
-		if (!a_view) {
-			if (a_heldView) {
-				a_heldView = nullptr;
-				a_held = {};
-			}
-			return FrameNullIndex(a_register);  // GpuTextures keeps the null descriptors
-		}
-		// A superseded import holds its old storage and that storage's chunk.
-		if (a_heldView != a_view || !a_held.owner || a_held.index == DCLF::GpuTextures::kInvalid || DCLF::GpuTextures::Superseded(a_held.owner.get())) {
-			DCLF_ZONE("CS.DCLF.FrameRecords.HoldFrameTexture");
-			a_heldView = a_view;
-			if (!DCLF::GpuTextures::Get().ResolveBinding(a_view, DCLF::GpuTextures::Tag(DCLF::GpuTextures::Source::FrameSlot, a_register)).Take(a_held).Ready())
-				a_held = {};
-		}
-		if (a_held.owner)
-			a_owners.push_back(a_held.owner);
-		return a_held.index;
+		std::uint32_t index = 0;
+		// The faces read their own published ids, never the main view's texture.
+		if (a_texture && a_faces && a_texture->FacesOwnIds())
+			return Extensions::DeclaredTextureIndex(a_texture->facesGraphResources, index) ? index : FrameNullIndex(a_register);
+		if (a_register == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(index))
+			return index;
+		// The faces' graphs do not declare another view's registration.
+		if (!a_texture || (a_faces && !a_texture->faces))
+			return FrameNullIndex(a_register);
+		return Extensions::FrameTextureIndex(*a_texture, index, a_faces) ? index : FrameNullIndex(a_register);
 	}
 }

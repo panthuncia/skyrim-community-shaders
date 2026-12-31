@@ -13,14 +13,6 @@ namespace RenderGraph
 {
 	namespace
 	{
-		/** @brief A graphics API as the Graphics API menu names it. */
-		std::string ApiLabel(bool a_d3d12)
-		{
-			return a_d3d12 ? T("feature.graphics_api.mode_d3d12", "DirectX 12") : T("feature.graphics_api.mode_vulkan", "Vulkan");
-		}
-
-		std::string ModeLabel() { return ApiLabel(Mode::NativeD3D12()); }
-
 		/** @brief How to switch to the other API: a driver may offer a feature on one and not on the other. */
 		std::string Advice()
 		{
@@ -28,7 +20,7 @@ namespace RenderGraph
 			if (toD3D12 && Util::Wine::OnLinux())
 				return T("ui.gpu_features.advice_driver", "Update the GPU driver.");
 			return I18n::GetSingleton()->Format("ui.gpu_features.advice",
-				{ { "fallback", ApiLabel(toD3D12) }, { "ini", Util::PathHelpers::ToUtf8(Util::PathHelpers::GetFeatureIniPath("GraphicsAPI")) }, { "key", toD3D12 ? "d3d12" : "vulkan" } },
+				{ { "fallback", Mode::Label(toD3D12 ? Mode::Kind::NativeD3D12 : Mode::Kind::NativeVulkan) }, { "ini", Util::PathHelpers::ToUtf8(Util::PathHelpers::GetFeatureIniPath("GraphicsAPI")) }, { "key", toD3D12 ? "d3d12" : "vulkan" } },
 				"Update the GPU driver. If that does not help, choose the other graphics API, {fallback}, with these lines in {ini}:\n\n[Override]\nMode = {key}");
 		}
 	}
@@ -52,7 +44,7 @@ namespace RenderGraph
 		for (const auto& feature : missing)
 			list += fmt::format("\n- {}", feature);
 		Fatal("GPU features", fmt::format("{} does not offer {} required feature(s)", gpu, missing.size()),
-			{ .what = I18n::GetSingleton()->Format("ui.gpu_features.missing", { { "mode", ModeLabel() }, { "gpu", gpu }, { "features", list }, { "advice", Advice() } },
+			{ .what = I18n::GetSingleton()->Format("ui.gpu_features.missing", { { "mode", Mode::Label(Mode::Current()) }, { "gpu", gpu }, { "features", list }, { "advice", Advice() } },
 				  "{mode} needs GPU features that {gpu} or its driver does not offer:{features}\n\n{advice}") });
 	}
 
@@ -60,7 +52,7 @@ namespace RenderGraph
 	{
 		Fatal("graphics device", fmt::format("no device on {}: {}", a_gpu, a_why),
 			{ .what = I18n::GetSingleton()->Format("ui.gpu_features.device_failed",
-				  { { "mode", ModeLabel() }, { "gpu", std::string(a_gpu) }, { "why", std::string(a_why) }, { "advice", Advice() } },
+				  { { "mode", Mode::Label(Mode::Current()) }, { "gpu", std::string(a_gpu) }, { "why", std::string(a_why) }, { "advice", Advice() } },
 				  "{mode} could not create its device on {gpu}: {why}\n\n{advice}") });
 	}
 }

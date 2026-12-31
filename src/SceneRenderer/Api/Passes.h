@@ -44,14 +44,12 @@ namespace SceneRenderer::Api
 	 *
 	 * - setup: render thread, once, when the scene's GPU tables are made. The pass is skipped while its result is null.
 	 *   Only valid in a Main or View epoch.
-	 * - latchWord, animatedRows, frameRows: one pass each at most, scheduled in main.depth before core.z.build-draws.
-	 *   For a second latchWord, grow BuildDrawsLatch in GpuLayouts.h.
-	 * - animatedRows: rows the pass writes whole before the frame's draws, which BuildDraws points at them.
-	 * - frameRows: lets a recording the graph keeps across frames find this frame's backing.
+	 * - frameRows: lets a recording the graph keeps across frames find this frame's backing. One pass at most, scheduled in main.depth
+	 *   before core.z.build-draws.
 	 * - cpuPipeline: also record the pass in the CPU-driven pipeline, on the graphics queue. False leaves the work to the CPU there.
 	 * - recordAtExecution: CPU-driven pipeline only, recorded late when the commit opens its site. gpuLate does the same in the GPU-driven
 	 *   graph, recorded by its epoch.
-	 * - present: asked once at the end of InstallFeatures. An epoch without a present pass is dormant (Draws::EpochTraits::dormant).
+	 * - present: asked at graph build. A pass that is not present is left out.
 	 */
 	struct PassDef
 	{
@@ -62,8 +60,6 @@ namespace SceneRenderer::Api
 		std::shared_ptr<org::RenderPass> (*make)(const PassContext& a_context) = nullptr;
 		void (*emit)(const PassContext& a_context, PassOut& a_out) = nullptr;
 		std::shared_ptr<const void> (*setup)(const PassSetup& a_setup) = nullptr;
-		std::uint32_t (*latchWord)() = nullptr;
-		FrameRows (*animatedRows)() = nullptr;
 		FrameRows (*frameRows)() = nullptr;
 		bool cpuPipeline = false;
 		bool recordAtExecution = false;

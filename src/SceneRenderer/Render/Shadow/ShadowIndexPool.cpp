@@ -6,7 +6,6 @@
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/TableSizes.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 namespace SceneRenderer
 {
@@ -17,15 +16,12 @@ namespace SceneRenderer
 			const SetupPrograms::Compute kIndexPoolProgram{ "DCLF index pool", [] { return ComputeProgram::Desc{ .source = kIndexPoolShader, .constantWords = kIndexPoolConstantWords }; } };
 		}
 
-		std::shared_ptr<IndexPool> EnsureIndexPool(SceneBuffers& a_scene, rhi::Device a_device)
+		std::shared_ptr<IndexPool> EnsureIndexPool(SceneBuffers& a_scene)
 		{
 			if (a_scene.pool)
 				return a_scene.pool;
 			auto pool = std::make_shared<IndexPool>();
 			pool->program = kIndexPoolProgram.Get();
-			pool->dispatchSignature = CreateDispatchSignature(a_device, pool->program->layout->GetHandle());
-			if (!pool->dispatchSignature)
-				::RenderGraph::Fatal("Drawcall Limit Fix", "the index pool's dispatch signature could not be created");
 			// In 16-bit indices. The pool is DCLF's largest table, so it has little headroom.
 			pool->indices = MakeVersioned(CreateWords(kInitialPoolIndices / 2, true, "cs.dclf.index-pool"),
 				{ .extent = { 0, sizeof(std::uint16_t), 4 }, .policy = TableSizes::kIndexPool.Growth(), .shrink = TableSizes::kIndexPool.Shrink() });
@@ -83,12 +79,12 @@ namespace SceneRenderer
 				if (copyCount)
 					a_uploads(a_pool.copies, copies.data(), std::size_t(copyCount) * sizeof(copies[0]), 0);
 				const std::uint32_t dispatch[4] = { std::min(copyCount, kIndexPoolGroupsX), (copyCount + kIndexPoolGroupsX - 1) / kIndexPoolGroupsX, 1, copyCount };
-				LatchWrite(a_latch, "shadow index-pool dispatch", a_latchRun, a_poolOffset, std::as_bytes(std::span(dispatch)));
+				a_latch.Write(a_latchRun, a_poolOffset, std::as_bytes(std::span(dispatch)));
 				return copyCount;
 			}
 		}
 
-		/** @brief Writes the copy dispatch into the latch, for IndexPoolPass to run before the views draw. Returns the copy count. */
+		/** @brief Writes the copy dispatch into the latch, for the index pool pass to run before the views draw. Returns the copy count. */
 		std::uint32_t UpdateIndexPool(const NamedVersions& a_sealed, IndexPool& a_pool, const SceneTables& a_tables, std::uint32_t a_generation, const org::LatchBlock& a_latch,
 			const org::RunRef& a_latchRun, std::uint32_t a_poolOffset, CommitUploads& a_uploads)
 		{
@@ -119,7 +115,6 @@ namespace SceneRenderer
 				p.firstsSerial = ++s_firstsSerials;
 			p.cursor.Advance(a_tables.geometryLog);
 			p.indicesFilled.Filled(indices);
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::IndexPoolUpdated{ update, p });
 
 			UploadFirsts(p, update, firsts, count, a_uploads);
 			return UploadCopies(p, update, copiesCapacity, a_latch, a_latchRun, a_poolOffset, a_uploads);
@@ -136,7 +131,6 @@ namespace SceneRenderer
 		auto take = [&](std::uint32_t a_slot) {
 			const std::uint32_t indices = PoolIndicesOf(a_tables, a_slot);
 			b.total = b.total + indices - b.indices[a_slot];
-			b.arrived += indices != b.indices[a_slot] ? indices : 0;
 			b.indices[a_slot] = indices;
 		};
 		if (!b.cursor.Continues(a_tables.geometryLog, a_generation) || b.indices.size() > count) {
@@ -158,9 +152,8 @@ namespace SceneRenderer
 		// The slack, and a newer version if the last one was fragmented.
 		auto& buffers = SceneBufferSet::Get();
 		const std::uint64_t held = buffers.Units(a_build, p.indices), need = Draws::PoolSlack(b.total);
-		const bool due = b.turnover.Due(TableSizes::kIndexPool, held, need, b.total, std::exchange(b.arrived, 0));
-		// Behind a loading screen the old cells are gone and the new ones still come in.
-		const bool shrink = due && !Scene::FrameView::IsLoadingScreenUp() && PooledBackings::RoomFor(TableSizes::kIndexPool.Fresh(need) * sizeof(std::uint16_t));
+		// The smaller pool has to fit beside the present one until the copies are done. Without room it stays as it is, and the next seal asks again.
+		const bool shrink = TableSizes::kIndexPool.Low(held, need) && PooledBackings::RoomFor(TableSizes::kIndexPool.Fresh(need) * sizeof(std::uint16_t));
 		buffers.Require(a_build, p.indices, TableSizes::Ask(held, need, shrink));
 		buffers.RequireNewer(a_build, p.indices, p.fragmentedAt.load(std::memory_order_relaxed));
 		UnitGroup{}.Add(p.firsts).Add(p.copies).Require(a_build, std::max(count, 1u));

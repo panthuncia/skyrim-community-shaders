@@ -25,12 +25,13 @@ static const uint kTreeLodWord = 13;          // Mirrors offsetof(FrameRow, tree
 static const uint kSurfacesActiveWord = 16;   // Mirrors offsetof(FrameRow, surfacesActive) / 4
 static const uint kSurfacesMissingWord = 24;  // Mirrors offsetof(FrameRow, surfacesMissing) / 4
 
-// Must match MeshSetRow in RayMeshSet.h.
-struct MeshSetRow
+// Must match MeshRow in RayRegistry.h.
+struct Mesh
 {
-	uint2 Structure;
+	uint2 Vertices, Indices;
 	uint Layout;
-	uint Padding;
+	uint Ranges;
+	uint2 Padding;
 };
 
 #endif

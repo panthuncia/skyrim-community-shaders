@@ -128,7 +128,7 @@ float2x2 getRotationMatrix(float noise)
 		// Snap to the texel centre, inside the frame GI wrote.
 		uvSample = (min(floor(uvSample * OUT_FRAME_DIM), OutFrameLastTexel()) + 0.5) * RCP_OUT_FRAME_DIM;
 
-		float depthSample = srcDepth.SampleLevel(samplerPointClamp, uvSample * frameScale, RES_MIP);
+		float depthSample = srcDepth.SampleLevel(samplerPointClamp, uvSample * DEPTH_CHAIN_SCALE, RES_MIP);
 		float3 posSample = ScreenToViewPosition(screenPosSample, depthSample);
 
 		float4 normalRoughnessSample = srcNormalRoughness.SampleLevel(samplerPointClamp, uvSample * frameScale, 0);

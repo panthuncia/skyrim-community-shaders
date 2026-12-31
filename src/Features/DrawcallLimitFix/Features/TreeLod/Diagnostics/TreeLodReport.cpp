@@ -1,9 +1,7 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
-#include "Features/DrawcallLimitFix/Features/TreeLod/Diagnostics/TreeLodEvents.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 
 #include <string>
@@ -12,30 +10,6 @@ namespace DCLF::Features::TreeLod
 {
 	namespace
 	{
-		// The depth commits that could not draw (render thread, LogMissed): the draws' line's count.
-		std::uint32_t missedCommits = 0;
-
-		void LogMissed(const TreeLodMissed& a_missed)
-		{
-			if (missedCommits++ < 8)
-				logger::warn("[DCLF] tree LOD: frame {}: the depth commit could not draw it (tables {} of {} shape slots)", a_missed.frame,
-					a_missed.shapeSlots, a_missed.bufferSlots);
-		}
-
-		void CullLine(TreeLodCounts& a_counts, std::string& a_text)
-		{
-			if (const auto frames = a_counts.frames.exchange(0, std::memory_order_relaxed)) {
-				const double phaseOne = double(a_counts.phaseOne.exchange(0, std::memory_order_relaxed)) / frames;
-				const double retests = double(a_counts.retests.exchange(0, std::memory_order_relaxed)) / frames;
-				const double phaseTwo = double(a_counts.phaseTwo.exchange(0, std::memory_order_relaxed)) / frames;
-				a_text += fmt::format(
-					"[DCLF] tree LOD cull over {} frames: per frame {:.0f} instances in view, {:.0f} drawn by phase 1, {:.0f} occluded by the last "
-					"frame's HZB, {:.0f} of them brought back by phase 2 ({:.0f} drawn, {:.1f}% occluded)\n",
-					frames, phaseOne + retests, phaseOne, retests, phaseTwo, phaseOne + phaseTwo,
-					phaseOne + retests > 0.0 ? 100.0 * (retests - phaseTwo) / (phaseOne + retests) : 0.0);
-			}
-		}
-
 		void DrawsText(std::string& a_text)
 		{
 			const auto* impl = Diagnostics::DrawsView::Find();
@@ -43,31 +17,25 @@ namespace DCLF::Features::TreeLod
 			if (!tables || !tables->uploads)
 				return;
 			const auto& adopted = impl->Adopted();
-			const auto missed = missedCommits;
 			a_text += fmt::format(
-				"[DCLF] tree LOD draws: {}{} depth commits, {} shape slots sent; tables {} shape and {} mesh slots; {} commits that could not "
-				"draw{}\n",
+				"[DCLF] tree LOD draws: {}{} depth commits, {} shape slots sent; tables {} shape and {} mesh slots\n",
 				IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::TreeInstances) ? "" : "off, ", tables->uploads, tables->slotsSent,
-				Draws::NamedUnits(adopted, tables->shapes), Draws::NamedUnits(adopted, tables->meshes), missed, missed ? " <- TREE LOD HOLES" : "");
+				Draws::NamedUnits(adopted, tables->shapes), Draws::NamedUnits(adopted, tables->meshes));
 			tables->uploads = tables->slotsSent = 0;
-			if (auto& counts = tables->counts)
-				CullLine(*counts, a_text);
 		}
 
 		void MirrorText(std::string& a_text)
 		{
 			auto& mirror = RenderMirror();
 			const auto s = mirror.TakeStats();
-			a_text += fmt::format("[DCLF] tree LOD mirror: {} shapes, {} instances; {} adds, {} removes ({} off the render thread); {} groups drawn by the rule where the engine keeps hidden records\n",
-				mirror.Size(), mirror.InstanceCount(), s.adds, s.removes, TakeOffThread(), s.intended);
+			a_text += fmt::format("[DCLF] tree LOD mirror: {} shapes, {} instances; {} adds, {} changes, {} removes\n",
+				mirror.Size(), mirror.InstanceCount(), s.adds, s.changes, s.removes);
 		}
 	}
 
 	void RegisterReport(Api::InstallContext& a_context)
 	{
-		a_context.RegisterReportLines({ .name = "tree-lod draws", .point = Api::ReportPoint::AsyncWorkFamilies, .text = &DrawsText });
-		a_context.RegisterReportLines({ .name = "tree-lod mirror", .point = Api::ReportPoint::SceneFrame, .text = &MirrorText });
-		// The depth commits' holes (TreeLodTables.cpp's commit hook), logged whatever the observers.
-		Diagnostics::Subscribe<TreeLodMissed>(&LogMissed);
+		a_context.RegisterReportLines({ .name = "tree-lod draws", .text = &DrawsText });
+		a_context.RegisterReportLines({ .name = "tree-lod mirror", .text = &MirrorText });
 	}
 }

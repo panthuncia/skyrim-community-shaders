@@ -1,6 +1,9 @@
 #include <Resources/GloballyIndexedResource.h>
 
+#include "Features/CloudShadows.h"
 #include "Features/PhysicalSky/VolumetricCloudsPassesInternal.h"
+#include "Features/TerrainShadows.h"
+#include "Globals.h"
 
 namespace
 {
@@ -22,7 +25,14 @@ namespace
 		AnchorPasses::Builder& builder;
 		const CloudRegistrationKey& a_key = a_clientKey.observed;
 		const CloudInputs::Inputs& in = a_key.inputs;
-		const Bind null = Bind::Handle(impl.nulls->front());
+		// For what a pass does not have: they read zero.
+		const CloudNulls nulls = [] {
+			CloudNulls made{};
+			for (std::size_t i = 0; i < made.size(); ++i)
+				made[i] = DCLF::GpuTextures::Get().NullIndex(static_cast<org::runtime::NullViewKind>(i));
+			return made;
+		}();
+		const Bind null = Bind::Handle(nulls.front());
 
 		Bind srv(const FrameAnchors::Texture& a_texture) { return a_texture ? Bind::Srv(a_texture) : null; }
 		Bind srvArray(const FrameAnchors::Texture& a_texture) { return a_texture ? Bind::SrvArray(a_texture) : null; }
@@ -42,9 +52,9 @@ namespace
 		{
 			builder.Add(AnchorPasses::Dispatch{ .name = std::move(a_name), .program = impl.programs[static_cast<std::size_t>(a_program)].Get(), .bindings = push(a_program, a_rect), .gate = a_entry, .table = std::move(a_table) });
 		}
-		void gatedClear(std::string a_name, const Resource* a_target, const float (&a_value)[4], std::uint32_t a_entry)
+		void gatedClear(std::string a_name, const Resource* a_target, const std::array<float, 4>& a_value, std::uint32_t a_entry)
 		{
-			builder.Add(AnchorPasses::ClearOf(std::move(a_name), *a_target, { a_value[0], a_value[1], a_value[2], a_value[3] }, a_entry));
+			builder.Add(AnchorPasses::ClearOf(std::move(a_name), *a_target, a_value, a_entry));
 		}
 		void copy(std::string a_name, const Resource* a_source, const Resource* a_target, std::uint32_t a_entry,
 			std::uint32_t a_width, std::uint32_t a_height, std::uint32_t a_depth = 1, std::uint32_t a_slices = 1)
@@ -83,23 +93,9 @@ namespace
 			a_table.Set(Slot::TexLightningTrace, Bind::Srv(*f.texLightningTrace));
 		}
 
-		void DeclareNeutralClears()
-		{
-			std::uint32_t i = 0;
-			for (const auto& target : { f.texVolTr, f.texVolLowTr, f.texVolHistoryTr, f.texVolFilteredTr, f.texVolCubeTr })
-				gatedClear(std::format("neutral.tr{}", i++), target, PhysicalSky::kClearTransmittance, kNeutral);
-			i = 0;
-			for (const auto& target : { f.texVolLum, f.texVolAux, f.texVolLowLum, f.texVolLowAux, f.texVolHistoryLum, f.texVolHistoryAux, f.texVolFilteredLum, f.texVolFilteredAux, f.texVolCubeLum, f.texVolCubeAux, f.texLightningMask,
-					 f.texLightningHistory, f.texLightningChannels, f.texLightningTrace, f.texLightningCubeTrace, f.texLightningCubeMask, f.texLightningCubeHistory, f.texLightningCubeLum, f.texCloudShadowMean })
-				gatedClear(std::format("neutral.lum{}", i++), target, PhysicalSky::kClearLuminance, kNeutral);
-			gatedClear("neutral.shadow-volume", f.texShadowVolume, PhysicalSky::kClearShadowVolume, kNeutral);
-			gatedClear("neutral.shadow-raw", f.texShadowVolumeRaw, PhysicalSky::kClearShadowVolume, kNeutral);
-			gatedClear("neutral.shadow-history", f.texShadowVolumeHistory, PhysicalSky::kClearShadowVolume, kNeutral);
-		}
-
 		CloudTable BaseTable()
 		{
-			CloudTable base(*impl.nulls);
+			CloudTable base(nulls);
 			base.Set(Slot::TexTransmittance, Bind::Published(PhysicalSkyPasses::kTransmittanceLutId));
 			base.Set(Slot::TexAerialPerspective, Bind::Published(PhysicalSkyPasses::kApLutId));
 			// At the Prepass anchor only the Z-prepass's depth is complete, so water does not end the march.
@@ -122,8 +118,8 @@ namespace
 				base.Set(static_cast<Slot>(Slot::TexVoxelDistance0 + i), srvArray(in.voxelDistance[i]));
 			}
 			base.Set(Slot::TileableSampler, Bind::Handle(impl.tileable.Index()));
-			base.Set(Slot::SampTr, Bind::Handle(impl.samplerTr));
-			base.Set(Slot::SampSv, Bind::Handle(impl.samplerSv));
+			base.Set(Slot::SampTr, Bind::Handle(PhysicalSkyPasses::Get().SamplerOf(PhysicalSkyPasses::Sampler::Transmittance).Index()));
+			base.Set(Slot::SampSv, Bind::Handle(PhysicalSkyPasses::Get().SamplerOf(PhysicalSkyPasses::Sampler::SkyView).Index()));
 			return base;
 		}
 
@@ -245,7 +241,6 @@ namespace
 		{
 			// One group finds the candidates.
 			dispatch("lightning.query", CloudProgram::LightningQuery, kLightningQuery, main.With({ { Slot::LightningCandidates, Bind::Uav(*impl.candidates) } }));
-			impl.readback->Bind(impl.latch, kStampOffset);
 			std::string why;
 			if (auto pass = impl.readback->BufferPass(0, impl.candidates->Graph(), why))
 				builder.Add("lightning.readback", FrameAnchors::PassKind::Copy, std::move(pass));
@@ -271,10 +266,17 @@ namespace
 			CloudTable view = main;
 			view.Set(Slot::TexShadowVolume, Bind::Srv(*f.texShadowVolume));
 			CloudTable apView = view;
-			apView.Set(Slot::TexDirectShadows, a_key.shadowMap ? Bind::SrvArray(a_key.shadowMap) : null);
-			apView.Set(Slot::ShadowHeightTexture, a_key.terrain.empty() ? null : Bind::Published(a_key.terrain));
-			apView.Set(Slot::CloudShadowsTexture,
-				a_key.cloudLayer.empty() ? null : Bind::Published(a_key.cloudLayer, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)));
+			// The latch's light count and the shared constants say which of them hold this frame's shadows.
+			if (a_clientKey.cascades) {
+				const auto shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM));
+				if (!shadowMap)
+					RenderGraph::Fatal(VolumetricCloudsPasses::kName, "the engine's cascade shadow map could not be imported");
+				apView.Set(Slot::TexDirectShadows, Bind::SrvArray(shadowMap));
+			}
+			if (globals::features::terrainShadows.loaded)
+				apView.Set(Slot::ShadowHeightTexture, Bind::Published(TerrainShadowsPasses::kShadowHeightId));
+			if (globals::features::cloudShadows.loaded)
+				apView.Set(Slot::CloudShadowsTexture, Bind::Published(CloudShadowsPasses::kTotalId, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)));
 			const auto trace = std::initializer_list<std::pair<Slot, Bind>>{ { Slot::RWTexTr, Bind::Uav(*f.texVolLowTr) }, { Slot::RWTexLum, Bind::Uav(*f.texVolLowLum) },
 				{ Slot::RWTexAux, Bind::Uav(*f.texVolLowAux) }, { Slot::RWLightningMask, Bind::Uav(*f.texLightningTrace) }, { Slot::RWStormMotion, Bind::Uav(*f.texVolStormMotion) } };
 			dispatch("main.storm-tiles", CloudProgram::StormTiles, kStormTiles, view.With({ { Slot::RWStormTiles, Bind::Uav(*f.texStormTiles) } }), kStormRectOffset);
@@ -411,15 +413,12 @@ namespace
 	};
 }
 
-bool VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const CloudClientKey& a_clientKey, const std::shared_ptr<Impl>& a_self,
+void VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const CloudClientKey& a_clientKey, const std::shared_ptr<Impl>& a_self,
 	FrameAnchors::ClientDesc& a_client)
 {
-	if (!MakeHandles())
-		return false;
 	AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kCloudsClientId, kCloudsOrder, latch, gate);
 	CloudPassBuilder passes{ *this, a_feature, a_clientKey, builder };
 
-	passes.DeclareNeutralClears();
 	CloudTable base = passes.BaseTable();
 	passes.DeclareShadowVolume(base);
 
@@ -438,25 +437,19 @@ bool VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const Clou
 	a_client.id = kCloudsClientId;
 	a_client.sharedConstants = builder.ReadsSharedConstants();
 	a_client.passes = builder.TakeOrFatal("Physical Sky clouds");
-	a_client.gates = { gate };
 	a_client.registerResources = [state = a_self](org::RenderGraph& a_graph) {
-		for (const auto& [_, twin] : Twins().textures2D)
+		for (const auto& twin : Twins().textures2D)
 			twin->Register(a_graph);
-		for (const auto& [_, twin] : Twins().textures3D)
+		for (const auto& twin : Twins().textures3D)
 			twin->Register(a_graph);
-		for (const auto& [_, screen] : Twins().screens)
+		for (const auto& screen : Twins().screens)
 			screen.twin->Register(a_graph);
-		for (const auto& [_, trace] : Twins().traces)
-			trace->Register(a_graph);
 		state->candidates->Register(a_graph);
 		state->reflectionLower->Register(a_graph);
 	};
 	a_client.active = [state = a_self] { return state->Active(); };
 	a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->Commit(); };
 	a_client.executed = [state = a_self](const FrameAnchors::Point&) { state->Executed(); };
-	const auto& a_key = a_clientKey.observed;
-	logger::info("[ORG] Physical Sky clouds: a registration for the next revision ({}; {}x{}, shadow map {}, terrain heights {}, cloud layer {})", kCloudsClientId,
-		a_clientKey.screen[0], a_clientKey.screen[1], a_key.shadowMap ? "imported" : "none", a_key.terrain.empty() ? "none" : a_key.terrain,
-		a_key.cloudLayer.empty() ? "none" : a_key.cloudLayer);
-	return true;
+	logger::info("[ORG] Physical Sky clouds: a registration for the next revision ({}; {}x{}, shadow map {})", kCloudsClientId, a_clientKey.screen[0],
+		a_clientKey.screen[1], a_clientKey.cascades);
 }

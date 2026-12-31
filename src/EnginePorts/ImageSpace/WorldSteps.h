@@ -2,9 +2,9 @@
 
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Variables.h"
 
 #include <array>
@@ -19,10 +19,10 @@ namespace RenderGraph::Engine::ImageSpace
 	struct WorldKey
 	{
 		Frame::Vars::Extent2D size{};  // Frame::Vars::WorldSize
-		std::uint32_t saoLevels = 0, effects = 0, states = 0;
+		std::uint32_t effects = 0, states = 0;
 		std::uint32_t ssr = 0;  // Dynamic Cubemaps' EnabledSSR (kSsrPermutation)
 		bool sao = false;       // ImageSpaceShape::sao
-		bool focus = false;     // the camera depth has kFocusLevel
+		bool focus = false;     // HasFocusDistance
 		friend bool operator==(const WorldKey&, const WorldKey&) = default;
 	};
 
@@ -43,7 +43,7 @@ namespace RenderGraph::Engine::ImageSpace
 		OwnedTarget focus;
 		std::array<OwnedTarget, 2> saoHistory;
 		// The scopes' state at this frame's Begin. Render owner.
-		Frame::WorldFields described{};
+		PostChain::WorldFields described{};
 	};
 
 	WorldSteps& World();
@@ -93,11 +93,11 @@ namespace RenderGraph::Engine::ImageSpace
 		return shape;
 	}
 
-	/** @brief 528105 / 415050. The minify loop draws levels 1 to count - 1. */
-	std::uint32_t EngineSaoLevels();
-
-	/** @brief a_engine clamped to the mips CS declares kSAO_CAMERAZ with (Targets::kNativeCameraZLevels). */
-	std::uint32_t WorldSaoLevels(std::uint32_t a_engine);
+	/** @brief Whether the engine's camera depth has kFocusLevel, by the display's longer side. Without it the depth of field reads no focus distance. */
+	constexpr bool HasFocusDistance(const Frame::Vars::Extent2D& a_display)
+	{
+		return (a_display.width > a_display.height ? a_display.width : a_display.height) >= 1u << kFocusLevel;
+	}
 
 	/** @brief Setup. */
 	void DeclareWorldSteps();
@@ -109,5 +109,5 @@ namespace RenderGraph::Engine::ImageSpace
 	* @brief Stages a world step in the build the frame runs. A step that the description at Begin has off, or that has no pass, is a mismatch.
 	* Returns whether the pass was queued.
 	*/
-	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
+	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, const StepInput& a_input);
 }

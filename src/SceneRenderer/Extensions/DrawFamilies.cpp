@@ -1,5 +1,5 @@
 #include "SceneRenderer/Extensions/DrawFamilies.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Extensions/Refuse.h"
 #include "SceneRenderer/Render/Internal.h"
 
 namespace SceneRenderer::Extensions
@@ -7,76 +7,46 @@ namespace SceneRenderer::Extensions
 	namespace
 	{
 		// Written only during InstallFeatures.
-		DrawFamilySet& Entries()
-		{
-			static DrawFamilySet entries;
-			return entries;
-		}
-
-		// Per engine shader type, the family whose program it is, or Count.
-		std::array<Api::DrawFamily, 256>& ShaderFamilies()
-		{
-			static std::array<Api::DrawFamily, 256> families = [] {
-				std::array<Api::DrawFamily, 256> none;
-				none.fill(Api::DrawFamily::Count);
-				return none;
-			}();
-			return families;
-		}
-
-		std::uint32_t& FaceBytes()
-		{
-			static std::uint32_t bytes = (Draws::kViewBlockBytes + 255u) & ~255u;
-			return bytes;
-		}
-
+		DrawFamilySet drawFamilies;
+		std::array<DrawFamilyFaceLayout, kDrawFamilies> drawFamilyFacePlaces;
+		std::uint32_t drawFamilyFaceBytes = (Draws::kViewBlockBytes + 255u) & ~255u;
 	}
 
-	void ResolveDrawFamilies(const std::array<Api::DrawFamilyContribution, kDrawFamilies>& a_registered)
+	void ResolveDrawFamilies(const DrawFamilySet& a_registered)
 	{
-		auto& entries = Entries();
+		drawFamilies = a_registered;
 		std::uint32_t faceValues = Draws::kViewBlockBytes;
 		for (std::size_t f = 0; f < kDrawFamilies; ++f) {
-			const auto& registered = a_registered[f];
-			auto& entry = entries[f];
-			if (registered.family == Api::DrawFamily::Count)
-				continue;
-			entry.taken = true;
-			entry.contribution = registered;
-			entry.colourRange = registered.colourRange;
-			entry.name = registered.program.name;
-			entry.label = registered.program.label;
-			entry.keyName = registered.program.keyName;
-			entry.sourcePath = registered.program.sourcePath;
-			entry.rowName = registered.faces.rowName;
-			entry.listName = registered.faces.listName;
-			ShaderFamilies()[registered.program.shaderType] = registered.family;
+			if (drawFamilies[f].family == Api::DrawFamily::Count)
+				Refuse("no feature registered draw family {}", f);
 			// A family with faces places its row and list header after the face block and earlier families.
-			if (registered.faces.face) {
-				entry.faceLayout = { faceValues, faceValues + registered.faces.rowBytes };
-				faceValues += registered.faces.rowBytes + registered.faces.headerBytes;
+			if (const auto& faces = drawFamilies[f].faces; faces.face) {
+				drawFamilyFacePlaces[f] = { faceValues, faceValues + faces.rowBytes };
+				faceValues += faces.rowBytes + faces.headerBytes;
 			}
 		}
-		FaceBytes() = (faceValues + 255u) & ~255u;
+		drawFamilyFaceBytes = (faceValues + 255u) & ~255u;
 	}
 
-	const DrawFamilySet& DrawFamilies() { return Entries(); }
+	const DrawFamilySet& DrawFamilies() { return drawFamilies; }
 
-	Api::DrawFamily DrawFamilyOfShader(std::uint8_t a_shaderType) { return ShaderFamilies()[a_shaderType]; }
-
-	std::uint32_t DrawFamilyFaceBytes() { return FaceBytes(); }
-
-	bool DrawFamilyOn(Api::DrawFamily a_family)
+	Api::DrawFamily DrawFamilyOfShader(std::uint8_t a_shaderType)
 	{
-		const auto& entry = DrawFamilyOf(a_family);
-		return entry.taken && ObjectClassOn(entry.contribution.objectClass);
+		for (const auto& family : drawFamilies)
+			if (family.program.shaderType == a_shaderType)
+				return family.family;
+		return Api::DrawFamily::Count;
 	}
+
+	const DrawFamilyFaceLayout& DrawFamilyFacePlace(std::size_t a_family) { return drawFamilyFacePlaces[a_family]; }
+
+	std::uint32_t DrawFamilyFaceBytes() { return drawFamilyFaceBytes; }
 
 	void ServeDrawFamilies(std::uint32_t a_frame)
 	{
 		const Api::DrawFamilyFrame frame{ a_frame };
-		for (const auto& entry : Entries())
-			if (entry.taken && entry.contribution.frame.serve)
-				entry.contribution.frame.serve(frame);
+		for (const auto& family : drawFamilies)
+			if (family.frame.serve)
+				family.frame.serve(frame);
 	}
 }

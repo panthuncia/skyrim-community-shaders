@@ -7,7 +7,7 @@ struct Input
 	nointerpolation uint ref: REF;
 };
 
-#if defined(STORE_EARLY) || defined(ATOMIC_EARLY) || defined(UNIFORM_STORE) || defined(TEXTURE_EARLY) || defined(READ_ONLY) || defined(ALLOWED_STORE)
+#if defined(STORE_EARLY) || defined(ATOMIC_EARLY) || defined(UNIFORM_STORE) || defined(TEXTURE_EARLY) || defined(READ_ONLY)
 [earlydepthstencil]
 #endif
 	float4 main(Input input) : SV_Target
@@ -36,9 +36,6 @@ struct Input
 	ByteAddressBuffer source = ResourceDescriptorHeap[NonUniformResourceIndex(slot)];
 	RWByteAddressBuffer buffer = ResourceDescriptorHeap[7];
 	buffer.Store(pixel.x * 4, source.Load(pixel.y * 4));
-#elif defined(ALLOWED_STORE)    // allowed
-	RWByteAddressBuffer buffer = ResourceDescriptorHeap[NonUniformResourceIndex(slot)];
-	buffer.Store(pixel.x * 4, pixel.y);  // shader-check: allow nonuniform-store: a test of the annotation
 #endif
 	return 1.0;
 }

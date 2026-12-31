@@ -6,15 +6,15 @@
 #include "SceneRenderer/EngineAccess/Capture/LoadedKeys.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedTable.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
+#include "Snapshot/Retire.h"
 #include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include <algorithm>
-#include <chrono>
 
 namespace SceneRenderer::LoadedCapture
 {
@@ -43,8 +43,7 @@ namespace SceneRenderer::LoadedCapture
 			Entry& operator=(const Entry&) = delete;
 			~Entry()
 			{
-				if (!records.pins.empty())
-					Snapshot::Retire::ReleaseOnWorker(std::move(records.pins));
+				Snapshot::Retire::ReleaseAll(std::move(records.pins));
 				for (auto& held : materials)
 					if (held)
 						MaterialPort::ReleaseTaken(std::exchange(held->reference, nullptr));
@@ -61,7 +60,7 @@ namespace SceneRenderer::LoadedCapture
 		/** @brief Any thread. Dropping an entry can run the engine's destructors, so the engine lane does it. */
 		void LetGo(std::unique_ptr<Entry>&& a_entry)
 		{
-			EngineReleases::PushOwner(std::shared_ptr<Entry>(std::move(a_entry)));
+			Snapshot::Retire::PushOwner(std::shared_ptr<Entry>(std::move(a_entry)));
 		}
 
 		void Release(std::vector<std::unique_ptr<Entry>>&& a_entries)
@@ -88,11 +87,16 @@ namespace SceneRenderer::LoadedCapture
 			// Another thread may swap the material and free the old one, so it is read only under a reference.
 			const auto taken = MaterialPort::TakeMaterial(a_property);
 			out.unread = taken.material && !taken.referenced;
-			if (taken.referenced)
-				out.stamp = Detail::stamps.Of(taken.material);
-			out.record = SceneCapture::CaptureProperty(a_property, taken.freed ? nullptr : taken.material, taken.referenced);
-			if (taken.referenced)
-				out.material = MaterialPort::HoldSnapshot(taken.material, a_sequence);
+			StampThenRead(
+				[&] {
+					if (taken.referenced)
+						out.stamp = Detail::stamps.Of(taken.material);
+				},
+				[&] {
+					out.record = SceneCapture::CaptureProperty(a_property, taken.freed ? nullptr : taken.material, taken.referenced);
+					if (taken.referenced)
+						out.material = MaterialPort::HoldSnapshot(taken.material, a_sequence);
+				});
 			return out;
 		}
 
@@ -128,55 +132,60 @@ namespace SceneRenderer::LoadedCapture
 				keys.properties.push_back({ keyOf(a_property) });
 				records.pins.emplace_back(a_property);
 			};
-			Engine::ForEachLive(&a_root, [&](RE::NiAVObject& a_object, std::uint32_t) {
-				objects.push_back(&a_object);
-				records.pins.emplace_back(&a_object);
-				// The attach reads the root again, so a write on it alone refuses nothing.
-				if (&a_object != &a_root)
-					keys.structure.push_back(keyOf(&a_object));
-				auto* geometry = a_object.AsGeometry();
-				if (!geometry)
-					return;
-				auto& data = geometry->GetGeometryRuntimeData();
-				// The dismember writers know only the skin.
-				if (const auto* skin = data.skinInstance.get())
-					keys.structure.push_back(keyOf(skin));
-				// A plugin that swaps a mesh names only the old mesh, by its release.
-				if (const void* mesh = data.rendererData)
-					keys.structure.push_back(keyOf(mesh));
-				addProperty(data.shaderProperty.get());
-				if (MultiIndexGeometryType(static_cast<std::uint8_t>(geometry->GetType().get())))
-					addProperty(static_cast<RE::BSMultiIndexTriShape*>(geometry)->GetMultiIndexTrishapeMaterialData().additionalShaderProperty.get());  // lifetime-ok: a live geometry's field
-				if (auto* alpha = data.alphaProperty.get(); alpha && std::ranges::find(keys.alphas, static_cast<const void*>(alpha), &Keys::Key::key) == keys.alphas.end()) {
-					keys.alphas.push_back(keyOf(alpha));
-					records.pins.emplace_back(alpha);
+			const auto stamp = [&] {
+				Engine::ForEachLive(&a_root, [&](RE::NiAVObject& a_object, std::uint32_t) {
+					objects.push_back(&a_object);
+					records.pins.emplace_back(&a_object);
+					// The attach reads the root again, so a write on it alone refuses nothing.
+					if (&a_object != &a_root)
+						keys.structure.push_back(keyOf(&a_object));
+					auto* geometry = a_object.AsGeometry();
+					if (!geometry)
+						return;
+					auto& data = geometry->GetGeometryRuntimeData();
+					// The dismember writers know only the skin.
+					if (const auto* skin = data.skinInstance.get())
+						keys.structure.push_back(keyOf(skin));
+					// A plugin that swaps a mesh names only the old mesh, by its release.
+					if (const void* mesh = data.rendererData)
+						keys.structure.push_back(keyOf(mesh));
+					addProperty(data.shaderProperty.get());
+					if (MultiIndexGeometryType(static_cast<std::uint8_t>(geometry->GetType().get())))
+						addProperty(static_cast<RE::BSMultiIndexTriShape*>(geometry)->GetMultiIndexTrishapeMaterialData().additionalShaderProperty.get());  // lifetime-ok: a live geometry's field
+					if (auto* alpha = data.alphaProperty.get(); alpha && std::ranges::find(keys.alphas, static_cast<const void*>(alpha), &Keys::Key::key) == keys.alphas.end()) {
+						keys.alphas.push_back(keyOf(alpha));
+						records.pins.emplace_back(alpha);
+					}
+				});
+			};
+			const auto read = [&] {
+				records.nodes.reserve(objects.size());
+				for (auto* object : objects) {
+					records.nodes.push_back(SceneCapture::CaptureNode(*object));
+					if (const auto* geometry = object->AsGeometry())
+						records.geometries.push_back(SceneCapture::CaptureGeometry(*geometry));
 				}
-			});
-			records.nodes.reserve(objects.size());
-			for (auto* object : objects) {
-				records.nodes.push_back(SceneCapture::CaptureNode(*object));
-				if (const auto* geometry = object->AsGeometry())
-					records.geometries.push_back(SceneCapture::CaptureGeometry(*geometry));
-			}
-			for (auto& key : keys.properties) {
-				auto read = Read(*static_cast<const RE::BSShaderProperty*>(key.key), 0);  // lifetime-ok: pinned above
-				records.properties.push_back(std::move(read.record));
-				key.unread = read.unread;
-				if (!read.material)
-					continue;
-				const void* material = read.material->reference;
-				const auto at = std::ranges::find(keys.materials, material, &Keys::Key::key);
-				key.material = static_cast<std::uint32_t>(at - keys.materials.begin());
-				if (at == keys.materials.end()) {
-					keys.materials.push_back({ material, read.stamp });
-					entry->materials.push_back(std::move(read.material));
-				} else {
-					// The first capture's counters are older than this record, so they answer for both.
-					MaterialPort::ReleaseTaken(std::exchange(read.material->reference, nullptr));
+				for (auto& key : keys.properties) {
+					auto property = Read(*static_cast<const RE::BSShaderProperty*>(key.key), 0);  // lifetime-ok: pinned above
+					records.properties.push_back(std::move(property.record));
+					key.unread = property.unread;
+					if (!property.material)
+						continue;
+					const void* material = property.material->reference;
+					const auto at = std::ranges::find(keys.materials, material, &Keys::Key::key);
+					key.material = static_cast<std::uint32_t>(at - keys.materials.begin());
+					if (at == keys.materials.end()) {
+						keys.materials.push_back({ material, property.stamp });
+						entry->materials.push_back(std::move(property.material));
+					} else {
+						// The first capture's counters are older than this record, so they answer for both.
+						MaterialPort::ReleaseTaken(std::exchange(property.material->reference, nullptr));
+					}
 				}
-			}
-			for (const auto& key : keys.alphas)
-				records.alphas.push_back(SceneCapture::CaptureAlpha(*static_cast<const RE::NiAlphaProperty*>(key.key)));  // lifetime-ok: pinned above
+				for (const auto& key : keys.alphas)
+					records.alphas.push_back(SceneCapture::CaptureAlpha(*static_cast<const RE::NiAlphaProperty*>(key.key)));  // lifetime-ok: pinned above
+			};
+			StampThenRead(stamp, read);
 			return entry;
 		}
 
@@ -188,7 +197,7 @@ namespace SceneRenderer::LoadedCapture
 				return;
 			auto entry = Capture(*root);
 			const auto bytes = BytesOf(*entry);
-			const auto now = Util::SteadyNowNs();
+			const std::uint64_t now = Util::ClockNs();
 			std::vector<std::unique_ptr<Entry>> old;
 			if (auto replaced = Waiting().Put(root, std::move(entry), now, bytes))
 				old.push_back(std::move(replaced));
@@ -205,35 +214,53 @@ namespace SceneRenderer::LoadedCapture
 			return false;
 		}
 
-		bool Use(Entry& a_entry, const RE::NiAVObject& a_root, Records& a_out)
+		/** @brief UseLoaded's attach, for a_out's number. */
+		struct EntryUse
 		{
-			auto& records = a_entry.records;
-			// A material's textures are alive while its key has not moved, and only then are they asked for a view.
-			const auto verdict = JudgeLoaded(Detail::stamps, a_entry.keys, [&](std::size_t a_at) {
-				const auto& key = a_entry.keys.materials[a_at];
-				return !Detail::stamps.Moved(key.key, key.stamp) && ViewMade(a_entry.materials[a_at]->snapshot);
-			});
-			if (verdict.refused)
-				return false;
-			auto root = SceneCapture::CaptureNode(a_root);
-			if (root.children != records.nodes[0].children)
-				return false;
-			records.nodes[0] = std::move(root);
-			for (const auto at : verdict.alphas)
-				records.alphas[at] = SceneCapture::CaptureAlpha(*static_cast<const RE::NiAlphaProperty*>(a_entry.keys.alphas[at].key));  // lifetime-ok: the entry's pin
-			for (const auto at : verdict.properties) {
-				auto read = Read(*static_cast<const RE::BSShaderProperty*>(a_entry.keys.properties[at].key), a_out.sequence);  // lifetime-ok: the entry's pin
-				records.properties[at] = std::move(read.record);
+			Entry& entry;
+			const RE::NiAVObject& root;
+			const std::uint64_t number;
+
+			bool Changed(std::size_t a_at) const
+			{
+				// A material's textures are alive while its key has not moved, and only then are they asked for a view.
+				const auto& key = entry.keys.materials[a_at];
+				return !Detail::stamps.Moved(key.key, key.stamp) && ViewMade(entry.materials[a_at]->snapshot);
+			}
+			bool Root()
+			{
+				auto now = SceneCapture::CaptureNode(root);
+				if (now.children != entry.records.nodes[0].children)
+					return false;
+				entry.records.nodes[0] = std::move(now);
+				return true;
+			}
+			void Alpha(std::uint32_t a_at)
+			{
+				entry.records.alphas[a_at] = SceneCapture::CaptureAlpha(*static_cast<const RE::NiAlphaProperty*>(entry.keys.alphas[a_at].key));  // lifetime-ok: the entry's pin
+			}
+			void Property(std::uint32_t a_at)
+			{
+				auto read = Read(*static_cast<const RE::BSShaderProperty*>(entry.keys.properties[a_at].key), number);  // lifetime-ok: the entry's pin
+				entry.records.properties[a_at] = std::move(read.record);
 				if (read.material)
 					MaterialPort::captures.Push(std::move(read.material));
 			}
-			// Numbered as the attach: every write below that number is in them, and the scene work keeps a capture only while an event below its
-			// number is still to come.
-			for (std::size_t i = 0; i < a_entry.materials.size(); ++i)
-				if (verdict.materials[i]) {
-					a_entry.materials[i]->sequence = a_out.sequence;
-					MaterialPort::captures.Push(std::move(a_entry.materials[i]));
-				}
+			void Material(std::size_t a_at)
+			{
+				// Numbered as the attach: every write below that number is in it, and the scene work keeps a capture only while an event below its
+				// number is still to come.
+				entry.materials[a_at]->sequence = number;
+				MaterialPort::captures.Push(std::move(entry.materials[a_at]));
+			}
+		};
+
+		bool Use(Entry& a_entry, const RE::NiAVObject& a_root, Records& a_out)
+		{
+			auto& records = a_entry.records;
+			EntryUse attach{ a_entry, a_root, a_out.sequence };
+			if (!UseLoaded(Detail::stamps, a_entry.keys, attach))
+				return false;
 			// A property's fade node is the root or below it, or on the chain above, whose references the attach takes itself.
 			a_out.nodes = std::move(records.nodes);
 			a_out.geometries = std::move(records.geometries);
@@ -244,10 +271,7 @@ namespace SceneRenderer::LoadedCapture
 		}
 	}
 
-	void Install()
-	{
-		SceneWriter::Follow(SWF_EVENT_3D_LOADED, &OnLoaded);
-	}
+	void Install() { SceneWriter::Follow(SWF_EVENT_3D_LOADED, &OnLoaded); }
 
 	bool TakeOver(const RE::NiAVObject& a_root, Records& a_out)
 	{
@@ -264,7 +288,7 @@ namespace SceneRenderer::LoadedCapture
 	void Update()
 	{
 		static std::uint64_t next = 0;
-		const auto now = Util::SteadyNowNs();
+		const std::uint64_t now = Util::ClockNs();
 		if (now < next)
 			return;
 		next = now + 1'000'000'000;

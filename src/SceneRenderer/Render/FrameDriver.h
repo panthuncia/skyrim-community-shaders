@@ -4,6 +4,7 @@
 
 #include "RenderGraph/Frame/Revision.h"
 #include "SceneRenderer/Api/Views.h"
+#include "Snapshot/Events.h"
 
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <array>
@@ -67,10 +68,9 @@ namespace SceneRenderer
 	 * @brief DCLF's points of a frame. A game update makes one ticket. The render side draws it once, more than once (a repeated
 	 * snapshot) or not at all, and neither side waits for the other.
 	 *
-	 * Game thread: GameHalfStart, SceneGameStart makes the ticket, ShadowCastersSelected lists its shadow views, GameHalfEnd confirms its
-	 * late poses, and the snapshot's publish hands it over. Render thread, for each render: ExpectTicket, TakeAtBegin, SceneRenderStart, the
-	 * draw points (BeforeShadowMaps to AfterOpaquePass), BeforePresent, EndFrame. A frame drawn on the main thread runs both halves in
-	 * SceneFrameStart, after its Begin.
+	 * Game thread: GameHalfStart, SceneGameStart makes the ticket, GameHalfEnd confirms its late poses, and the snapshot's publish hands it
+	 * over. Render thread, for each render: ExpectTicket, SceneAtBegin, SceneRenderStart, the draw points (BeforeShadowMaps to
+	 * AfterOpaquePass), EndFrame. A frame drawn on the main thread runs both halves in SceneFrameStart, after its Begin.
 	 *
 	 * The first render of a ticket takes its scene fragment, and a repeat takes nothing. A ticket no render took hands its fragment and
 	 * its additive parts to the newer one (TicketSuperseded). With no newer one, the fragment goes back to the post with the ticket, and
@@ -83,31 +83,8 @@ namespace SceneRenderer
 		/** @brief Start-up: registers the frame driver's rows in the holder table (Snapshot/Holders.h). */
 		static bool RegisterHolders();
 
-		/** @brief The render half's time in DCLF's frame points since the last report. */
-		struct Counters
-		{
-			struct Timing
-			{
-				double eventsMs = 0.0;  // Present
-				double buildMs = 0.0;
-				double buildMaxMs = 0.0;
-				double sceneMs = 0.0;  // shadow view points only
-				double sceneMaxMs = 0.0;
-				std::uint32_t frames = 0;
-			} timing;
-		};
-		Counters& ReportCounters() { return counters; }
-
-		struct OcclusionFrames
-		{
-			// Per occlusion view: maps the shadow epoch did not draw, and frames that drew a map while some occluder was not yet a member.
-			std::array<std::uint32_t, 2> empty{};
-			std::array<std::uint32_t, 2> joining{};
-			// Per occlusion view, now: members of the map's phase the frame's set lacks.
-			std::array<std::uint32_t, 2> lacking{};
-		};
-		/** @brief Render thread. Returns and resets the occlusion map counts. */
-		OcclusionFrames TakeOcclusionFrames();
+		/** @brief Render thread: the time in DCLF's frame points from the last Present but one to the last, in microseconds. */
+		double LastFrameUs() const { return lastFrameUs; }
 
 		/** @brief Main::Draw's early point (SetupSunAndSky) when the main thread draws the world, for a menu's frozen background. Runs both halves. */
 		void SceneFrameStart();
@@ -122,8 +99,8 @@ namespace SceneRenderer
 		void ExpectTicket(std::shared_ptr<const FrameTicket> a_ticket);
 		/** @brief Render owner: the render half of the ticket ExpectTicket named. */
 		void SceneRenderStart();
-		/** @brief The scene source's take at a Begin (Revision::FragmentSource::take). Render owner. */
-		RenderGraph::Frame::Revision::FragmentTake TakeAtBegin(std::optional<RenderGraph::Frame::Revision::Fragment>& a_given);
+		/** @brief The scene this Begin gets (Revision::FragmentSource::atBegin). Render owner. */
+		RenderGraph::Frame::Revision::FragmentOffer SceneAtBegin();
 		/** @brief Inside the adoption point: the publication the frame revision has now adopted. */
 		void NoteAdopted(std::shared_ptr<const void> a_publication);
 		/** @brief Inside the adoption point: a revision left DCLF's scene, so no coverage counts until a render decides it again. */
@@ -133,22 +110,13 @@ namespace SceneRenderer
 		/** @brief Render thread. The ticket the frame renders, or null. */
 		const FrameTicket* Ticket() const { return ticket.get(); }
 		/**
-		 * @brief Since the last take: tickets made and never rendered, renders whose ticket's scene was not the adopted one (unpaired), scenes
-		 * a superseded ticket handed on (carried), and scenes a retired ticket put back in the post (returned) or let go for a newer one (released).
-		 */
-		struct TicketCounts
-		{
-			std::uint64_t made = 0, unrendered = 0, unpaired = 0, carried = 0, returned = 0, released = 0;
-		};
-		TicketCounts TakeTicketCounts();
-		/**
 		 * @brief Game thread, at a publish: a_old's snapshot was never rendered. Its fragment goes to a_fresh when that took none, and its
 		 * parts fold into it. a_fresh is null when the newer snapshot has no ticket (a frozen-background menu, a loading screen, a movie).
 		 */
 		void TicketSuperseded(const FrameTicket& a_old, const FrameTicket* a_fresh);
 		/**
 		 * @brief Main thread, when a loading screen starts or the main menu opens. Lets go of DCLF's last world scene, which would otherwise
-		 * keep the whole world in memory. Runs the World rows' game-side ends (Holders::End). The render side runs its own at its next frame
+		 * keep the whole world in memory. Runs the World rows' game-side ends (Holders::EndWorld). The render side runs its own at its next frame
 		 * end that draws no world, the scene lane at its next pass.
 		 */
 		void LeaveWorld();
@@ -158,16 +126,14 @@ namespace SceneRenderer
 		static void EndCullFrame();
 		/** @brief Any thread: counts a_fragment as taken and drops it through the frame lane, as no world frame draws it. */
 		void PassOver(RenderGraph::Frame::Revision::Fragment&& a_fragment);
-		/** @brief Before Present, in menus too. */
-		void BeforePresent();
 		/** @brief After Present, in menus too. Ends the frame and writes its report. */
 		void EndFrame();
+		/** @brief Game thread, at each update's capture: its events. A camera cut, teleport or load is kept until the next ticket. */
+		void NoteUpdate(const ::Snapshot::Events& a_events);
 		/** @brief Game thread, every render: the start of the game half, which reads the ticket's frame globals until GameHalfEnd. */
 		void GameHalfStart();
 		/** @brief Main thread, every render. Confirms the late poses here, since the render half changes no scene graph. */
 		void GameHalfEnd();
-		/** @brief Game half, after CS's caster selection. Lists the frame's shadow views. */
-		void ShadowCastersSelected();
 		void BeforeShadowMaps();
 		void AfterShadowMaps();
 		/** @brief Main::RenderDepth's world-drawn point. Runs the depth commit with the hosted view work inside it. */
@@ -177,11 +143,25 @@ namespace SceneRenderer
 		/** @brief At the shadow maps, whether the shadow epoch draws the map. If not, a load's hold waits for it, or else it is a tap error. */
 		bool OcclusionReady(std::uint32_t a_map);
 		/** @brief At the engine's occlusion point, whether the shadow epoch drew the map. */
-		bool OcclusionDrawn(std::uint32_t a_map);
+		bool OcclusionDrawn(std::uint32_t a_map) const;
 		void BeforeOpaquePass();
 		void AfterOpaquePass();
 
 	private:
+		/** @brief Adds a frame point's time to the frame's total. No point runs inside another. */
+		class TimedPoint
+		{
+		public:
+			explicit TimedPoint(double& a_totalUs) :
+				totalUs(a_totalUs) {}
+			~TimedPoint() { totalUs += 1000.0 * MillisecondsSince(start); }
+			TimedPoint(const TimedPoint&) = delete;
+			TimedPoint& operator=(const TimedPoint&) = delete;
+
+		private:
+			double& totalUs;
+			std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+		};
 		/** @brief Which scene a ticket's game half installs. */
 		enum class TicketScene : std::uint8_t
 		{
@@ -189,9 +169,9 @@ namespace SceneRenderer
 			Taken,    // the newest posted one, taken by the game half before the render's Begin (routed updates)
 		};
 		/** @brief Makes the next ticket and retires the last one. */
-		void MakeTicket(std::uint64_t a_snapshot, TicketScene a_scene);
+		void MakeTicket(TicketScene a_scene);
 		/** @brief The game half: everything the frame start reads or writes of the engine, once per game update. */
-		std::shared_ptr<const FrameTicket> GameFrameStart(std::uint64_t a_snapshot, TicketScene a_scene);
+		std::shared_ptr<const FrameTicket> GameFrameStart(TicketScene a_scene);
 		/** @brief Render owner, before a_ticket's render: runs the ends of a world that no frame without a world followed. */
 		static void EndWorldBefore(const FrameTicket& a_ticket);
 		void RenderTicket(std::shared_ptr<const FrameTicket> a_ticket);
@@ -200,13 +180,11 @@ namespace SceneRenderer
 		/** @brief Runs every view's work at a_point, in slot order. */
 		void RunViewWork(Api::ViewPoint a_point);
 
-		Counters counters;
-		OcclusionFrames occlusionFrames;    // lacking is read at the take
-		std::uint32_t occlusionAsked = 0;   // the maps OcclusionReady was asked for, this frame
-		std::uint32_t occlusionWanted = 0;  // until AfterShadowMaps
-		std::uint32_t occlusionTaken = 0;   // the maps AfterShadowMaps asked the shadow epoch for, this frame
+		double frameUs = 0.0, lastFrameUs = 0.0;
+		std::uint32_t occlusionWanted = 0;  // the maps the shadow epoch must draw, until AfterShadowMaps
 		std::uint32_t occlusionDrawn = 0;
 		std::shared_ptr<const FrameTicket> gameTicket;  // game side
+		bool cutSeen = false;                           // game side: since the last ticket the camera moved further than the visibility readback follows
 		std::shared_ptr<const FrameTicket> ticket;      // render side
 		std::shared_ptr<const FrameTicket> expected;    // render side: from ExpectTicket to the routed render's frame start
 		// Render side: the publication the frame revision adopted last. The game half installs it when no newer fragment was posted.
@@ -221,7 +199,6 @@ namespace SceneRenderer
 		std::mutex recentTicketsMutex;
 		RecentTickets recentTickets, leftTickets;  // leftTickets: the world's, taken when it ended
 		std::size_t recentTicketNext = 0;
-		std::atomic<std::uint64_t> ticketsMade{ 0 }, ticketsUnrendered{ 0 }, ticketsUnpaired{ 0 }, ticketScenesCarried{ 0 };
 		// The World rows' ends (Holders::EndOrder), registered with the rows in RegisterHolders.
 		static void EndGameTickets();
 		static void EndSceneFragment();

@@ -10,32 +10,21 @@
 #include <string>
 #include <vector>
 
+#include <Render/Runtime/NullViews.h>
+
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "Utils/Resolved.h"
 
 struct ID3D11ShaderResourceView;
 
-namespace org::runtime
-{
-	enum class NullViewKind : std::uint32_t;
-}
-
 namespace DCLF
 {
-	/** @brief What the scene renderer adds: its gate for a streamed texture's base window, and its statistics switch. Set at static initialisation. */
-	struct GpuTextureSceneHooks
-	{
-		bool (*postGate)(std::uint64_t a_texture, std::uint64_t a_revision, std::function<void()> a_run) = nullptr;
-		std::string (*describeWindow)(std::uint64_t a_texture) = nullptr;
-		bool (*statistics)() = nullptr;
-	};
-
 	/**
 	 * @brief Shader-visible descriptors for the game's textures and samplers. Each D3D11 view is imported once, and every index comes with
 	 * ownership of its descriptor and view.
 	 *
-	 * An import can take milliseconds, because it can build a streamed window and waits on the driver. So Request leaves it to the import lane, and
+	 * An import can take milliseconds, because it waits on the driver. So Request leaves it to the import lane, and
 	 * an object still waiting is not drawn. ResolveBinding imports inline for the frame's own textures, whose draws cannot be deferred.
 	 *
 	 * ORG may move a graph texture. That supersedes the import, which keeps the old memory until its last owner goes.
@@ -45,7 +34,8 @@ namespace DCLF
 	public:
 		static constexpr std::uint32_t kInvalid = ~0u;
 
-		enum class Reject : std::uint32_t
+		/** @brief Where taking over a texture that the game loaded went wrong. */
+		enum class ImportFailure : std::uint32_t
 		{
 			None,
 			NotImage,
@@ -59,22 +49,10 @@ namespace DCLF
 			std::uint32_t cached = 0;
 			std::uint32_t registrySlots = 0;
 			std::uint64_t cleanupPending = 0;
-			std::array<std::uint32_t, static_cast<std::size_t>(Reject::Count)> rejected{};
-			std::uint32_t samplers = 0;
-			std::uint32_t unsupportedLayouts = 0;
 			std::uint64_t importedAsync = 0;
 			std::uint32_t requestsPending = 0;
 			std::uint64_t requestsAnswered = 0;
 		};
-		/** @brief For CS_DCLF_STATS, in ms since the last take. */
-		struct ImportTimes
-		{
-			float queuedMax = 0;
-			float answerMax = 0;
-			std::vector<std::string> slowest;  // of 20 ms or more
-		};
-		/** @brief Render thread, on report frames. */
-		ImportTimes TakeImportTimes();
 		struct Binding
 		{
 			std::uint32_t index = kInvalid;
@@ -82,24 +60,31 @@ namespace DCLF
 			bool pending = false;
 			explicit operator bool() const { return index != kInvalid; }
 		};
-		/** @brief Never pending. A rejected view gets kInvalid with no owner. */
+		/**
+		 * @brief Ready, or Never for a texture whose import failed and is given up: then the binding is the empty texture of the view's kind (kInvalid
+		 * for a kind no material reads), and its owner is superseded once the texture loads after all. An import that failed and is tried again is
+		 * not answered until then.
+		 */
 		struct Reply
 		{
 			ID3D11ShaderResourceView* view = nullptr;  // an identity
 			std::uint64_t cookie = 0;
 			Binding binding;
+			Util::Answer answer = Util::Answer::Ready;
 		};
 		using Replies = RenderGraph::Frame::EventQueue<Reply, 1024>;
 		static constexpr std::uint32_t kEngineSamplerCount = 4 * 5;  // the engine's (address mode, filter mode) table
 		/** @brief The anisotropic wrap sampler at a low anisotropy, for the alpha test of shadow casters. */
 		static constexpr std::uint32_t kShadowAlphaSampler = kEngineSamplerCount;
 		static constexpr std::uint32_t kSamplerCount = kEngineSamplerCount + 1;
-		/** @brief Bindings that never change once made. The engine's samplers are at address * 5 + filter. */
+		/** @brief The engine's are at address * 5 + filter. */
+		using EngineSamplers = std::array<Binding, kSamplerCount>;
+		/** @brief Bindings that never change once made. */
 		struct FixedBindings
 		{
 			Binding null;      // of a Texture2D
 			Binding nullCube;  // of a TextureCube
-			std::array<Binding, kSamplerCount> samplers{};
+			EngineSamplers samplers{};
 		};
 
 		/** @brief Who first asked for a view, for diagnostics. */
@@ -111,7 +96,6 @@ namespace DCLF
 			Mask = 48,
 			FrameSlot = 64,     // + N
 			FamilyHeader = 96,  // + the header's index
-			FamilyNull = 120,   // + its ViewKind
 			ShadowDiffuse = 192,
 			ImGui = 256,
 			Scaleform = 257,
@@ -135,11 +119,12 @@ namespace DCLF
 
 		static GpuTextures& Get();
 
-		static inline GpuTextureSceneHooks sceneHooks;
+		/** @brief The scene renderer's: runs a_run once a streamed texture's first window is there. Set at static initialisation. */
+		static inline bool (*postGate)(std::uint64_t a_texture, std::function<void()> a_run) = nullptr;
 
 		/**
 		 * @brief Imports inline if needed. No view is Empty. A texture whose import or full window is on its way is Pending, one whose load is tried
-		 * again Failed, and a rejected one Never. For a register that must read something, see OrNull.
+		 * again Failed, and one that is given up Never. For a register that must read something, see OrNull.
 		 */
 		Util::Resolved<Binding> ResolveBinding(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag = ~0u,
 			std::source_location a_where = std::source_location::current());
@@ -151,17 +136,18 @@ namespace DCLF
 		Util::Resolved<Binding> ResolveFollowingWindow(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag = ~0u,
 			std::source_location a_where = std::source_location::current());
 
-		/** @brief A zero-reading binding for an empty slot, or kInvalid if it could not be made. Any thread that resolves. */
-		Binding NullOf(ViewKind a_kind);
+		/**
+		 * @brief a_import, or a_kind's null view when the import is of another kind: some files are, and a shader's read of such a
+		 * descriptor is undefined, where D3D11 reads zero. a_import is ResolveBinding's or a reply's, whose owner is an import. Any thread that
+		 * resolves.
+		 */
+		Binding OfKind(Binding a_import, ViewKind a_kind);
 
 		/**
-		 * @brief a_resolved, or a_kind's zero-reading view for an empty slot or a texture that can never be read. What is still waited for stays so:
+		 * @brief a_resolved, or a_kind's null view for an empty slot, a texture of another kind or one that can never be read. What is still waited for stays so:
 		 * drawn as zero it would show, or bake, the wrong image.
 		 */
 		Util::Resolved<Binding> OrNull(Util::Resolved<Binding> a_resolved, ViewKind a_kind = ViewKind::Texture2D);
-
-		/** @brief The D3D11 view that NullOf imports, or null for a buffer or when it could not be made. Render thread. */
-		static ID3D11ShaderResourceView* NullView(ViewKind a_kind);
 
 		/** @brief Whether the texture is importing or streaming in. */
 		static bool OnItsWay(const Util::Outcome& a_outcome) { return a_outcome.Waits() && a_outcome.wake != Util::Wake::ContextPublished; }
@@ -184,28 +170,42 @@ namespace DCLF
 		std::shared_ptr<const void> Seal(std::vector<std::shared_ptr<const void>> a_owners) const;
 
 		/**
-		 * @brief A null view of the kind the shader declares, or kInvalid when unsupported. Sampling one through another dimension is undefined on
-		 * D3D12, and a null texture read as a buffer is not zero on every GPU, RDNA for one. Any thread.
+		 * @brief The heap index of a null view, which reads zero and has zero size, of the kind the shader declares. kInvalid before the graph is
+		 * up. It lives as long as the device, so it needs no owner. Sampling one through another dimension is undefined on D3D12, and a null
+		 * texture read as a buffer is not zero on every GPU, RDNA for one. Any thread.
 		 */
-		std::uint32_t NullIndex(org::runtime::NullViewKind a_kind = {});
-		Binding NullBinding(org::runtime::NullViewKind a_kind = {});
+		std::uint32_t NullIndex(org::runtime::NullViewKind a_kind = org::runtime::NullViewKind::Texture2D);
+		std::uint32_t NullIndex(ViewKind a_kind) { return NullIndex(NullKindOf(a_kind)); }
+		static constexpr org::runtime::NullViewKind NullKindOf(ViewKind a_kind)
+		{
+			using Null = org::runtime::NullViewKind;
+			switch (a_kind) {
+			case ViewKind::Cube:
+				return Null::TextureCube;
+			case ViewKind::Texture3D:
+				return Null::Texture3D;
+			case ViewKind::Texture2DArray:
+				return Null::Texture2DArray;
+			case ViewKind::Buffer:
+				return Null::StructuredBuffer;
+			default:
+				return Null::Texture2D;
+			}
+		}
 
-		/** @brief kInvalid if unknown. */
-		std::uint32_t Sampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
+		/** @brief One of the engine's samplers. Invalid for modes that DCLF doesn't use, and before the engine made them. Any thread. */
 		Binding SamplerBinding(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
-		/** @brief The engine's samplers with a_bias added to their mip bias. Kept for good, so ask for few biases. Render thread. */
-		const std::array<std::uint32_t, kEngineSamplerCount>& BiasedSamplers(float a_bias);
-		Binding ShadowAlphaSamplerBinding();
 
 		/**
-		 * @brief Views superseded since a_cursor, which it advances, and rejected ones whose texture loaded after all. False when the log no longer
+		 * @brief Views superseded since a_cursor, which it advances, and failed ones that can be imported again. False when the log no longer
 		 * reaches a_cursor, so every binding should be resolved again. Any thread.
 		 */
 		bool RelocatedViews(std::uint64_t& a_cursor, std::vector<ID3D11ShaderResourceView*>& a_out) const;
 
 		/**
 		 * @brief The view names another image now: a streamed texture got a new window, or a resize gave an engine target a new version. Its import
-		 * is superseded, and a rejection for want of a window forgotten. a_view is an identity, never dereferenced. Any thread.
+		 * is superseded, and a failure that may have passed forgotten. Also called when a file is given up, so that who waits for it is told.
+		 * a_view is an identity, never dereferenced. Any thread.
 		 */
 		void NoteViewChanged(const ID3D11ShaderResourceView* a_view);
 
@@ -223,8 +223,11 @@ namespace DCLF
 
 		Stats GetStats() const;
 
-		/** @brief For reports: the requests not answered yet by where they wait, and the oldest a_max. Any thread. */
+		/** @brief For reports: how many requests are not answered yet, and where the oldest a_max wait. Any thread. */
 		std::string DescribeWaiting(std::size_t a_max) const;
+
+		/** @brief For reports: the session's textures that the game loaded and we could not take over, also when there are none. Any thread. */
+		std::string DescribeFailures() const;
 
 		~GpuTextures();
 
@@ -234,6 +237,5 @@ namespace DCLF
 
 		struct Impl;
 		std::unique_ptr<Impl> impl;
-		Stats stats;
 	};
 }

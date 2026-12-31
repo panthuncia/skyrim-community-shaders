@@ -65,12 +65,6 @@ namespace PublishedResources
 	/** @brief The same for its stencil SRV. A reader declares the stencil view itself. */
 	bool StencilResourceIndex(std::string_view a_id, std::uint32_t& a_index, std::source_location a_where = std::source_location::current());
 
-	/** @brief Whether a_id is published as a versioned slot, whose descriptor follows its versions. */
-	bool IsVersioned(std::string_view a_id);
-
-	/** @brief The global ID of the resource ShaderResourceIndex reads, or 0. A relocation journal entry names it. */
-	std::uint64_t ResourceIdOf(std::string_view a_id);
-
 	/** @brief The view variant ShaderResourceIndex hands out, for the declaration. UINT32_MAX for a primary view or an unknown id. */
 	std::uint32_t ShaderResourceVariant(std::string_view a_id);
 

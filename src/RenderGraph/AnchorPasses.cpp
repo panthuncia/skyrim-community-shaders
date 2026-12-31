@@ -45,14 +45,6 @@ namespace RenderGraph::AnchorPasses
 			std::span<const std::uint32_t> Span() const { return { data.data(), count }; }
 		};
 
-		std::uint32_t WordCount(const std::vector<Bind>& a_bindings)
-		{
-			std::uint32_t words = 0;
-			for (const auto& bind : a_bindings)
-				words += bind.kind == Bind::Kind::Latch || bind.kind == Bind::Kind::Table ? 2u : (bind.kind == Bind::Kind::Shared ? 4u : 1u);
-			return words;
-		}
-
 		bool ReadsShared(const std::vector<Bind>& a_bindings)
 		{
 			return std::ranges::any_of(a_bindings, [](const Bind& a_bind) { return a_bind.kind == Bind::Kind::Shared; });
@@ -73,9 +65,9 @@ namespace RenderGraph::AnchorPasses
 			return declared;
 		}
 
-		/** @brief One view per entry, empty for the kinds that declare none. */
 		struct DeclaredBindings
 		{
+			// One view per entry and one per step of a PerStep entry. Empty for the kinds that declare none.
 			std::vector<org::DeclaredViewToken> views;
 			std::vector<org::DeclaredViewToken> table;
 			SharedConstants::Bindings shared;
@@ -106,8 +98,13 @@ namespace RenderGraph::AnchorPasses
 		{
 			DeclaredBindings declared;
 			declared.views.reserve(a_bindings.size());
-			for (const auto& bind : a_bindings)
-				declared.views.push_back(DeclareOne(a_builder, bind));
+			for (const auto& bind : a_bindings) {
+				if (bind.kind == Bind::Kind::PerStep)
+					for (const auto& step : bind.perStep)
+						declared.views.push_back(DeclareOne(a_builder, step));
+				else
+					declared.views.push_back(DeclareOne(a_builder, bind));
+			}
 			declared.table.reserve(a_table.size());
 			for (const auto& bind : a_table)
 				declared.table.push_back(DeclareOne(a_builder, bind));
@@ -146,14 +143,18 @@ namespace RenderGraph::AnchorPasses
 			org::PassRecordContext& a_recording, const org::LatchBlock* a_table = nullptr, std::uint32_t a_step = 0)
 		{
 			PushWords words;
-			for (std::size_t i = 0; i < a_bindings.size(); ++i) {
-				const auto& bind = a_bindings[i];
+			std::size_t firstView = 0;
+			for (const auto& entry : a_bindings) {
+				const bool perStep = entry.kind == Bind::Kind::PerStep;
+				const auto& bind = perStep ? entry.perStep[a_step] : entry;
+				const auto view = firstView + (perStep ? a_step : 0);
+				firstView += perStep ? entry.perStep.size() : 1;
 				switch (bind.kind) {
 				case Bind::Kind::Srv:
 				case Bind::Kind::Uav:
 				case Bind::Kind::Published:
 				case Bind::Kind::ConstantBuffer:
-					words.data[words.count++] = a_recording.Index(a_declared.views[i]);
+					words.data[words.count++] = a_recording.Index(a_declared.views[view]);
 					break;
 				case Bind::Kind::Handle:
 					words.data[words.count++] = bind.value;
@@ -172,7 +173,7 @@ namespace RenderGraph::AnchorPasses
 				case Bind::Kind::Shared:
 					{
 						const auto shared = SharedConstants::Index(a_recording, a_declared.shared);
-						for (const auto handle : { shared.frameBuffer, shared.sharedData, shared.featureData, shared.permutation })
+						for (const auto handle : { shared.frameBuffer, shared.sharedData, shared.featureData })
 							words.data[words.count++] = handle;
 						break;
 					}
@@ -185,6 +186,8 @@ namespace RenderGraph::AnchorPasses
 					break;
 				case Bind::Kind::Step:
 					words.data[words.count++] = a_step;
+					break;
+				case Bind::Kind::PerStep:  // Builder::Check refuses one inside another
 					break;
 				}
 			}
@@ -209,8 +212,7 @@ namespace RenderGraph::AnchorPasses
 
 		struct DrawBindings
 		{
-			org::DeclaredViewToken target;
-			std::vector<org::DeclaredViewToken> extraTargets;
+			std::vector<org::DeclaredViewToken> targets;  // the draw's target, then its extra ones; none for the depth alone
 			DeclaredBindings declared;
 			std::optional<org::DeclaredViewToken> depth;
 			std::optional<org::ResourceBindingToken> arguments;
@@ -224,7 +226,7 @@ namespace RenderGraph::AnchorPasses
 		};
 
 		/**
-		* @brief The render area as given, or the whole target or mip that the preparation binds. It ends where the smallest target ends, since a
+		* @brief The render area as given, or the whole target, mip or depth that the preparation binds. It ends where the smallest target ends, since a
 		* render-sized target can stand beside a screen-sized one. The viewport then stays unclipped, so the geometry lands where it would.
 		*/
 		DrawFrame DrawFrameOf(const std::shared_ptr<const Spec<Draw>>& a_spec, const org::PassPrepareContext& a_context)
@@ -232,7 +234,7 @@ namespace RenderGraph::AnchorPasses
 			const auto& draw = a_spec->step;
 			auto area = draw.viewport;
 			if (!area.width && !area.height) {
-				const auto size = draw.target.PreparedSize(a_context);
+				const auto size = (draw.target ? draw.target : draw.depth).PreparedSize(a_context);
 				const std::uint32_t mip = draw.mip == kAllMips ? 0u : draw.mip;
 				area.width = (std::max)(size.width >> mip, 1u);
 				area.height = (std::max)(size.height >> mip, 1u);
@@ -253,6 +255,12 @@ namespace RenderGraph::AnchorPasses
 			return frame;
 		}
 
+		/** @brief Whether the pass clears something, which it does on every run, even when the gate leaves the draw closed. */
+		bool Clears(const Draw& a_draw)
+		{
+			return a_draw.load == rhi::LoadOp::Clear || a_draw.depthLoad == rhi::LoadOp::Clear;
+		}
+
 		class FullscreenPass final : public org::TypedRenderGraphPass<FullscreenPass, DrawFrame, DrawBindings>
 		{
 		public:
@@ -262,23 +270,23 @@ namespace RenderGraph::AnchorPasses
 			DrawBindings Declare(org::PassBuilder& a_builder)
 			{
 				const auto& draw = spec->step;
-				// A clear writes the target on every run, even when the gate leaves the draw closed.
-				if (draw.mayNotWrite && draw.load != rhi::LoadOp::Clear)
+				if (draw.mayNotWrite && !Clears(draw))
 					a_builder.MayNotWrite();
-				auto view = draw.slice           ? a_builder.RenderTarget(org::Subresources(draw.target.Plain(), org::Mip(0, 1), org::Slice(*draw.slice, 1)), org::RtvView{ .slice = *draw.slice }).View() :
-				            draw.mip == kAllMips ? a_builder.RenderTarget(draw.target).View() :
-				            draw.target.Slot()   ? a_builder.RenderTarget(SlotOf(*draw.target.Slot(), draw.mip), org::RtvView{ .mip = draw.mip }).View() :
-				                                   a_builder.RenderTarget(MipOf(draw.target.Plain(), draw.mip), org::RtvView{ .mip = draw.mip }).View();
-				std::vector<org::DeclaredViewToken> extra;
+				std::vector<org::DeclaredViewToken> targets;
+				if (draw.target)
+					targets.push_back(draw.slice           ? a_builder.RenderTarget(org::Subresources(draw.target.Plain(), org::Mip(0, 1), org::Slice(*draw.slice, 1)), org::RtvView{ .slice = *draw.slice }).View() :
+									  draw.mip == kAllMips ? a_builder.RenderTarget(draw.target).View() :
+									  draw.target.Slot()   ? a_builder.RenderTarget(SlotOf(*draw.target.Slot(), draw.mip), org::RtvView{ .mip = draw.mip }).View() :
+															 a_builder.RenderTarget(MipOf(draw.target.Plain(), draw.mip), org::RtvView{ .mip = draw.mip }).View());
 				for (const auto& target : draw.extraTargets)
-					extra.push_back(a_builder.RenderTarget(target).View());
+					targets.push_back(a_builder.RenderTarget(target).View());
 				std::optional<org::DeclaredViewToken> depth;
 				if (draw.depth)
 					depth = draw.depthReadOnly ? a_builder.DepthRead(draw.depth).View() : a_builder.DepthReadWrite(draw.depth).View();
 				std::optional<org::ResourceBindingToken> arguments;
 				if (draw.arguments)
 					arguments = a_builder.IndirectArguments(draw.arguments);
-				return { view, std::move(extra), DeclareBindings(a_builder, draw.bindings, draw.table), depth, arguments };
+				return { std::move(targets), DeclareBindings(a_builder, draw.bindings, draw.table), depth, arguments };
 			}
 
 			void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(reinterpret_cast<std::uintptr_t>(spec.get())); }
@@ -295,7 +303,7 @@ namespace RenderGraph::AnchorPasses
 			static bool SkipsAtExecution(const DrawBindings&, const DrawFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				const auto& spec = *a_frame.spec;
-				return spec.step.gate && spec.gate && spec.step.load != rhi::LoadOp::Clear && !spec.gate->IsOpen(a_recording.Run(), *spec.step.gate);
+				return spec.step.gate && spec.gate && !Clears(spec.step) && !spec.gate->IsOpen(a_recording.Run(), *spec.step.gate);
 			}
 
 			static void Record(const DrawBindings& a_bindings, const DrawFrame& a_frame, org::PassRecordContext& a_recording)
@@ -306,12 +314,11 @@ namespace RenderGraph::AnchorPasses
 				const auto words = FillWords(draw.bindings, a_bindings.declared, spec.latch.get(), a_recording, table);
 				std::array<RasterProgram::Colour, 8> colours{};
 				std::size_t colourCount = 0;
-				colours[colourCount++] = { .view = &a_bindings.target, .load = draw.load, .clear = draw.clear };
-				for (const auto& extra : a_bindings.extraTargets)
-					colours[colourCount++] = { .view = &extra, .load = draw.load, .clear = draw.clear };
+				for (const auto& target : a_bindings.targets)
+					colours[colourCount++] = { .view = &target, .load = draw.load, .clear = draw.clear };
 				RasterProgram::Depth depth{};
 				if (a_bindings.depth)
-					depth = { .view = &*a_bindings.depth, .readOnly = draw.depthReadOnly, .load = rhi::LoadOp::Load };
+					depth = { .view = &*a_bindings.depth, .readOnly = draw.depthReadOnly, .load = draw.depthLoad, .clearStencil = draw.clearStencil };
 				RasterProgram::DrawDesc desc{ .colours = { colours.data(), colourCount },
 					.depth = a_bindings.depth ? &depth : nullptr,
 					.viewport = a_frame.viewport,
@@ -319,6 +326,7 @@ namespace RenderGraph::AnchorPasses
 					.constants = words.Span(),
 					.debugName = draw.name.c_str(),
 					.stencilReference = draw.stencilReference };
+				desc.vertexCount = draw.vertexCount;
 				if (a_bindings.arguments) {
 					desc.indirectBuffer = a_recording.Resolve(*a_bindings.arguments).GetHandle();
 					desc.indirectBufferOffset = draw.argumentsOffset;
@@ -326,6 +334,8 @@ namespace RenderGraph::AnchorPasses
 					desc.indirect = &spec.gate->Latch();
 					desc.indirectOffset = spec.gate->Offset(*draw.gate);
 				}
+				if (draw.blendFactor)
+					a_recording.Commands().SetBlendFactor(draw.blendFactor->data());
 				draw.program->Draw(a_recording, desc);
 			}
 
@@ -468,7 +478,8 @@ namespace RenderGraph::AnchorPasses
 		/** @brief As given, or the smaller of the two versions the preparation binds, since a revision may be prepared while old ones are adopted. */
 		std::pair<std::uint32_t, std::uint32_t> CopyExtent(const Copy& a_copy, const org::PassPrepareContext& a_context)
 		{
-			if (a_copy.width || a_copy.height)
+			// A copy region of zero extents is the whole mip.
+			if (a_copy.width || a_copy.height || !a_copy.depth)
 				return { a_copy.width, a_copy.height };
 			const auto source = a_copy.source.PreparedSize(a_context);
 			const auto target = a_copy.target.PreparedSize(a_context);
@@ -517,10 +528,15 @@ namespace RenderGraph::AnchorPasses
 				const auto& copy = a_frame.spec->step;
 				const auto targetHandle = a_recording.Resolve(a_bindings.target).GetHandle();
 				const auto sourceHandle = a_recording.Resolve(a_bindings.source).GetHandle();
-				for (std::uint32_t slice = 0; slice < copy.slices; ++slice) {
-					const rhi::TextureCopyRegion target{ .texture = targetHandle, .arraySlice = slice, .width = a_frame.width, .height = a_frame.height, .depth = copy.depth };
-					const rhi::TextureCopyRegion source{ .texture = sourceHandle, .arraySlice = slice, .width = a_frame.width, .height = a_frame.height, .depth = copy.depth };
-					a_recording.Commands().CopyTextureRegion(target, source);
+				for (std::uint32_t mip = 0; mip < copy.mips; ++mip) {
+					// A size of 0 is the whole mip.
+					const auto sizeAt = [mip](std::uint32_t a_size) { return a_size ? (std::max)(a_size >> mip, 1u) : 0u; };
+					const auto width = sizeAt(a_frame.width), height = sizeAt(a_frame.height);
+					for (std::uint32_t slice = 0; slice < copy.slices; ++slice) {
+						const rhi::TextureCopyRegion target{ .texture = targetHandle, .mip = mip, .arraySlice = slice, .width = width, .height = height, .depth = copy.depth };
+						const rhi::TextureCopyRegion source{ .texture = sourceHandle, .mip = mip, .arraySlice = slice, .width = width, .height = height, .depth = copy.depth };
+						a_recording.Commands().CopyTextureRegion(target, source);
+					}
 				}
 			}
 
@@ -758,8 +774,16 @@ namespace RenderGraph::AnchorPasses
 		anchor(a_anchor), prefix(std::move(a_prefix)), orderBase(a_orderBase), latch(std::move(a_latch)), gate(std::move(a_gate))
 	{}
 
+	std::uint32_t WordCount(const std::vector<Bind>& a_bindings)
+	{
+		std::uint32_t words = 0;
+		for (const auto& bind : a_bindings)
+			words += bind.kind == Bind::Kind::Latch || bind.kind == Bind::Kind::Table ? 2u : (bind.kind == Bind::Kind::Shared ? SharedConstants::kWords : 1u);
+		return words;
+	}
+
 	bool Builder::Check(std::string_view a_name, const std::vector<Bind>& a_bindings, std::uint32_t a_programWords, std::optional<std::uint32_t> a_gate,
-		const std::vector<Bind>& a_table)
+		const std::vector<Bind>& a_table, std::uint32_t a_steps)
 	{
 		const auto fail = [&](std::string_view a_why) {
 			Fail(std::format("{}: {}", a_name, a_why));
@@ -777,6 +801,16 @@ namespace RenderGraph::AnchorPasses
 				return fail(std::format("{} is not published", bind.id));
 		}
 		for (const auto& bind : a_bindings) {
+			if (bind.kind == Bind::Kind::PerStep) {
+				if (bind.perStep.size() != a_steps)
+					return fail(std::format("an entry for {} steps, the pass has {}", bind.perStep.size(), a_steps));
+				for (const auto& step : bind.perStep) {
+					if (step.kind != Bind::Kind::Srv && step.kind != Bind::Kind::Uav && step.kind != Bind::Kind::Handle)
+						return fail("a step's entry is an Srv, Uav or Handle");
+					if (step.kind != Bind::Kind::Handle && !step.resource && !step.slot && !step.buffer)
+						return fail("a step's input is missing");
+				}
+			}
 			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav || bind.kind == Bind::Kind::ConstantBuffer) && !bind.resource && !bind.slot && !bind.buffer)
 				return fail("an input is missing");
 			if (bind.kind == Bind::Kind::Published && !PublishedResources::IsRegistered(bind.id))
@@ -808,12 +842,12 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(Draw a_draw)
 	{
-		if (!a_draw.program || !a_draw.target || std::ranges::any_of(a_draw.extraTargets, [](const auto& a_target) { return !a_target; }))
+		if (!a_draw.program || (!a_draw.target && (!a_draw.depth || !a_draw.extraTargets.empty())) || std::ranges::any_of(a_draw.extraTargets, [](const auto& a_target) { return !a_target; }))
 			return Fail(std::format("{}: a program or target is missing", a_draw.name));
 		if (static_cast<bool>(a_draw.depth) != a_draw.program->hasDepth)
 			return Fail(std::format("{}: {}", a_draw.name, a_draw.program->hasDepth ? "the program has a depth format and no depth target is given" : "a depth target is given and the program has no depth format"));
-		if (1 + a_draw.extraTargets.size() != a_draw.program->targetCount)
-			return Fail(std::format("{}: {} targets, the program has {}", a_draw.name, 1 + a_draw.extraTargets.size(), a_draw.program->targetCount));
+		if (const auto targets = (a_draw.target ? 1u : 0u) + a_draw.extraTargets.size(); targets != a_draw.program->targetCount)
+			return Fail(std::format("{}: {} targets, the program has {}", a_draw.name, targets, a_draw.program->targetCount));
 		if (!Check(a_draw.name, a_draw.bindings, a_draw.program->constantWords, a_draw.gate, a_draw.table))
 			return;
 		const std::string step = a_draw.name;
@@ -826,7 +860,7 @@ namespace RenderGraph::AnchorPasses
 	{
 		if (!a_dispatch.program)
 			return Fail(std::format("{}: a program is missing", a_dispatch.name));
-		if (!Check(a_dispatch.name, a_dispatch.bindings, a_dispatch.program->constantWords, a_dispatch.gate, a_dispatch.table))
+		if (!Check(a_dispatch.name, a_dispatch.bindings, a_dispatch.program->constantWords, a_dispatch.gate, a_dispatch.table, a_dispatch.steps))
 			return;
 		if (!a_dispatch.steps || (a_dispatch.steps > 1 && (!a_dispatch.gate || *a_dispatch.gate + a_dispatch.steps > gate->Entries())))
 			return Fail(std::format("{}: {} dispatches need as many gate entries", a_dispatch.name, a_dispatch.steps));
@@ -837,7 +871,7 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(Copy a_copy)
 	{
-		if (!a_copy.source || !a_copy.target || !a_copy.width != !a_copy.height || !a_copy.depth || !a_copy.slices)
+		if (!a_copy.source || !a_copy.target || !a_copy.width != !a_copy.height || (!a_copy.depth && a_copy.width) || !a_copy.slices || !a_copy.mips)
 			return Fail(std::format("{}: the copy's textures or size are missing", a_copy.name));
 		for (const auto& entry : { a_copy.gate, a_copy.skipGate })
 			if (entry && (!gate || *entry >= gate->Entries()))
@@ -845,7 +879,7 @@ namespace RenderGraph::AnchorPasses
 		const std::string step = a_copy.name;
 		// A copy cannot take its work from the gate, so a gated one is recorded at execution.
 		const bool atExecution = a_copy.gate || a_copy.skipGate;
-		const auto depthFormat = a_copy.depth == 1 && a_copy.slices == 1 ? DepthCopyFormat(a_copy.target) : rhi::Format::Unknown;
+		const auto depthFormat = a_copy.depth == 1 && a_copy.slices == 1 && a_copy.mips == 1 ? DepthCopyFormat(a_copy.target) : rhi::Format::Unknown;
 		auto program = depthFormat != rhi::Format::Unknown && DepthCopyFormat(a_copy.source) == depthFormat ? DepthCopyProgram(depthFormat) :
 		                                                                                                      Programs::Fixed<RasterProgram>();
 		auto spec = std::make_shared<const Spec<Copy>>(Spec<Copy>{ std::move(a_copy), latch, gate });

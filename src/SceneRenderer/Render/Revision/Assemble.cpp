@@ -1,7 +1,6 @@
 // Assembles a scene revision on the snapshot builder, and submits the selected one on the render thread.
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Extensions/Triggers.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
@@ -18,16 +17,11 @@
 
 namespace SceneRenderer
 {
-	using org::async::RevisionFragment;
-
 	namespace
 	{
-		// Render thread. Only an epoch's first submission outside its trigger is logged.
-		std::array<std::uint64_t, kMaxEpochs> outsideTrigger{};
-
-		/** @brief a_old when the shape is the same, so its fragment and recording stay valid. */
+		/** @brief a_old when the shape is the same, so its recording stays valid. */
 		template <class Frame>
-		std::shared_ptr<const Frame> Kept(const std::shared_ptr<const Frame>& a_old, const std::shared_ptr<const Frame>& a_made, bool& a_changed)
+		std::shared_ptr<const Frame> Kept(const std::shared_ptr<const Frame>& a_old, const std::shared_ptr<const Frame>& a_made)
 		{
 			if (a_old && a_made && a_old->SameShape(*a_made)) {
 				if (DCLF::Diagnostics::Observe().parity)
@@ -38,69 +32,39 @@ namespace SceneRenderer
 					}
 				return a_old;
 			}
-			a_changed = true;
 			// A copy, since live recordings are prepared against the identity of the live shape.
 			return std::make_shared<const Frame>(*a_made);
 		}
 
 		using Revisions = ImplProducer::SceneRevisions;
-		using Draft = org::async::RevisionAssembler::Draft;
 		using RecordingCache = Revisions::RecordingCache;
 
-		void AssembleShapes(Revisions& a_rv, Draft& a_draft, const MadeShapes& a_shapes)
+		/** @brief Brings a_shapes, the last revision's, up to date with the shapes made now. */
+		void AssembleShapes(std::array<EpochShape, kMaxEpochs>& a_shapes, const MadeShapes& a_made)
 		{
-			using R = Revisions;
-			auto setShape = [&]<class Value>(std::uint32_t a_epoch, std::shared_ptr<const Value> a_value) {
-				a_draft.Set(R::kShapeSlot + a_epoch, RevisionFragment::MakeReady(std::move(a_value)));
-				++a_rv.epochs[a_epoch].changed;
-			};
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 				const auto& traits = EpochTraitsOf(e);
-				const auto& current = a_draft.Get(R::kShapeSlot + e);
+				auto& shape = a_shapes[e];
 				if (traits.sharesWith != kNoEpoch) {
-					// The same pointer, so this epoch's recording stays valid.
-					const auto& source = a_draft.Get(R::kShapeSlot + traits.sharesWith);
-					auto share = [&]<class Frame>() {
-						const auto shared = source ? source->Value<Frame>() : nullptr;
-						if (shared == (current ? current->Value<Frame>() : nullptr))
-							return;
-						if (shared)
-							setShape(e, shared);
-						else
-							a_draft.Set(R::kShapeSlot + e, nullptr);
-					};
-					if (traits.shape == ShapeKind::Main)
-						share.template operator()<PassFrame>();
-					else
-						share.template operator()<ViewFrame>();
-					continue;
-				}
-				bool changed = false;
-				auto keepOrSet = [&]<class Frame>(const std::shared_ptr<const Frame>& a_made) {
-					auto kept = Kept<Frame>(current ? current->Value<Frame>() : nullptr, a_made, changed);
-					if (changed)
-						setShape(e, std::move(kept));
-				};
-				if (traits.shape == ShapeKind::Main) {
-					if (const auto& made = a_shapes.main[traits.index])
-						keepOrSet(made);
+					shape = a_shapes[traits.sharesWith];
+				} else if (traits.shape == ShapeKind::Main) {
+					if (const auto& made = a_made.main[traits.index])
+						shape.main = Kept<PassFrame>(shape.main, made);
 				} else if (traits.shape == ShapeKind::Shadow) {
-					const auto& made = a_shapes.shadow;
+					const auto& made = a_made.shadow;
 					if (made.empty())
 						continue;
-					const auto old = current ? current->Value<ShadowVariants>() : nullptr;
+					const auto& old = shape.shadow;
 					auto variants = std::make_shared<ShadowVariants>();
-					changed = !old || old->shapes.size() != made.size();
 					for (std::size_t v = 0; v < made.size(); ++v)
-						variants->shapes.push_back(Kept<ShadowFrame>(old && v < old->shapes.size() ? old->shapes[v] : nullptr, made[v], changed));
-					if (changed)
-						setShape(e, std::shared_ptr<const ShadowVariants>(std::move(variants)));
-				} else {
-					// Without a new shape, a DropWhenNone view loses its last one and a KeepLast view keeps it.
-					if (const auto& made = a_shapes.views[traits.index])
-						keepOrSet(made);
-					else if (current && current->Value<ViewFrame>() && Extensions::Views().views[traits.index].life == Api::ViewShapeLife::DropWhenNone)
-						a_draft.Set(R::kShapeSlot + e, nullptr);
+						variants->shapes.push_back(Kept<ShadowFrame>(old && v < old->shapes.size() ? old->shapes[v] : nullptr, made[v]));
+					if (!old || old->shapes != variants->shapes)
+						shape.shadow = std::move(variants);
+				} else if (const auto& made = a_made.views[traits.index]) {
+					shape.view = Kept<ViewFrame>(shape.view, made);
+				} else if (Extensions::Views().views[traits.index].shape.OverMainView()) {
+					// Without a new shape, a view over the main targets loses its last one and any other keeps it.
+					shape.view = nullptr;
 				}
 			}
 		}
@@ -137,19 +101,13 @@ namespace SceneRenderer
 			return a_count <= a_first || a_count % 100 == 0;
 		}
 
-		/**
-		 * @brief a_inputs is the versions, the shape, then each hosted shape. The fragment resolves once every recording is in, or fails on a
-		 * drop. Null when async epochs were stopped.
-		 */
-		std::shared_ptr<RevisionFragment> RequestRecordings(org::GraphHost& a_host, Revisions& a_rv, std::atomic<std::uint32_t>& a_outstanding, std::uint32_t a_epoch,
-			const std::shared_ptr<const NamedVersions>& a_versions, std::span<const std::shared_ptr<const RevisionFragment>> a_inputs, std::uint32_t a_hosted,
-			const RevisionInputs& a_frame, Revisions::RecordingInputs a_key, std::uint64_t a_use)
+		/** @brief Asks for an epoch's recordings. The last one of a revision to settle wakes the builder. Null when async epochs were stopped. */
+		RecordingCache::EntryPtr RequestRecordings(org::GraphHost& a_host, Revisions& a_rv, std::atomic<std::uint32_t>& a_outstanding, std::uint32_t a_epoch,
+			const std::shared_ptr<const NamedVersions>& a_versions, const RevisionInputs& a_frame, Revisions::RecordingInputs a_key, std::uint64_t a_use)
 		{
-			using R = Revisions;
-			const std::uint32_t e = a_epoch;
-			const auto& shapeFragment = a_inputs[1];
+			const auto& shape = a_key.shapes.front();
 			// DCLF's buffers first, then the frame's versions: a frame revision's pending textures while one with DCLF epochs is in preparation.
-			// The versions fragment changes with them, so every epoch records again.
+			// New ones make every epoch record again.
 			std::shared_ptr<const org::IResourceVersions> composed;
 			if (a_frame.frameVersions)
 				composed = std::make_shared<const org::services::ComposedVersions>(
@@ -164,18 +122,20 @@ namespace SceneRenderer
 				recordedFor.push_back(data);
 				requests.push_back(std::move(data));
 			};
-			const auto& traits = EpochTraitsOf(e);
+			const auto& traits = EpochTraitsOf(a_epoch);
 			if (traits.shape == ShapeKind::Main) {
 				// A set of variants per subset of absent hosted views, so a frame records nothing for an absent view. The layout must match
 				// RevisionRecordings::IndexOf.
 				std::array<std::pair<std::size_t, std::shared_ptr<const ViewFrame>>, kMaxEpochs> hosted{};
 				std::uint32_t dimensions = 0;
-				for (std::uint32_t h = 0, input = 2; h < kMaxEpochs; ++h)
-					if ((a_hosted >> h) & 1)
-						hosted[dimensions++] = { EpochTraitsOf(h).index, a_inputs[input++]->Value<ViewFrame>() };
+				for (std::uint32_t h = 0; h < kMaxEpochs; ++h)
+					if ((a_key.hosted >> h) & 1) {
+						hosted[dimensions] = { EpochTraitsOf(h).index, a_key.shapes[1 + dimensions].view };
+						++dimensions;
+					}
 				for (std::uint32_t absent = 0; absent < (1u << dimensions); ++absent) {
 					auto fill = [&](RevisionShapes& a_shapes, bool a_withoutIndexPool) {
-						a_shapes.main[traits.index] = shapeFragment->Value<PassFrame>();
+						a_shapes.main[traits.index] = shape.main;
 						a_shapes.depthWithoutIndexPool = a_withoutIndexPool;
 						for (std::uint32_t d = 0; d < dimensions; ++d)
 							if (!((absent >> d) & 1))
@@ -187,185 +147,141 @@ namespace SceneRenderer
 						request([&](RevisionShapes& a_shapes) { fill(a_shapes, true); });
 				}
 			} else if (traits.shape == ShapeKind::View)
-				request([&](RevisionShapes& a_shapes) { a_shapes.views[traits.index] = shapeFragment->Value<ViewFrame>(); });
+				request([&](RevisionShapes& a_shapes) { a_shapes.views[traits.index] = shape.view; });
 			else
-				for (const auto& variant : shapeFragment->Value<ShadowVariants>()->shapes)
+				for (const auto& variant : shape.shadow->shapes)
 					request([&](RevisionShapes& a_shapes) { a_shapes.shadow = variant; });
-			std::vector<RevisionFragment::Requirement> requirements{ { R::kVersionsSlot, a_inputs[0] }, { R::kShapeSlot + e, shapeFragment } };
-			for (std::uint32_t h = 0, input = 2; h < kMaxEpochs; ++h)
-				if ((a_hosted >> h) & 1)
-					requirements.push_back({ R::kShapeSlot + h, a_inputs[input++] });
-			auto fragment = std::make_shared<RevisionFragment>(std::move(requirements));
-			const std::uint32_t hosted = traits.shape == ShapeKind::Main ? a_hosted : 0u;
 			// The build the inputs name, the staged one while one is staged. It attaches with the snapshot.
 			const std::uint64_t buildGeneration = a_frame.epochBuilds[static_cast<std::size_t>(traits.segment)];
 			const auto epoch = RenderGraphRuntime::EpochOf(traits.segment);
-			auto& cache = a_rv.recordingCaches[e];
+			auto& cache = a_rv.recordingCaches[a_epoch];
 			// The cache keeps the recordings of the host's attached and staged builds, read here on the builder thread.
 			auto entry = cache.Add(a_host, epoch, std::move(a_key), a_use, requests.size());
-			entry->payload = fragment;
-			auto& stats = a_rv.epochs[e];
+			auto& drops = a_rv.dropped[a_epoch];
 			a_outstanding.fetch_add(1, std::memory_order_acq_rel);
-			// On ORG's host thread. After a drop or a recording on another graph build the fragment fails so nothing waits on it, and the next
-			// make asks again. A real error has already stopped the game in the service.
+			// On ORG's host thread. After a drop or a recording on another graph build the next make asks again. A real error has already
+			// stopped the game in the service.
 			auto what = fmt::format("DCLF's {} epoch", traits.name);
-			auto settled = [fragment, hosted, &stats, &a_outstanding, what, buildGeneration, a_use, recordedFor = std::move(recordedFor)](const RecordingCache::Status& a_status) {
+			auto settled = [&drops, &a_outstanding, what, buildGeneration, a_use, recordedFor = std::move(recordedFor)](const RecordingCache::Status& a_status) {
 				for (const auto& data : recordedFor)
 					data->Recorded();
-				if (a_status.Ready()) {
-					++stats.recorded;
-					stats.shapes += a_status.recordings.size();
-					auto recordings = std::make_shared<RevisionRecordings>();
-					recordings->recordings = a_status.recordings;
-					recordings->hosted = hosted;
-					(void)fragment->Resolve(std::shared_ptr<const RevisionRecordings>(std::move(recordings)));
-				} else {
-					if (a_status.dropped) {
-						++stats.dropped;
-						// The failed fragment wakes the builder to make the revision again (AssembleRevision).
-						if (const auto count = stats.droppedTotal.fetch_add(1, std::memory_order_relaxed) + 1; LoggedAtPace(count))
-							logger::info("[DCLF] {}: the recording asked on graph build {} for the revision of frame {} was dropped: {} ({} drops in all)", what,
-								buildGeneration, a_use, a_status.error, count);
-					}
-					(void)fragment->Fail(std::make_exception_ptr(std::runtime_error(a_status.error)));
-				}
-				a_outstanding.fetch_sub(1, std::memory_order_acq_rel);
+				if (!a_status.Ready() && a_status.dropped)
+					if (const auto count = drops.fetch_add(1, std::memory_order_relaxed) + 1; LoggedAtPace(count))
+						logger::info("[DCLF] {}: the recording asked on graph build {} for the revision of frame {} was dropped: {} ({} drops in all)", what,
+							buildGeneration, a_use, a_status.error, count);
+				if (a_outstanding.fetch_sub(1, std::memory_order_acq_rel) == 1)
+					WakeSnapshotBuilder();
 			};
 			if (cache.Post(a_host, entry, epoch, std::move(requests), buildGeneration, org::RunRef::kNoCopy, std::move(what), std::move(settled)) == ::RenderGraph::Frame::EpochRecordings::Posting::Refused) {
-				// Async epochs stopped. What was posted still settles the fragment, which this revision does not name.
+				// Async epochs stopped. What was posted still settles, and nothing waits for it.
 				cache.EraseIf([&](const RecordingCache::Entry& a_kept) { return &a_kept == entry.get(); });
 				return nullptr;
 			}
-			return fragment;
+			return entry;
 		}
 	}
 
-	void IndirectDraws::Impl::AssembleRevision(std::uint32_t a_frame)
+	bool IndirectDraws::Impl::AssembleRevision(std::uint32_t a_frame)
 	{
 		DCLF_ZONE("CS.DCLF.AssembleRevision");
-		using R = SceneRevisions;
 		auto& rv = revisions;
 		// Recording now would use the graph that the build we asked for is about to replace.
 		if (producer.buildWantedAfter && !AnyNewerBuild(producer.inputs.dclfBuilds, *producer.buildWantedAfter)) {
-			++rv.buildWaits;
-			return;
+			rv.waitsFor = "a graph build it asked for";
+			return false;
 		}
 		// The host no longer records on a build the inputs name. The render thread posts inputs with the staged builds right after staging
 		// them, which wakes the builder. The frame keeps its last scene meanwhile.
-		if (const auto* host = RenderGraphRuntime::Get().Host())
+		auto* host = RenderGraphRuntime::Get().Host();
+		if (host)
 			if (const auto stale = StaleInputBuild(*host, producer.inputs)) {
-				++rv.staleBuildWaits;
-				if (LoggedAtPace(++rv.staleBuildWaitsTotal, 8))
+				rv.waitsFor = "inputs that name the staged builds";
+				if (LoggedAtPace(++rv.staleBuildWaits, 8))
 					logger::info(
 						"[DCLF] the revision of frame {} waits for new inputs: they name the {} segment's build {}, and the host records it on "
 						"build {} now (attached {}, staged {}); the inputs posted after the staging wake the builder ({} such waits in all)",
 						a_frame, RenderGraphRuntime::SegmentName(stale->segment), stale->named, stale->builds.staged ? stale->builds.staged : stale->builds.attached,
-						stale->builds.attached, stale->builds.staged, rv.staleBuildWaitsTotal);
-				return;
+						stale->builds.attached, stale->builds.staged, rv.staleBuildWaits);
+				return false;
 			}
 		producer.buildWantedAfter.reset();
-		auto draft = rv.assembler.Begin();
-		// Kept while nothing changed, so every recording stays valid. A new fragment makes every epoch record again.
-		const SegmentBuilds& builds = producer.inputs.dclfBuilds;
-		const std::uint64_t frameVersions = producer.inputs.frameVersionsSerial;
-		const auto& seal = rv.sealed;
-		if (rv.versionsFragmentSet != seal.named || rv.graphBuilds != builds || rv.frameVersions != frameVersions) {
-			rv.versionsFragment = rv.versionsFragmentSet == seal.named ? RevisionFragment::MakeReady(seal.named) : seal.fragment;
-			rv.versionsFragmentSet = seal.named;
-			rv.graphBuilds = builds;
-			rv.frameVersions = frameVersions;
-			++rv.versionSets;
-			// No recording of an older versions fragment is looked up again, and each holds its set's buffer versions. The revisions the frame
-			// still runs keep their own references.
+		auto next = std::make_shared<SceneRevision>();
+		next->versions = rv.sealed.named;
+		next->layout = rv.layout;
+		next->builds = producer.inputs.dclfBuilds;
+		next->frameVersions = producer.inputs.frameVersionsSerial;
+		next->poolRows = producer.inputs.poolRows;
+		if (rv.made)
+			next->shapes = rv.made->shapes;
+		// A recording belongs to its versions and its graph build, so with new ones every epoch records again. No older recording is looked
+		// up any more, and each holds its set's buffer versions. The revisions the frame still runs keep their own references.
+		if (const auto& last = rv.made; !last || last->versions != next->versions || last->builds != next->builds || last->frameVersions != next->frameVersions)
 			for (auto& cache : rv.recordingCaches)
-				(void)cache.EraseIf([&](const RecordingCache::Entry& a_kept) {
-					return a_kept.key.fragments.empty() || a_kept.key.fragments.front() != rv.versionsFragment;
-				});
-		}
-		if (draft.Get(R::kVersionsSlot) != rv.versionsFragment)
-			draft.Set(R::kVersionsSlot, rv.versionsFragment);
-		const auto& versionsFragment = draft.Get(R::kVersionsSlot);
-		const auto versions = versionsFragment->Value<NamedVersions>();
+				(void)cache.EraseIf([](const RecordingCache::Entry&) { return true; });
+		AssembleShapes(next->shapes, producer.made);
+		rv.waits = {};
 
-		AssembleShapes(rv, draft, producer.made);
-
-		// Keep a recording while its inputs are exactly the draft's. A dropped one is asked for again: the host can record on the same build
-		// again once the graph staged over it is given up, and nothing in the key tells the two apart.
-		auto* host = RenderGraphRuntime::Get().Host();
+		// Keep a recording while its inputs are exactly this revision's. A dropped one is asked for again: the host can record on the same
+		// build again once the graph staged over it is given up, and nothing in the key tells the two apart.
 		const bool recordable = host && producer.inputs.asyncEpochs;
-		std::vector<std::shared_ptr<const RevisionFragment>> inputs;
-		// Why this revision names no recording for an epoch, for CoverageState.
-		std::array<std::string, kMaxEpochs> whyEmpty{};
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
-			const std::uint32_t slot = R::kRecordingSlot + e;
 			const auto& traits = EpochTraitsOf(e);
-			const auto& shapeFragment = draft.Get(R::kShapeSlot + e);
-			const auto current = draft.Get(slot);
-			inputs.assign({ versionsFragment, shapeFragment });
-			std::uint32_t hosted = 0;
-			for (std::uint32_t h = 0; h < epochs; ++h)
-				if ((traits.hostsMask >> h) & 1)
-					if (const auto& hostedFragment = draft.Get(R::kShapeSlot + h)) {
-						inputs.push_back(hostedFragment);
-						hosted |= 1u << h;
-					}
-			// Nothing to record for an epoch that is dormant or has no CPU pipeline passes on the CPU pipeline. Without a graph the host drops
+			const auto& shape = next->shapes[e];
+			// Nothing to record for an epoch that has no CPU pipeline passes on the CPU pipeline. Without a graph the host drops
 			// requests until the first build, which posts new inputs.
 			const bool hasGraph = producer.inputs.epochBuilds[static_cast<std::size_t>(traits.segment)] != 0;
-			if (!recordable || !shapeFragment || traits.hostedBy != kNoEpoch || traits.dormant || !hasGraph ||
-				(producer.inputs.cpuPipeline && !CpuPipelineRecords(e))) {
-				whyEmpty[e] = !recordable                 ? "nothing records: no host, or no async epochs" :
-				              !shapeFragment              ? "it has no shape" :
-				              traits.hostedBy != kNoEpoch ? "it is recorded in its host's" :
-				              traits.dormant              ? "it is dormant" :
-				              !hasGraph                   ? "it has no graph yet" :
-				                                            "it has no CPU pipeline passes to record";
-				draft.Set(slot, nullptr);
+			if (!recordable || !shape || traits.hostedBy != kNoEpoch || !hasGraph || (producer.inputs.cpuPipeline && !CpuPipelineRecords(e)))
 				continue;
-			}
-			auto& cache = rv.recordingCaches[e];
-			R::RecordingInputs key{ inputs, producer.inputs.timestampMode };
-			const auto kept = cache.Find(
+			SceneRevisions::RecordingInputs key{ { shape }, 0, producer.inputs.timestampMode };
+			if (traits.shape == ShapeKind::Main)
+				for (std::uint32_t h = 0; h < epochs; ++h)
+					if (((traits.hostsMask >> h) & 1) && next->shapes[h]) {
+						key.shapes.push_back(next->shapes[h]);
+						key.hosted |= 1u << h;
+					}
+			auto& wait = rv.waits[e];
+			wait = rv.recordingCaches[e].Find(
 				key, a_frame, [](const RecordingCache::Status&) { return false; }, [&] { return fmt::format("DCLF's {} epoch", traits.name); });
-			if (kept) {
-				if (current != kept->payload)
-					draft.Set(slot, kept->payload);
+			if (wait)
 				continue;
-			}
-			auto fragment = RequestRecordings(*host, rv, recordingsOutstanding, e, versions, inputs, hosted, producer.inputs, std::move(key), a_frame);
-			if (!fragment) {
-				// Async epochs stopped.
-				++rv.epochs[e].refused;
-				whyEmpty[e] = "the host refused its request: async epochs stopped";
-				draft.Set(slot, nullptr);
-				continue;
-			}
-			++rv.epochs[e].requested;
-			draft.Set(slot, std::move(fragment));
+			wait = RequestRecordings(*host, rv, recordingsOutstanding, e, next->versions, producer.inputs, std::move(key), a_frame);
 		}
+		rv.made = std::move(next);
+		return true;
+	}
 
-		try {
-			const std::uint64_t sequence = rv.assembler.Seal(std::move(draft));
-			rv.emptyRecordings = std::make_shared<const EmptyRecordings>(EmptyRecordings{ sequence, std::move(whyEmpty) });
-			rv.revisionVersions = versions;
-			rv.revisionLayout = rv.layout;
-			++rv.seals;
-		} catch (const std::exception& error) {
-			if (rv.sealFailures++ < 4)
-				logger::error("[DCLF] scene revision of frame {} not sealed: {}", a_frame, error.what());
+	IndirectDraws::Impl::Recordings IndirectDraws::Impl::TakeRecordings()
+	{
+		auto& rv = revisions;
+		for (std::size_t e = 0; e < rv.waits.size(); ++e)
+			if (rv.waits[e] && !rv.recordingCaches[e].IsSettled(*rv.waits[e]))
+				return Recordings::Pending;
+		bool dropped = false;
+		for (std::size_t e = 0; e < rv.waits.size(); ++e) {
+			const auto entry = std::exchange(rv.waits[e], nullptr);
+			if (!entry)
+				continue;
+			if (!entry->payload) {
+				auto status = rv.recordingCaches[e].Read(*entry);
+				if (!status.Ready()) {
+					dropped = true;
+					continue;
+				}
+				auto recordings = std::make_shared<RevisionRecordings>();
+				recordings->recordings = std::move(status.recordings);
+				recordings->hosted = entry->key.hosted;
+				entry->payload = std::move(recordings);
+			}
+			rv.made->recordings[e] = entry->payload;
 		}
+		return dropped ? Recordings::Dropped : Recordings::Ready;
 	}
 
 	Draws::EpochRevision IndirectDraws::Impl::RevisionOf(std::uint32_t a_epoch)
 	{
-		using R = SceneRevisions;
 		EpochRevision out;
-		if (const auto& active = revisions.active) {
-			out.shape = active->Fragment(R::kShapeSlot + a_epoch);
-			out.recordings = active->Get<RevisionRecordings>(R::kRecordingSlot + a_epoch);
-			// Those of the attached graphs, which the selected revision was recorded on.
-			out.direct = Draws::AttachedGraphConditions().cpuPipeline;
-		}
+		if (const auto* active = AdoptedRevision())
+			out = { active->shapes[a_epoch], active->recordings[a_epoch] };
 		if (!out) {
 			if (revisions.unrevised[a_epoch]++ == 0)
 				logger::warn("[DCLF] the {} epoch of frame {} has no shape or recording in the selected revision: not submitted <- UNREVISED", EpochTraitsOf(a_epoch).name,
@@ -377,17 +293,11 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::SubmitRevisionRecording(std::uint32_t a_epoch, const RevisionRecordings& a_recordings, std::size_t a_index)
 	{
-		// Otherwise a hook is out of step with the schedule.
-		if (const auto trigger = EpochTrigger(a_epoch); Extensions::ActiveTrigger() != trigger && outsideTrigger[a_epoch]++ == 0) [[unlikely]]
-			logger::warn("[DCLF] the {} epoch was submitted outside its trigger {} (active: {})", EpochTraitsOf(a_epoch).name, TriggerName(trigger),
-				TriggerName(Extensions::ActiveTrigger()));
 		if (auto* host = RenderGraphRuntime::Get().Host(); host && a_index < a_recordings.recordings.size()) {
 			host->UseEpochRecording(a_recordings.recordings[a_index]);
 			// The recording binds the run's own table of the main record's textures. A commit that wrote the record filled it.
 			if (resources && resources->frameBlocks && resources->frameBlocks->textures && EpochTraitsOf(a_epoch).shape != ShapeKind::Shadow)
 				resources->frameBlocks->textures->Carry(org::host::CurrentRun(*host));
-			++revisions.submitted[a_epoch];
-			revisions.variants[a_epoch] += a_index != 0;
 		}
 	}
 }

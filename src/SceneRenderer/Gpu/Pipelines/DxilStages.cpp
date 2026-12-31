@@ -5,42 +5,8 @@
 
 #include <ORGModuleServices/ShaderCompiler.h>
 
-#include <ankerl/unordered_dense.h>
-
 namespace SceneRenderer::DxilStages
 {
-	ModuleKey KeyOf(std::span<const std::byte> a_module)
-	{
-		ModuleKey key;
-		key.hash = ankerl::unordered_dense::detail::wyhash::hash(a_module.data(), a_module.size());
-		key.size = a_module.size();
-		if (a_module.size() >= 4 + key.digest.size())
-			std::memcpy(key.digest.data(), a_module.data() + 4, key.digest.size());
-		return key;
-	}
-
-	FragmentFacts Fragment(std::span<const std::byte> a_dxil)
-	{
-		// A build asks for its pixel stages' facts several times, and the stages serve many pipelines.
-		struct Kept
-		{
-			std::shared_mutex lock;
-			ankerl::unordered_dense::map<ModuleKey, FragmentFacts, ModuleKeyHash> byModule;
-		};
-		// Never destroyed: pipeline builds may still run while the process tears down.
-		static auto* kept = new Kept;
-		const auto key = KeyOf(a_dxil);
-		{
-			std::shared_lock lock(kept->lock);
-			if (const auto found = kept->byModule.find(key); found != kept->byModule.end())
-				return found->second;
-		}
-		const auto facts = org::services::DxilFragment(a_dxil);
-		std::unique_lock lock(kept->lock);
-		kept->byModule.try_emplace(key, facts);
-		return facts;
-	}
-
 	bool NeedsFrameSource(const org::services::ShaderCompileRequest& a_request)
 	{
 		return std::ranges::any_of(a_request.defines, [](const org::services::ShaderDefine& a_define) { return a_define.name == kFrameDefine; });

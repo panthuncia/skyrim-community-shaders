@@ -3,7 +3,6 @@
 
 #include "Features/DrawcallLimitFix/Features/ParticleShader/ParticleShader.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -41,11 +40,6 @@ namespace DCLF::Features::ParticleShader
 			// Rain and snow (a property with an emitter) stay with the precipitation family.
 			if (!(property.feature & kFeatureCaptured) || (property.feature & kFeatureEmitter)) {
 				a_derivation.reason = Ineligible::NotLightingShader;
-				return;
-			}
-			// The engine draws them in the grouped alphas, after its blended draw.
-			if (!Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
-				a_derivation.reason = Ineligible::AlphaBlend;
 				return;
 			}
 			// The descriptor is the Particle technique, 0-3.
@@ -108,20 +102,19 @@ namespace DCLF::Features::ParticleShader
 	void RegisterPort(Api::InstallContext& a_context)
 	{
 		static const Api::MaterialPortContribution port{
+			.kind = kMaterialKindParticleShader,
 			.name = "particle-shader",
 			.shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Particle),
-			.objectClass = Api::ObjectClass::ParticleShader,
 			.propertyRtti = []() -> const void* { return REL::Relocation<const RE::NiRTTI*>{ RE::BSParticleShaderProperty::Ni_RTTI }.get(); },
 			.materialVtable = []() -> const void* { return reinterpret_cast<const void*>(RE::VTABLE_BSParticleShaderProperty[0].address()); },
 			.materialBytes = kPropertyBytes,
 			.textureFields = kTextureFields,
-			.rules = { .techniqueRows = false, .rawPermutation = true, .signatureComponents = false, .particleGeometry = true, .propertySnapshot = true },
+			.rules = { .techniqueRows = false, .rawPermutation = true, .particleGeometry = true, .propertySnapshot = true },
 			.capture = &CaptureParticleShader,
 			.derive = &DeriveParticleShader,
 			.evaluate = &EvaluateParticleShader,
 			.shading = &SampleParticleShading,
 		};
-		if (a_context.RegisterMaterialPort(port) != kMaterialKindParticleShader)
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the particle shader port did not take material kind 3 (Effects' and Water's ports must register first)");
+		a_context.RegisterMaterialPort(port);
 	}
 }

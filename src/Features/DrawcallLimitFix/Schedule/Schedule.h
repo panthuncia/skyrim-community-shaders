@@ -5,8 +5,10 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Epochs.h"
 
+#include <span>
+
 namespace DCLF::Schedule
 {
 	/** @brief Every epoch, its shape, and its passes' keys in order. */
-	const Api::FrameSchedule& Frame();
+	std::span<const Api::EpochDef> Frame();
 }

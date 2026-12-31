@@ -10,8 +10,6 @@ namespace RenderGraph::Engine::Scaleform
 {
 	namespace
 	{
-		using Layout::Field;
-
 		// The renderer's 255.0 (SE 233746) and 1.0 (SE 228662).
 		constexpr float kByteMax = 255.0f;
 		constexpr float kAddLimit = 1.0f;
@@ -256,21 +254,14 @@ namespace RenderGraph::Engine::Scaleform
 	TextureInfo ReadTextureInfo(const RE::GTexture* a_texture)
 	{
 		TextureInfo info;
-		if (!a_texture)
+		if (!UiResources::IsTexture(a_texture))
 			return info;
-		static const std::uintptr_t vtable = REL::RelocationID(292188, 243114).address();
-		info.plain = *reinterpret_cast<const std::uintptr_t*>(a_texture) == vtable || UiResources::IsTexture(a_texture);
-		if (!info.plain)
-			return info;
-		auto* texture = const_cast<RE::GTexture*>(a_texture);
-		info.hasData = Field<void*>(texture, Layout::kTextureResource) != nullptr;
-		info.format = Field<std::uint32_t>(texture, Layout::kTextureFormat);
-		info.width = Field<std::uint32_t>(texture, Layout::kTextureWidth);
-		info.height = Field<std::uint32_t>(texture, Layout::kTextureHeight);
-		auto* view = Field<ID3D11ShaderResourceView*>(texture, Layout::kTextureView);
-		info.hasView = view != nullptr;
-		if (view)
-			info.view.copy_from(Tripwire::Unwrap(view));
+		const auto& texture = *reinterpret_cast<const UiResources::Texture*>(a_texture);
+		info.format = texture.desc.Format;
+		info.width = texture.desc.Width;
+		info.height = texture.desc.Height;
+		if (texture.view)
+			info.view.copy_from(Tripwire::Unwrap(texture.view));
 		return info;
 	}
 
@@ -301,7 +292,7 @@ namespace RenderGraph::Engine::Scaleform
 					state.videoModeSet = display.videoModeSet;
 					if (state.videoModeSet)
 						state.world3D = false;
-					inDisplay = state.videoModeSet && display.targets >= 0;
+					inDisplay = state.videoModeSet && (display.targets >= 0 || display.readsEngineTargets);
 					if (!inDisplay)
 						break;
 					end.blendStack.clear();

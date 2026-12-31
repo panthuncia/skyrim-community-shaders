@@ -4,12 +4,10 @@
 #include "Snapshot/EngineReads.h"
 
 #include "RenderGraph/Frame/Variables.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 
-#include "FrameAnnotations.h"
 #include "State.h"
 
 namespace SceneRenderer
@@ -62,7 +60,7 @@ namespace SceneRenderer
 		const auto range = MapScene::HighDetailRange();
 		in.highDetailRange = { range[0], range[1], range[2] - *margin.get(), range[3] - *margin.get() };
 		// The shadow mask in t14. Its filter is point unless iShadowMaskQuarter is 4.
-		if (auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)) {
+		if (auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer)) {
 			const auto& target = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK];
 			in.shadowMask = reinterpret_cast<ID3D11ShaderResourceView*>(target.SRV);
 			if (target.texture) {
@@ -73,18 +71,18 @@ namespace SceneRenderer
 					in.shadowMaskInverseSize = { 1.0f / static_cast<float>(shape.width), 1.0f / static_cast<float>(shape.height) };
 			}
 		}
-		static RE::Setting* quarter = CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("iShadowMaskQuarter:Display"));
+		static RE::Setting* quarter = CS_ENGINE_READ(Ini, RE::GetINISetting("iShadowMaskQuarter:Display"));
 		in.shadowMaskFilter = (quarter && quarter->GetInteger() != 4) ? 1u : 0u;
-		const auto& shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton());
+		const auto& shaderState = CS_ENGINE_READ(ShaderManagerState, RE::BSShaderManager::State::GetSingleton());
 		SampleFog(shaderState.shadowSceneNode[shaderState.sceneGraph], in);
 		in.invFrameBufferRange = shaderState.invFrameBufferRange;
 		static const REL::Relocation<const float*> filterX{ RELOCATION_ID(513745, 391710) }, filterY{ RELOCATION_ID(513747, 391713) };
 		in.effectFiltering = { *filterX.get(), *filterY.get() };
 		// Copied when the shader is created.
 		static RE::Setting* clampSettings[3] = {
-			CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("fLightingOutputColourClampPostLit:General")),
-			CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("fLightingOutputColourClampPostEnv:General")),
-			CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("fLightingOutputColourClampPostSpec:General")),
+			CS_ENGINE_READ(Ini, RE::GetINISetting("fLightingOutputColourClampPostLit:General")),
+			CS_ENGINE_READ(Ini, RE::GetINISetting("fLightingOutputColourClampPostEnv:General")),
+			CS_ENGINE_READ(Ini, RE::GetINISetting("fLightingOutputColourClampPostSpec:General")),
 		};
 		for (std::uint32_t i = 0; i < 3; ++i)
 			in.colourClamp[i] = clampSettings[i] ? clampSettings[i]->GetFloat() : 1.0f;
@@ -105,54 +103,58 @@ namespace SceneRenderer
 		}
 	}
 
+	std::array<std::uint32_t, kPixelTextureSlots> TechniqueFilterModes(std::uint32_t a_technique)
+	{
+		constexpr auto kAnisotropic = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic);
+		std::array<std::uint32_t, kPixelTextureSlots> modes;
+		modes.fill(kUnwrittenFilterMode);
+		modes[0] = modes[1] = kAnisotropic;
+		modes[kTerrainVTSamplerSlot] = kAnisotropic;
+		switch (a_technique) {
+		case 1:  // Envmap (and 0x10, not drawn): cube map and its mask
+			modes[4] = modes[5] = kAnisotropic;
+			break;
+		case 2:  // Glowmap
+			modes[6] = kAnisotropic;
+			break;
+		case 3:  // Parallax
+		case 7:  // ParallaxOcc
+			modes[3] = kAnisotropic;
+			break;
+		case 11:  // MultilayerParallax: the cube map, its mask and the inner layer
+			modes[4] = modes[5] = modes[8] = kAnisotropic;
+			break;
+		case 9:   // LODLand
+		case 18:  // LODLandNoise
+			modes[0] = modes[1] = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kBilinear);
+			break;
+		default:
+			break;
+		}
+		return modes;
+	}
+
 	void EvaluateTechnique(std::uint32_t a_passDescriptor, const TechniqueInputs& a_inputs, TechniqueConstants& a_out)
 	{
 		constexpr std::uint32_t kVSFogParam = VSVariable("FogParam");
 		constexpr std::uint32_t kVSFogNearColor = VSVariable("FogNearColor");
 		constexpr std::uint32_t kVSFogFarColor = VSVariable("FogFarColor");
 		constexpr std::uint32_t kPSColourOutputClamp = PSVariable("ColourOutputClamp");
-		constexpr auto kAnisotropic = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic);
 
 		a_out.vs.Reset();
 		a_out.ps.Reset();
-		a_out.filterModes.fill(kUnwrittenFilterMode);
 
-		const std::uint32_t technique = (SetupTechniqueDescriptor(a_passDescriptor) >> 24) & 0x3f;
-		a_out.filterModes[0] = a_out.filterModes[1] = kAnisotropic;
-		a_out.filterModes[kTerrainVTSamplerSlot] = kAnisotropic;
-		switch (technique) {
-		case 1:  // Envmap (and 0x10, not drawn): cube map and its mask
-			a_out.filterModes[4] = a_out.filterModes[5] = kAnisotropic;
-			break;
-		case 2:  // Glowmap
-			a_out.filterModes[6] = kAnisotropic;
-			break;
-		case 3:  // Parallax
-		case 7:  // ParallaxOcc
-			a_out.filterModes[3] = kAnisotropic;
-			break;
-		case 11:  // MultilayerParallax: the cube map, its mask and the inner layer
-			a_out.filterModes[4] = a_out.filterModes[5] = a_out.filterModes[8] = kAnisotropic;
-			break;
-		case 9:   // LODLand
-		case 18:  // LODLandNoise
-			{
-				// HighDetailRange with its centre absolute.
-				constexpr auto kBilinear = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kBilinear);
-				a_out.filterModes[0] = a_out.filterModes[1] = kBilinear;
-				// The world map has no loaded land to make room for.
-				constexpr std::uint32_t kWorldMap = 1u << 18;
-				const auto range = (a_passDescriptor & kWorldMap) ? std::array<float, 4>{} : a_inputs.highDetailRange;
-				std::memcpy(&a_out.vs.floats[LightingVSLayout().offset[kVSHighDetailRange]], range.data(), sizeof(range));
-				break;
-			}
-		default:
-			break;
+		const std::uint32_t technique = LightingTechniqueOf(SetupTechniqueDescriptor(a_passDescriptor));
+		a_out.filterModes = TechniqueFilterModes(technique);
+		if (technique == 9 || technique == 18) {  // LODLand, LODLandNoise
+			// HighDetailRange with its centre absolute. The world map has no loaded land to make room for.
+			constexpr std::uint32_t kWorldMap = 1u << 18;
+			const auto range = (a_passDescriptor & kWorldMap) ? std::array<float, 4>{} : a_inputs.highDetailRange;
+			std::memcpy(&a_out.vs.floats[LightingVSLayout().offset[kVSHighDetailRange]], range.data(), sizeof(range));
 		}
 
-		// Shadowed directional or shadow-casting point lights with DefShadow. The mask's inverse size goes to VPOSOffset.
-		const bool shadowLights = (a_passDescriptor & (1u << 13)) || (a_passDescriptor & 0x1c0u);
-		a_out.shadowMask = shadowLights && (a_passDescriptor & (1u << 14));
+		// The mask's inverse size goes to VPOSOffset.
+		a_out.shadowMask = PassTakesShadowMask(a_passDescriptor);
 		a_out.shadowMaskTexture = nullptr;
 		if (a_out.shadowMask) {
 			constexpr std::uint32_t kPSVPOSOffset = PSVariable("VPOSOffset");
@@ -168,29 +170,13 @@ namespace SceneRenderer
 		}
 
 		if (a_inputs.fog) {
+			FrameFog fog{};
+			WriteFrameFog(a_inputs, fog);
 			const auto& vsLayout = LightingVSLayout();
-			const auto& psLayout = LightingPSLayout();
-			float* param = &a_out.vs.floats[vsLayout.offset[kVSFogParam]];
-			if (a_inputs.fogFar != 0.0f || a_inputs.fogNear != 0.0f) {
-				const float inverseRange = 1.0f / (a_inputs.fogFar - a_inputs.fogNear);
-				param[0] = inverseRange * a_inputs.fogNear;
-				param[1] = inverseRange;
-				param[2] = a_inputs.fogPower;
-				param[3] = a_inputs.fogClamp;
-			} else {
-				param[0] = 5000000.0f;
-				param[1] = 0.1f;
-				param[2] = 1.0f;
-				param[3] = 0.0f;
-			}
-			const float nearColor[4] = { a_inputs.fogNearColor[0], a_inputs.fogNearColor[1], a_inputs.fogNearColor[2], a_inputs.invFrameBufferRange };
-			std::memcpy(&a_out.vs.floats[vsLayout.offset[kVSFogNearColor]], nearColor, sizeof(nearColor));
-			std::memcpy(&a_out.ps.floats[psLayout.offset[kPSFogColor]], nearColor, sizeof(nearColor));
-			// The engine leaves FogFarColor's w as whatever was on its stack.
-			float* farColor = &a_out.vs.floats[vsLayout.offset[kVSFogFarColor]];
-			farColor[0] = a_inputs.fogFarColor[0];
-			farColor[1] = a_inputs.fogFarColor[1];
-			farColor[2] = a_inputs.fogFarColor[2];
+			std::memcpy(&a_out.vs.floats[vsLayout.offset[kVSFogParam]], &fog[0], 4 * sizeof(float));
+			std::memcpy(&a_out.vs.floats[vsLayout.offset[kVSFogNearColor]], &fog[4], 4 * sizeof(float));
+			std::memcpy(&a_out.vs.floats[vsLayout.offset[kVSFogFarColor]], &fog[8], 3 * sizeof(float));
+			std::memcpy(&a_out.ps.floats[LightingPSLayout().offset[kPSFogColor]], &fog[4], 4 * sizeof(float));
 		}
 
 		float* clamp = &a_out.ps.floats[LightingPSLayout().offset[kPSColourOutputClamp]];

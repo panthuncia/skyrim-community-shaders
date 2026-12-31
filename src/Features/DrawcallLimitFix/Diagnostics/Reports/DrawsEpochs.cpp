@@ -1,67 +1,39 @@
-#include "Engine.h"
-#include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsState.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Extensions/Reports.h"
 #include "SceneRenderer/Render/Internal.h"
-
-#include <fmt/ranges.h>
 
 namespace SceneRenderer
 {
-	std::string IndirectDraws::SharedEpochReport()
+	std::string IndirectDraws::Impl::RevisionReport()
 	{
-		if (!impl)
-			return {};
-		// Report while an epoch shares a main shape, as the forward epoch does.
-		bool due = false;
-		for (std::uint32_t e = 0; e < EpochCount() && !due; ++e) {
-			const auto& traits = EpochTraitsOf(e);
-			due = traits.sharesWith != kNoEpoch && EpochTraitsOf(traits.sharesWith).shape == ShapeKind::Main;
-		}
-		if (!due)
-			return {};
+		// The first of each window logged itself.
+		auto& rv = revisions;
 		std::string text;
-		Extensions::ReportTextAt(Api::ReportPoint::AsyncWorkForward, text);
+		for (std::uint32_t e = 0, count = EpochCount(); e < count; ++e) {
+			if (const auto unrevised = std::exchange(rv.unrevised[e], 0))
+				text += fmt::format("[DCLF] {} epoch: {} frames without the revision's shape <- UNREVISED\n", EpochTraitsOf(e).name, unrevised);
+			if (const auto clamped = std::exchange(rv.latchClamped[e], 0))
+				text += fmt::format("[DCLF] {} epoch: {} frames with values past its latch <- LATCH\n", EpochTraitsOf(e).name, clamped);
+		}
+		const auto main = std::exchange(unbuilt, {});
+		if (const auto shadow = std::exchange(shadowUnbuilt, 0); main[kAsyncZPrepass] || main[kAsyncColour] || shadow)
+			text += fmt::format("[DCLF] covered epochs without the installed publication's payload: Z-prepass {}, colour {}, shadow {} <- UNBUILT\n", main[kAsyncZPrepass],
+				main[kAsyncColour], shadow);
 		return text;
 	}
 
-	SharedEpochStats IndirectDraws::TakeSharedEpochStats(std::uint32_t a_epoch)
+	std::string IndirectDraws::EpochReport()
 	{
-		if (!impl || a_epoch >= EpochCount())
-			return {};
-		auto& f = impl->sharedEpochs[a_epoch];
-		const SharedEpochStats taken = f;
-		f = {};
-		f.submittedFrame = taken.submittedFrame;
-		return taken;
-	}
-
-	std::string IndirectDraws::VisibilityReport()
-	{
-		if (!impl->scene || !impl->scene->visibilityReadback)
-			return {};
-		auto& r = *impl->scene->visibilityReadback;
-		const auto take = [](std::atomic<std::uint64_t>& a_counter) { return a_counter.exchange(0, std::memory_order_relaxed); };
-		std::string text = fmt::format(
-			"[DCLF] accumulated writes: {} write lists made at Main::Update's entry ({} full), {} set, {} cleared, {} already so, "
-			"{} clears held by a camera cut ({} cuts, {} roots set by them), {} of a released publication (oldest list {} frames); {:.1f} us on the main thread; "
-			"owned roots with controllers {} set, {} cleared\n",
-			take(r.writeBatches), take(r.fullWrites), take(r.writesSet), take(r.writesCleared), take(r.writesUnchanged), take(r.writesHeldByCut),
-			take(r.cuts), take(r.cutWrites), take(r.writesExpired), r.writeAgeMax.exchange(0, std::memory_order_relaxed), double(take(r.writeNs)) / 1000.0,
-			take(r.animatedSet), take(r.animatedCleared));
-		text += fmt::format(
-			"[DCLF] accumulated, every listed root: wide writes {} set, {} cleared, {} already so; {} nodes between "
-			"set ({} geometries whose walk missed their root); cell roots {} seen, {} set\n",
-			take(r.wideSet), take(r.wideCleared), take(r.wideUnchanged), take(r.wideNodesSet), take(r.wideNoChain), take(r.cellRootsSeen), take(r.cellRootsSet));
-		Extensions::ReportTextAt(Api::ReportPoint::AccumulatedWrites, text);
-		return text;
-	}
-
-	std::string IndirectDraws::ShadowCapabilityReport() const
-	{
-		const auto& c = impl->shadowEngine->capabilityStats;
-		return fmt::format("[DCLF] shadow capability: phases {:#x}, {} rasterizer states in the catalog; {} changes since startup, {} of them views it did not foresee{}{}",
-			ShadowCapability(), DrawPipelines::Get().ShadowRasterStateCount(), c.changes, c.defects, c.defects ? " <- PHASES" : " <- OK",
-			c.lastCause.empty() ? "" : " (last: " + c.lastCause + ")");
+		const auto f = std::exchange(impl->forward, { .submittedFrame = impl->forward.submittedFrame });
+		return fmt::format(
+				   "[DCLF] forward epoch: reached {} frames, {} epochs; not submitted: {} without this frame's colour epoch, "
+				   "{} without a forward recording{}, {} with nothing to draw (no forward or refraction slot), {} failed{}\n",
+				   f.reached, f.epochs, f.noColour, f.noRecording,
+				   f.noRecording ? " <- NO FORWARD RECORDING" : "", f.empty, f.failed,
+				   f.failed ? " <- EPOCH FAILED" : "") +
+		       fmt::format(
+				   "[DCLF] refraction: {} forward epochs drew the refraction normals, {} with refraction slots did not "
+				   "(no refracting object, no refraction pipeline yet, or no refraction normals){}\n",
+				   f.refraction, f.noRefraction,
+				   f.noRefraction && !f.refraction ? " <- NO REFRACTION DRAW" : "") +
+		       impl->RevisionReport();
 	}
 }

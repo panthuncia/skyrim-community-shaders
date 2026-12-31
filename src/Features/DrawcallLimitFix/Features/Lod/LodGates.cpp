@@ -1,14 +1,15 @@
 // LOD gates. The swap thunks and detours run on the engine's LOD threads under the terrain manager's lock.
-// The show veto table is read lock-free from any thread. Flip runs on the game thread, in the game half.
+// Other threads read the vetoed nodes and push flips, both without a lock.
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodEngine.h"
+#include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 
-#include <ORGModuleServices/Async/PinnedVersions.h>
+#include <ORGModuleServices/Async/PublishedValue.h>
 #include <Tracy/Tracy.hpp>
 #include <ankerl/unordered_dense.h>
 
@@ -16,8 +17,9 @@
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <map>
 #include <memory>
-#include <thread>
+#include <utility>
 #include <vector>
 
 #include <Render/Runtime/PushStack.h>
@@ -94,8 +96,8 @@ namespace DCLF::Features::Lod::LodGates
 			{ kRootsHiddenReturn, 0xE9, kRootsHiddenTail },
 			{ kFullRebuild, 0xE8, kFullRebuildCallee },
 		} };
-		constexpr std::array<Offset, 15> kFunctions{ { kLodDrain, kRetire, kDeactivate, kMapHideAll, kMapEnter, kMapExit, kTerrainCacheFlush,
-			kObjectCacheFlush, kDetachObject, kDetachTerrain, kReleaseObject, kReleaseTerrain, Engine::Address::kTlsIndex,
+		constexpr std::array<Offset, 14> kFunctions{ { kLodDrain, kRetire, kDeactivate, kMapHideAll, kMapEnter, kMapExit, kTerrainCacheFlush,
+			kObjectCacheFlush, kDetachObject, kDetachTerrain, kReleaseObject, kReleaseTerrain,
 			kObjectCache, kTerrainCache } };
 
 		std::uintptr_t Base()
@@ -135,7 +137,6 @@ namespace DCLF::Features::Lod::LodGates
 		}
 
 		std::uintptr_t HandleSlot(Kind a_kind) { return a_kind == Kind::Object ? 0x10 : 0x08; }
-		std::uintptr_t MapHandleSlot(Kind a_kind) { return a_kind == Kind::Object ? 0x28 : 0x20; }
 
 		// AE 31839's test before a detach.
 		bool HandleReady(std::uintptr_t a_handle) { return HandleLoaded(*reinterpret_cast<const volatile std::uint32_t*>(a_handle + 0x0C)); }
@@ -167,148 +168,29 @@ namespace DCLF::Features::Lod::LodGates
 			return ((before & 1u) != 0) != a_hidden;
 		}
 
-		bool IsHidden(const RE::NiAVObject* a_object) { return Engine::IsHidden(a_object); }
-
-		// State and token share one word, so an exchange with a stale token on a reused gate fails.
-		// Open, Flipping, Flipped, then Released. Or Open then Forced.
-		// A gate whose new blocks never become drawable still ends: geometry with a verdict counts as ready (GateGeometryReady), a detach
-		// takes a root out of the gate, and one left with no new root is forced here.
-		enum State : std::uint64_t
-		{
-			kFree = 0,
-			kOpen = 1,
-			kFlipping = 2,  // Flip is writing the flip's app-cull bits
-			kFlipped = 3,
-			kForced = 4,
-			kReleased = 5,
-		};
-		constexpr std::uint64_t Word(std::uint64_t a_token, State a_state) { return (a_token << 3) | a_state; }
-
-		// A swap's reattach and the flip race on this by seq_cst exchange.
-		// The flip must never hide a block the engine just made current again.
-		enum Handoff : std::uint8_t
-		{
-			kOwned = 0,
-			kReattached = 1,  // reattached before the flip reached it, so the flip leaves it shown
-			kHandedOff = 2,   // stolen again by a later gate, which owns its visibility
-			kFlipHidden = 3,  // hidden by its gate's flip
-		};
-
-		struct Block
+				struct Block
 		{
 			std::uintptr_t block = 0;   // the handle's +0x28
 			std::uintptr_t handle = 0;  // the stolen handle, whose reference we own. 0 for incoming blocks
 			std::uintptr_t node = 0;    // the quadtree node it was taken from, to spot reuse
-			std::uint64_t token = 0;    // 0 for a pending block held past a flip
 			Kind kind = Kind::Object;
 			std::array<RE::NiAVObject*, 2> nodes{};  // the app-cull nodes
-			std::atomic<std::uint8_t> handoff{ kOwned };
-
-			Block() = default;
-			Block(const Block& a_other) :
-				block(a_other.block), handle(a_other.handle), node(a_other.node), token(a_other.token), kind(a_other.kind), nodes(a_other.nodes), handoff(a_other.handoff.load(std::memory_order_relaxed)) {}
 		};
 
-		// Gates are reused, never freed, so a stale pointer still reads a valid word. Flip reads the
-		// vectors only while it holds the gate in Flipping. The engine side writes them only outside that window.
 		struct Gate
 		{
-			std::atomic<std::uint64_t> word{ Word(0, kFree) };
-			std::uint64_t token = 0;
-			std::vector<Block> incoming, outgoing;
+			std::vector<Block> incoming;  // attached and hidden
+			std::vector<Block> outgoing;  // taken from their nodes, so the engine neither detaches nor releases them
 		};
 
-		bool Live(const Gate* a_gate, std::uint64_t a_token)
-		{
-			const auto word = a_gate->word.load(std::memory_order_acquire);
-			return word == Word(a_token, kOpen) || word == Word(a_token, kFlipping);
-		}
-
-		// Flipped gates keep their veto entries until release.
-		bool Unreleased(const Gate* a_gate, std::uint64_t a_token)
-		{
-			return Live(a_gate, a_token) || a_gate->word.load(std::memory_order_acquire) == Word(a_token, kFlipped);
-		}
-
-		// Pending incoming nodes, read lock-free from any thread. A slot is written once and removal leaves a tombstone. Growth publishes a
-		// new table.
-		struct VetoEntry
-		{
-			std::atomic<std::uintptr_t> key{ 0 };  // 0 empty, kTomb removed, else the NiAVObject
-			const Gate* gate = nullptr;
-			std::uint64_t token = 0;
-		};
-		constexpr std::uintptr_t kTomb = 1;
-
-		struct VetoTable
-		{
-			explicit VetoTable(std::size_t a_capacity) :
-				capacity(a_capacity), entries(std::make_unique<VetoEntry[]>(a_capacity)) {}
-			std::size_t capacity;  // a power of two, at least twice the filled slots, so a probe always ends
-			std::size_t filled = 0;
-			std::unique_ptr<VetoEntry[]> entries;
-		};
-
-		std::size_t Hash(std::uintptr_t a_key, std::size_t a_capacity)
-		{
-			std::uint64_t h = static_cast<std::uint64_t>(a_key) * 0x9E3779B97F4A7C15ull;
-			h ^= h >> 32;
-			return static_cast<std::size_t>(h) & (a_capacity - 1);
-		}
-
-		org::async::PinnedVersion<VetoTable> vetoTable;
-		std::atomic<std::uint32_t> openGates{ 0 };  // the veto stubs' fast test
-		std::atomic<std::uint32_t> flipActive{ 0 };
-		std::atomic<std::uint32_t> engineWork{ 0 };  // open + pending + deferred. At 0 the hooks take no lock
-		Api::EngineChannelId gatesChannel;
-		std::uint32_t gatesHiddenSite = 0;
-
-		org::runtime::PushStack<Outcome, org::runtime::QueueTeardown::Leak> outcomes;
-
-		// Posted after the gate's own event, so the coordinator sees it in that batch or later. Idempotent.
-		void PostKept(std::uint64_t a_token, const std::array<RE::NiAVObject*, 2>& a_nodes)
-		{
-			if (!a_token || !a_nodes[0])
-				return;
-			outcomes.Push({ a_token, false, { a_nodes[0], a_nodes[1] } });
-			Extensions::WakeChannel(gatesChannel);
-		}
-
-		struct Opened
-		{
-			Gate* gate;
-			std::uint64_t token;
-		};
-		org::runtime::PushStack<Opened, org::runtime::QueueTeardown::Leak> opened;
-
-		// Game thread, in the game half.
-		ankerl::unordered_dense::map<std::uint64_t, Gate*> renderGates;
-		std::size_t renderPruneMark = 256;
-
-		// Engine-side state, only touched under the manager's lock.
-		struct GateRef
-		{
-			Gate* gate = nullptr;
-			std::uint64_t token = 0;
-		};
-		struct Pending
-		{
-			GateRef ref;
-			Kind kind = Kind::Object;
-			std::array<RE::NiAVObject*, 2> nodes{};
-		};
-
+		// Only touched under the manager's lock.
 		struct EngineSide
 		{
-			std::vector<Gate*> open;  // every unreleased gate, oldest first
-			std::vector<Gate*> spare;
-			ankerl::unordered_dense::map<std::uintptr_t, Pending> pending;
-			ankerl::unordered_dense::map<std::uintptr_t, GateRef> held;  // the latest gate holding each block
-			std::vector<Block> deferred;                                 // released once no flip is in progress
-			std::unique_ptr<VetoTable> table;
-			org::async::Retired<std::unique_ptr<VetoTable>> retiredTables;
+			std::map<std::uint64_t, Gate> gates;  // by token, so oldest first
+			// Pending blocks of a gate that a swap ended. They stay hidden until the swap is through, since it may retire them too.
+			std::vector<Block> orphans;
 			std::uint64_t nextToken = 0;
-			bool orphans = false;
+			bool vetoesMoved = false;
 		};
 		EngineSide& Side()
 		{
@@ -316,62 +198,44 @@ namespace DCLF::Features::Lod::LodGates
 			return side;
 		}
 
+		using NodeSet = ankerl::unordered_dense::set<const void*>;
+		org::async::PublishedValue<const NodeSet> vetoed;  // the hidden nodes of every gate and orphan
+		std::atomic<std::uint32_t> engineWork{ 0 };        // gates + orphans. At 0 the hooks take no lock and nothing is vetoed
+		Api::EngineChannelId gatesChannel;
+
+		org::runtime::PushStack<Outcome, org::runtime::QueueTeardown::Leak> outcomes;
+		org::runtime::PushStack<std::uint64_t, org::runtime::QueueTeardown::Leak> flips;
+
+		// Posted after the gate's own event, so the coordinator sees it in that batch or later. Idempotent.
+		void PostKept(std::uint64_t a_token, const Block& a_block)
+		{
+			if (!a_block.nodes[0])
+				return;
+			outcomes.Push({ a_token, false, { a_block.nodes[0], a_block.nodes[1] } });
+			Extensions::WakeComponents();
+		}
+
 		void Publish(EngineSide& a_side)
 		{
-			engineWork.store(static_cast<std::uint32_t>(a_side.open.size() + a_side.pending.size() + a_side.deferred.size()), std::memory_order_release);
-		}
-
-		void FreeRetiredTables(EngineSide& a_side)
-		{
-			a_side.retiredTables.Collect([](std::unique_ptr<VetoTable>&&) {});
-		}
-
-		// Makes a table with room for one more entry.
-		VetoTable& RebuildVeto(EngineSide& a_side)
-		{
-			std::vector<const VetoEntry*> live;
-			if (a_side.table)
-				for (const auto& entry : std::span(a_side.table->entries.get(), a_side.table->capacity))
-					if (entry.key.load(std::memory_order_relaxed) > kTomb && Unreleased(entry.gate, entry.token))
-						live.push_back(&entry);
-			std::size_t capacity = 64;
-			while (capacity < (live.size() + 1) * 4)
-				capacity <<= 1;
-			auto fresh = std::make_unique<VetoTable>(capacity);
-			for (const auto* entry : live) {
-				const auto key = entry->key.load(std::memory_order_relaxed);
-				auto slot = Hash(key, capacity);
-				while (fresh->entries[slot].key.load(std::memory_order_relaxed))
-					slot = (slot + 1) & (capacity - 1);
-				fresh->entries[slot].gate = entry->gate;
-				fresh->entries[slot].token = entry->token;
-				fresh->entries[slot].key.store(key, std::memory_order_relaxed);
+			if (std::exchange(a_side.vetoesMoved, false)) {
+				auto nodes = std::make_shared<NodeSet>();
+				auto add = [&](const std::vector<Block>& a_blocks) {
+					for (const auto& block : a_blocks)
+						for (const auto* node : block.nodes)
+							if (node)
+								nodes->insert(node);
+				};
+				for (const auto& [token, gate] : a_side.gates)
+					add(gate.incoming);
+				add(a_side.orphans);
+				vetoed.Publish(std::move(nodes));
 			}
-			fresh->filled = live.size();
-			const auto epoch = vetoTable.Publish(fresh.get());
-			if (a_side.table)
-				a_side.retiredTables.Add(epoch, std::move(a_side.table));
-			a_side.table = std::move(fresh);
-			FreeRetiredTables(a_side);
-			return *a_side.table;
+			engineWork.store(static_cast<std::uint32_t>(a_side.gates.size() + a_side.orphans.size()), std::memory_order_release);
 		}
 
-		void VetoInsert(EngineSide& a_side, const RE::NiAVObject* a_object, const Gate* a_gate, std::uint64_t a_token)
+		auto Find(std::vector<Block>& a_blocks, std::uintptr_t a_block)
 		{
-			const auto key = reinterpret_cast<std::uintptr_t>(a_object);
-			VetoTable* table = a_side.table.get();
-			if (!table || (table->filled + 1) * 2 > table->capacity)
-				table = &RebuildVeto(a_side);
-			const auto mask = table->capacity - 1;
-			auto slot = Hash(key, table->capacity);
-			// One live entry per key, so an earlier one is tombstoned on the way.
-			for (std::uintptr_t at; (at = table->entries[slot].key.load(std::memory_order_relaxed)) != 0; slot = (slot + 1) & mask)
-				if (at == key)
-					table->entries[slot].key.store(kTomb, std::memory_order_release);
-			table->entries[slot].gate = a_gate;
-			table->entries[slot].token = a_token;
-			table->entries[slot].key.store(key, std::memory_order_release);
-			++table->filled;
+			return std::ranges::find(a_blocks, a_block, &Block::block);
 		}
 
 		thread_local struct Build
@@ -388,192 +252,129 @@ namespace DCLF::Features::Lod::LodGates
 			}
 		} build;
 
-		Gate* AllocateGate(EngineSide& a_side)
+		void Unhide(const Block& a_block)
 		{
-			if (a_side.spare.empty())
-				return new Gate();  // never freed, see Gate
-			auto* gate = a_side.spare.back();
-			a_side.spare.pop_back();
-			return gate;
-		}
-
-		void Recycle(EngineSide& a_side, Gate* a_gate)
-		{
-			a_gate->incoming.clear();
-			a_gate->outgoing.clear();
-			std::erase(a_side.open, a_gate);
-			a_side.spare.push_back(a_gate);
-		}
-
-		void Unhide(const std::array<RE::NiAVObject*, 2>& a_nodes)
-		{
-			for (auto* node : a_nodes)
+			if (!Attached(a_block.block, a_block.kind))
+				return;
+			for (auto* node : a_block.nodes)
 				if (node && SetHidden(node, false))
-					Extensions::PushReservedHidden(node, gatesHiddenSite);
+					Extensions::PushReservedHidden(node);
 		}
 
-		void EraseIfHeldBy(EngineSide& a_side, std::uintptr_t a_block, std::uint64_t a_token)
-		{
-			if (const auto it = a_side.held.find(a_block); it != a_side.held.end() && it->second.token == a_token)
-				a_side.held.erase(it);
-		}
-
-		void ErasePendingOf(EngineSide& a_side, const Gate& a_gate)
-		{
-			for (const auto& block : a_gate.incoming)
-				if (const auto it = a_side.pending.find(block.block); it != a_side.pending.end() && it->second.ref.token == a_gate.token)
-					a_side.pending.erase(it);
-		}
+		// Whether the engine made a held block its node's current one again. The map's slot does not count: it shares the handle of
+		// every block of the map's level, and AE 31839 detaches such a block all the same.
+		bool Reused(const Block& a_block) { return At<std::uintptr_t>(a_block.node, HandleSlot(a_block.kind)) == a_block.handle; }
 
 		// Releases a held block the way AE 31839 would have. Blocks are cached per node, so if the node points at
-		// the handle again we only drop our reference. During a flip the release waits for a later drain.
-		void ReleaseHeld(EngineSide& a_side, const Block& a_block, bool a_force)
+		// the handle again we only drop our reference.
+		void ReleaseHeld(std::uint64_t a_token, const Block& a_block)
 		{
-			if (!a_force && flipActive.load(std::memory_order_acquire)) {
-				a_side.deferred.push_back(a_block);
-				return;
-			}
 			// AE 31839's memory context, so the engine's allocation accounting treats this release as its own.
 			const Engine::ScopedMemoryContext context(0x55);
-			const auto handoff = a_block.handoff.load(std::memory_order_relaxed);
-			const bool reused = At<std::uintptr_t>(a_block.node, HandleSlot(a_block.kind)) == a_block.handle ||
-			                    At<std::uintptr_t>(a_block.node, MapHandleSlot(a_block.kind)) == a_block.handle;
-			// A handed-off block only drops its reference.
-			if (handoff != kHandedOff) {
-				if (reused) {
-					// A reattach no thunk saw. Visibility stays with the engine.
-					if (!a_side.pending.contains(a_block.block))
-						PostKept(a_block.token, a_block.nodes);
-				} else if (HandleReady(a_block.handle) && At<std::uintptr_t>(a_block.handle, 0x28) == a_block.block && Attached(a_block.block, a_block.kind)) {
-					if (a_block.kind == Kind::Object)
-						EngineCall(kDetachObject)(a_block.block);
-					else if (TerrainLevelDetaches(a_block.node))
-						EngineCall(kDetachTerrain)(a_block.block);
-				}
+			if (Reused(a_block)) {
+				// A reattach no thunk saw.
+				PostKept(a_token, a_block);
+			} else if (HandleReady(a_block.handle) && At<std::uintptr_t>(a_block.handle, 0x28) == a_block.block && Attached(a_block.block, a_block.kind)) {
+				if (a_block.kind == Kind::Object)
+					EngineCall(kDetachObject)(a_block.block);
+				else if (TerrainLevelDetaches(a_block.node))
+					EngineCall(kDetachTerrain)(a_block.block);
 			}
 			Release(a_block.kind == Kind::Object, a_block.handle);
 		}
 
-		void ReleaseDeferred(EngineSide& a_side, bool a_force)
+		// Shows a gate's new blocks and releases its old ones.
+		void End(EngineSide& a_side, std::uint64_t a_token, const Gate& a_gate, bool a_forced)
 		{
-			if (a_side.deferred.empty() || (!a_force && flipActive.load(std::memory_order_acquire)))
-				return;
-			auto blocks = std::exchange(a_side.deferred, {});
-			for (const auto& block : blocks)
-				ReleaseHeld(a_side, block, a_force);
+			for (const auto& block : a_gate.incoming)
+				Unhide(block);
+			for (const auto& block : a_gate.outgoing)
+				ReleaseHeld(a_token, block);
+			a_side.vetoesMoved = true;
+			// After the hidden and detach events, so the scene takes it with them or later.
+			outcomes.Push({ a_token, a_forced });
+			Extensions::WakeComponents();
 		}
 
-		void NoteForced(Gate& a_gate)
+		// Ends the gates that flipped. A gate that was forced since is gone, and its flip means nothing.
+		void TakeFlips(EngineSide& a_side)
 		{
-			outcomes.Push({ a_gate.token, true });
+			flips.Drain([&](std::uint64_t a_token) {
+				if (auto gate = a_side.gates.extract(a_token))
+					End(a_side, a_token, gate.mapped(), false);
+			});
 		}
 
-		// Shows pending blocks whose gate was resolved without them.
 		void SweepOrphans(EngineSide& a_side)
 		{
-			if (!a_side.orphans)
+			if (a_side.orphans.empty())
 				return;
-			a_side.orphans = false;
-			for (auto it = a_side.pending.begin(); it != a_side.pending.end();) {
-				const auto word = it->second.ref.gate->word.load(std::memory_order_acquire);
-				if ((word >> 3) == it->second.ref.token && (word & 7) != kForced) {
-					++it;
-					continue;
+			for (const auto& block : std::exchange(a_side.orphans, {}))
+				Unhide(block);
+			a_side.vetoesMoved = true;
+		}
+
+		// A swap is retiring a_block, which this gate still waits for. Held blocks move to the new gate when there is one,
+		// otherwise they are released now.
+		void Supersede(EngineSide& a_side, std::uint64_t a_token, std::uintptr_t a_block, Build* a_into)
+		{
+			const auto ended = a_side.gates.extract(a_token);
+			const Gate& gate = ended.mapped();
+			for (const auto& block : gate.incoming)
+				if (block.block != a_block)
+					a_side.orphans.push_back(block);
+			for (const auto& block : gate.outgoing) {
+				if (a_into && !Reused(block))
+					a_into->outgoing.push_back(block);
+				else
+					ReleaseHeld(a_token, block);
+			}
+			a_side.vetoesMoved = true;
+			outcomes.Push({ a_token, true });
+			Extensions::WakeComponents();
+		}
+
+		// Takes a block that a gate waits for, or that a superseded gate left, out of the gates. False when it is neither.
+		bool RetirePending(EngineSide& a_side, std::uintptr_t a_block, Build* a_into)
+		{
+			for (auto& [token, gate] : a_side.gates)
+				if (Find(gate.incoming, a_block) != gate.incoming.end()) {
+					Supersede(a_side, token, a_block, a_into);
+					return true;
 				}
-				if (Attached(it->first, it->second.kind)) {
-					Unhide(it->second.nodes);
+			const auto orphan = Find(a_side.orphans, a_block);
+			if (orphan == a_side.orphans.end())
+				return false;
+			a_side.orphans.erase(orphan);
+			a_side.vetoesMoved = true;
+			return true;
+		}
+
+		// Takes a block back from the gate that holds it, with the gate's reference. Returns the gate's token, 0 for none.
+		std::uint64_t LetGo(EngineSide& a_side, std::uintptr_t a_block)
+		{
+			for (auto& [token, gate] : a_side.gates)
+				if (const auto held = Find(gate.outgoing, a_block); held != gate.outgoing.end()) {
+					const Engine::ScopedMemoryContext context(0x55);
+					Release(held->kind == Kind::Object, held->handle);
+					gate.outgoing.erase(held);
+					return token;
 				}
-				it = a_side.pending.erase(it);
-			}
+			return 0;
 		}
 
-		// A swap is retiring one of this gate's pending blocks. The caller already moved it to Forced.
-		// Held blocks move to the new gate when there is one, otherwise they are released now.
-		void Supersede(EngineSide& a_side, Gate& a_gate, Build* a_into)
-		{
-			openGates.fetch_sub(1, std::memory_order_acq_rel);
-			a_side.orphans = true;
-			for (const auto& block : a_gate.outgoing) {
-				EraseIfHeldBy(a_side, block.block, a_gate.token);
-				const bool reused = At<std::uintptr_t>(block.node, HandleSlot(block.kind)) == block.handle ||
-				                    At<std::uintptr_t>(block.node, MapHandleSlot(block.kind)) == block.handle;
-				if (a_into && !reused && block.handoff.load(std::memory_order_relaxed) == kOwned) {
-					auto& moved = a_into->outgoing.emplace_back(block);
-					moved.handoff.store(kOwned, std::memory_order_relaxed);
-				} else
-					ReleaseHeld(a_side, block, false);
-			}
-			NoteForced(a_gate);
-			Recycle(a_side, &a_gate);
-			Extensions::WakeChannel(gatesChannel);
-		}
-
-		// A later swap stole this block again, so the earlier gate's copy only drops its reference.
-		void HandOff(EngineSide& a_side, std::uintptr_t a_block)
-		{
-			const auto it = a_side.held.find(a_block);
-			if (it == a_side.held.end())
-				return;
-			const auto ref = it->second;
-			a_side.held.erase(it);
-			if ((ref.gate->word.load(std::memory_order_acquire) >> 3) != ref.token)
-				return;
-			for (auto& block : ref.gate->outgoing)
-				if (block.block == a_block)
-					block.handoff.store(kHandedOff, std::memory_order_relaxed);
-		}
-
-		void ReleaseFlipped(EngineSide& a_side, Gate& a_gate)
-		{
-			for (const auto& block : a_gate.outgoing) {
-				EraseIfHeldBy(a_side, block.block, a_gate.token);
-				ReleaseHeld(a_side, block, false);
-			}
-			ErasePendingOf(a_side, a_gate);
-			a_gate.word.store(Word(a_gate.token, kReleased), std::memory_order_release);
-			Recycle(a_side, &a_gate);
-		}
-
-		// Resolves every gate now, after a flip already in progress.
+		// Ends every gate now.
 		void FlushAll()
 		{
 			if (engineWork.load(std::memory_order_acquire) == 0)
 				return;
 			TerrainLock lock;
 			auto& side = Side();
-			std::vector<Gate*> forced;
-			for (auto* gate : side.open) {
-				auto expected = Word(gate->token, kOpen);
-				if (gate->word.compare_exchange_strong(expected, Word(gate->token, kForced), std::memory_order_acq_rel)) {
-					openGates.fetch_sub(1, std::memory_order_acq_rel);
-					forced.push_back(gate);
-				}
-			}
-			while (flipActive.load(std::memory_order_acquire))
-				std::this_thread::yield();
-			for (auto* gate : std::vector<Gate*>(side.open)) {
-				if (std::ranges::find(forced, gate) != forced.end()) {
-					for (const auto& block : gate->incoming)
-						if (const auto it = side.pending.find(block.block); it != side.pending.end() && it->second.ref.token == gate->token) {
-							if (Attached(block.block, block.kind))
-								Unhide(block.nodes);
-							side.pending.erase(it);
-						}
-					for (const auto& block : gate->outgoing) {
-						EraseIfHeldBy(side, block.block, gate->token);
-						ReleaseHeld(side, block, true);
-					}
-					NoteForced(*gate);
-					Recycle(side, gate);
-				} else if ((gate->word.load(std::memory_order_acquire) & 7) == kFlipped)
-					ReleaseFlipped(side, *gate);
-			}
-			ReleaseDeferred(side, true);
-			side.orphans = true;
+			TakeFlips(side);
+			for (const auto& [token, gate] : std::exchange(side.gates, {}))
+				End(side, token, gate, true);
 			SweepOrphans(side);
 			Publish(side);
-			if (!forced.empty())
-				Extensions::WakeChannel(gatesChannel);
 		}
 
 		// Hides a block before its attach, unless it is already attached, since a shown block must not go dark.
@@ -582,6 +383,8 @@ namespace DCLF::Features::Lod::LodGates
 		void OnAttach(std::uintptr_t a_block, Kind a_kind, std::uint32_t a_retireCalls, F&& a_original)
 		{
 			TerrainLock lock;
+			auto& side = Side();
+			TakeFlips(side);
 			auto& b = build;
 			if (!b.expected)
 				b.Reset();
@@ -597,37 +400,18 @@ namespace DCLF::Features::Lod::LodGates
 			incoming.block = a_block;
 			incoming.kind = a_kind;
 			incoming.nodes = nodes;
-			if (!wasAttached) {
-				if (Attached(a_block, a_kind))
-					b.incoming.push_back(incoming);
-				else
-					for (std::size_t i = 0; i < nodes.size(); ++i)
-						if (preHidden[i])
-							SetHidden(nodes[i], false);
-				return;
+			if (wasAttached) {
+				// The engine made a block current again that a gate holds.
+				if (const auto token = LetGo(side, a_block))
+					PostKept(token, incoming);
+			} else if (Attached(a_block, a_kind)) {
+				b.incoming.push_back(incoming);
+			} else {
+				for (std::size_t i = 0; i < nodes.size(); ++i)
+					if (preHidden[i])
+						SetHidden(nodes[i], false);
 			}
-			auto& side = Side();
-			const auto it = side.held.find(a_block);
-			if (it == side.held.end()) {
-				// A node also keeps a handle to its map level's block, so a block that a flip hid can stay attached
-				// after its gate let go of it. It is still hidden, so it joins this swap like a new one.
-				if (nodes[0] && IsHidden(nodes[0]) && !side.pending.contains(a_block))
-					b.incoming.push_back(incoming);
-				return;
-			}
-			const auto [gate, token] = it->second;
-			if (!Unreleased(gate, token))
-				return;
-			for (auto& block : gate->outgoing) {
-				if (block.block != a_block)
-					continue;
-				auto handoff = static_cast<std::uint8_t>(kOwned);
-				if (block.handoff.compare_exchange_strong(handoff, kReattached, std::memory_order_seq_cst)) {
-					PostKept(token, block.nodes);
-				} else if (handoff == kFlipHidden)
-					b.incoming.push_back(incoming);
-				break;
-			}
+			Publish(side);
 		}
 
 		// Inside a gated swap, steals the node's attached blocks so the engine skips their detach and release.
@@ -642,6 +426,7 @@ namespace DCLF::Features::Lod::LodGates
 			}
 			TerrainLock lock;
 			auto& side = Side();
+			TakeFlips(side);
 			constexpr std::array<std::pair<std::uint32_t, Kind>, 2> kSlots{ { { 1u, Kind::Terrain }, { 2u, Kind::Object } } };
 			for (const auto& [bit, kind] : kSlots) {
 				if (!(a_bits & bit))
@@ -653,20 +438,7 @@ namespace DCLF::Features::Lod::LodGates
 				const auto block = At<std::uintptr_t>(handle, 0x28);
 				if (!block)
 					continue;
-				bool hiddenRetired = false, flipping = false;
-				if (const auto it = side.pending.find(block); it != side.pending.end()) {
-					const auto ref = it->second.ref;
-					side.pending.erase(it);
-					auto expected = Word(ref.token, kOpen);
-					if (ref.gate->word.compare_exchange_strong(expected, Word(ref.token, kForced), std::memory_order_acq_rel)) {
-						Supersede(side, *ref.gate, b.retiring ? &b : nullptr);
-						hiddenRetired = true;
-					} else if (expected == Word(ref.token, kFlipping))
-						flipping = true;
-					else if ((expected >> 3) != ref.token || (expected & 7) == kForced)
-						hiddenRetired = true;  // an orphan, still hidden
-				}
-				if (hiddenRetired)
+				if (RetirePending(side, block, b.retiring ? &b : nullptr) || !b.retiring)
 					continue;
 				if (!Attached(block, kind) || (kind == Kind::Terrain && !TerrainLevelDetaches(a_node)))
 					continue;
@@ -676,14 +448,9 @@ namespace DCLF::Features::Lod::LodGates
 				held.node = a_node;
 				held.kind = kind;
 				held.nodes = BlockNodes(block, kind);
-				if (b.retiring) {
-					HandOff(side, block);
-					slot = 0;  // AE 31839 now skips the detach and release, and the reference is ours
-					b.outgoing.push_back(held);
-				} else if (flipping) {
-					slot = 0;
-					side.deferred.push_back(held);
-				}
+				LetGo(side, block);  // stolen again, so the earlier gate no longer holds it
+				slot = 0;            // AE 31839 now skips the detach and release, and the reference is ours
+				b.outgoing.push_back(held);
 			}
 			a_original(a_node, a_bits);
 			Publish(side);
@@ -701,33 +468,21 @@ namespace DCLF::Features::Lod::LodGates
 				Publish(side);
 				return;
 			}
-			auto* gate = AllocateGate(side);
-			gate->token = ++side.nextToken;
-			gate->incoming = std::move(a_build.incoming);
-			gate->outgoing = std::move(a_build.outgoing);
-			std::vector<RE::NiAVObject*> incomingNodes, outgoingNodes;
-			for (const auto& block : gate->incoming)
-				for (auto* node : block.nodes)
-					if (node)
-						incomingNodes.push_back(node);
-			for (auto& block : gate->outgoing) {
-				block.token = gate->token;
-				for (auto* node : block.nodes)
-					if (node)
-						outgoingNodes.push_back(node);
-			}
-			gate->word.store(Word(gate->token, kOpen), std::memory_order_release);
-			openGates.fetch_add(1, std::memory_order_acq_rel);
-			for (const auto& block : gate->incoming)
-				side.pending[block.block] = Pending{ { gate, gate->token }, block.kind, block.nodes };
-			for (const auto* node : incomingNodes)
-				VetoInsert(side, node, gate, gate->token);
-			for (const auto& block : gate->outgoing)
-				side.held[block.block] = { gate, gate->token };
-			side.open.push_back(gate);
-			opened.Push({ gate, gate->token });
+			const auto token = ++side.nextToken;
+			auto& gate = side.gates[token];
+			gate.incoming = std::move(a_build.incoming);
+			gate.outgoing = std::move(a_build.outgoing);
+			side.vetoesMoved = true;
+			const auto nodesOf = [](const std::vector<Block>& a_blocks) {
+				std::vector<RE::NiAVObject*> nodes;
+				for (const auto& block : a_blocks)
+					for (auto* node : block.nodes)
+						if (node)
+							nodes.push_back(node);
+				return nodes;
+			};
 			// Pushed on the swapping thread's stack so it lands after the attaches.
-			Extensions::PushStacked(gatesChannel, gate->token, incomingNodes, outgoingNodes);
+			Extensions::PushStacked(gatesChannel, token, nodesOf(gate.incoming), nodesOf(gate.outgoing));
 			a_build.Reset();
 			Publish(side);
 		}
@@ -754,12 +509,8 @@ namespace DCLF::Features::Lod::LodGates
 				return;
 			TerrainLock lock;
 			auto& side = Side();
-			ReleaseDeferred(side, false);
-			for (auto* gate : std::vector<Gate*>(side.open))
-				if ((gate->word.load(std::memory_order_acquire) & 7) == kFlipped)
-					ReleaseFlipped(side, *gate);
+			TakeFlips(side);
 			SweepOrphans(side);
-			FreeRetiredTables(side);
 			Publish(side);
 		}
 
@@ -828,8 +579,8 @@ namespace DCLF::Features::Lod::LodGates
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		// Forced paths flush every gate before the engine runs. Hook tells apart the ones with the same arguments, as each has its own func.
-		template <class Hook, class Result, class... Args>
+		// Forced paths flush every gate before the engine runs. Two sites can have the same signature, so Site gives each its own func.
+		template <int Site, class Result, class... Args>
 		struct FlushBefore
 		{
 			static Result thunk(Args... a_args)
@@ -839,19 +590,19 @@ namespace DCLF::Features::Lod::LodGates
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-		using Deactivate = FlushBefore<struct DeactivateHook, void, std::uintptr_t, std::uint64_t, std::uint64_t>;  // manager, unload, bits
-		using MapHideAll = FlushBefore<struct MapHideAllHook, void, std::uintptr_t, std::uint64_t>;                 // node, show
-		using MapEnter = FlushBefore<struct MapEnterHook, void, std::uintptr_t>;
-		using MapExit = FlushBefore<struct MapExitHook, void, std::uintptr_t>;
-		using TerrainCacheFlush = FlushBefore<struct TerrainCacheHook, void, std::uint64_t>;
-		using ObjectCacheFlush = FlushBefore<struct ObjectCacheHook, void, std::uint64_t>;
+		using Deactivate = FlushBefore<0, void, std::uintptr_t, std::uint64_t, std::uint64_t>;  // manager, unload, bits
+		using MapHideAll = FlushBefore<1, void, std::uintptr_t, std::uint64_t>;                 // node, show
+		using MapEnter = FlushBefore<2, void, std::uintptr_t>;
+		using MapExit = FlushBefore<3, void, std::uintptr_t>;
+		using TerrainCacheFlush = FlushBefore<4, void, std::uint64_t>;
+		using ObjectCacheFlush = FlushBefore<5, void, std::uint64_t>;
 		// AE 31802 returns early in an interior or with the roots hidden. The drain does not run, so we flush here.
-		using RootsHidden = FlushBefore<struct RootsHiddenHook, std::uint64_t, std::uint64_t>;
+		using RootsHidden = FlushBefore<6, std::uint64_t, std::uint64_t>;
 		// Hooks only the full rebuild call at AE 31802+0x37e. The round-robin update also passes 1 to AE 31828 near the player.
 		// Its arguments: manager, root, cell, player, full.
-		using FullRebuild = FlushBefore<struct FullRebuildHook, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint8_t>;
+		using FullRebuild = FlushBefore<7, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint8_t>;
 		// SE inlines AE 31828, so we hook its first call (root, position, player, flags). The flush still runs before the rebuild's work.
-		using FullRebuildSE = FlushBefore<struct FullRebuildSEHook, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint32_t>;
+		using FullRebuildSE = FlushBefore<8, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint32_t>;
 
 		// One that does not attach is fatal: only the detours give stolen LOD handles back.
 		template <class T>
@@ -867,17 +618,6 @@ namespace DCLF::Features::Lod::LodGates
 			std::int32_t displacement = 0;
 			std::memcpy(&displacement, bytes + 1, sizeof(displacement));
 			return bytes[0] == a_opcode && a_site + 5 + static_cast<std::intptr_t>(displacement) == a_target;
-		}
-
-		void AbsorbOpened()
-		{
-			opened.Drain([&](Opened&& a_opened) { renderGates[a_opened.token] = a_opened.gate; });
-			if (renderGates.size() < renderPruneMark)
-				return;
-			// Forced gates leave stale entries behind.
-			for (auto it = renderGates.begin(); it != renderGates.end();)
-				it = Live(it->second, it->first) ? std::next(it) : renderGates.erase(it);
-			renderPruneMark = std::max<std::size_t>(256, renderGates.size() * 2);
 		}
 	}
 
@@ -898,6 +638,10 @@ namespace DCLF::Features::Lod::LodGates
 
 	void Install()
 	{
+		// A vetoed store does not run and sends no event.
+		SceneWriter::AddFilter(SWF_FILTER_SHOW, [](const SWF_EventHeader* a_event, void*) -> std::int32_t {
+			return Vetoes(reinterpret_cast<const SWF_ShowFilterEvent*>(a_event)->object) ? 1 : 0;
+		});
 		for (const auto& site : kCallSites)
 			if (!BranchesTo(Base() + site.offset, site.opcode, Base() + site.target))
 				logger::info("[DCLF] LOD gates: the {} at {:#x} is hooked by {}; DCLF's thunk chains onto it", site.opcode == 0xE9 ? "jump" : "call", 0x140000000 + site.offset.Get(),
@@ -928,76 +672,24 @@ namespace DCLF::Features::Lod::LodGates
 		logger::info("[DCLF] LOD gates: {} call sites (the swaps', the initial loads', the early return's, the full rebuild's), the drain, the retirement and 6 forced paths' functions hooked", kCallSites.size());
 	}
 
-	void NoteRegistered(Api::EngineChannelId a_channel, std::uint32_t a_hiddenSite)
+	void NoteRegistered(Api::EngineChannelId a_channel)
 	{
 		gatesChannel = a_channel;
-		gatesHiddenSite = a_hiddenSite;
-	}
-
-	const std::atomic<std::uint32_t>& OpenGates()
-	{
-		return openGates;
 	}
 
 	bool Vetoes(const void* a_object)
 	{
-		const auto key = reinterpret_cast<std::uintptr_t>(a_object);
-		if (key <= kTomb)
+		// The count keeps the common case to a single load.
+		if (engineWork.load(std::memory_order_relaxed) == 0)
 			return false;
-		bool vetoed = false;
-		if (const auto table = vetoTable.Read()) {
-			const auto mask = table->capacity - 1;
-			for (auto slot = Hash(key, table->capacity);; slot = (slot + 1) & mask) {
-				const auto& entry = table->entries[slot];
-				const auto at = entry.key.load(std::memory_order_acquire);
-				if (!at)
-					break;
-				if (at == key) {
-					vetoed = Live(entry.gate, entry.token);
-					break;
-				}
-			}
-		}
-		return vetoed;
+		const auto nodes = vetoed.Read();
+		return nodes && nodes->contains(a_object);
 	}
 
-	bool Flip(std::uint64_t a_token)
-	{
-		AbsorbOpened();
-		const auto it = renderGates.find(a_token);
-		if (it == renderGates.end()) {
-			return false;
-		}
-		auto* gate = it->second;
-		renderGates.erase(it);
-		// Set before the exchange, so a forced flush that wins and then sees this clear knows no flip is writing.
-		flipActive.store(1, std::memory_order_seq_cst);
-		auto expected = Word(a_token, kOpen);
-		if (!gate->word.compare_exchange_strong(expected, Word(a_token, kFlipping), std::memory_order_seq_cst)) {
-			flipActive.store(0, std::memory_order_release);
-			return false;
-		}
-		openGates.fetch_sub(1, std::memory_order_acq_rel);
-		for (const auto& block : gate->incoming)
-			Unhide(block.nodes);
-		// Claim each block by exchange before hiding it. Reattached or handed-off blocks are left alone.
-		for (auto& block : gate->outgoing) {
-			auto handoff = static_cast<std::uint8_t>(kOwned);
-			if (!block.handoff.compare_exchange_strong(handoff, kFlipHidden, std::memory_order_seq_cst))
-				continue;
-			for (auto* node : block.nodes)
-				if (node && SetHidden(node, true))
-					Extensions::PushReservedHidden(node, gatesHiddenSite);
-		}
-		gate->word.store(Word(a_token, kFlipped), std::memory_order_release);
-		flipActive.store(0, std::memory_order_release);
-		outcomes.Push({ a_token, false });
-		return true;
-	}
+	void Flip(std::uint64_t a_token) { flips.Push(a_token); }
 
 	void DrainOutcomes(std::vector<Outcome>& a_out)
 	{
 		outcomes.Drain([&](Outcome&& a_outcome) { a_out.push_back(a_outcome); });
 	}
-
 }

@@ -2,9 +2,12 @@
 
 #ifdef CS_ENABLE_AFTERMATH
 
-#	include "DxvkLoader.h"
 #	include "Globals.h"
 #	include "Utils/FileSystem.h"
+#	include "Utils/Switches.h"
+
+// Before the SDK's headers, which declare their D3D12 functions only after it.
+#	include <d3d12.h>
 
 #	include <GFSDK_Aftermath.h>
 #	include <GFSDK_Aftermath_Defines.h>
@@ -58,7 +61,7 @@ namespace
 	bool LoadRuntime()
 	{
 		static const bool s_loaded = [] {
-			const auto dir = DxvkLoader::GetRuntimeDir();
+			const auto dir = Util::PathHelpers::GetRuntimeDir();
 			if (dir.empty())
 				return false;
 			const auto path = dir / L"GFSDK_Aftermath_Lib.x64.dll";
@@ -166,10 +169,13 @@ bool Aftermath::Enable()
 		return false;
 	}
 
+	std::uint32_t watched = GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_Vulkan;
+	if (Switches::On("CS_D3D12_AFTERMATH"))
+		watched |= GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_DX;
 	// DeferDebugInfoCallbacks hands the shaders' debug info over only with a dump. Without it every shader compile would write a file.
 	const GFSDK_Aftermath_Result result = GFSDK_Aftermath_EnableGpuCrashDumps(
 		GFSDK_Aftermath_Version_API,
-		GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_Vulkan,
+		watched,
 		GFSDK_Aftermath_GpuCrashDumpFeatureFlags_DeferDebugInfoCallbacks,
 		&OnCrashDump,
 		&OnShaderDebugInfo,
@@ -193,6 +199,25 @@ bool Aftermath::Enable()
 bool Aftermath::IsEnabled()
 {
 	return g_enabled.load(std::memory_order_acquire);
+}
+
+void Aftermath::InitializeD3D12(void* a_device)
+{
+	if (!Switches::On("CS_D3D12_AFTERMATH"))
+		return;
+	if (!g_enabled.load(std::memory_order_acquire)) {
+		logger::warn("[Aftermath] CS_D3D12_AFTERMATH: GPU crash dumps are not on, so the D3D12 device writes none");
+		return;
+	}
+	// The debug info names the faulting shader's lines, and the error reporting says what the shader's threads did.
+	const auto result = GFSDK_Aftermath_DX12_Initialize(GFSDK_Aftermath_Version_API,
+		GFSDK_Aftermath_FeatureFlags_EnableResourceTracking | GFSDK_Aftermath_FeatureFlags_GenerateShaderDebugInfo |
+			GFSDK_Aftermath_FeatureFlags_EnableShaderErrorReporting,
+		static_cast<ID3D12Device*>(a_device));
+	if (GFSDK_Aftermath_SUCCEED(result))
+		logger::info("[Aftermath] GPU crash dumps armed on the D3D12 device");
+	else
+		logger::warn("[Aftermath] the D3D12 device writes no GPU crash dumps (result {:#x})", static_cast<std::uint32_t>(result));
 }
 
 const void* Aftermath::RegisterGraphCheckpoint(void*, const char* a_name) noexcept
@@ -240,6 +265,7 @@ void Aftermath::WaitForDump()
 
 bool Aftermath::Enable() { return false; }
 bool Aftermath::IsEnabled() { return false; }
+void Aftermath::InitializeD3D12(void*) {}
 const void* Aftermath::RegisterGraphCheckpoint(void*, const char*) noexcept { return nullptr; }
 void Aftermath::WaitForDump() {}
 

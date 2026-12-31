@@ -1,8 +1,8 @@
 #pragma once
 
-// Draws the engine's grass from mirrored instance records. GrassShared's capture feeds the mirror, GrassTables.cpp uploads it, GrassPasses.cpp
-// culls it on the GPU and GrassDraws.cpp draws it. No engine grass pass runs, nor anything hooked on BSGrassShader::SetupGeometry. Grass
-// Optimizations' settings and Grass Collision's wind come through GrassShared/GrassFrame.h.
+// Draws the engine's grass from mirrored instance records. GrassCapture.cpp feeds the mirror, GrassTables.cpp uploads it, GrassPasses.cpp
+// culls it on the GPU and GrassDraws.cpp draws it. No engine grass pass runs, nor anything hooked on BSGrassShader::SetupGeometry. The
+// settings are Grass Optimizations', the wind and the bending Grass Collision's.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"

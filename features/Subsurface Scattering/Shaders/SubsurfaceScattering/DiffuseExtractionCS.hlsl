@@ -22,12 +22,8 @@ DIFFUSE_EXTRACTION_RESOURCES(ORG_RESOURCE)
 
 [numthreads(8, 8, 1)] void main(uint3 DTid : SV_DispatchThreadID) {
 	DTid.xy += SSS_SKIN_RECT.xy;
-	if (any(DTid.xy >= uint2(SharedData::BufferDim.xy)))
-		return;
-	// The output is render size: an image write past it is undefined on Vulkan.
-	uint2 outputDim;
-	OutputRW.GetDimensions(outputDim.x, outputDim.y);
-	if (any(DTid.xy >= outputDim))
+	// Whole groups reach past the rect, and so past the render size, where the rects end. An image write there is undefined on Vulkan.
+	if (any(DTid.xy >= SSS_SKIN_RECT.zw))
 		return;
 
 #if defined(BURLEY)

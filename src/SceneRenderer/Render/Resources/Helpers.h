@@ -8,6 +8,7 @@
 #include "SceneRenderer/Settings/Switches.h"
 #include "Utils/Switches.h"
 
+#include <ORGModuleServices/GrowthPolicy.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 #include <rhi.h>
@@ -18,6 +19,7 @@
 #include <bit>
 #include <cstdint>
 #include <memory>
+#include <string_view>
 
 namespace SceneRenderer::Draws
 {
@@ -32,14 +34,14 @@ namespace SceneRenderer::Draws
 		return std::min(a_limit, std::max(256u, std::bit_ceil(a_needed)));
 	}
 
-	// One Dispatch argument, read from a latch.
-	inline rhi::CommandSignaturePtr CreateDispatchSignature(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout)
+	/** @brief Doubles a latch layout's a_held until it holds a_wanted, and logs that. At least a_least. */
+	inline void GrowTo(std::uint32_t& a_held, std::uint32_t a_wanted, std::string_view a_what, std::uint32_t a_least = 1)
 	{
-		rhi::IndirectArg args[] = { { .kind = rhi::IndirectArgKind::Dispatch } };
-		rhi::CommandSignaturePtr signature;
-		if (a_device.CreateCommandSignature(rhi::CommandSignatureDesc{ rhi::Span<rhi::IndirectArg>(args, 1), sizeof(std::uint32_t) * 3 }, a_layout, signature) != rhi::Result::Ok)
-			return {};
-		return signature;
+		if (a_wanted <= a_held)
+			return;
+		const auto grown = org::services::GrowthPolicy::Doubling(a_least).NextAs(a_held, a_wanted);
+		logger::info("[DCLF] {}: {} grown to {}", a_what, a_held, grown);
+		a_held = grown;
 	}
 
 	inline std::shared_ptr<org::Buffer> CreateWords(std::uint64_t a_words, bool a_unorderedAccess, const char* a_name)
@@ -49,7 +51,6 @@ namespace SceneRenderer::Draws
 		buffer->Materialize();
 		return buffer;
 	}
-
 
 	constexpr std::uint32_t kZeroBlockBytes = 1216;                // at least the largest block a draw reads from it
 	constexpr std::uint32_t kCharacterLightMaterialRegister = 11;  // the engine's register for the character light's noise

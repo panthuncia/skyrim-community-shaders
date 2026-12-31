@@ -50,7 +50,6 @@ namespace SceneRenderer::Api
 		bool targetImported = false;
 		bool rebuildPending = false;  // the main resources changed, so the view's wait for their next import
 		bool mainResourcesCurrent = false;
-		bool rebuildRequested = false;  // the graph is not built as the revision recorded it
 		std::uint32_t frame = 0;
 	};
 
@@ -163,6 +162,6 @@ namespace SceneRenderer::Extensions
 	// Whether decals on a_view's entries draw in its forward part.
 	inline bool ViewForwardDecals(Api::ViewSetId a_view)
 	{
-		return ViewEntryOf(a_view).forwardDecals;
+		return ViewEntryOf(a_view).shape.OverMainView();
 	}
 }

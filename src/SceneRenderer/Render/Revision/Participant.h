@@ -23,6 +23,7 @@ namespace SceneRenderer
 		std::array<ZBucketPlan, 2> zPlans;
 		std::shared_ptr<const PlainBucketPlan> plainPlan;
 		std::array<std::vector<LatchedCopy>, 2> mainLatched;
+		std::array<ViewPlan, kViews> viewPlans;
 		// Over the pipeline slot lookups that the requirements and shapes read.
 		std::uint64_t lookupsWitness = 0;
 	};
@@ -40,9 +41,8 @@ namespace SceneRenderer
 
 		struct ShapesKeyMixer
 		{
-			ImplProducer::ShapesKey& key;
-			std::size_t group = 0;
-			void Mix(std::uint64_t a_value) { MixWitness(key[group], a_value); }
+			std::uint64_t key = Util::Fnv1a::kOffset;
+			void Mix(std::uint64_t a_value) { MixWitness(key, a_value); }
 			void Ptr(const void* a_pointer) { Mix(reinterpret_cast<std::uintptr_t>(a_pointer)); }
 			template <class T>
 			void Raw(const T& a_value)
@@ -83,12 +83,12 @@ namespace SceneRenderer
 	struct AheadBuild
 	{
 		ImplSnapshotBuilder::DrawPublication& out;
-		const ImplSnapshotBuilder::AheadContext& context;
+		const AheadInputs& inputs;
+		const ResourceAddresses* shadow = nullptr;  // null when the publication gets no shadow payload
 		const SceneTables& tables;
 		const Lookups& lookups;
 		std::uint32_t generation = 0, frame = 0;
 		ResidentRegion& mainRegion;
-		MainRows::PairStats& stats;
 	};
 
 	class RevisionParticipant
@@ -104,8 +104,8 @@ namespace SceneRenderer
 		virtual void MakeShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout) = 0;
 		/** @brief Render thread. */
 		virtual void PostInputs(RevisionInputs&) {}
-		/** @brief Render thread, at frame start. */
-		virtual void PrepareAhead(ImplSnapshotBuilder::AheadContext&) {}
+		/** @brief Render thread, before each post and at frame start. Writes in place, without allocating when nothing changed. */
+		virtual void UpdateAheadInputs(AheadInputs&) {}
 		/** @brief The part that needs no main build. It runs beside that build, so it must not touch mainRegion or write into a_build.out. */
 		virtual void BuildPayloadShared(const AheadBuild&) {}
 		/** @brief After the main build and BuildPayloadShared. */

@@ -113,7 +113,7 @@ namespace DCLF::Features::RayScene
 		std::uint32_t tree = 0;     // its wind's entry in the rows, and the listing that must be there
 		std::uint32_t generation = 0;
 		std::uint32_t flags = 0;    // kDeform*
-		std::uint32_t results = 0;  // what the weighing found. 0: the job writes the positions.
+		std::uint32_t results = 0;  // the pose check's results, or those of the weighing. 0: the job writes the positions.
 		float lowered[4] = {};      // LOD land: the loaded cells' centre and half extents
 	};
 	static_assert(sizeof(DeformJob) == 112);
@@ -151,9 +151,9 @@ namespace DCLF::Features::RayScene
 		std::uint32_t objectsIndex = 0;  // the ObjectRows' descriptor
 		std::uint32_t shadingIndex = 0;  // the shading rows' descriptor
 		std::uint64_t topScratchBytes = 0;
-		RenderGraph::BufferRef materialRows, animatedRows;  // the installed material rows, and the frame's copy of the animated ones
-		std::uint32_t animatedCount = 0;
-		std::uint32_t mapHides = 0;                                                 // 1: the world map hides the world, so no object of it is in the structure
+		RenderGraph::BufferRef materialRows;                                        // the installed ones
+		std::uint32_t materialFramesIndex = 0;                                      // the frame's material rows' descriptor
+		bool mapHides = false;                                                      // the world map hides the world
 		std::uint32_t fadeRootsIndex = 0, fadeStatesIndex = 0, fadeSeedsIndex = 0;  // the roots' rows, their states as the last frame left them, and what decides new ones. 0: none.
 		std::array<float, 4> fadeEye{};                                             // the camera fades are measured from, and its LOD factor
 
@@ -163,8 +163,6 @@ namespace DCLF::Features::RayScene
 		std::vector<rhi::RayTracingGeometryDesc> geometries;  // of the builds
 		std::vector<RangeRecord> ranges;
 		std::shared_ptr<PoseRun> poses;  // of the deformed objects. Null when there are none.
-		std::vector<BodyBuild> meshes;   // of the mesh sets, by wave
-		std::vector<rhi::RayTracingGeometryDesc> meshGeometries;
 		GrassRun grass;
 		TreeLodRun treeLod;
 		std::vector<std::uint32_t> addressIndices;  // the geometry each of the upload region's addresses is for
@@ -187,11 +185,8 @@ namespace DCLF::Features::RayScene
 		std::shared_ptr<org::Buffer> ranges;         // the first index of each range of the geometries that have several
 		std::shared_ptr<org::Buffer> parts;          // PartRow per partition of the deformed objects
 		std::shared_ptr<org::Buffer> scratch;        // the bottom level builds'
-		std::shared_ptr<org::Buffer> buildPage;      // where structures are built, until they are compacted
 		std::shared_ptr<org::Buffer> sizes;          // the compacted sizes a batch's builds report
-		std::shared_ptr<org::Buffer> grassMeshes;    // MeshSetRow per grass mesh slot. Null without grass, like the next.
-		std::shared_ptr<org::Buffer> grassRings;     // what the grass pass counts
-		std::shared_ptr<org::Buffer> treeLodMeshes;  // MeshSetRow per tree LOD mesh slot
+		std::shared_ptr<org::Buffer> grassRings;     // what the grass pass counts. Null without grass.
 		std::shared_ptr<org::Resource> frame;        // FrameRow. The published twin's (Access)
 		std::shared_ptr<org::Buffer> addressUpload;  // host memory, a region per batch
 		std::shared_ptr<org::RunReadback> readback;  // a region per batch: FrameRow, then the sizes
@@ -214,4 +209,12 @@ namespace DCLF::Features::RayScene
 
 	/** @brief A geometry per partition of a_skin, over its positions at a_offset. */
 	void AppendBodyParts(std::vector<rhi::RayTracingGeometryDesc>& a_out, const Skin& a_skin, rhi::ResourceHandle a_positions, std::uint64_t a_offset);
+
+	struct LastRun
+	{
+		std::shared_ptr<const Run> run;
+		std::shared_ptr<const void> owner;  // keeps what the run uses
+	};
+	/** @brief Render thread. The run a_frame's depth commit made, or nothing. */
+	LastRun NewestRun(std::uint32_t a_frame);
 }

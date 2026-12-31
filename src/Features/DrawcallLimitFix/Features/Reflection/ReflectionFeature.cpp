@@ -2,7 +2,6 @@
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionView.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
@@ -18,9 +17,9 @@ namespace DCLF::Features::Reflection
 		}
 
 		/** @brief Only slots of a LOD Lighting technique, with their own descriptors. */
-		bool LodPipelines(const Api::ViewSetSlot& a_slot, Api::ViewSetPipeline&)
+		bool LodPipelines(const Api::ProgramKey& a_key, Api::ViewSetPipeline&)
 		{
-			return SceneRenderer::LodLightingTechnique(a_slot.passDescriptor);
+			return SceneRenderer::LodLightingTechnique(a_key.passDescriptor);
 		}
 
 		/** @brief The main set's LOD techniques and tree LOD on the engine's cube, with DCLF's own depth. */
@@ -35,32 +34,10 @@ namespace DCLF::Features::Reflection
 					.prefix = "cs.dclf.reflection",
 					.blocks = "face-blocks",
 					.target = "cube",
-					.labels = { "reflection bucket map", "reflection bucket tables", "reflection culling latches", "reflection face per-frame data",
-						"reflection tree rows" },
-					.pipeline = { .cull = Api::ViewPipeline::Cull::Frustum } },
-				.life = Api::ViewShapeLife::KeepLast,
-				.area = Api::ViewArea::Target,
-				.targetImport = Api::ViewTargetImport::ColourWithOwnDepth,
-				.coveredInitially = true,
+					.targets = Api::ViewTargets::EngineColour },
 				.covered = &Covered,
 				.cpuPipeline = true,
 				.pipelines = &LodPipelines };
-		}
-
-		/** @brief First of the early hooks, before Core's observers. */
-		void InstallHooks()
-		{
-			ReflectionFaces::Install();
-			ReflectionFaces::SetFaceOriented([](const ShadowCameras::Camera& a_camera, std::uint32_t a_face, bool a_drawn) {
-				RenderThreadBudget::Hook budget(RenderThreadBudget::Site::ReflectionFace);
-				FaceOriented(a_camera, a_face, a_drawn);
-			});
-			ReflectionFaces::SetRootStates([] {
-				RenderThreadBudget::Hook budget(RenderThreadBudget::Site::ReflectionFace);
-				auto& draws = IndirectDraws::Get();
-				const auto gaps = draws.ViewLodRootGaps(gView);
-				return ReflectionFaces::RootStates{ draws.ViewLodRootsOwned(gView), gaps.waiting, gaps.failed };
-			});
 		}
 
 		void Install(Api::InstallContext& a_context)
@@ -71,12 +48,12 @@ namespace DCLF::Features::Reflection
 			a_context.RegisterViewWork({ .view = gView, .point = Api::ViewPoint::DepthCommitted, .run = &Execute });
 			// The engine's update hides these.
 			a_context.RegisterCullHiddenSource({ .bit = Api::CullHiddenBit::AsNow, .nodes = &CullHiddenByUpdate });
-			a_context.RegisterReportLines({ .name = "reflection", .point = Api::ReportPoint::AsyncWorkViews, .text = &Lines });
+			a_context.RegisterReportLines({ .name = "reflection", .text = &Lines });
 		}
 	}
 
 	Api::Feature Feature()
 	{
-		return { .name = "reflection", .install = &Install, .earlyHooks = &InstallHooks, .preflight = &ReflectionFaces::Preflight };
+		return { .name = "reflection", .install = &Install, .earlyHooks = &ReflectionFaces::Install, .preflight = &ReflectionFaces::Preflight };
 	}
 }

@@ -1,15 +1,24 @@
 #pragma once
 
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
 #include <cstdint>
 
+namespace RE
+{
+	class BSShadowLight;
+}
+
+namespace Snapshot
+{
+	struct CameraView;
+}
+
 namespace DCLF::Features::Shadows::Native
 {
-	/** @brief What ReuseSun decided for each cascade. With neither flag the cascade is drawn as RefitSun left it. */
+	/** @brief What ReuseSun decided for each cascade. With neither flag the cascade is drawn as FitSun placed it. */
 	struct SunReuse
 	{
 		std::array<bool, 3> placed{};  // drawn this frame, into a wider box that later frames may reuse
@@ -29,15 +38,12 @@ namespace DCLF::Features::Shadows::Native
 	 * texel-snapped square a little wider than its slice's bounding sphere, and the map is then reused, with the camera and light transform
 	 * it was drawn with, while it holds the drawn camera's slice.
 	 *
-	 * A sun that turned by about a texel, a map whose draw was not submitted, a new sun light, the start of the volumetric
-	 * copies, a load and a teleport draw it again.
+	 * A sun that turned by about a texel, a map whose draw was not submitted, a new sun light, a load and a teleport draw it again.
 	 * Interiors reuse nothing: Interior Sun's window entry maps belong to one frame's draw (WindowEntries.cpp), so a kept map would lose
 	 * its windows.
-	 * @param a_board The frame's board, refitted to a_drawn. The cascades the result names are rewritten, and so are their a_transforms.
-	 * @param a_copies The sun also draws its cascades' volumetric lighting copies, which are reused with the maps.
+	 * @param a_board The frame's board, fitted to a_drawn. The cascades the result names are rewritten, and so are their transforms.
 	 */
-	SunReuse ReuseSun(const RE::BSShadowLight* a_light, const Snapshot::CameraView& a_drawn, Sun::SunFrame& a_board, CascadeTransforms& a_transforms,
-		std::uint32_t a_transformCount, bool a_copies);
+	SunReuse ReuseSun(const RE::BSShadowLight* a_light, const Snapshot::CameraView& a_drawn, Sun::SunFrame& a_board);
 
 	/** @brief For a frame without a sun fit: every cascade is drawn again when the sun returns. Render side. */
 	void ForgetSunMaps();

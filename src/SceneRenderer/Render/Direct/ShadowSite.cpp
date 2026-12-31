@@ -13,7 +13,6 @@
 #include "Utils/Zones.h"
 
 #include <Resources/Buffers/Buffer.h>
-#include <Resources/ExternalTextureResource.h>
 #include <rhi.h>
 
 #include <Tracy/Tracy.hpp>
@@ -22,7 +21,6 @@
 #include <array>
 #include <deque>
 #include <memory>
-#include <optional>
 #include <source_location>
 #include <vector>
 
@@ -30,27 +28,12 @@ namespace SceneRenderer::Direct::detail
 {
 	namespace
 	{
-		/** @brief A DSV per slice of each imported shadow map. The frame slot that replaced old ones keeps them alive. */
-		struct ShadowTargets
-		{
-			// Held as the views' key too, since the next import can reuse an address.
-			std::array<std::shared_ptr<org::GloballyIndexedResource>, Draws::kShadowDepthTargets> depth{};
-			std::array<std::uint32_t, Draws::kShadowDepthTargets> layers{};
-			std::array<std::uint32_t, Draws::kShadowDepthTargets> first{};  // its slice 0's DSV in the heap
-			std::array<rhi::Format, Draws::kShadowDepthTargets> formats{};
-			std::array<rhi::ResourceHandle, Draws::kShadowDepthTargets> resources{};
-			rhi::DescriptorHeapPtr dsvHeap;
-		};
-
 		struct ShadowPass
 		{
 			SiteView* view = nullptr;
-			rhi::DescriptorSlot dsv{};
-			rhi::ResourceHandle resource{};
-			std::uint32_t x = 0, y = 0, width = 0, height = 0;
-			float minDepth = 0.0f, maxDepth = 1.0f;
-			bool occlusion = false;
-			bool clear = false;  // for the engine's occlusion mask target, which nothing clears before this pass
+			std::uint32_t target = 0, slice = 0;
+			Area area;
+			bool occlusion = false;  // the map is cleared here. Nothing does it before this pass
 		};
 
 		/** @brief Released with the run. */
@@ -58,7 +41,6 @@ namespace SceneRenderer::Direct::detail
 		{
 			std::shared_ptr<const Draws::ShadowFrame> shape;  // the bindings point into it
 			std::shared_ptr<const Draws::ShadowResources> resources;
-			std::shared_ptr<const ShadowTargets> targets;
 			std::vector<Draws::SunEntryProcess> sunEntry;  // the sun views' full-frustum processes
 			std::shared_ptr<const StrictGates> strict;
 			// Per view, never moved, because the bindings and site views point into them.
@@ -66,58 +48,6 @@ namespace SceneRenderer::Direct::detail
 			std::deque<RecordBindings> bindings;
 			std::vector<ShadowPass> passes;  // in the latch's order, placement views then occlusion maps
 		};
-
-		/** @brief Render thread. */
-		std::shared_ptr<const ShadowTargets> ShadowTargetsOf(FrameSlot& a_slot, const Draws::ShadowResources& a_resources)
-		{
-			static std::shared_ptr<const ShadowTargets> current;
-			// A new version of an engine target's slot is a new image.
-			std::array<std::shared_ptr<org::GloballyIndexedResource>, Draws::kShadowDepthTargets> depths{};
-			for (std::size_t t = 0; t < depths.size(); ++t)
-				depths[t] = a_resources.depth[t].Current();
-			const auto sameImages = [&] {
-				for (std::size_t t = 0; t < depths.size(); ++t)
-					if (depths[t] && !SameImage(depths[t]->GetAPIResource().GetHandle(), current->resources[t]))
-						return false;
-				return true;
-			};
-			if (current && current->depth == depths && current->layers == a_resources.depthLayers && sameImages())
-				return current;
-			if (current)
-				a_slot.holds.push_back(std::move(current));
-			auto& device = S().device;
-			auto targets = std::make_shared<ShadowTargets>();
-			targets->depth = depths;
-			targets->layers = a_resources.depthLayers;
-			std::uint32_t dsvs = 0;
-			for (std::uint32_t t = 0; t < Draws::kShadowDepthTargets; ++t)
-				if (targets->depth[t]) {
-					targets->first[t] = dsvs;
-					dsvs += std::max(1u, targets->layers[t]);
-				}
-			bool made = dsvs == 0 ||
-			            device.CreateDescriptorHeap({ rhi::DescriptorHeapType::DSV, dsvs, false, "cs.dclf.direct.shadow-dsv" }, targets->dsvHeap) == rhi::Result::Ok;
-			for (std::uint32_t t = 0; made && t < Draws::kShadowDepthTargets; ++t) {
-				const auto& depth = targets->depth[t];
-				if (!depth)
-					continue;
-				targets->formats[t] = a_resources.depth[t].Format();
-				targets->resources[t] = depth->GetAPIResource().GetHandle();
-				const std::uint32_t layers = std::max(1u, targets->layers[t]);
-				for (std::uint32_t slice = 0; made && slice < layers; ++slice) {
-					rhi::DsvDesc desc{};
-					desc.dimension = targets->layers[t] > 1 ? rhi::DsvDim::Texture2DArray : rhi::DsvDim::Texture2D;
-					desc.range = { 0, 1, targets->layers[t] > 1 ? slice : 0u, 1 };
-					desc.formatOverride = targets->formats[t];
-					made = device.CreateDepthStencilView(rhi::DescriptorSlot(targets->dsvHeap->GetHandle(), targets->first[t] + slice), targets->resources[t], desc) ==
-					       rhi::Result::Ok;
-				}
-			}
-			if (!made)
-				::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's views of the shadow maps could not be made");
-			current = std::move(targets);
-			return current;
-		}
 
 		/** @brief A view's map row: each key slot's pipeline under the view's mode and state. ~0u for one past the published set, not drawn. */
 		void MapRowOf(const Draws::RowBuckets& a_row, std::vector<std::uint32_t>& a_out)
@@ -131,31 +61,20 @@ namespace SceneRenderer::Direct::detail
 		bool IsOcclusionView(ViewType a_type) { return a_type == ViewType::SkyOccluder || a_type == ViewType::PrecipOccluder; }
 	}
 
-	void RecordShadowSite(rhi::CommandList& a_list, SiteRun& a_run)
+	void RecordShadowSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteTargets& a_targets)
 	{
-		const auto* state = static_cast<const ShadowState*>(a_run.shadowState.get());
+		const auto* state = static_cast<const ShadowState*>(a_run.state.get());
 		if (!state)
 			return;
 		for (const auto& pass : state->passes) {
-			rhi::DepthAttachment depth{};
-			depth.dsv = pass.dsv;
-			depth.depthLoad = pass.clear ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
-			depth.clear.type = rhi::ClearValueType::DepthStencil;
-			depth.clear.depthStencil = { 1.0f, 0 };
-			depth.depthStore = rhi::StoreOp::Store;
-			depth.stencilLoad = rhi::LoadOp::Load;
-			depth.stencilStore = rhi::StoreOp::Store;
-			depth.resource = pass.resource;
-			rhi::PassBeginInfo begin{};
-			begin.depth = &depth;
-			begin.x = pass.x;
-			begin.y = pass.y;
-			begin.width = pass.width;
-			begin.height = pass.height;
-			begin.minDepth = pass.minDepth;
-			begin.maxDepth = pass.maxDepth;
-			begin.debugName = pass.occlusion ? "DCLF direct occlusion map" : "DCLF direct shadow view";
-			RecordViewPass(a_list, a_run, *pass.view, begin, *pass.view->bindings);
+			// A target grown since the graph was built has slices its pass does not declare.
+			const auto& slices = a_targets.slices[pass.target];
+			if (pass.slice >= slices.size())
+				continue;
+			SiteRendering rendering(pass.occlusion ? "DCLF direct occlusion map" : "DCLF direct shadow view", {}, slices[pass.slice], pass.area);
+			if (pass.occlusion)
+				rendering.ClearDepth();
+			RecordViewPass(a_list, a_run, *pass.view, rendering.begin, *pass.view->bindings);
 		}
 	}
 }
@@ -179,11 +98,10 @@ namespace SceneRenderer::Direct
 		auto state = std::make_shared<ShadowState>();
 		state->shape = a_inputs.shape;
 		state->resources = a_inputs.resources;
-		state->targets = ShadowTargetsOf(*slot, resources);
 		state->sunEntry.assign(a_inputs.sunEntry.begin(), a_inputs.sunEntry.end());
 		if (resources.scene)
 			state->strict = FrameStrictGates(*resources.scene, slot->sceneFrame);
-		run.shadowState = state;
+		run.state = state;
 		RecordBindings common{};
 		common.resourceHeap = shape.resourceHeap;
 		common.samplerHeap = shape.samplerHeap;
@@ -196,7 +114,6 @@ namespace SceneRenderer::Direct
 				slot->holds.push_back(std::move(version));
 			}
 		common.poolFirsts = slot->poolFirsts;
-		const auto& targets = *state->targets;
 		const bool drawable = shape.indirect.valid && common.indexPool.valid() && shape.rows;
 		// D3D12's layout holds root constants only, so a view's push words name its blocks by ref and by view.
 		const bool d3d12 = ::RenderGraph::Backend::IsD3D12();
@@ -215,14 +132,11 @@ namespace SceneRenderer::Direct
 			if (!drawable || latched.index >= shape.views.size() || latched.index >= shape.rows->size())
 				continue;
 			const auto& view = shape.views[latched.index];
-			// A target grown since the shape was made has slices it cannot name.
-			if (view.target >= Draws::kShadowDepthTargets || !targets.depth[view.target] ||
-				view.slice >= std::max(1u, targets.layers[view.target]))
+			if (view.target >= Draws::kShadowDepthTargets)
 				continue;
 			const bool occlusion = IsOcclusionView(latched.type);
-			const bool clears = occlusion && Draws::IsOcclusionTarget(view.target) && Extensions::ClearsOcclusionMap(view.target - Draws::kFirstOcclusionTarget);
 			// Without a caster the map still has to be cleared, or it keeps those of the last place.
-			if (slot->set->List(latched.type).empty() && !clears)
+			if (slot->set->List(latched.type).empty() && !occlusion)
 				continue;
 			auto& mapRow = state->mapRows.emplace_back();
 			MapRowOf((*shape.rows)[latched.index], mapRow);
@@ -245,23 +159,16 @@ namespace SceneRenderer::Direct
 				push[kShadowPushFeatureData + 1] = 0;
 			}
 			bindings.shadowMapRow = mapRow;
-			CullView cull = occlusion ? CullViewOfLatch(latched.type, latched.slot, latched.latch) :
-			                            ShadowCullView(latched.type, latched.slot, latched.latch, state->sunEntry);
+			CullView cull = ShadowCullView(latched.type, latched.slot, latched.latch, state->sunEntry);
 			cull.strict = state->strict.get();
 			auto& site = NewView(*slot, run, latched.type, cull, false);
 			site.bindings = &bindings;
 			ShadowPass pass{};
 			pass.view = &site;
-			pass.dsv = rhi::DescriptorSlot(targets.dsvHeap->GetHandle(), targets.first[view.target] + (targets.layers[view.target] > 1 ? view.slice : 0u));
-			pass.resource = targets.resources[view.target];
-			pass.x = view.x;
-			pass.y = view.y;
-			pass.width = view.width;
-			pass.height = view.height;
-			pass.minDepth = view.minDepth;
-			pass.maxDepth = view.maxDepth;
+			pass.target = view.target;
+			pass.slice = view.slice;
+			pass.area = { view.x, view.y, view.width, view.height, view.minDepth, view.maxDepth };
 			pass.occlusion = occlusion;
-			pass.clear = clears;
 			state->passes.push_back(pass);
 		}
 		DCLF_ZONE_NAMED(sCull, "CS.DCLF.Cpu.Shadow.OnCullFrame", true);

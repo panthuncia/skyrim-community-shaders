@@ -6,13 +6,12 @@
 
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Observe/ReportEvents.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Snapshot/Holders.h"
+#include "Snapshot/Publication.h"
 
 #include <ORGModuleServices/Async/SerializedTaskPump.h>
 
@@ -28,13 +27,6 @@ namespace SceneRenderer
 		// Any set bit means a pass is queued, so a producer whose bit is already set leaves the Notify to the one that set it.
 		std::atomic<std::uint32_t> scenePassReasons{ 0 };
 		std::atomic<bool> scenePassesLoading{ false };
-		// One cache line per source, since the job threads count them.
-		struct alignas(64) DeferredCount
-		{
-			std::atomic<std::uint64_t> count{ 0 };
-			std::byte padding[64 - sizeof(std::atomic<std::uint64_t>)]{};  // a line each, explicit (C4324)
-		};
-		std::array<DeferredCount, static_cast<std::size_t>(SceneWake::Count)> scenePassDeferred{};
 		// For a stall report: the running pass's thread (0 between passes), GetTickCount64 at its start, and the last pass's end.
 		std::atomic<std::uint32_t> passThread{ 0 };
 		std::atomic<std::uint64_t> passStartTick{ 0 };
@@ -74,10 +66,8 @@ namespace SceneRenderer
 		// switch still wakes.
 		const bool renderToggle = a_source == SceneWake::Hidden || a_source == SceneWake::Leaf || a_source == SceneWake::PropertyUpdate ||
 		                          a_source == SceneWake::AlphaUpdate || a_source == SceneWake::PropertyEvent;
-		if (renderToggle && Snapshot::CopyGroup::Active()) {
-			scenePassDeferred[static_cast<std::size_t>(a_source)].count.fetch_add(1, std::memory_order_relaxed);
+		if (renderToggle && Snapshot::GameHalfRuns())
 			return;
-		}
 		const std::uint32_t bit = 1u << static_cast<std::uint32_t>(a_source);
 		if (wakeBatchDepth) {
 			wakeBatched |= bit;
@@ -89,14 +79,6 @@ namespace SceneRenderer
 	void SetScenePassLoading(bool a_loading)
 	{
 		scenePassesLoading.store(a_loading, std::memory_order_relaxed);
-	}
-
-	std::array<std::uint64_t, static_cast<std::size_t>(SceneWake::Count)> TakeScenePassDeferred()
-	{
-		std::array<std::uint64_t, static_cast<std::size_t>(SceneWake::Count)> taken{};
-		for (std::size_t s = 0; s < taken.size(); ++s)
-			taken[s] = scenePassDeferred[s].count.exchange(0, std::memory_order_relaxed);
-		return taken;
 	}
 
 	ScenePassWakeBatch::ScenePassWakeBatch()
@@ -135,7 +117,7 @@ namespace SceneRenderer::Scene
 	bool Coordinator::LeftWorld()
 	{
 		namespace H = ::Snapshot::Holders;
-		return H::Left(H::Scope::World) && !H::EndsDue(H::Scope::World, H::Side::Game);
+		return H::WorldLeft() && !H::EndsDue(H::Side::Game);
 	}
 
 	void Coordinator::RetiredReturned()
@@ -188,59 +170,28 @@ namespace SceneRenderer::Scene
 			}
 		} passEnd;
 		// Before anything else. Pairs with WakeScenePassBits' fence.
-		const std::uint32_t sources = scenePassReasons.exchange(0, std::memory_order_acq_rel);
+		passSources = scenePassReasons.exchange(0, std::memory_order_acq_rel);
 		std::atomic_thread_fence(std::memory_order_seq_cst);
-		passSources = sources;
 		passTookFrameInputs = false;
-		passDeferred = false;
-		const std::uint64_t publishedBefore = pumpStats.published;
 		const auto start = std::chrono::steady_clock::now();
-		const std::uint64_t eventsOnlyBefore = pumpStats.eventsOnly;
 		// On the lane no engine memory may be read without a lease.
 		sceneWorkThread = true;
-		const bool marked = Snapshot::CopyGroup::sceneWork;
-		Snapshot::CopyGroup::sceneWork = true;
 		// Inputs posted after this belong to the next pass, and their post wakes it.
 		TakeFrameInputs();
 		try {
 			passGlobals = sceneInputs.globals ? sceneInputs.globals : NoFrameGlobals();
 			FrameGlobals::Scope scope(passGlobals);
-			// The whole pass reads the toggles its frame inputs carried, never the frame's or the live ones.
-			ToggleSnapshotScope toggles(&passSnapshot.toggles);
 			RunSceneWork();
 			DCLF::Diagnostics::Notify<DCLF::Diagnostics::ScenePoint::SceneLaneWork>();
 			Snapshot::Holders::Service(Snapshot::Holders::Side::SceneLane);
 		} catch (const std::exception& e) {
 			::RenderGraph::Fatal("DCLF scene pass", fmt::format("it threw: {}", e.what()));
 		}
-		Snapshot::CopyGroup::sceneWork = marked;
 		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-		auto& ps = pumpStats;
-		ps.passMs.push_back(ms);
-		++ps.passes;
-		const bool changed = ps.published != publishedBefore || passDeferred;
-		for (std::uint32_t s = 0; s < static_cast<std::uint32_t>(SceneWake::Count); ++s)
-			if ((sources >> s) & 1u) {
-				++ps.bySource[s];
-				ps.unchangedBySource[s] += changed ? 0u : 1u;
-			}
-		if (!sources) {
-			++ps.bySource[static_cast<std::size_t>(SceneWake::Count)];
-			ps.unchangedBySource[static_cast<std::size_t>(SceneWake::Count)] += changed ? 0u : 1u;
-		}
-		if (ps.eventsOnly == eventsOnlyBefore) {
-			ps.fullMs += ms;
-			ps.fullMaxMs = (std::max)(ps.fullMaxMs, ms);
-		}
-		if (!ps.any || sceneFrame != ps.lastFrame) {
-			if (!ps.any)
-				ps.firstFrame = sceneFrame;
-			ps.any = true;
-			ps.lastFrame = sceneFrame;
-			++ps.framesWithPass;
-			ps.passesThisFrame = 0;
-		}
-		ps.maxPassesInFrame = (std::max)(ps.maxPassesInFrame, ++ps.passesThisFrame);
+		if (!pumpStats.passes++)
+			pumpStats.firstFrame = sceneFrame;
+		pumpStats.ms += ms;
+		pumpStats.maxMs = (std::max)(pumpStats.maxMs, ms);
 		TracyPlot("CS.DCLF.ScenePassMs", ms);
 		{
 			DCLF_ZONE("CS.DCLF.Scene.NoteScenePassDone");
@@ -259,15 +210,15 @@ namespace SceneRenderer::Scene
 		// Otherwise a publication posted now would only replace the last one in the work slot. Its changes stay pending.
 		if (!publishedKey || !publicationSequence)
 			return true;
-		if (passTookFrameInputs || (passSources & (1u << static_cast<std::uint32_t>(SceneWake::FrameInput))))
-			return true;
-		return IndirectDraws::Get().SnapshotWorkTaken(publicationSequence);
+		// The frame's own pass, or the builder took the last publication.
+		return passTookFrameInputs || (passSources & (1u << static_cast<std::uint32_t>(SceneWake::FrameInput))) ||
+		       IndirectDraws::Get().SnapshotWorkTaken(publicationSequence);
 	}
 
 	bool Coordinator::DeltasPending() const
 	{
-		return !publicationJoined.empty() || placementPlanReady || !placementPlansHeld.empty() || !shadingNamed.empty() ||
-		       !componentSeedRequests.empty() || !switchesApplied.empty() || switchResync || !retiredImports.empty() ||
+		return !placementPlansReady.empty() || !shadingNamed.empty() ||
+		       !componentSeedRequests.empty() || !retiredImports.empty() ||
 		       tables.ClassMemberChangesPending() || !componentDeltaRequests.empty();
 	}
 
@@ -280,14 +231,12 @@ namespace SceneRenderer::Scene
 			.materialLog = tables.materialLog.End(),
 			.extrasLog = tables.extrasBlockLog.End(),
 			.versionCounter = tables.versionCounter,
-			.constantsStamp = tables.constantsStamp,
 			.familyStamps = tables.families.StampSum(),
 			.objects = tables.objects.size(),
 			.geometries = tables.geometries.size(),
 			.pipelines = tables.pipelines.size(),
 			.materials = tables.materials.size(),
-			.entryCandidates = entryCandidatesGeneration,
-			.commitToggles = setCommitToggles,
+			.entryRoots = entryRootsGeneration,
 			.streamRows = tables.streamStamp,
 			.lookups = lookups.ChangeKey(),
 			.catalog = lookupsCatalog.get(),
@@ -296,7 +245,7 @@ namespace SceneRenderer::Scene
 
 	bool Coordinator::PublicationNeeded()
 	{
-		if (publishForced || !publishedKey || !setApply.empty() || setSnapshotDirty || DeltasPending() || !(CurrentPublishKey() == publishedKey))
+		if (!publishedKey || publishForced || setSnapshotDirty || DeltasPending() || !(CurrentPublishKey() == publishedKey))
 			return true;
 		++pumpStats.unchanged;
 		return false;
@@ -358,9 +307,9 @@ namespace SceneRenderer::Scene
 						 // publication.
 						 const auto& c = Get();
 						 const auto named = [](const std::shared_ptr<PlacementPlan>& a_plan) -> std::size_t { return a_plan ? a_plan->movers.size() + a_plan->roots.size() : 0; };
-						 std::size_t items = named(c.placementPlan) + named(c.placementPlanReady);
-						 for (const auto& held : c.placementPlansHeld)
-							 items += named(held);
+						 std::size_t items = named(c.placementPlan);
+						 for (const auto& plan : c.placementPlansReady)
+							 items += named(plan);
 						 return H::Count{ .items = items };
 					 },
 			.holds = "a placement plan's mover or root (its geometry and root references)",
@@ -371,8 +320,8 @@ namespace SceneRenderer::Scene
 		H::Register({ .name = "DCLF.Coordinator.TablesHeld", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] {
 						 const auto& c = Get();
 						 std::size_t held = 0;
-						 for (const auto& pooled : c.tablesPool)
-							 held += pooled.use_count() > 1 && pooled != c.publishedTables ? 1 : 0;
+						 for (const auto& pooled : *c.tablesPool)
+							 held += pooled.snapshot.use_count() > 1 && pooled.snapshot != c.publishedTables ? 1 : 0;
 						 // The published tables are the coordinator's own current ones. The world's end lets go of them.
 						 return H::Count{ .items = held };
 					 },
@@ -406,15 +355,6 @@ namespace SceneRenderer::Scene
 						 return H::Count{ .items = live };
 					 },
 			.holds = "a material slot's texture views",
-			.end = endTables,
-			.endSide = H::Side::SceneLane,
-			.order = H::EndOrder::SceneTables });
-		H::Register({ .name = "DCLF.EngineReleases.Publications", .bound = H::Bound::World, .side = H::Side::Any, .count = [] {
-						 const auto pushed = EngineReleases::pushedThrough.load(std::memory_order_relaxed);
-						 const auto released = EngineReleases::releasedThrough.load(std::memory_order_relaxed);
-						 return H::Count{ .items = pushed > released ? pushed - released : 0 };
-					 },
-			.holds = "a publication whose retired batch reached the engine lane and is not released yet (a stamp gap, not an object count)",
 			.end = endTables,
 			.endSide = H::Side::SceneLane,
 			.order = H::EndOrder::SceneTables });

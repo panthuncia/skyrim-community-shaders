@@ -239,7 +239,7 @@ namespace
 
 	// ---- SceneLights, against a small engine whose threads are fibers that stop between their steps ----
 
-	// The mutations of the hooks that the test has to notice.
+	// The mutations that the test has to notice. The steps are the plugin's (SceneLights.h), so what the world gives them does the wrong thing.
 	enum class Wrong
 	{
 		None,
@@ -305,7 +305,9 @@ namespace
 		int references[3]{};
 		Lights scene;
 		std::vector<std::unique_ptr<Log>> logs;
-		std::uint64_t number = 0, order = 0;
+		std::uint64_t number = 0;
+		std::atomic<std::uint64_t> order{ 0 };
+		LightLogs<int> taken;
 		std::multiset<std::uint64_t> held;
 		bool cutting = false;
 
@@ -337,32 +339,41 @@ namespace
 		{
 			Record record;
 			record.kind = 2;
-			record.read.light = &a_light;
-			record.read.keyed = a_keyed;
-			if (wrong != Wrong::ReadFirst)
-				record.read.order = ++order;
-			Step();
-			record.read.value = ValueOf(a_light);
-			if (a_keyed)
-				record.keys = KeysOf(*a_light.node, record.read.cell, record.read.keys);
-			Step();
-			if (wrong == Wrong::ReadFirst)
-				record.read.order = ++order;
+			const auto read = [&](LightRead<int>& a_read) {
+				Step();
+				a_read.value = ValueOf(a_light);
+				if (a_keyed)
+					record.keys = KeysOf(*a_light.node, a_read.cell, a_read.keys);
+				Step();
+			};
+			if (wrong == Wrong::ReadFirst) {
+				LightRead<int> early;
+				read(early);
+				record.read = ReadLightInOrder<int>(order, &a_light, a_keyed, [&](LightRead<int>& a_read) { a_read.value = early.value, a_read.cell = early.cell, a_read.keys = early.keys; });
+			} else
+				record.read = ReadLightInOrder<int>(order, &a_light, a_keyed, read);
 			return record;
 		}
-		std::vector<const Light*> Found(bool a_above, const void* a_key)
+		struct FoundLight
 		{
-			std::vector<const Light*> found;
+			const Light* light = nullptr;
+			bool keyed = false;
+		};
+		/** @brief The lights that the hook of a_key's move reads, or with a_attached the hook of its attach. */
+		std::vector<FoundLight> Found(bool a_attached, const void* a_key)
+		{
+			std::vector<FoundLight> found;
 			const auto index = scene.Read();
+			const auto add = [&](const Lights::Light& a_light, bool a_keyed) { found.push_back({ static_cast<const Light*>(a_light.light), a_keyed && wrong != Wrong::KeepsKeys }); };
 			if (index)
-				index->In(a_above ? index->above : index->keys, a_key, [&](const Lights::Light& a_light) { found.push_back(static_cast<const Light*>(a_light.light)); });
+				a_attached ? index->Attached(a_key, add) : index->Moved(a_key, add);
 			return found;
 		}
-		void Refresh(Log& a_log, const std::vector<const Light*>& a_lights, bool a_keyed)
+		void Refresh(Log& a_log, const std::vector<FoundLight>& a_lights)
 		{
 			Step();
-			for (const auto* light : a_lights) {
-				a_log.push_back(Read(*light, a_keyed));
+			for (const auto& [light, keyed] : a_lights) {
+				a_log.push_back(Read(*light, keyed));
 				Step();
 			}
 		}
@@ -373,7 +384,7 @@ namespace
 			switch (Pick(8)) {
 			case 0:
 			case 1:
-				Cut();
+				Cut(Pick(4) != 0);
 				break;
 			case 2:
 			case 3:
@@ -384,21 +395,21 @@ namespace
 						at = at->parent;
 					const auto look = [&] {
 						// Which lights a write reaches is the engine's to say: those under the object.
-						std::vector<const Light*> found;
+						std::vector<FoundLight> found;
 						std::set<const Light*> seen;
 						for (const auto& one : lights)
 							for (const auto* above = one.node; above; above = above->parent)
 								if (above == at)
-									for (const auto* held : Found(false, one.node))
-										if (seen.insert(held).second)
+									for (const auto& held : Found(false, one.node))
+										if (seen.insert(held.light).second)
 											found.push_back(held);
 						return found;
 					};
-					const auto early = wrong == Wrong::FindFirst ? look() : std::vector<const Light*>{};
+					const auto early = wrong == Wrong::FindFirst ? look() : std::vector<FoundLight>{};
 					Step();
 					++at->place;
 					Step();
-					Refresh(log, wrong == Wrong::FindFirst ? early : look(), false);
+					Refresh(log, wrong == Wrong::FindFirst ? early : look());
 					break;
 				}
 			case 4:
@@ -406,7 +417,7 @@ namespace
 					auto& light = lights[Pick(4)];
 					++light.colour;
 					Step();
-					Refresh(log, Found(false, light.node), false);
+					Refresh(log, Found(false, light.node));
 					break;
 				}
 			case 5:
@@ -416,8 +427,7 @@ namespace
 					auto& object = objects[which];
 					object.parent = &objects[Pick(which < 6 ? which : 6)];
 					Step();
-					// A light's own node is among its keys.
-					Refresh(log, Found(which < 6, &object), wrong != Wrong::KeepsKeys);
+					Refresh(log, Found(true, &object));
 					break;
 				}
 			default:
@@ -457,45 +467,50 @@ namespace
 
 		// ---- The owner ----
 
-		void Take(std::vector<Record>& a_records)
-		{
-			// Any order between logs, and each kind at once, as the owner does.
-			for (int kind = 0; kind < 3; ++kind)
-				for (const auto& record : a_records)
-					if (record.kind == kind) {
-						if (kind == 0)
-							scene.Take(record.added);
-						else if (kind == 1)
-							scene.Take(record.removed);
-						else
-							scene.Take(record.read, record.keys);
-					}
-		}
-		void Cut()
+		/** @brief a_seal: as the owner's at the end of a step. Else it only takes the logs. */
+		void Cut(bool a_seal)
 		{
 			if (std::exchange(cutting, true))
 				return;
 			const auto floor = [&] { return held.empty() ? number + 1 : *held.begin(); };
-			auto below = floor();
-			Step();
-			std::vector<Record> taken;
-			for (std::size_t i = 0; i < logs.size(); ++i) {
-				auto& log = *logs[i];
-				taken.insert(taken.end(), log.begin(), log.end());
-				log.clear();
-				Step();
-			}
-			if (wrong == Wrong::FloorLater)
-				below = floor();
-			Take(taken);
-			Step();
-			scene.Publish(below);
-			scene.ReadFresh([&](const void* a_light) {
-				if (wrong == Wrong::NotAgain)
-					return;
-				const auto record = Read(*static_cast<const Light*>(a_light), true);
-				scene.Take(record.read, record.keys);
-			});
+			const auto take = [&](LightLogs<int>& a_out) {
+				for (std::size_t i = 0; i < logs.size(); ++i) {
+					auto& log = *logs[i];
+					for (const auto& record : log) {
+						if (record.kind == 0)
+							a_out.Add(record.added, {});
+						else if (record.kind == 1)
+							a_out.Add(record.removed, {});
+						else
+							a_out.Add(record.read, std::as_bytes(std::span(record.keys)));
+					}
+					log.clear();
+					Step();
+				}
+			};
+			LightLogs<int> early;
+			scene.TakeLogs(
+				taken, a_seal,
+				[&] {
+					if (wrong == Wrong::FloorLater)
+						take(early);
+					const auto below = floor();
+					Step();
+					return below;
+				},
+				[&](LightLogs<int>& a_logs) {
+					if (wrong == Wrong::FloorLater)
+						a_logs = std::move(early);
+					else
+						take(a_logs);
+				},
+				[&](const LightLogs<int>&) { Step(); },
+				[&](const void* a_light) {
+					if (wrong == Wrong::NotAgain)
+						return;
+					const auto record = Read(*static_cast<const Light*>(a_light), true);
+					scene.Take(record.read, record.keys);
+				});
 			cutting = false;
 		}
 
@@ -535,8 +550,8 @@ namespace
 		World world(a_seed, a_wrong);
 		for (int round = 0; round < 6; ++round) {
 			world.Threads(20, [&] { world.One(); });
-			world.Cut();
-			world.Cut();
+			world.Cut(true);
+			world.Cut(true);
 			if (const char* what = world.Differs())
 				return what;
 		}

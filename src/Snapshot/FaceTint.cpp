@@ -117,7 +117,7 @@ namespace Snapshot::FaceTint
 		RE::NiSourceTexture* PlayerFaceTint(std::uint32_t a_width, std::uint32_t a_height)
 		{
 			auto& kept = PlayerTexture();
-			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+			auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 			auto* root = player ? player->Get3D1(false) : nullptr;
 			if (!root)
 				return nullptr;
@@ -378,11 +378,11 @@ namespace Snapshot::FaceTint
 				return RE::BSVisit::BSVisitControl::kContinue;
 			});
 		};
-		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
+		if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton())) {
 			faces(*player, player->Get3D1(false), "third");
 			faces(*player, player->Get3D1(true), "first");
 		}
-		if (auto* lists = CS_ENGINE_READ(Data, CapturePoint, RE::ProcessLists::GetSingleton()))
+		if (auto* lists = CS_ENGINE_READ(Data, RE::ProcessLists::GetSingleton()))
 			for (const auto& handle : lists->highActorHandles)
 				if (const auto actor = handle.get())
 					faces(*actor, actor->Get3D1(false), "third");

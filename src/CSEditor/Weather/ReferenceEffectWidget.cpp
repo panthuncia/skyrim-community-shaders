@@ -140,7 +140,7 @@ void ReferenceEffectWidget::ApplyChanges(Settings& settings)
 
 void ReferenceEffectWidget::RestartStaleSkyEffect(bool a_recordChanged) const
 {
-	auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
+	auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 	if (!sky || !sky->currentWeather || sky->currentWeather->referenceEffect != referenceEffect)
 		return;
 

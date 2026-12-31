@@ -72,14 +72,12 @@ card, and look for objects that are culled in view. `CS_DCLF_PORTAL_UNIFORM_SCAN
 **Check.** `shader-check` (`tools/shader-check`) finds the known failing form in SPIR-V, and stores through a non-uniform descriptor in
 pixel stages (below). A finding means the code is risky for the driver's compiler. It does not prove a wrong result.
 
-- Development builds check every SPIR-V module the render graph compiles or reads from the shader store: Dev-Fast and Debug
-  (the CMake option `CS_SHADER_CHECK`). An error stops the game and names the shader, its entry point
-  and the line. Other builds do not contain the check.
-- `tools/check-dual-target-shaders.py` runs it when it is built, and says so when it is not.
-- To allow a line, write the reason on it or on the line above: `// shader-check: allow equality-guard: <reason>`, or
-  `// shader-check: allow nonuniform-store: <reason>`.
-- It reads only SPIR-V. A run on D3D12 compiles DXIL and checks nothing, so check with a Vulkan run or the script. The rule
-  holds on D3D12 too.
+- `tools/validate-shaders.py` runs it on every shader it compiles when it is built, and says so
+  when it is not. CI builds it. `tools/shader-check/CMakeLists.txt` has the build commands.
+- The variants a game run compiled are in the shader store. `shader-check --store <Data/ShaderCacheORG/v3>` checks them all.
+- There is no way to allow a line: rewrite the guard or the store.
+- It reads optimized modules only, as the scripts and the game build them.
+- It reads only SPIR-V, so a store filled on D3D12 has nothing to check. The rule holds on D3D12 too.
 
 Rewrite any guard of the rule's shape you find when you edit a shader, also where the tool says nothing. To confirm a suspected case, run on an RDNA2 card with
 `BASICRHI_VK_DUMP_ISA=<folder>`. Each pipeline's ISA is written there, named after the pipeline. Look for a constant where a loaded
@@ -188,7 +186,7 @@ card.
 
 ### Prefer bound constant buffers
 
-**Rule.** Read a pass's constants, and the shared blocks (FrameBuffer, SharedData, FeatureData, Permutation), through the
+**Rule.** Read a pass's constants, and the shared blocks (FrameBuffer, SharedData, FeatureData), through the
 mechanisms that ORG can bind as real constant buffers: the `SHARED` entry and `ORG_SHARED_CONSTANTS`, and the push block's
 constant buffer entries ([shader-workflow.md](./shader-workflow.md#dual-target-shaders-vulkan-and-d3d12)). Keep the number of
 constant buffers one stage reads small: well under 15.
@@ -266,7 +264,7 @@ ByteAddressBuffer b = DeviceRefUniformBuffer(ref);
 
 DCLF chooses per build: `DCLF_ROW_INDEX` (`package/Shaders/Common/DCLFObjects.hlsli`) and `DEVICE_REF_ASSUME_UNIFORM`
 (`src/SceneRenderer/Gpu/Pipelines/ShaderPrograms.cpp`). `DCLF_KEYED_DRAWS` shades one draw of the wave at a time so that its
-indices are uniform. AMD and Intel GPUs get it on Vulkan.
+indices are uniform. AMD GPUs get it on both APIs, Intel GPUs on Vulkan.
 
 **Check.** The ISA shows a `readfirstlane` loop around each marked read. A pass far slower on AMD than on NVIDIA at the same
 resolution is the usual sign.
@@ -295,7 +293,7 @@ skipped points at that family's indices.
 **Rule.** A buffer read that may have nothing to read takes a null buffer view, not a null texture view. Test a device ref with
 `DeviceRefIsNull` before loading through it.
 
-A null texture view has the dimension the shader declares: `GpuTextures::NullBinding(NullViewKind)`. D3D12 null views have a dimension, and
+A null texture view has the dimension the shader declares: `GpuTextures::NullIndex(NullViewKind)`. D3D12 null views have a dimension, and
 sampling one through another dimension is undefined.
 
 **Why.** A null texture descriptor read as a buffer does not return zero on every GPU. RDNA is one that does not
@@ -336,7 +334,7 @@ const uint2 readCoord = min(pixCoord, max(uint2(OUT_FRAME_DIM), 2) - 2);
 
 **Check.** Compare dispatch sizes and read footprints at the real internal resolution, with upscaling on (the `[Upscaling]`
 internal resolution line). `ORG_RELOCATION_POISON=1` and `BASICRHI_VK_VIEW_REF_POISON=1` turn late reads of freed memory into
-visible faults ([debugging.md](./debugging.md#crashes-hangs-and-lost-devices)).
+visible faults ([crashes.md](./crashes.md#memory-used-after-it-was-freed)).
 
 ## Waves
 
@@ -446,8 +444,7 @@ for shader model 6.6 or later. Take the acceleration structure from `ResourceDes
 structure's address on Vulkan devices whose heap can't hold acceleration structures, so the load must be a direct one: don't store
 the object in a struct or pass it through a `select`.
 
-**Check.** The validation commands in `.claude/CLAUDE.md` ("Shader validation"): `tools/validate-shaders.py` compiles every variant, and
-`tools/verify-shader-refactor.py` proves that a refactor changes nothing. CI compiles the full set.
+**Check.** `tools/validate-shaders.py` compiles every variant, and `tools/verify-shader-refactor.py` proves that a refactor changes nothing. CI compiles the full set.
 
 ## What BasicRHI already handles
 
@@ -471,16 +468,14 @@ A GPU crash dump names the lowered modules, so match its shader hashes against t
 ### Driver behaviour
 
 Some driver behaviour is handled below the shader. Do not work around it again in HLSL, but know it exists when you read ISA or
-chase a defect:
+chase a defect. Traps that decide how lists, images and memory are handled are in [Driver traps](./driver-traps.md).
 
 - **Read-only buffers on AMD.** DXC marks a read-only buffer by its members; AMD's driver looks only at the variable. BasicRHI
   marks the variable `NonWritable`, so a stage that only reads buffers is not taken for one that writes memory
   (`extern/BasicRHI/rhi_vulkan_spirv_lowering.cpp`). Older AMD drivers also get a dead storage-buffer read of the heap in
   fragment stages (`LoweringTarget::fragmentHeapStorageUse` in `extern/BasicRHI/rhi_vulkan.cpp`).
-- **Stale reads after a barrier on NVIDIA.** A Vulkan buffer barrier to shader reads alone left heap reads returning data from
-  before the barrier. BasicRHI adds memory reads to such barriers (`extern/BasicRHI/rhi_vulkan.cpp`). If a read is one frame
-  old behind a correct-looking barrier, suspect this first, and use the render graph rather than a barrier of your own
-  ([org-passes.md](./org-passes.md)).
+- **Stale reads after a barrier on NVIDIA.** A read one frame old behind a correct-looking buffer barrier:
+  [the trap and its rule](./driver-traps.md#stale-reads-after-a-buffer-barrier).
 
 ## Testing by GPU generation
 
@@ -495,7 +490,7 @@ The log names the adapter. What each generation finds:
 | AMD RDNA3 iGPU (780M class) | Scratch spills and bandwidth costs, which a small GPU magnifies.                                 |
 | AMD GCN (Vega and older)    | The endless helper-lane store loop.                                                              |
 
-Run on Vulkan and on D3D12, with the [validation layer](./dclf-validation.md#the-vulkan-validation-layer), GPU-assisted validation included, and once in a
+Run on Vulkan and on D3D12, with the [validation layer](./crashes.md#the-validation-layers), GPU-assisted validation included, and once in a
 development build, which stops at an undeclared bindless access. `CS_DCLF_PARITY=1` checks the GPU's culling against the CPU.
 
 Tools for reading what the driver made of a shader:
@@ -508,4 +503,4 @@ Tools for reading what the driver made of a shader:
 - RGP (Radeon GPU Profiler): AMD timing per pass and per wave.
 - [Nsight Perf](./nsight-perf.md) on NVIDIA from Turing on. Pascal and Maxwell have no range profiler; time those by removing a
   pass or feature live.
-- RGD (Radeon GPU Detective) for AMD crashes: see [debugging.md](./debugging.md#crashes-hangs-and-lost-devices).
+- RGD (Radeon GPU Detective) for AMD crashes: see [crashes.md](./crashes.md#gpu-crashes).
