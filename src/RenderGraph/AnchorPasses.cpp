@@ -518,6 +518,7 @@ namespace RenderGraph::AnchorPasses
 		struct CustomFrame
 		{
 			std::shared_ptr<const CustomSpec> spec;
+			FrameAnchors::Texture::Size size;  // of the pass's sized textures
 		};
 
 		struct CustomBindings
@@ -537,7 +538,19 @@ namespace RenderGraph::AnchorPasses
 
 			void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(reinterpret_cast<std::uintptr_t>(spec.get())); }
 
-			CustomFrame Prepare(const CustomBindings&, const org::PassPrepareContext&) const { return { spec }; }
+			// The versions that the preparation binds, since a revision may be prepared for a new size while the old one is adopted.
+			CustomFrame Prepare(const CustomBindings&, const org::PassPrepareContext& a_context) const
+			{
+				CustomFrame frame{ spec };
+				const auto& sized = spec->pass.sized;
+				for (std::size_t i = 0; i < sized.size(); ++i) {
+					const auto size = sized[i].PreparedSize(a_context);
+					if (i && (size.width != frame.size.width || size.height != frame.size.height))
+						RenderGraph::Fatal(spec->pass.name, "the pass's textures differ in size");
+					frame.size = size;
+				}
+				return frame;
+			}
 
 			static constexpr bool kRecordKeyedBySkip = Kept;
 			static constexpr bool kRecordOnWorker = true;
@@ -553,7 +566,7 @@ namespace RenderGraph::AnchorPasses
 				const auto data = spec.data ? spec.data->Find(a_recording.Run()) : nullptr;
 				if (spec.data && !data)
 					RenderGraph::Fatal(spec.pass.name, "the pass was recorded for a run whose prepare gave it no data");
-				spec.pass.record(a_bindings.declared.get(), data.get(), a_recording);
+				spec.pass.record(a_bindings.declared.get(), data.get(), a_frame.size, a_recording);
 			}
 
 		private:

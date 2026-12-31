@@ -54,7 +54,7 @@ namespace RenderGraph::AnchorPasses
 			} else {
 				static_assert(ConstantFields::Packed<Constants>(),
 					"HLSL would lay this constants struct out differently. Order or pad its fields so that none crosses a 16-byte row, and use only "
-					"float, float2 to float4, float4x4, int, uint, arrays of whole rows and structs of whole rows");
+					"float, float2 to float4, float4x4, int, int2, uint, uint2, uint4, arrays of whole rows and structs of whole rows");
 				return sizeof(Constants);
 			}
 		}

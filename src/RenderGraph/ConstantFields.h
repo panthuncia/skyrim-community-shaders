@@ -35,6 +35,12 @@ namespace ConstantFields
 	template <>
 	inline constexpr std::size_t kHlslBytes<std::int32_t> = 4;
 	template <>
+	inline constexpr std::size_t kHlslBytes<DirectX::XMINT2> = 8;
+	template <>
+	inline constexpr std::size_t kHlslBytes<DirectX::XMUINT2> = 8;
+	template <>
+	inline constexpr std::size_t kHlslBytes<DirectX::XMUINT4> = 16;
+	template <>
 	inline constexpr std::size_t kHlslBytes<float4x4> = 64;
 
 	struct Field
@@ -144,6 +150,10 @@ namespace ConstantFields
 }
 
 using RowMatrix = float4x4;
+// HLSL's names, for the structs that both languages include.
+using int2 = DirectX::XMINT2;
+using uint2 = DirectX::XMUINT2;
+using uint4 = DirectX::XMUINT4;
 
 #define CONSTANT_FIELD(T, N) T N;
 #define CONSTANT_FIELD_ARRAY(T, N, C) std::array<T, C> N;

@@ -283,6 +283,9 @@ namespace RenderGraph::AnchorPasses
 	* declare names every access and returns what record needs of it. prepare decides about the run. record makes the commands from its arguments
 	* and from captures that never change, since it runs on a worker; with RecordRun<> it takes no data. The pass is recorded after the commit
 	* on each run whose prepare asks for it.
+	*
+	* A record that opens a render pass on textures that can be resized takes their size too, after the data, as a
+	* const FrameAnchors::Texture::Size&. sized names them.
 	*/
 	template <class Declare, class Prepare, class Record>
 	struct Custom
@@ -294,6 +297,8 @@ namespace RenderGraph::AnchorPasses
 		Record record;
 		// Later runs submit the same commands again, so record may not depend on the run at all. Not for a pass with data.
 		bool kept = false;
+		// Of one size, else it is fatal. record gets the size of the versions it is recorded with.
+		std::vector<FrameAnchors::Texture> sized{};
 	};
 
 	namespace Detail
@@ -305,9 +310,10 @@ namespace RenderGraph::AnchorPasses
 			FrameAnchors::PassKind kind = FrameAnchors::PassKind::Compute;
 			std::function<std::shared_ptr<const void>(org::RenderPassBuilder&)> declare;
 			std::function<void(const PassState&)> prepare;
-			std::function<void(const void* a_bindings, const void* a_data, org::RecordingContext&)> record;
+			std::function<void(const void* a_bindings, const void* a_data, const FrameAnchors::Texture::Size&, org::RecordingContext&)> record;
 			bool hasData = false;
 			bool kept = false;
+			std::vector<FrameAnchors::Texture> sized;
 		};
 
 		template <class T>
@@ -423,23 +429,32 @@ namespace RenderGraph::AnchorPasses
 		static_assert(Detail::TakesRun<Prepare, RecordRun>, "prepare takes a RecordRun<Data>&, or a RecordRun<>&");
 		using Bindings = std::invoke_result_t<Declare&, org::RenderPassBuilder&>;
 		using Data = Detail::RunType<RecordRun, Prepare>;
+		using Size = FrameAnchors::Texture::Size;
 		constexpr bool hasData = !std::is_same_v<Data, NoConstants>;
+		constexpr bool takesSize = hasData ? std::is_invocable_v<const Record&, const Bindings&, const Data&, const Size&, org::RecordingContext&> :
+		                                     std::is_invocable_v<const Record&, const Bindings&, const Size&, org::RecordingContext&>;
 		if constexpr (hasData)
-			static_assert(std::is_invocable_v<const Record&, const Bindings&, const Data&, org::RecordingContext&>,
-				"record takes what declare returned, the data and an org::PassRecordContext&, and changes none of its captures");
+			static_assert(takesSize || std::is_invocable_v<const Record&, const Bindings&, const Data&, org::RecordingContext&>,
+				"record takes what declare returned, the data, the size if it asks for one and an org::PassRecordContext&, and changes none of its captures");
 		else
-			static_assert(std::is_invocable_v<const Record&, const Bindings&, org::RecordingContext&>,
-				"record takes what declare returned and an org::PassRecordContext&, and changes none of its captures");
-		Detail::CustomPass pass{ .name = std::move(a_pass.name), .kind = a_pass.kind, .hasData = hasData, .kept = a_pass.kept };
+			static_assert(takesSize || std::is_invocable_v<const Record&, const Bindings&, org::RecordingContext&>,
+				"record takes what declare returned, the size if it asks for one and an org::PassRecordContext&, and changes none of its captures");
+		Detail::CustomPass pass{ .name = std::move(a_pass.name), .kind = a_pass.kind, .hasData = hasData, .kept = a_pass.kept, .sized = std::move(a_pass.sized) };
+		if (takesSize == pass.sized.empty())
+			return Fail(pass.name + ": record takes a size, and sized names the textures it is of: give both or neither");
 		if (pass.kept && hasData)
 			return Fail(pass.name + ": a kept pass takes no data, since later runs submit its first commands");
 		pass.declare = [declare = std::move(a_pass.declare)](org::RenderPassBuilder& a_builder) mutable -> std::shared_ptr<const void> {
 			return std::make_shared<const Bindings>(declare(a_builder));
 		};
-		pass.record = [record = std::move(a_pass.record)](const void* a_bindings, [[maybe_unused]] const void* a_data, org::RecordingContext& a_recording) {
+		pass.record = [record = std::move(a_pass.record)](const void* a_bindings, [[maybe_unused]] const void* a_data, [[maybe_unused]] const Size& a_size, org::RecordingContext& a_recording) {
 			const auto& bindings = *static_cast<const Bindings*>(a_bindings);
-			if constexpr (hasData)
+			if constexpr (hasData && takesSize)
+				record(bindings, *static_cast<const Data*>(a_data), a_size, a_recording);
+			else if constexpr (hasData)
 				record(bindings, *static_cast<const Data*>(a_data), a_recording);
+			else if constexpr (takesSize)
+				record(bindings, a_size, a_recording);
 			else
 				record(bindings, a_recording);
 		};

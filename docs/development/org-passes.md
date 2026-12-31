@@ -126,8 +126,11 @@ builder.Add(Custom{ .name = "clear",
 - **`record`** makes the commands. It runs on a worker, after `prepare`. It may use its arguments and captures that never change, and nothing else. It
   must not wait, make graph resources or build programs. What it binds that the graph does not own stays alive through `a_recording.Retain(owner)`.
 
+A `record` that opens a render pass on textures that can be resized needs the size of the versions it is recorded with. Name the textures in `.sized`, and
+take a `const FrameAnchors::Texture::Size&` before the recording. The terrain depth's clear does (`src/Features/TerrainBlending/TerrainBlendingPasses.cpp`).
+
 It is recorded again on every frame that asks for it. `.kept = true` submits the first commands again instead. Set it only when `record` depends on
-nothing but its bindings; a pass with data can't have it. Register the textures that only a `Custom` declares in `a_client.registerResources`, before
+nothing but its bindings and that size; a pass with data can't have it. Register the textures that only a `Custom` declares in `a_client.registerResources`, before
 `Finish`. Cloud Shadows (`src/Features/CloudShadows/CloudShadowsPasses.cpp`) has a complete one.
 
 ## 4. Scheduling a pass
