@@ -1,5 +1,6 @@
 # The game's tree LOD in the ray scene: crossed planes for the trees of cells that are not loaded. A view from high above the forest at
 # Riverwood, without the profile's DynDOLOD output, whose object LOD has the trees otherwise.
+# The log lines judge the rays only. Look at the shot too: the slopes left of the bow must have thin trees on them.
 # Compose it: native-vulkan+ray-scene-tree-lod, native-d3d12+ray-scene-tree-lod.
 extends = ["base"]
 steps = """
