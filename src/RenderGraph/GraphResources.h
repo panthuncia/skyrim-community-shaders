@@ -37,6 +37,11 @@ namespace org
 namespace org::services
 {
 	struct TextureVersionRequest;
+
+	namespace passes
+	{
+		class PassResource;
+	}
 }
 
 /**
@@ -148,6 +153,9 @@ namespace GraphResources
 
 		/** @brief The slot a versioned structured buffer's passes declare. Null for others. */
 		const std::shared_ptr<org::VersionedBuffer>& BufferVersions() const { return bufferSlot; }
+
+		/** @brief As passes name it (AnchorPasses::Bind): the slot when it is versioned, else Graph(). A Builder registers it by its name. */
+		operator org::services::passes::PassResource() const;
 
 		/** @brief Registers the resource by name with a graph being built. A versioned one registers its slot as the resolver. */
 		void Register(org::RenderGraph& a_graph) const;

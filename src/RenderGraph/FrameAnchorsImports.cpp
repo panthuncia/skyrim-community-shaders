@@ -522,12 +522,12 @@ namespace FrameAnchors
 	}
 
 	Texture::Texture(std::string a_id, std::shared_ptr<org::VersionedTexture> a_slot) :
-		id(std::move(a_id)), slot(std::move(a_slot))
+		PassResource(std::move(a_slot)), id(std::move(a_id))
 	{}
 
 	std::shared_ptr<org::GloballyIndexedResource> Texture::Current() const
 	{
-		return std::dynamic_pointer_cast<org::GloballyIndexedResource>(slot ? slot->CurrentResource() : plain);
+		return std::dynamic_pointer_cast<org::GloballyIndexedResource>(Slot() ? Slot()->CurrentResource() : Plain());
 	}
 
 	org::GloballyIndexedResource* Texture::operator->() const
@@ -541,32 +541,14 @@ namespace FrameAnchors
 	{
 		return ReadBacking(Current().get(), [](const auto& a_texture) { return a_texture.GetFormat(); });
 	}
-	std::uint64_t Texture::Version() const { return slot ? static_cast<const org::IVersionedResource&>(*slot).CurrentNumber() : 0; }
+	std::uint64_t Texture::Version() const { return Slot() ? static_cast<const org::IVersionedResource&>(*Slot()).CurrentNumber() : 0; }
 
 	Texture::Size Texture::PreparedSize(const org::FramePreparationContext& a_context) const
 	{
-		// As VersionedResource::SelectVersion binds it.
-		std::shared_ptr<org::Resource> bound = plain;
-		if (slot) {
-			std::shared_ptr<const org::TextureVersion> version;
-			if (a_context.preparationData)
-				if (const auto* versions = a_context.preparationData->Get<org::IResourceVersions>())
-					version = versions->FindTexture(*slot);
-			if (!version)
-				version = slot->Current();
-			if (!version || !version->resource)
-				RenderGraph::Fatal("frame anchors", fmt::format("'{}' has no version for the frame being prepared", id));
-			bound = version->resource;
-		}
-		const Size size{ WidthOf(bound.get()), HeightOf(bound.get()) };
-		if (!size.width || !size.height)
-			RenderGraph::Fatal("frame anchors", fmt::format("'{}' has no size in the frame being prepared", slot ? id : std::string("a plain resource")));
-		return size;
-	}
-
-	const org::IResourceResolver* Texture::DeclaredResolver() const
-	{
-		return slot.get();
+		const auto size = SizeIn(a_context);
+		if (!size)
+			RenderGraph::Fatal("frame anchors", fmt::format("'{}' has no version or no size in the frame being prepared", Slot() ? id : std::string("a plain resource")));
+		return *size;
 	}
 
 	Texture EngineTexture(TargetRef a_target, const std::source_location& a_caller)
