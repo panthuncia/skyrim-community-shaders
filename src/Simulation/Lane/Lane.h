@@ -24,6 +24,12 @@ namespace Simulation::Lane
 
 	bool MainOnlyPass() noexcept;
 
+	/**
+	 * @brief Main thread, after a tick's UpdateTimeManager, which has set the next pass's delta: whether that pass steps the lane, and so joins the tail
+	 * first.
+	 */
+	bool NextPassStepsLane() noexcept;
+
 	/** @brief Main thread: the engine chose an unpaused pass, and its frame-job wait has not returned. */
 	bool InPass() noexcept;
 

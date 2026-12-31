@@ -6,7 +6,8 @@
  * - The input set: keyframed-body drives from any thread but the stepping one are kept and applied at the next step's start, so each uses the step time of
  * the step that integrates it.
  * - The tail's step: in an overlapped lane step the Havok step heads the tail (Simulation::Lane) and starts once the next main pass's player phase has
- * ended. Without it (few CPUs, or Precision without its compat hooks) each lane step runs whole inside its pass.
+ * ended, or right after the tick when the next pass steps the lane. Without it (few CPUs, or Precision without its compat hooks) each lane step runs
+ * whole inside its pass.
  *
  * Contact results written on the step's thread (the player's water state, collision damage and trap hits, telekinesis contacts) reach game code at the
  * join, up to one lane period later than without the lane.
@@ -31,6 +32,12 @@ namespace Simulation::Physics
 
 	/** @brief Main thread, at the end of a pass's player phase and inside its hold: the tail's step may start once the hold ends. */
 	void PlayerPhaseEnds() noexcept;
+
+	/**
+	 * @brief Main thread, at a tick's end: the next pass steps the lane, so it joins the tail before its own player phase. A step held for that phase
+	 * would run inside the join, and the tail beside nothing.
+	 */
+	void LanePassNext() noexcept;
 
 	/** @brief Main thread, around a join's wait. The tail's step may then start at once. */
 	void JoinBegin() noexcept;
