@@ -5,6 +5,7 @@
 
 #include "Deferred.h"
 #include "EnginePorts/CodeCheck.h"
+#include "EnginePorts/ForeignHooks/ForeignHooks.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
@@ -12,6 +13,7 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/LightLimitFix.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Native/ChainedCalls.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/SceneClient.h"
@@ -49,20 +51,18 @@ namespace RenderGraph::Engine::Native::Scene
 
 		std::uint32_t& Flags(RE::NiAVObject* a_object) { return Field<std::uint32_t>(a_object, kObjectFlags); }
 
-		std::uintptr_t PlayerView() { return REL::RelocationID(35560, 36559).address(); }
-
 		/**
 		* @brief A call of Main::RenderPlayerView (SE, AE and AE 1.7.104 offsets): the function its CALL leads to, which is CS's hook chain. One
 		* that still leads to the engine's own function is logged once.
 		*/
 		template <class F>
-		F Point(std::uint32_t a_se, std::uint32_t a_ae, std::uint32_t a_ae17, const char* a_what)
+		F Point(const ChainedCalls::Call& a_call)
 		{
-			const auto target = Util::EngineCallTarget(PlayerView() + Util::VersionedRelocation::Select(a_se, a_ae, a_ae17));
+			const auto target = Util::EngineCallTarget(a_call.Site());
 			const auto text = REL::Module::get().segment(REL::Segment::textx);
 			if (target >= text.address() && target < text.address() + text.size()) {
 				static Util::ReasonLog log("[ORG native] skeleton: a point of Main::RenderPlayerView is not hooked, so the engine's function runs");
-				log.Report(a_what);
+				log.Report(a_call.name);
 			}
 			return reinterpret_cast<F>(target);
 		}
@@ -210,7 +210,7 @@ namespace RenderGraph::Engine::Native::Scene
 			// +0xD3. Its result holds the node the shadow casters skip in first person.
 			const auto sky = [&] {
 				const StallProbe::SlowScope slow("scene prepare: SetupSunAndSky (DCLF frame start)");
-				return Point<std::uintptr_t (*)(RE::Main*)>(0xD3, 0xD3, 0xD3, "SetupSunAndSky")(a_main);
+				return Point<std::uintptr_t (*)(RE::Main*)>(ChainedCalls::kSetupSunAndSky)(a_main);
 			}();
 			if (t_routedGameHalf)
 				p.sceneTicket = sceneClient.gameTicket();
@@ -227,7 +227,7 @@ namespace RenderGraph::Engine::Native::Scene
 				Flags(skipped) |= kHidden;
 			{
 				const StallProbe::SlowScope slow("scene prepare: shadow casters");
-				Point<void (*)(RE::NiCamera*)>(0x1C4, 0x1C4, 0x1C4, "CalculateAndDrawShadowCasterLights")(a_camera);
+				Point<void (*)(RE::NiCamera*)>(ChainedCalls::kShadowCasterLights)(a_camera);
 			}
 			if (skipped && !skippedHidden)
 				Flags(skipped) &= ~kHidden;
@@ -249,7 +249,7 @@ namespace RenderGraph::Engine::Native::Scene
 			}
 			// +0x2EC, after the first-person shift, as in the game. Only the plugins' detours run here, and the render half calls CS's hook alone.
 			// Improved Camera's moves the player's collision objects in Havok, which has no memory router beside the world's step on another thread.
-			if (const auto chain = Point<void (*)()>(0x2EC, 0x2EC, 0x30A, "RenderShadowMaps"); chain != &Deferred::Hooks::Main_RenderShadowMaps::thunk) {
+			if (const auto chain = Point<void (*)()>(ChainedCalls::kRenderShadowMaps); chain != &Deferred::Hooks::Main_RenderShadowMaps::thunk) {
 				const StallProbe::SlowScope slow("scene prepare: plugins' shadow map hooks");
 				const Deferred::Hooks::Main_RenderShadowMaps::PluginsOnly pluginsOnly;
 				chain();
@@ -315,19 +315,19 @@ namespace RenderGraph::Engine::Native::Scene
 			sceneClient.adoptPlainLights(a_frame.plainLights);
 			// +0x2EC
 			Deferred::Hooks::Main_RenderShadowMaps::thunk();
-			Point<void (*)(bool, bool)>(0x395, 0x395, 0x3B3, "RenderDepth")(a_frame.firstPerson, a_frame.controlDriven);
-			Point<void (*)(bool)>(0x39C, 0x39C, 0x3BA, "RenderShadowMasks")(true);
-			Point<void (*)()>(0x3A1, 0x3A1, 0x3BF, "RenderPrecipitation")();
+			Point<void (*)(bool, bool)>(ChainedCalls::kRenderDepth)(a_frame.firstPerson, a_frame.controlDriven);
+			Point<void (*)(bool)>(ChainedCalls::kRenderShadowMasks)(true);
+			Point<void (*)()>(ChainedCalls::kRenderPrecipitation)();
 			ClearWorldTargets(a_frame);
-			Point<void (*)(bool)>(0x831, 0x841, 0x85E, "RenderWorld")(a_frame.menuMode);
+			Point<void (*)(bool)>(ChainedCalls::kRenderWorld)(a_frame.menuMode);
 			// Main::ClearMasks, called before it, only fills an accumulator that nothing draws from.
 			if (a_frame.firstPerson)
-				Point<void (*)(bool, bool)>(0x944, 0x954, 0x971, "RenderFirstPersonView")(a_frame.menuMode, a_frame.controlDriven);
+				Point<void (*)(bool, bool)>(ChainedCalls::kRenderFirstPersonView)(a_frame.menuMode, a_frame.controlDriven);
 			if (!a_frame.endOfFrame)
 				return;
 			Engine::PostChain::RunWorld(a_target);
 			if (a_frame.splatter)
-				Point<void (*)()>(0xA6A, 0xA73, 0xA90, "RenderScreenSplatter")();
+				Point<void (*)()>(ChainedCalls::kRenderScreenSplatter)();
 		}
 
 		/** @brief Main thread, inside Main::DrawFrame. */
@@ -369,6 +369,7 @@ namespace RenderGraph::Engine::Native::Scene
 		const auto frozen = REL::RelocationID(35558, 36555).address() + REL::Relocate(0x78, 0x284);
 		const auto check = [](std::uintptr_t a_site, const char* a_what) {
 			CodeCheck::RequireSkippingCall("native frame skeleton", a_what, a_site, REL::RelocationID(35559, 36558).address(), "while native renders");
+			ForeignHooks::NoteReplacedCall(a_site, REL::RelocationID(35559, 36558));
 		};
 		check(world, "Main::DrawFrame's world call of Main::RenderScene");
 		check(frozen, "Main::DrawFrame's call of Main::RenderScene for a menu's frozen background");

@@ -9,6 +9,7 @@
 #include "DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "DrawcallLimitFix/Diagnostics/Reports/FrameSummary.h"
 #include "DrawcallLimitFix/Diagnostics/TestHarness.h"
+#include "EnginePorts/ForeignHooks/ForeignHooks.h"
 #include "Features/DrawcallLimitFix/Features/FeatureList.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
@@ -197,6 +198,10 @@ void DrawcallLimitFix::DataLoaded()
 		ui->GetEventSource<RE::MenuOpenCloseEvent>()->AddEventSink(&sink);
 	}
 	SceneRenderer::SceneWriter::CheckIntegrity();
+	RenderGraph::Engine::ForeignHooks::SetKnownStub([](std::uintptr_t a_target) {
+		const auto* provider = SceneRenderer::SceneWriter::Api();
+		return provider && provider->ResolveSite(a_target, nullptr, nullptr, nullptr) == SWF_OK;
+	});
 	SceneRenderer::DeclaredTargets::InitShadows();
 	if (installed) {
 		SceneRenderer::Scene::InstallHairVisibility();
@@ -539,12 +544,45 @@ namespace
 		ImGui::PopTextWrapPos();
 		ImGui::Separator();
 	}
+
+	/** @brief Other plugins' hooks on engine code the native renderer never runs, by plugin. Nothing when there is none. */
+	void DrawPluginHooks()
+	{
+		namespace NeverRun = RenderGraph::Engine::NeverRun;
+		const auto* report = RenderGraph::Engine::ForeignHooks::Latest();
+		if (!report || report->plugins.empty())
+			return;
+		Util::Text::WrappedWarning("%s", T(TKEY("plugin_hooks.title"),
+											 "Some mods change parts of the game's own renderer. Community Shaders draws the game with its native renderer, which doesn't use that code. "
+											 "These changes do nothing, so a part of these mods may be missing in the game."));
+		for (const auto& plugin : report->plugins) {
+			std::string areas;
+			for (const auto area : plugin.areas)
+				areas += fmt::format("{}{}", areas.empty() ? "" : "; ", NeverRun::AreaText(area, &T));
+			ImGui::Bullet();
+			ImGui::TextWrapped("%s", I18n::GetSingleton()->Format(TKEY("plugin_hooks.plugin"), { { "plugin", plugin.module }, { "areas", areas } }, "{plugin} changes: {areas}").c_str());
+		}
+		if (ImGui::TreeNodeEx(T(TKEY("plugin_hooks.details"), "Details for mod authors"))) {
+			for (const auto& plugin : report->plugins)
+				for (const auto& hook : plugin.hooks) {
+					ImGui::TextWrapped("%s: %s (%s)", plugin.module.c_str(), hook.function.c_str(), hook.where.c_str());
+					if (auto _tt = Util::HoverTooltipWrapper()) {
+						ImGui::TextUnformatted(I18n::GetSingleton()->Format(TKEY("plugin_hooks.target"), { { "target", hook.target } }, "The hook leads to {target}.").c_str());
+						ImGui::TextUnformatted(hook.callers.empty() ? T(TKEY("plugin_hooks.replaced"), "The native renderer does this function's work itself.") :
+																	  I18n::GetSingleton()->Format(TKEY("plugin_hooks.callers"), { { "callers", hook.callers } }, "Only these call it, and the native renderer runs none of them: {callers}.").c_str());
+					}
+				}
+			ImGui::TreePop();
+		}
+		ImGui::Separator();
+	}
 }
 #undef I18N_KEY_PREFIX
 
 void DrawcallLimitFix::DrawSettings()
 {
 	DrawViolationWarning();
+	DrawPluginHooks();
 	// First, because a problem report needs it.
 	CaptureControls::DrawLink();
 	DCLF::Diagnostics::PlayerParity::DrawPanel();

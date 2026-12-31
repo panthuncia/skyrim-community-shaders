@@ -11,6 +11,7 @@
 #include "Diagnostics/Sections/Recovery.h"
 #include "Diagnostics/Sections/Sections.h"
 #include "EngineFix.h"
+#include "EnginePorts/ForeignHooks/ForeignHooks.h"
 #include "EngineZones.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/GraphicsAPI.h"
@@ -253,6 +254,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 					RenderGraph::Engine::Native::RequireDclf("its feature did not load (see its line above)");
 				// The test runner, once DCLF's commands are registered.
 				Testing::OnSkseMessage(message->type);
+				RenderGraph::Engine::ForeignHooks::KeepHooks();
 			}
 
 			break;
@@ -270,6 +272,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				// Code off the main thread reads which menus are open from these flags, never the UI's menu map.
 				Util::MenuState::Watch();
 				globals::OnDataLoaded();
+				RenderGraph::Engine::ForeignHooks::OnDataLoaded();
 				HangWatchdog::Start();
 				Scheduling::TaskFramework::Get().engineJobs->DataLoaded();
 				Simulation::OnDataLoaded();

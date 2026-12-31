@@ -107,6 +107,7 @@ class Table:
 
 TABLES = (
     Table("src/EngineZones.cpp", "kSites", {0: ("se",), 2: ("se",), 3: AE_BOTH, 5: AE_BOTH}, ("REL::ID(parent)", "REL::ID(callee)")),
+    Table("src/EnginePorts/ForeignHooks/NeverRun.cpp", "kFunctions", {0: ("se",), 1: ("ae", "gog"), 2: ("ae17",)}, ()),
     Table("src/Simulation/Lane/LaneTailReads.cpp", "kReadSites", {0: ("se",), 1: AE_BOTH}, ("REL::RelocationID(a_se, a_ae)",)),
 )
 
@@ -116,6 +117,7 @@ OTHER_READS = {
     ("src/Utils/VersionedRelocation.h", "REL::ID(a_ae1799)"),  # ResolveID: its calls are read
     ("src/Utils/VersionedRelocation.h", "REL::RelocationID(a_se, a_ae)"),
     ("src/EnginePorts/ImageSpace/NativePost.h", "REL::ID(a_first.id() + i)"),  # SevenAt: the first id is read
+    ("src/EnginePorts/ForeignHooks/ForeignHooks.cpp", "REL::ID(id)"),  # NeverRun's rows are read
 }
 
 

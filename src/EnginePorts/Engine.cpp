@@ -6,6 +6,7 @@
 #include "EnginePorts/Bink/BinkGraph.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "EnginePorts/DrawCensus/DrawCensus.h"
+#include "EnginePorts/ForeignHooks/ForeignHooks.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/Scaleform/Passes.h"
@@ -35,6 +36,7 @@ namespace RenderGraph::Engine
 		Frame::Driver::Install();
 		Targets::Install();
 		Skeleton::Install();
+		ForeignHooks::Install();
 		ImageSpace::Install();
 		Scaleform::Install();
 		// CS installs it with the feature off too.
