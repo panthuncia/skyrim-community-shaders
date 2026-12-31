@@ -115,6 +115,8 @@ warnings on the Drawcall Limit Fix page and in a capture's `plugin-hooks.json` (
   `BSCullingProcess::Process` and the single draws. One that a menu, a load or the game update still calls is left out.
 - The check looks at vtable slots, function entries and the calls and jumps inside each function, also behind CS's own hooks. It runs once after
   kDataLoaded and once when a world is loaded, since some plugins hook that late.
+- Of two plugins' hooks on one function only the last is visible. CS also looks at kPostPostLoad and kDataLoaded and keeps what it saw, so the first
+  one is missed only when both plugins hook between two looks.
 - A hook over CS's detour of a function that CS replaces at its entry, or over a call that CS makes itself, runs and gets no warning
   (`NeverRun::Entry`, `RenderGraph/Native/ChainedCalls.h`).
 - A hook that goes through code made at run time, as xbyak and SafetyHook make, belongs to no module. The log only counts those.

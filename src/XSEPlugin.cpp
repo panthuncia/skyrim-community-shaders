@@ -254,6 +254,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 					RenderGraph::Engine::Native::RequireDclf("its feature did not load (see its line above)");
 				// The test runner, once DCLF's commands are registered.
 				Testing::OnSkseMessage(message->type);
+				RenderGraph::Engine::ForeignHooks::KeepHooks();
 			}
 
 			break;

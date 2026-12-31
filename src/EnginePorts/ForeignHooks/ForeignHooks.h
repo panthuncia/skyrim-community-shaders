@@ -43,7 +43,13 @@ namespace RenderGraph::Engine::ForeignHooks
 	/** @brief At startup, on the main thread. */
 	void Install();
 
-	/** @brief kDataLoaded. The next snapshot capture looks for hooks, when every plugin has had the message. */
+	/**
+	 * @brief Main thread, at startup. Remembers the hooks that are there now, since a later plugin's hook on the same function hides them: only the
+	 * last one can be seen.
+	 */
+	void KeepHooks();
+
+	/** @brief kDataLoaded, on the main thread. The next snapshot capture looks for hooks, when every plugin has had the message. */
 	void OnDataLoaded();
 
 	/** @brief Main thread, in a capture. Looks once more, for the hooks plugins install at a load. Does nothing the second time. */

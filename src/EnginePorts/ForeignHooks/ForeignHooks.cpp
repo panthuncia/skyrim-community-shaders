@@ -58,6 +58,7 @@ namespace RenderGraph::Engine::ForeignHooks
 		std::vector<ReplacedCall> g_replacedCalls;
 		std::vector<Source> g_sources;
 		KnownStub g_knownStub = nullptr;
+		std::vector<Plugin> g_early;  // what KeepHooks found
 		std::atomic<bool> g_dataLoaded{ false };
 		std::atomic<const Report*> g_latest{ nullptr };
 
@@ -84,8 +85,9 @@ namespace RenderGraph::Engine::ForeignHooks
 		class Collector final : public Scan
 		{
 		public:
-			explicit Collector(bool a_worldLoaded) :
-				worldLoaded(a_worldLoaded) {}
+			/** @brief a_known holds what an earlier look found. Such a hook stays dead when another plugin's hides it now. */
+			Collector(bool a_worldLoaded, std::vector<Plugin> a_known) :
+				plugins(std::move(a_known)), worldLoaded(a_worldLoaded) {}
 
 			/** @brief What a_target leads to, when another plugin put it there. */
 			void Take(std::uintptr_t a_target, Area a_area, std::string a_function, std::string a_where, std::string a_callers = {})
@@ -207,23 +209,29 @@ namespace RenderGraph::Engine::ForeignHooks
 			}
 		}
 
-		void Check(bool a_worldLoaded)
+		void Look(Collector& a_collector)
 		{
-			const auto begin = std::chrono::steady_clock::now();
-			Collector collector(a_worldLoaded);
 			for (const auto& function : NeverRun::Functions())
-				collector.Function(function);
+				a_collector.Function(function);
 			for (const auto& slot : NeverRun::Slots()) {
 				const auto functions = NeverRun::Functions();
 				const auto function = std::ranges::find(functions, std::string_view(slot.name), [](const NeverRun::Function& a_function) { return std::string_view(a_function.name); });
 				auto where = fmt::format("vtable slot {}", slot.slot);
 				if (function != functions.end() && function->Id())
 					where = fmt::format("id {}, {}", function->Id(), where);
-				collector.Slot(reinterpret_cast<const std::uintptr_t*>(slot.table.address()) + slot.slot, slot.area, slot.name, std::move(where));
+				a_collector.Slot(reinterpret_cast<const std::uintptr_t*>(slot.table.address()) + slot.slot, slot.area, slot.name, std::move(where));
 			}
-			collector.ReplacedCalls();
+			a_collector.ReplacedCalls();
 			for (const auto source : g_sources)
-				source(collector);
+				source(a_collector);
+		}
+
+		void Check(bool a_worldLoaded)
+		{
+			const auto begin = std::chrono::steady_clock::now();
+			const auto* before = Latest();
+			Collector collector(a_worldLoaded, before ? before->plugins : g_early);
+			Look(collector);
 
 			auto report = std::make_unique<Report>();
 			report->worldLoaded = a_worldLoaded;
@@ -231,12 +239,13 @@ namespace RenderGraph::Engine::ForeignHooks
 			report->plugins = std::move(collector.plugins);
 			std::ranges::sort(report->plugins, {}, &Plugin::module);
 			for (auto& plugin : report->plugins) {
+				plugin.areas.clear();
 				std::ranges::stable_sort(plugin.hooks, {}, [](const Hook& a_hook) { return std::tie(a_hook.area, a_hook.function); });
 				for (const auto& hook : plugin.hooks)
 					if (plugin.areas.empty() || plugin.areas.back() != hook.area)
 						plugin.areas.push_back(hook.area);
 			}
-			Log(*report, Latest());
+			Log(*report, before);
 			const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - begin;
 			logger::info("[Compat] looked for other plugins' hooks in {} functions and {} virtual functions the native renderer never runs: {} plugins have some ({:.1f} ms)",
 				NeverRun::Functions().size(), NeverRun::Slots().size(), report->plugins.size(), took.count());
@@ -277,8 +286,16 @@ namespace RenderGraph::Engine::ForeignHooks
 		Capture::RegisterSnapshot("plugin-hooks.json", Capture::Thread::Worker, Capture::Moment::End, [](std::string_view) { return Json(); });
 	}
 
+	void KeepHooks()
+	{
+		Collector collector(false, std::move(g_early));
+		Look(collector);
+		g_early = std::move(collector.plugins);
+	}
+
 	void OnDataLoaded()
 	{
+		KeepHooks();
 		g_dataLoaded.store(true, std::memory_order_release);
 	}
 
