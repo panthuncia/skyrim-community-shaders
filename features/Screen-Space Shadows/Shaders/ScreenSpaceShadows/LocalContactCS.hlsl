@@ -12,26 +12,7 @@
 
 #define MAX_CONTACT_LIGHTS 64  // Mirrors ScreenSpaceShadows::MAX_CONTACT_LIGHTS
 
-// Must match ScreenSpaceShadows::LocalContactCB::Light.
-struct ContactLight
-{
-	float3 Position;  // Camera-relative
-	float InvRange;   // Shadows reach part of the light's radius
-	float Intensity;
-	float Strength;  // Fades out with distance when there are too many lights
-	float Reach;     // Trace length in units
-	float pad;
-};
-
-// Must match ScreenSpaceShadows::LocalContactCB.
-struct LocalContactConstants
-{
-	float2 FullSize;    // The render size in pixels
-	float2 OutputSize;  // Dispatched extent: half the render size
-	float Strength;
-	uint LightCount;
-	uint2 pad;
-};
+#include "ScreenSpaceShadows/LocalContactConstants.hlsli"
 
 #if defined(TERRAIN_BLENDING)
 #	define SCENE_DEPTH_TYPE Texture2D<float>

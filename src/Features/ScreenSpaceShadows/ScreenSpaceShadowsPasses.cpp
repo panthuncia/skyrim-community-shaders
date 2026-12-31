@@ -11,14 +11,10 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "SceneDepth.h"
 #include "Utils/Game.h"
 
-#include <Render/LatchBlock.h>
-
-#include <array>
 #include <optional>
 #include <string>
 #include <utility>
@@ -26,22 +22,12 @@
 namespace
 {
 	constexpr const char* kClientId = "cs.screen-space-shadows";
-	constexpr std::uint32_t kMaxDispatches = ScreenSpaceShadows::Dispatches::kMax;
-	// After the dispatches' entries. Every commit opens it.
-	constexpr std::uint32_t kClearEntry = kMaxDispatches;
 
 	// In RAYMARCH_RESOURCES order.
 	struct RaymarchBlock
 	{
 		ShaderBindings::Handle depthTexture, outputTexture, pointBorderSampler, perFrame;
 	};
-
-	// A dispatch's RaymarchConstants, at the alignment its constant buffer view needs.
-	struct alignas(org::ConstantViews::kAlignment) RaymarchEntry
-	{
-		ScreenSpaceShadows::RaymarchCB constants;
-	};
-	using RaymarchLatchData = std::array<RaymarchEntry, kMaxDispatches>;
 
 	/** @brief The sample count a revision's values give: the multiplier at the revision's render size. */
 	std::uint32_t SampleCountFor(const RenderGraph::Frame::Inputs& a_in)
@@ -64,8 +50,6 @@ namespace
 	struct Fixed
 	{
 		RenderGraph::Frame::DeclaredTexture2D output;
-		std::shared_ptr<org::LatchBlock> latch;
-		std::shared_ptr<RenderGraph::RunGate> gate;
 		org::OwnedDescriptorBinding sampler;
 	};
 
@@ -73,34 +57,30 @@ namespace
 	bool MakeClient(const std::shared_ptr<const Fixed>& a_fixed, const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
 	{
 		using namespace RenderGraph::AnchorPasses;
-		a_client.id = kClientId;
-		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, 100, a_fixed->latch, a_fixed->gate);
-		builder.Add(ClearOf("clear", *a_fixed->output, { 1.0f, 1.0f, 1.0f, 1.0f }, kClearEntry));
+		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, 100);
+		builder.Add(Clear{ .name = "clear",
+			.target = TextureOf(*a_fixed->output),
+			.value = { 1.0f, 1.0f, 1.0f, 1.0f },
+			.prepare = [](ClearRun& a_run) { a_run.Clear(); } });
 		// Bend's dispatches write separate pixels, so they need no barrier between them.
 		if (a_shape.program)
 			builder.Add(Dispatch{ .name = "raymarch",
 				.program = a_shape.program,
 				.bindings = { a_shape.depth, Bind::Uav(*a_fixed->output),
-					Bind::Handle(a_fixed->sampler.Index()), Bind::Constants(0, sizeof(RaymarchEntry)) },
-				.gate = 0,
-				.steps = kMaxDispatches });
-		a_client.passes = builder.TakeOrFatal(ScreenSpaceShadowsPasses::kName);
-		a_client.registerResources = [a_fixed](org::RenderGraph& a_graph) { a_fixed->output->Register(a_graph); };
-		const bool raymarch = static_cast<bool>(a_shape.program);
-		a_client.commit = [a_fixed, raymarch](const FrameAnchors::Point&) {
-			a_fixed->gate->OpenDispatch(kClearEntry, 1);
-			if (!raymarch || !ScreenSpaceShadows::SunShadowsRead())
-				return;
-			// The output and the dispatches cover the render size.
-			const auto dispatches = globals::features::screenSpaceShadows.BuildDispatches();
-			RaymarchLatchData data{};
-			for (std::uint32_t i = 0; i < dispatches.count; ++i)
-				data[i].constants = dispatches.constants[i];
-			a_fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
-			for (std::uint32_t i = 0; i < dispatches.count; ++i)
-				a_fixed->gate->OpenDispatch(i, dispatches.groups[i][0], dispatches.groups[i][1], dispatches.groups[i][2]);
-		};
-		logger::info("[ORG] Screen Space Shadows: a client for the next revision ({})", raymarch ? "on" : "off, clear only");
+					Bind::Handle(a_fixed->sampler.Index()), Bind::Constants<ScreenSpaceShadows::RaymarchConstants>() },
+				.steps = ScreenSpaceShadows::Dispatches::kMax,
+				.prepare = [](Run<ScreenSpaceShadows::RaymarchConstants>& a_run) {
+					if (!ScreenSpaceShadows::SunShadowsRead())
+						return;
+					// The output and the dispatches cover the render size.
+					const auto dispatches = globals::features::screenSpaceShadows.BuildDispatches();
+					for (std::uint32_t i = 0; i < dispatches.count; ++i) {
+						const auto& groups = dispatches.groups[i];
+						a_run.Dispatch(dispatches.constants[i], { groups[0], groups[1], groups[2] });
+					}
+				} });
+		builder.Finish(a_client);
+		logger::info("[ORG] Screen Space Shadows: a client for the next revision ({})", a_shape.program ? "on" : "off, clear only");
 		return true;
 	}
 }
@@ -128,8 +108,6 @@ try {
 	fixed->output = DeclareTexture2D(std::string(kShadowTextureId),
 		RenderSized(CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R8G8_UNORM, 1, 1, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS)),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-	fixed->latch = RenderGraph::MakeLatch("cs.screen-space-shadows.latch", static_cast<std::uint32_t>(sizeof(RaymarchLatchData)));
-	fixed->gate = RenderGraph::RunGate::Create("cs.screen-space-shadows.dispatches", kMaxDispatches + 1);
 	auto made = std::make_unique<Impl>();
 	// Built on the programs lane, before the revision that needs them starts.
 	made->program = DeclareProgram(

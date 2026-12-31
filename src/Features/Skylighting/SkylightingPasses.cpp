@@ -13,13 +13,11 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 #include "State.h"
 
 #include <OpenRenderGraph/Host/HostOptions.h>
-#include <Render/LatchBlock.h>
 
 #include <array>
 #include <cmath>
@@ -33,10 +31,6 @@ namespace
 	constexpr const char* kClientId = "cs.skylighting";
 	constexpr const char* kShader = "Skylighting/UpdateProbesCS.hlsl";
 	constexpr std::size_t kVolumes = 5;
-	// The run gate's entries.
-	constexpr std::uint32_t kUpdateEntry = 0;
-	constexpr std::uint32_t kZenithEntry = 1;
-	constexpr std::uint32_t kGateEntries = 2;
 
 	/** @brief The probe update's imports: the client's key. */
 	struct Imports
@@ -67,18 +61,15 @@ namespace
 
 struct SkylightingPasses::Impl
 {
-	std::array<std::uint32_t, 3> groups{};
+	RenderGraph::AnchorPasses::Groups groups{ 1 };
 	RenderGraph::Programs::Fixed<ComputeProgram> program;
 	org::OwnedDescriptorBinding sampler;
 	std::array<RenderGraph::Frame::DeclaredTexture3D, kVolumes> volumes;
-	std::shared_ptr<org::LatchBlock> latch;
-	std::shared_ptr<RenderGraph::RunGate> gate;
 	// The sky occlusion map, and the zenith capture copied from it on zenith frames.
 	std::unique_ptr<GraphResources::Texture2D> occlusion, zenith;
 	RenderGraph::Frame::DeclaredClient client;
 
 	std::optional<ProbeRun> pending;  // the next run's
-	std::optional<ProbeRun> opened;   // the last commit's, until its stage is submitted
 
 	/** @brief Fields are empty until the engine made its shadow maps. */
 	Imports ImportsNow() const
@@ -92,9 +83,15 @@ struct SkylightingPasses::Impl
 	{
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
 		// The zenith copy, then the update at -1, before IBL.
-		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kClientId, -2, latch, gate);
+		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kClientId, -2);
+		const auto run = builder.EachRun([this] { return std::exchange(pending, std::nullopt); });
 		auto zenithCopy = AnchorPasses::CopyOf("copy-zenith", *occlusion, *zenith, occlusion->Desc().Width, occlusion->Desc().Height);
-		zenithCopy.gate = kZenithEntry;
+		zenithCopy.prepare = [run](AnchorPasses::CopyRun& a_run) {
+			if (!run->zenith)
+				return;
+			a_run.Copy();
+			a_run.AfterSubmit([] { globals::features::skylighting.NoteZenithCopied(); });
+		};
 		builder.Add(std::move(zenithCopy));
 		// The shader reads the cascades as one Texture2DArray, so they take the whole-array view.
 		using AnchorPasses::Bind;
@@ -103,35 +100,15 @@ struct SkylightingPasses::Impl
 		for (const auto& volume : volumes)
 			probeBindings.push_back(Bind::Uav(*volume));
 		probeBindings.push_back(Bind::Handle(sampler.Index()));
-		probeBindings.push_back(Bind::Constants(0));
-		builder.Add(AnchorPasses::Dispatch{ .name = "update-probes", .program = program.Get(), .bindings = std::move(probeBindings), .gate = kUpdateEntry });
-		a_client.id = kClientId;
-		a_client.passes = builder.TakeOrFatal("Skylighting");
-		a_client.sharedConstants = true;
-		a_client.registerResources = [this](org::RenderGraph& a_graph) {
-			for (const auto& volume : volumes)
-				volume->Register(a_graph);
-			occlusion->Register(a_graph);
-		};
+		probeBindings.push_back(Bind::Constants<Deferred::DirectionalShadowLightData>());
+		builder.Add(AnchorPasses::Dispatch{ .name = "update-probes", .program = program.Get(), .bindings = std::move(probeBindings), .prepare = [run, groups = groups](AnchorPasses::Run<Deferred::DirectionalShadowLightData>& a_run) {
+											   if (!run->shadows)
+												   return;
+											   a_run.Dispatch(*run->shadows, groups);
+											   a_run.AfterSubmit([] { globals::features::skylighting.NoteProbesUpdated(); });
+										   } });
 		a_client.active = [this] { return pending.has_value(); };
-		a_client.commit = [this](const FrameAnchors::Point&) {
-			opened = std::exchange(pending, std::nullopt);
-			if (!opened)
-				return;
-			if (opened->zenith)
-				gate->OpenDraw(kZenithEntry);
-			if (opened->shadows) {
-				latch->WriteValue(RenderGraph::RunGate::Current(), 0, *opened->shadows);
-				gate->OpenDispatch(kUpdateEntry, groups[0], groups[1], groups[2]);
-			}
-		};
-		a_client.executed = [this](const FrameAnchors::Point&) {
-			const auto done = std::exchange(opened, std::nullopt);
-			if (done && done->zenith)
-				globals::features::skylighting.NoteZenithCopied();
-			if (done && done->shadows)
-				globals::features::skylighting.NoteProbesUpdated();
-		};
+		builder.Finish(a_client);
 		logger::info("[ORG] Skylighting: a client for the next revision (occlusion {}, shadow cascades {}, ESRAM shadows {})", a_imports.occlusion.Id(),
 			a_imports.shadowCascades.Id(), a_imports.esramShadows.Id());
 		return true;
@@ -151,8 +128,6 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 	next->groups = { Util::DivideRoundUp(dims[0], 8u), Util::DivideRoundUp(dims[1], 8u), dims[2] };
 	next->program = RenderGraph::Programs::Queue("Skylighting", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<UpdateProbesBlock>() });
 	next->sampler = ShaderBindings::CreateSampler({ .compareEnable = true, .compareOp = rhi::CompareOp::LessEqual, .reduction = rhi::ReductionMode::Comparison });
-	next->latch = RenderGraph::MakeLatch("cs.skylighting.latch", static_cast<std::uint32_t>(sizeof(Deferred::DirectionalShadowLightData)));
-	next->gate = RenderGraph::RunGate::Create("cs.skylighting.gate", kGateEntries);
 	// Cleared and drawn by DCLF's shadow epoch, which names its targets by their D3D11 texture and depth view.
 	D3D11_TEXTURE2D_DESC mapDesc = a_map;
 	mapDesc.MipLevels = 1;

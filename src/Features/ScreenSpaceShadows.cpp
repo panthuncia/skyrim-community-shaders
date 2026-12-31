@@ -68,7 +68,7 @@ void ScreenSpaceShadows::DrawSettings()
 	}
 }
 
-void ScreenSpaceShadows::GatherContactLights(LocalContactCB& a_data)
+void ScreenSpaceShadows::GatherContactLights(LocalContactData& a_data)
 {
 	static constexpr float kRange = 0.5f;  // Fraction of a light's radius its contact shadows reach.
 
@@ -112,7 +112,7 @@ void ScreenSpaceShadows::GatherContactLights(LocalContactCB& a_data)
 		const RE::NiPoint3 position = llf.eyePositionCached + RE::NiPoint3(light->position.x, light->position.y, light->position.z);
 		if (distance - range >= CONTACT_MAX_DISTANCE || (camera.valid && !Util::IsSphereInFrustum(frustum, position, range)))
 			continue;
-		auto& entry = a_data.Lights[a_data.LightCount++];
+		auto& entry = a_data.lights[a_data.constants.LightCount++];
 		entry.Position = light->position;
 		entry.InvRange = 1.0f / range;
 		entry.Intensity = light->intensity;
@@ -170,19 +170,13 @@ ScreenSpaceShadows::Dispatches ScreenSpaceShadows::BuildDispatches() const
 	for (uint32_t i = 0; i < dispatches.count; i++) {
 		auto& dispatchData = dispatchList.Dispatch[i];
 		auto& data = dispatches.constants[i];
-		data.LightCoordinate[0] = dispatchList.LightCoordinate_Shader[0];
-		data.LightCoordinate[1] = dispatchList.LightCoordinate_Shader[1];
-		data.LightCoordinate[2] = dispatchList.LightCoordinate_Shader[2];
-		data.LightCoordinate[3] = dispatchList.LightCoordinate_Shader[3];
-
-		data.WaveOffset[0] = dispatchData.WaveOffset_Shader[0];
-		data.WaveOffset[1] = dispatchData.WaveOffset_Shader[1];
+		data.LightCoordinate = float4(dispatchList.LightCoordinate_Shader);
+		data.WaveOffset = int2(dispatchData.WaveOffset_Shader);
 
 		data.FarDepthValue = 1.0f;
 		data.NearDepthValue = 0.0f;
 
-		data.InvDepthTextureSize[0] = 1.0f / (float)viewportSize[0];
-		data.InvDepthTextureSize[1] = 1.0f / (float)viewportSize[1];
+		data.InvDepthTextureSize = float2{ 1.0f / (float)viewportSize[0], 1.0f / (float)viewportSize[1] };
 
 		data.SurfaceThickness = bendSettings.SurfaceThickness;
 		data.BilinearThreshold = bendSettings.BilinearThreshold;

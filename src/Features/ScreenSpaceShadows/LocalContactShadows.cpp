@@ -10,17 +10,13 @@
 
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
-
-#include <Render/LatchBlock.h>
 
 #include <optional>
 #include <utility>
@@ -30,13 +26,6 @@ namespace
 	constexpr const char* kClientId = "cs.screen-space-shadows.local-contact";
 	constexpr const char* kShader = "ScreenSpaceShadows/LocalContactCS.hlsl";
 	constexpr std::int32_t kOrder = 110;
-
-	enum Entry : std::uint32_t
-	{
-		kTrace,
-		kBlur,
-		kEntries,
-	};
 
 	// LOCAL_CONTACT_RESOURCES
 	struct Block
@@ -68,53 +57,48 @@ namespace
 	{
 		RenderGraph::Programs::Fixed<ComputeProgram> trace, blur;
 		RenderGraph::Frame::DeclaredTexture2D result, traced;
-		std::shared_ptr<org::LatchBlock> latch;
-		std::shared_ptr<RenderGraph::RunGate> gate;
 	};
 
-	void Commit(const Fixed& a_fixed)
+	struct Frame
+	{
+		ScreenSpaceShadows::LocalContactData data{};
+		std::uint32_t width = 0, height = 0;  // half the render size
+	};
+
+	/** @brief Without a light the passes still write, so the result reads as unoccluded. */
+	Frame FrameNow()
 	{
 		const auto size = Util::RenderSize();
-		const std::uint32_t halfWidth = (static_cast<std::uint32_t>(size.x) + 1) / 2, halfHeight = (static_cast<std::uint32_t>(size.y) + 1) / 2;
-
-		// Without a light the passes still write, so the result reads as unoccluded.
+		Frame frame{ .width = (static_cast<std::uint32_t>(size.x) + 1) / 2, .height = (static_cast<std::uint32_t>(size.y) + 1) / 2 };
 		auto& shadows = globals::features::screenSpaceShadows;
-		ScreenSpaceShadows::LocalContactCB constants{};
-		shadows.GatherContactLights(constants);
-		constants.FullSize[0] = size.x;
-		constants.FullSize[1] = size.y;
-		constants.OutputSize[0] = static_cast<float>(halfWidth);
-		constants.OutputSize[1] = static_cast<float>(halfHeight);
+		shadows.GatherContactLights(frame.data);
+		auto& constants = frame.data.constants;
+		constants.FullSize = size;
+		constants.OutputSize = float2{ static_cast<float>(frame.width), static_cast<float>(frame.height) };
 		constants.Strength = shadows.localContact.LocalContactStrength.Adopted();
-		a_fixed.latch->WriteValue(RenderGraph::RunGate::Current(), 0, constants);
-
-		const auto& gate = *a_fixed.gate;
-		gate.OpenDispatch(kTrace, ((halfWidth + 1) / 2 + 7) / 8, ((halfHeight + 1) / 2 + 7) / 8);
-		gate.OpenDispatch(kBlur, (halfWidth + 7) / 8, (halfHeight + 7) / 8);
+		return frame;
 	}
 
 	/** @brief The registration for a new scene depth, when a revision starts. */
 	bool MakeClient(const std::shared_ptr<const Fixed>& a_fixed, const RenderGraph::AnchorPasses::Bind& a_depth, FrameAnchors::ClientDesc& a_client)
 	{
 		using namespace RenderGraph::AnchorPasses;
-		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, kOrder, a_fixed->latch, a_fixed->gate);
+		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, kOrder);
+		const auto frame = builder.EachRun(&FrameNow);
 		builder.Add(Dispatch{ .name = "trace",
 			.program = a_fixed->trace.Get(),
-			.bindings = { Bind::Shared(), Bind::Latch(0), a_depth, Bind::Unused(), Bind::Uav(*a_fixed->traced) },
-			.gate = kTrace });
+			.bindings = { Bind::Shared(), Bind::Latch<ScreenSpaceShadows::LocalContactData>(), a_depth, Bind::Unused(), Bind::Uav(*a_fixed->traced) },
+			.prepare = [frame](Run<ScreenSpaceShadows::LocalContactData>& a_run) {
+				a_run.Dispatch(frame->data, { ((frame->width + 1) / 2 + 7) / 8, ((frame->height + 1) / 2 + 7) / 8 });
+			} });
 		builder.Add(Dispatch{ .name = "blur",
 			.program = a_fixed->blur.Get(),
-			.bindings = { Bind::Shared(), Bind::Latch(0), a_depth, Bind::Srv(*a_fixed->traced), Bind::Uav(*a_fixed->result) },
-			.gate = kBlur });
+			.bindings = { Bind::Shared(), Bind::Latch<ScreenSpaceShadows::LocalContactData>(), a_depth, Bind::Srv(*a_fixed->traced), Bind::Uav(*a_fixed->result) },
+			.prepare = [frame](Run<ScreenSpaceShadows::LocalContactData>& a_run) {
+				a_run.Dispatch(frame->data, { (frame->width + 7) / 8, (frame->height + 7) / 8 });
+			} });
 
-		a_client.id = kClientId;
-		a_client.sharedConstants = builder.ReadsSharedConstants();
-		a_client.passes = builder.TakeOrFatal(LocalContactShadows::kName);
-		a_client.registerResources = [a_fixed](org::RenderGraph& a_graph) {
-			a_fixed->result->Register(a_graph);
-			a_fixed->traced->Register(a_graph);
-		};
-		a_client.commit = [a_fixed](const FrameAnchors::Point&) { Commit(*a_fixed); };
+		builder.Finish(a_client);
 		logger::info("[ORG] Local contact shadows: a client for the next revision");
 		return true;
 	}
@@ -154,8 +138,6 @@ void LocalContactShadows::Setup()
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::None }, ExistsWhen(DependsOn(enable), &Traced));
 	fixed->traced = DeclareTexture2D("ScreenSpaceShadows::LocalContactTrace", RenderSized(kStorage, 4), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient },
 		ExistsWhen(DependsOn(enable), &Traced));
-	fixed->latch = RenderGraph::MakeLatch("cs.screen-space-shadows.local-contact.latch", static_cast<std::uint32_t>(sizeof(ScreenSpaceShadows::LocalContactCB)));
-	fixed->gate = RenderGraph::RunGate::Create("cs.screen-space-shadows.local-contact.dispatches", kEntries);
 	PublishedResources::Publish(*fixed->result);
 
 	auto made = std::make_unique<Impl>();

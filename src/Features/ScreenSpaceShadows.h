@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "Buffer.h"
+#include "RenderGraph/ConstantFields.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Utils/Setting.h"
 
@@ -54,51 +55,19 @@ public:
 	static constexpr uint32_t MAX_CONTACT_LIGHTS = 64;      ///< Mirrored in LocalContactCS.hlsl; one thread per light in its 8x8 groups.
 	static constexpr float CONTACT_MAX_DISTANCE = 1024.0f;  ///< Mirrors MAX_DISTANCE in LocalContactCS.hlsl.
 
-	struct alignas(16) LocalContactCB
+#include "ScreenSpaceShadows/LocalContactConstants.hlsli"
+
+	/** @brief What the local contact shader reads: its constants and the lights after them. */
+	struct LocalContactData
 	{
-		float FullSize[2];
-		float OutputSize[2];
-		float Strength;
-		uint32_t LightCount;
-		uint32_t pad[2];
-		struct alignas(16) Light
-		{
-			float3 Position;
-			float InvRange;
-			float Intensity;
-			float Strength;
-			float Reach;
-			float pad;
-		} Lights[MAX_CONTACT_LIGHTS];
+		LocalContactConstants constants;
+		ContactLight lights[MAX_CONTACT_LIGHTS];
 	};
-	STATIC_ASSERT_ALIGNAS_16(LocalContactCB);
 
 	/** @brief Fills the light list with the nearest lights in view. */
-	void GatherContactLights(LocalContactCB& a_data);
+	void GatherContactLights(LocalContactData& a_data);
 
-	/** @brief One dispatch's values. Must match RaymarchConstants in RaymarchCS.hlsl. */
-	struct alignas(16) RaymarchCB
-	{
-		// Runtime data returned from BuildDispatchList():
-		float LightCoordinate[4];  // Values stored in DispatchList::LightCoordinate_Shader by BuildDispatchList()
-		int WaveOffset[2];         // Values stored in DispatchData::WaveOffset_Shader by BuildDispatchList()
-
-		// Renderer Specific Values:
-		float FarDepthValue;   // Set to the Depth Buffer Value for the far clip plane, as determined by renderer projection matrix setup (typically 0).
-		float NearDepthValue;  // Set to the Depth Buffer Value for the near clip plane, as determined by renderer projection matrix setup (typically 1).
-
-		// Sampling data:
-		float InvDepthTextureSize[2];  // Inverse of the texture dimensions for 'DepthTexture' (used to convert from pixel coordinates to UVs)
-									   // If 'PointBorderSampler' is an Unnormalized sampler, then this value can be hard-coded to 1.
-									   // The 'USE_HALF_PIXEL_OFFSET' macro might need to be defined if sampling at exact pixel coordinates isn't precise (e.g., if odd patterns appear in the shadow).
-
-		float2 pad0{};
-
-		float SurfaceThickness;
-		float BilinearThreshold;
-		float ShadowContrast;
-	};
-	STATIC_ASSERT_ALIGNAS_16(RaymarchCB);
+#include "ScreenSpaceShadows/RaymarchConstants.hlsli"
 
 	virtual void SetupResources() override;
 
@@ -112,7 +81,7 @@ public:
 	struct Dispatches
 	{
 		static constexpr uint32_t kMax = 8;  // Bend::DispatchList's capacity
-		RaymarchCB constants[kMax]{};
+		RaymarchConstants constants[kMax]{};
 		uint32_t groups[kMax][3]{};
 		uint32_t count = 0;
 	};

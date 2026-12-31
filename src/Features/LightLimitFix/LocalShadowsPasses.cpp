@@ -250,7 +250,7 @@ namespace
 			const org::RunRef run = RenderGraph::RunGate::Current();
 			// A frame that staged nothing opens no copy, and the data stays as last staged.
 			if (std::exchange(a_shared->fresh, false)) {
-				// For both kinds of pass: the newest registration's commit also serves an older one the schedule still holds.
+				// For both kinds of pass, whichever this registration has: the staged copies are the same.
 				a_shared->latch->WriteValue(run, 0, a_shared->staged.copies);
 				a_shared->runCopies->Store(run, std::make_shared<RunCopies>(a_shared->staged));
 				for (std::uint32_t copy = 0; copy < a_shared->staged.count; ++copy)
