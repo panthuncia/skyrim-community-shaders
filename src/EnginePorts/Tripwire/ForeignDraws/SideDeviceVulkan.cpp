@@ -4,6 +4,7 @@
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
 
 #include "EnginePorts/Tripwire/ForeignDraws/DxvkInterop.h"
+#include "EnginePorts/Tripwire/ForeignDraws/SideMemory.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/Native/Native.h"
@@ -54,6 +55,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 					return nullptr;
 				}
 				Util::SetResourceName(made->texture.get(), a_name);
+				SideMemory::NoteOwn(kOwnTextures, made->texture.get());
 				a_info.version = DXVK_ORG_INTEROP_VERSION;
 				if (const HRESULT result = resourceInfo(device.get(), made->texture.get(), &a_info); FAILED(result) || !a_info.image.image) {
 					logger::warn("[ORG] foreign draws: DXVK did not describe {} ({:#x})", a_name, static_cast<std::uint32_t>(result));

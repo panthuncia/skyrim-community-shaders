@@ -1,4 +1,5 @@
 #include "EnginePorts/Pipeline/StateConversion.h"
+#include "EnginePorts/Tripwire/ForeignDraws/SideMemory.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "EnginePorts/Tripwire/TripwireInternal.h"
@@ -269,7 +270,12 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE DeviceHandle::Create##Resource(const Desc* a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11##Resource** a_out) \
 	{                                                                                                                                            \
 		TW_SITE(Create##Resource);                                                                                                               \
-		TW_FOREIGN_CREATE(Create##Resource(a_desc, a_data, a_out));                                                                              \
+		if (auto* const twSide = ForeignDraws::NativeDevice(twCaller)) {                                                                         \
+			const HRESULT twResult = ForeignDraws::Adopted(twSide->Create##Resource(a_desc, a_data, a_out), a_out);                              \
+			if (SUCCEEDED(twResult) && a_out && *a_out)                                                                                          \
+				ForeignDraws::SideMemory::NotePlugin(ForeignDraws::JudgedCaller(twCaller), *a_out);                                              \
+			return twResult;                                                                                                                     \
+		}                                                                                                                                        \
 		if (a_desc && a_out)                                                                                                                     \
 			return Detail::Services().create##Resource(*a_desc, a_data, a_out);                                                                  \
 		return Detail::Fail(core, twSite, a_out);                                                                                                \
