@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Utils/Runtime.h"
-
 #include <array>
 #include <cstdint>
 #include <unordered_map>
@@ -12,7 +10,7 @@ namespace Diagnostics::Sections::EngineNames
 {
 	struct Name
 	{
-		REL::RelocationID id;  // of SE 1.5.97 and AE 1.6.1170, 0 where the function is not known
+		REL::RelocationID id;  // 0 where the function is not known. Every AE runtime's library has the AE ids
 		const char* name = nullptr;
 	};
 
@@ -97,12 +95,10 @@ namespace Diagnostics::Sections::EngineNames
 		Name{ REL::RelocationID(35568, 36567), "Main housekeeping" },
 	};
 
-	/** @brief The functions by address. Empty on another runtime: an id its library lacks is fatal. */
+	/** @brief The functions by address. */
 	inline std::unordered_map<std::uintptr_t, const char*> Resolve()
 	{
 		std::unordered_map<std::uintptr_t, const char*> out;
-		if (!Util::Runtime::In(Util::Runtime::kSeAe))
-			return out;
 		for (const auto& [id, name] : kNames)
 			if (id.id())
 				out.emplace(id.address(), name);

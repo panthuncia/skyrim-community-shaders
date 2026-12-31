@@ -14,7 +14,6 @@
 #include "Utils/Format.h"
 #include "Utils/FrameTiming.h"
 #include "Utils/Modules.h"
-#include "Utils/Runtime.h"
 
 #include <algorithm>
 #include <array>
@@ -746,8 +745,6 @@ namespace Diagnostics::Sections
 		public:
 			std::string Unavailable() const override
 			{
-				if (!Util::Runtime::In(Util::Runtime::kSeAe))
-					return "only on " + Util::Runtime::Names(Util::Runtime::kSeAe);
 				if (!Scheduling::EngineJobs::Installed())
 					return "the job list hooks are not installed";
 				if (Simulation::Running() != Simulation::Variant::Lane)
