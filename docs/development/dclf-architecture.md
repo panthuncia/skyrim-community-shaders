@@ -225,7 +225,7 @@ between job threads.
 
 - **Hides that belong to a render are not scene changes.** The engine hides the player around the reflection's faces, for example. These bits are captured with the
   frame (`FrameGlobals::cullHidden`).
-- **The world map hides the world by a value.** While its scene is up, the engine hides the category nodes of every loaded cell. The objects stay in the set, marked
+- **The world map hides the world by a value.** While its scene is up, the engine hides the category nodes of every loaded cell and of the worldspace's sky cell, which is outside the grid. The objects stay in the set, marked
   `kObjectMapHidden`, and `FrameGlobals::mapHidesWorld` (`SceneRenderer/EngineAccess/Capture/MapScene.h`) makes every view, the fades and the ray scene skip them. So
   nothing joins again when the map closes, and the world shows in that frame. When the map opens, the views wait for the first publication that was judged with the map open
   (`FrameView::MapHidesWorld`).

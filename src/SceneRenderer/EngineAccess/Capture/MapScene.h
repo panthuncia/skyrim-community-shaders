@@ -2,8 +2,8 @@
 
 // Whether the world map hides the world.
 //
-// On the camera's way up the map hides category nodes of every loaded cell, and shows them again on its way back, before the picture
-// fades in. Taking their objects out of the scene and back would leave the world missing after the map closed. So the scene keeps
+// On the camera's way up the map hides category nodes of every loaded cell and of the worldspace's sky cell, and shows them again on
+// its way back, before the picture fades in. Taking their objects out of the scene and back would leave the world missing after the map closed. So the scene keeps
 // them, marked (kObjectMapHidden), and this one value hides them in every view: FrameGlobals::mapHidesWorld.
 // Detours on the two engine functions set it. Every way out of the map runs the second one: the close, fast travel and a load.
 

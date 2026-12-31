@@ -617,11 +617,14 @@ namespace SceneRenderer::Scene
 		const auto& cullHidden = FrameGlobals::Current().cullHidden;
 		const auto* object = static_cast<const RE::NiAVObject*>(a_object);
 		const auto it = std::lower_bound(cullHidden.begin(), cullHidden.end(), object, [](const auto& a_entry, const RE::NiAVObject* a_key) { return a_entry.first < a_key; });
-		if (it != cullHidden.end() && it->first == object)
-			return it->second;
-		// A gated LOD block's own hide belongs to the gate, not the scene.
-		if (!(a_record.flags & static_cast<std::uint32_t>(RE::NiAVObject::Flag::kHidden)) || mirror.Gated(a_object))
+		if (it != cullHidden.end() && it->first == object) {
+			if (!it->second)
+				return false;
+			// A gated LOD block's own hide belongs to the gate, not the scene.
+		} else if (!(a_record.flags & static_cast<std::uint32_t>(RE::NiAVObject::Flag::kHidden)) || mirror.Gated(a_object)) {
 			return false;
+		}
+		// The portal graph lists some of the map's nodes too, those of the actors and the moving objects.
 		const bool mapNode = categoryTaken && categoryTaken->mapHidden.contains(a_object);
 		return MapHide::LeavesOut(mapNode, FrameGlobals::Current().mapHidesWorld, mapAhead.contains(a_object));
 	}

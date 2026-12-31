@@ -1,0 +1,31 @@
+# The world map closed with Tab, and every frame of the way back captured (bursts/close): the first frames after the black must show the
+# whole world, near objects and the player included. Compose it: native-vulkan+map-close.
+extends = ["base"]
+steps = """
+world-ready      console tgm
++1               console tai
++1               console tcai
++100             console set timescale to 0
++1               console set gamehour to 13
++1               weather SkyrimClear
++20              console coc Whiterun
+world-ready+400  shot before
++10              menu MapMenu=show
++250             menu Tutorial Menu=hide
++100             shot map
++5               mark map-close
++1               uievent MapMenu=Cancel
++1               burst close:300
++500             shot after
++20              exit
+"""
+[run]
+timeout_s = 420
+[expect]
+reach = "world-ready"
+shots = ["before", "map", "after"]
+
+[expect.flicker]
+keep_pngs = true
+max_spike = 255
+max_tiles = 100000
