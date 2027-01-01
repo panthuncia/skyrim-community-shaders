@@ -85,7 +85,11 @@ namespace FrameTiming
 		logger::info("[FrameTiming] {} thread: {}", kNames[index], id);
 	}
 
-	std::uint32_t ThreadId(Thread a_thread) { return Get().ids[static_cast<std::size_t>(a_thread)].load(std::memory_order_relaxed); }
+	namespace
+	{
+		/** @brief The role's system thread id, 0 before the thread registered. */
+		std::uint32_t ThreadId(Thread a_thread) { return Get().ids[static_cast<std::size_t>(a_thread)].load(std::memory_order_relaxed); }
+	}
 
 	bool SameThread(Thread a_a, Thread a_b)
 	{

@@ -15,8 +15,7 @@
  * and the Vulkan loader read theirs. The first that sets a variable wins:
  * 1. the environment the game was started with;
  * 2. CommunityShaders.env;
- * 3. a test configuration's [env];
- * 4. CommunityShaders-DCLF.ini.
+ * 3. CommunityShaders-DCLF.ini.
  *
  * Both files lie beside the log, in `<Documents>\My Games\Skyrim Special Edition\SKSE` (`Skyrim Special Edition GOG` on the GOG build). They hold
  * NAME=value lines, and comment lines that start with '#' or ';'. They exist because Mod Organizer 2 hands the game its own environment block, so switches exported by a launcher script never arrive.
@@ -60,16 +59,13 @@ namespace Switches
 	/** @brief Sets a switch for CS's own readers only. */
 	void SetForCS(std::string_view a_name, std::string_view a_value);
 
-	/** @brief Set, unless the real environment already has the variable (it wins): false then. */
-	bool SetUnlessInEnvironment(std::string_view a_name, std::string_view a_value);
-
 	/** @brief The directory of the two files (the SKSE log directory), outside MO2's virtual file system. */
 	std::filesystem::path Directory();
 
 	/** @brief SKSEPlugin_Load, first: CommunityShaders.env into the environment. */
 	void ApplyEnvironmentFile();
 
-	/** @brief SKSEPlugin_Load, after the test configuration: CommunityShaders-DCLF.ini into the environment. */
+	/** @brief SKSEPlugin_Load, after ApplyEnvironmentFile: CommunityShaders-DCLF.ini into the environment. */
 	void ApplyIniFile();
 
 	/** @brief Every name in CommunityShaders-DCLF.ini. */

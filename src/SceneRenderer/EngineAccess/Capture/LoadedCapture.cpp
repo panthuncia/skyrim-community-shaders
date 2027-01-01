@@ -11,7 +11,6 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Snapshot/Retire.h"
-#include "Utils/AtomicStats.h"
 #include "Utils/Clocks.h"
 
 #include <algorithm>

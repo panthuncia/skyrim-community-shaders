@@ -15,16 +15,10 @@ namespace GameThread
 {
 	namespace
 	{
-		struct Task
-		{
-			const char* what;
-			std::function<void()> run;
-		};
-
 		struct State
 		{
 			std::mutex mutex;
-			std::vector<Task> tasks;
+			std::vector<std::function<void()>> tasks;
 			std::set<std::string, std::less<>> unsafe;  // ExpectWritable's names, logged once each
 		};
 
@@ -48,7 +42,7 @@ namespace GameThread
 
 	void RunQueued()
 	{
-		std::vector<Task> tasks;
+		std::vector<std::function<void()>> tasks;
 		{
 			auto& state = Get();
 			std::scoped_lock lock(state.mutex);
@@ -56,7 +50,7 @@ namespace GameThread
 		}
 		for (auto& task : tasks) {
 			++t_taskDepth;
-			task.run();
+			task();
 			--t_taskDepth;
 		}
 	}
@@ -84,11 +78,11 @@ namespace GameThread
 		--t_besideJobsDepth;
 	}
 
-	void Queue(WriteName a_what, std::function<void()> a_task)
+	void Queue(WriteName, std::function<void()> a_task)
 	{
 		auto& state = Get();
 		std::scoped_lock lock(state.mutex);
-		state.tasks.push_back({ a_what.text, std::move(a_task) });
+		state.tasks.push_back(std::move(a_task));
 	}
 
 	void Write(WriteName a_what, std::function<void()> a_task)

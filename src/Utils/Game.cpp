@@ -12,8 +12,8 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Mode.h"
 #include "State.h"
-#include "Utils/EngineCalls.h"
 #include "Utils/GameThread.h"
+#include "Utils/VersionedRelocation.h"
 
 namespace
 {
@@ -488,7 +488,7 @@ namespace Util
 		static const auto lookUpSwap = []() -> GetAsShaderTextureSet* {
 			if (!IsSeasonsOfSkyrimLoaded())
 				return nullptr;
-			const auto target = Util::EngineCallTarget(REL::RelocationID(18368, 18791).address() + REL::Relocate(0x172, 0x174));
+			const auto target = Util::VersionedRelocation::GetCallTarget(REL::RelocationID(18368, 18791).address() + REL::Relocate(0x172, 0x174));
 			if (!target) {
 				logger::warn("Seasons of Skyrim land texture hook not found; LOD land keeps its unswapped textures");
 				return nullptr;

@@ -21,7 +21,6 @@
 #include "RenderGraph/Native/WorldPass.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
-#include "Utils/EngineCalls.h"
 #include "Utils/Logging.h"
 #include "Utils/VersionedRelocation.h"
 
@@ -57,7 +56,7 @@ namespace RenderGraph::Engine::Native::Scene
 		template <class F>
 		F Point(const ChainedCalls::Call& a_call)
 		{
-			const auto target = Util::EngineCallTarget(a_call.Site());
+			const auto target = Util::VersionedRelocation::GetCallTarget(a_call.Site());
 			const auto text = REL::Module::get().segment(REL::Segment::textx);
 			if (target >= text.address() && target < text.address() + text.size()) {
 				static Util::ReasonLog log("[ORG native] skeleton: a point of Main::RenderPlayerView is not hooked, so the engine's function runs");

@@ -21,7 +21,7 @@
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/EngineReads.h"
-#include "Utils/EngineCalls.h"
+#include "Utils/VersionedRelocation.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -76,8 +76,6 @@ namespace DCLF::Features::Shadows::Native
 			return graph ? SceneRenderer::Engine::At<RE::NiCamera*>(graph, 0x128) : nullptr;
 		}
 
-
-
 		/** @brief The sun's part of 107132 and of CalculateActive. */
 		void SelectSun(RE::ShadowSceneNode& a_node, RE::NiCamera& a_world, bool a_focusOn)
 		{
@@ -118,7 +116,7 @@ namespace DCLF::Features::Shadows::Native
 		{
 			// Read at the first use, once every plugin has placed its hooks.
 			static const auto target = [] {
-				const auto called = Util::EngineCallTarget(RenderGraph::Engine::Native::ChainedCalls::AfterFullFrustumSite());
+				const auto called = Util::VersionedRelocation::GetCallTarget(RenderGraph::Engine::Native::ChainedCalls::AfterFullFrustumSite());
 				if (!called)
 					::RenderGraph::Fatal("Drawcall Limit Fix", "CalculateAndDrawShadowCasterLights has no call where the shadow selection calls through");
 				return reinterpret_cast<void (*)(RE::ShadowSceneNode*, void*)>(called);

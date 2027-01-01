@@ -87,8 +87,6 @@ namespace SceneRenderer
 			if (shrinks)
 				a_list.shrink_to_fit();
 		}
-
-		// For the stall probe: the snapshot of the sampling job this thread runs, 0 for none.
 	}
 
 	void FrameValues::Impl::RunSample(Job& a_job)

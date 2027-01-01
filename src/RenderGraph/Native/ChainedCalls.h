@@ -7,7 +7,7 @@
 
 /**
  * @brief The calls in engine functions the native renderer never enters that it makes itself, at the same point of the frame and through what
- * the call holds now (Util::EngineCallTarget). So a hook that another plugin put over CS's runs there. One CS's hook found there does not, since
+ * the call holds now (Util::VersionedRelocation::GetCallTarget). So a hook that another plugin put over CS's runs there. One CS's hook found there does not, since
  * CS's never calls on.
  */
 namespace RenderGraph::Engine::Native::ChainedCalls

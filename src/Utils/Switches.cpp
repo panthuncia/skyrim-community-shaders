@@ -197,14 +197,6 @@ namespace Switches
 		state.values.insert_or_assign(std::move(name), std::string(a_value));
 	}
 
-	bool SetUnlessInEnvironment(std::string_view a_name, std::string_view a_value)
-	{
-		if (InEnvironment(std::string(a_name)))
-			return false;
-		Set(a_name, a_value);
-		return true;
-	}
-
 	std::filesystem::path Directory()
 	{
 		return logger::log_directory().value_or(std::filesystem::path{});

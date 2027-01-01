@@ -21,7 +21,7 @@ struct LightLimitFixLights;
 * Main::RenderScene (SE 35559, AE 36558) nor Main::RenderPlayerView (SE 35560, AE 36559) is entered.
 *
 * The driver does the game-side work of both functions in their order, runs CS's points through the call sites' hook chains
-* (Util::EngineCallTarget), and makes the skeleton's clears before RenderWorld. It leaves out the render state bookkeeping that
+* (Util::VersionedRelocation::GetCallTarget), and makes the skeleton's clears before RenderWorld. It leaves out the render state bookkeeping that
 * only fed the engine's own render functions.
 */
 namespace RenderGraph::Engine::Native::Scene

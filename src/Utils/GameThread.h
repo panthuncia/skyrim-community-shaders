@@ -16,16 +16,14 @@ namespace GameThread
 	/** @brief Main thread, at plugin load. Hooks the main tick; fatal when it cannot. */
 	void Install();
 
-	/** @brief What a write does, for the stall probe. Only a literal converts to it, as the text must outlive the queue. */
+	/** @brief What a write does, for whoever reads the call. The text is not kept. */
 	struct WriteName
 	{
-		consteval WriteName(const char* a_text) :
-			text(a_text) {}
-		const char* text;
+		consteval WriteName(const char*) {}
 	};
 
 	/**
-	* @brief Any thread. Runs a_task at the next main tick, for writes made from the ImGui frame, the render side and the test runner.
+	* @brief Any thread. Runs a_task at the next main tick, for writes made from the ImGui frame and the render side.
 	* Tasks run in order; what a task queues waits for the tick after.
 	*/
 	void Queue(WriteName a_what, std::function<void()> a_task);
@@ -40,8 +38,8 @@ namespace GameThread
 	bool CanWriteNow() noexcept;
 
 	/**
-	* @brief Called first by setters of engine or game state. An unsafe write outside a queued task is logged once per a_what, and fatal
-	* in test runs. Job threads are not checked: the engine's own calls reach setters there through CS's hooks.
+	* @brief Called first by setters of engine or game state. Logs an unsafe write outside a queued task, once per a_what. Job threads are
+	* not checked: the engine's own calls reach setters there through CS's hooks.
 	*/
 	void ExpectWritable(std::string_view a_what);
 

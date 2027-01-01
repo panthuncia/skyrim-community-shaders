@@ -4,9 +4,9 @@
 #include "EnginePorts/CodeCheck.h"
 #include "RenderGraph/Native/ChainedCalls.h"
 #include "Snapshot/Publication.h"
-#include "Utils/EngineCalls.h"
 #include "Utils/HookOriginals.h"
 #include "Utils/Modules.h"
+#include "Utils/VersionedRelocation.h"
 
 #include <algorithm>
 #include <array>
@@ -142,7 +142,7 @@ namespace RenderGraph::Engine::ForeignHooks
 					take(EntryHook(begin), begin);
 				for (auto branch = CodeCheck::NextBranchOut(begin, end); branch.site; branch = CodeCheck::NextBranchOut(branch.next, end))
 					if (branch.site != begin && std::ranges::find(chained, branch.site) == chained.end())
-						take(*reinterpret_cast<const std::uint8_t*>(branch.site) == 0xE8 ? ::Util::EngineCallTarget(branch.site) : branch.target, branch.site);
+						take(*reinterpret_cast<const std::uint8_t*>(branch.site) == 0xE8 ? ::Util::VersionedRelocation::GetCallTarget(branch.site) : branch.target, branch.site);
 			}
 
 			void ReplacedCalls()

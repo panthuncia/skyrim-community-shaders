@@ -11,8 +11,8 @@
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
 #include "Snapshot/Publication.h"
-#include "Utils/EngineCalls.h"
 #include "Utils/FileSystem.h"
+#include "Utils/VersionedRelocation.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -40,7 +40,7 @@ namespace RenderGraph::Engine::ImageSpace
 			SaveScreenshot PluginsOnDrawFrame()
 			{
 				static const SaveScreenshot plugins = []() -> SaveScreenshot {
-					const auto target = Util::EngineCallTarget(REL::RelocationID(35556, 36555).address() + REL::Relocate(0x48E, 0x454));
+					const auto target = Util::VersionedRelocation::GetCallTarget(REL::RelocationID(35556, 36555).address() + REL::Relocate(0x48E, 0x454));
 					if (!target || target == REL::RelocationID(35882, 36853).address())
 						return nullptr;
 					logger::warn("[ORG] ImageSpace: a plugin takes screenshots of its own (such as Photo Mode). It reads the picture before it is there, so its own file is black; the game's screenshot is saved as well");
