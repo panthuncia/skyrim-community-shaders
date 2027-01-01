@@ -14,6 +14,8 @@ world-ready  console tgm
 +1           console coc WhiterunDragonsreach
 # Facing the east aisle, the references' view.
 world-ready  console player.setangle z 90
+# Again after the move: the game may pick another weather, and the windows then light the hall differently from shot to shot.
++0           weather now:81a
 +400         shot start
 +1           setting LightLimitFix.LocalShadowResolution=512
 +300         shot res512

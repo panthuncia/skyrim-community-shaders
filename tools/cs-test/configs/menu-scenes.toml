@@ -4,7 +4,9 @@
 extends = ["base"]
 steps = """
 held-frame   shot loading-model
-world-ready  console tgm
+# The save's own weather, as in quick: in some loads the game picks another.
+world-ready  weather 10E1F2
++0           console tgm
 +60          shot world
 # AI and combat off after the world shot: the save's guard fight swings a sword through the exit-inventory burst (spike 15.9), and
 # a fight flickers in every mode. The menus pause the game, so their shots do not change.
