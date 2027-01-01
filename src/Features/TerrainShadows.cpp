@@ -305,6 +305,9 @@ void TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 
 	if (!IsHeightMapReady())
 		return;
+	// Each stripe goes on from the one before it, so none may be left out.
+	if (!a_refreshImmediately && TerrainShadowsPasses::Get().StripesWait())
+		return;
 
 	// don't forget to change NTHREADS in shader!
 	constexpr uint updateLength = 128u;

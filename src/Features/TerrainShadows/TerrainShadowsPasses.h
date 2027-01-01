@@ -47,6 +47,9 @@ public:
 	/** @brief At EarlyPrepass, before Submit. Whether this frame must submit a full refresh. After Setup. */
 	bool RefreshDue() const;
 
+	/** @brief At EarlyPrepass. Whether an earlier frame's dispatches were not submitted to the GPU. They run at this frame's anchor. */
+	bool StripesWait() const;
+
 	/** @brief Queues this frame's dispatches. Entries beyond a full refresh are dropped. Only with HasHeightmap. */
 	void Submit(std::span<const TerrainShadows::ShadowUpdateCB> a_dispatches, std::uint32_t a_groups, bool a_refresh);
 
