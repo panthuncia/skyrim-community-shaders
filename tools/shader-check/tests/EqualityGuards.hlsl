@@ -229,7 +229,7 @@ struct Constants
 		return;
 	EMIT(a + b);
 
-	// The forms AGENTS.md also forbids. None failed.
+	// The forms docs/development/shader-rules.md also forbids. None failed.
 #elif defined(THREE_TESTS)                 // none, right
 	if (a == 0 || b == 0 || c == 0)
 		return;

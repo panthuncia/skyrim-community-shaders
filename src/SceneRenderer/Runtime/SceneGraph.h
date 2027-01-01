@@ -15,7 +15,7 @@
 namespace SceneRenderer::Runtime
 {
 	/**
-	 * @brief The artifact kinds of DCLF's state graph (dclf-architecture.md, "The design"). A newer request for a texture window supersedes an
+	 * @brief The artifact kinds of DCLF's state graph. A newer request for a texture window supersedes an
 	 * unstarted older one. The other kinds are exact and never coalesced.
 	 */
 	enum class SceneArtifact : std::uint32_t

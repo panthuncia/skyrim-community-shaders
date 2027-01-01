@@ -1,6 +1,7 @@
 #pragma once
 
-// Memory write validation (docs/development/render-graph.md). Builds without CS_ORG_MEMCHECK only log that ORG_MEMCHECK does nothing.
+// Memory write validation (extern/BasicRHI/memcheck): checks that each pass writes only what it declares. extern/BasicRHI/SWITCHES.md has its
+// switches. Builds without CS_ORG_MEMCHECK only log that ORG_MEMCHECK does nothing.
 
 #include <cstdint>
 #include <string>

@@ -52,7 +52,7 @@ namespace SceneRenderer::Draws
 	/** @brief Copies an event list, header and full capacity, into its readback's region for the run. */
 	std::shared_ptr<org::RenderPass> MakeEventReadbackPass(std::shared_ptr<SceneBuffers> a_scene, Versioned a_events, std::shared_ptr<org::RunReadback> a_list);
 
-	/** @brief The VisibilityEventsCS list, the decoder's state and the kAccumulated writes it prepares. See dclf-architecture.md, "The visibility events". */
+	/** @brief The VisibilityEventsCS list, the decoder's state and the kAccumulated writes it prepares. */
 	struct VisibilityReadback
 	{
 		// Its regions are the armed slots.

@@ -5,7 +5,12 @@ usage: python tools/make-shipped-shaders.py <run's Data/ShaderCacheORG/v3> <pack
 Copies the store's index and packs into <package>/ShaderCacheORG/pack/shaders/<name>, and the lists of pipelines and engine draw
 programs the run used into <package>/ShaderCacheORG/pack, where a first start reads what to build ahead. A build reads only lists of its
 own key layout, so they are made again for each package. The driver's pipeline caches stay behind: they belong to one machine.
-docs/development/shader-cache.md ("The shipped store") has the rules.
+
+Rules:
+- Take the cache of a run with the package's own build, shader files, dxcompiler.dll and default settings. A store made from others never hits.
+- Make the Vulkan one first, then run D3D12 with it installed: that run saves only what the first lacks.
+- Never ship a player's own compiled files. Take their lists with tools/collect-shader-variants.py, and only what several players share,
+  because a first start builds every listed pipeline.
 """
 import re
 import shutil

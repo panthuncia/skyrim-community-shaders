@@ -7,14 +7,14 @@
 **For comprehensive development guidance, architecture details, and complete build instructions, see:**
 
 - **`.claude/CLAUDE.md`** - Concise guide to build tooling, project conventions, and release rules
-- **`docs/development/engine-rules.md`** - The rules for code that runs in a frame: threads, waiting, lock-free hand-offs, which helper to use
+- **`docs/development/engine-rules.md`** - The rules for code that runs in a frame
 - **`AGENTS.md`** - Quick reference that also points to `.claude/CLAUDE.md`
 
 This file provides Copilot-specific guidance while avoiding duplication of the comprehensive documentation above.
 
 ## Project Overview
 
-SKSE64 plugin providing modular graphics enhancements for Skyrim SE/AE. It draws the game through OpenRenderGraph (ORG); native Vulkan is the default mode, without a D3D11 device. Features runtime shader compilation, 25+ graphics features, and cross-platform Skyrim variant support.
+SKSE64 plugin providing modular graphics enhancements for Skyrim SE/AE. It draws the game through OpenRenderGraph (ORG), on Vulkan or D3D12. Features runtime shader compilation, 25+ graphics features, and cross-platform Skyrim variant support.
 
 ## Environment and Build Essentials
 
@@ -69,7 +69,7 @@ git submodule update --init --recursive  # If not cloned with --recursive
 - **Complete Solutions**: No TODO/FIXME placeholders - provide fully functional code
 - **Performance Conscious**: Always consider GPU workload and user experience
 - **Cross-Platform**: Ensure changes work across SE/AE variants using runtime detection
-- **Error Handling**: In a graph mode, a setup or shader failure is fatal with the port's name. Don't add fallback paths
+- **Error Handling**: A setup or shader failure in the render graph is fatal. Don't add fallback paths
 
 ## Architecture Quick Reference
 
@@ -85,37 +85,23 @@ globals::features::volumetricLighting
 // Core systems
 globals::state         // Feature lifecycle management
 globals::shaderCache   // Runtime shader compilation
-globals::d3d::*       // The D3D11 device and context. Not for new code: native mode has no D3D11 device
+globals::d3d::*       // Handles of ours, not a D3D11 device. Not for new code
 ```
 
 ### Feature Development Pattern
 
 1. Inherit from `Feature` class (`src/Feature.h`)
 2. Implement `DrawSettings()`, `LoadSettings()`, `SaveSettings()`
-3. Do the GPU work in a render graph port (`RenderGraph::Port<T>`), never in D3D11 calls
-4. Add shaders to `features/YourFeature/Shaders/`
-5. Register in `globals::features` and name the client in `src/RenderGraph/Frame/RecipeTable.h`
-6. Start from the working example in `docs/new-feature-template/`; its readme lists every step
-
-### Common Development Commands
-
-```bash
-# Fast shader deployment (dev iteration - no DLL build)
-# See docs/development/shader-workflow.md and docs/development/vscode-setup.md
-cmake --build ./build/ALL --target COPY_SHADERS
-
-# Shader validation (targeted testing recommended during development)
-python tools/validate-shaders.py --from-source --filter [shader-or-folder]
-
-# Pre-commit validation
-pre-commit run --all-files
-```
+3. Add shaders to `features/YourFeature/Shaders/`
+4. Do the GPU work in a render graph port (`RenderGraph::Port<T>`), never in D3D11 calls
+5. Register in `globals::features`
+6. Use the template in `docs/new-feature-template/` as starting point; its readme lists every step
 
 ## Key Differences from .claude/CLAUDE.md
 
 This file focuses on Copilot-specific guidance while `.claude/CLAUDE.md` provides:
 
-- Build wrappers and shader refactor verification (`tools/verify-shader-refactor.py`)
+- Build wrappers, shader validation and shader refactor verification
 - Feature release stages (Alpha / Beta / Unreleased) and versioning rules
 - Resource naming, UI constant, and i18n conventions
 - Commit types and release branch rules

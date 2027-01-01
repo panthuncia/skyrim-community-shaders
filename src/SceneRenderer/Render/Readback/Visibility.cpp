@@ -1,6 +1,6 @@
 // VisibilityEventsCS reports main-camera visibility changes, which the render thread harvests. On CPU frames the last cull reports them
 // instead. Both wake a lane that decodes them into verdicts, and Main::Update's entry writes those as kAccumulated on the roots DCLF lists
-// and their geometry. See dclf-architecture.md, "The visibility events".
+// and their geometry. See dclf-architecture.md, "What DCLF writes back to the engine".
 
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Async/Retirement.h"

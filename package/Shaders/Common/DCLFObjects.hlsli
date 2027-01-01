@@ -124,8 +124,7 @@ static const uint DCLFLocalShadowMask = (DCLFObjectWord >> 26) & 0xFu;
 static const bool DCLFSunMiss = (DCLFObjectWord & 0x80000000u) != 0;
 #	endif
 
-// By the draw's object index. A structured buffer, because a per-draw constant buffer address reads no faster on NVIDIA
-// (dclf-architecture.md, "Object rows").
+// By the draw's object index. A structured buffer, because a per-draw constant buffer address reads no faster on NVIDIA.
 StructuredBuffer<DCLFObjectRecord> DCLFObjects : register(t127);
 // DrawLayout.h: kPlacementBufferRegister.
 StructuredBuffer<DCLFPlacement> DCLFPlacements : register(t123);

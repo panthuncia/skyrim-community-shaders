@@ -1,6 +1,6 @@
 #pragma once
 
-// DCLF draws the water reflection's cube map faces as a view of the one scene (dclf-architecture.md, "Water reflections"). The feature owns
+// DCLF draws the water reflection's cube map faces as a view of the one scene. The feature owns
 // the engine hooks (ReflectionFaces) and the per-frame work (ReflectionView, ReflectionEpoch), and reaches what every bucketed view shares only
 // through the view engine's calls.
 

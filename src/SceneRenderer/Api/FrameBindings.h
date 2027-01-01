@@ -40,7 +40,8 @@ namespace SceneRenderer::Api
 	 * @brief A texture every DCLF colour draw reads at a texture register. A register that a program reads and nobody registers is fatal.
 	 *
 	 * - faces: the reflection faces read the texture too.
-	 * - graphResources: ids a producer ported to ORG publishes the texture under (dclf-architecture.md, "Frame graph textures").
+	 * - graphResources: ids a producer ported to ORG publishes the texture under. Every pass declares each of them at setup, so list all that
+	 *   the register can ever hold.
 	 * - facesGraphResources: ids the reflection faces read in place of the main view's texture. They read the first one published, and the
 	 *   null texture until one is. Empty: they read what the main view reads.
 	 * - graphId: render thread, per colour commit and per epoch of a view with its own frame constants. Picks one of graphResources, or

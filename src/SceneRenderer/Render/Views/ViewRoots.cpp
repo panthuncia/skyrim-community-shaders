@@ -1,5 +1,4 @@
 // Which engine roots a covered view's faces draw. Render thread.
-// See dclf-architecture.md, "Water reflections".
 
 #include "SceneRenderer/Render/Internal.h"
 

@@ -72,7 +72,7 @@ namespace DCLF
 		 */
 		std::optional<bool> RoomVisible(const void* a_node) const;
 
-		/** @brief A shadow light's rooms as its portal-graph entry holds them (AE 106342, AE 106400). See dclf-architecture.md, "PortalViews::WalkLight". */
+		/** @brief A shadow light's rooms as its portal-graph entry holds them (AE 106342, AE 106400). */
 		struct LightRooms
 		{
 			bool visibleUnbound = true;      // +0x130

@@ -21,7 +21,7 @@ namespace RE
  * the sun entry, the LOD fade node and the forward sort key. It also publishes placements, shading inputs, bounds and lights.
  *
  * The composer's lane takes what the hooks logged (ScenePublish.h, SceneValueLane.h). At each sampling job's cut it makes an immutable
- * table, so the job reads no engine memory while the engine edits the scene. See docs/development/dclf-architecture.md.
+ * table, so the job reads no engine memory while the engine edits the scene.
  */
 namespace SceneRenderer::ScenePublish
 {

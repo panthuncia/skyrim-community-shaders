@@ -1,6 +1,6 @@
 #pragma once
 
-// DCLF's part of the diagnostic capture (Diagnostics/Capture/Capture.h). docs/development/diagnostic-capture.md lists the files.
+// DCLF's part of the diagnostic capture (Diagnostics/Capture/Capture.h).
 
 namespace DCLF::CaptureSections
 {

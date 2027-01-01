@@ -1,6 +1,6 @@
 #pragma once
 
-// The scene side of the LOD gates (LodGates.h), as a coordinator component. See dclf-architecture.md, "LOD gates: the scene side".
+// The scene side of the LOD gates (LodGates.h), as a coordinator component.
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

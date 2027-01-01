@@ -5,7 +5,7 @@
 
 // The render thread's watchdog, on a thread of its own. When no Present came for CS_HANG_WATCHDOG seconds (15 by default, 0 turns the
 // reports off), it has the crash dump helper (CrashDump.h) write CommunityShaders-Hang-<time>.txt and .dmp beside the log: every thread's stack
-// and a minidump. One report a stall, at most three a session. In a test run a hang ends the run with the outcome hang (src/Testing).
+// and a minidump. One report a stall, at most three a session.
 //
 // Shader compiles and attaching cells count as beats, so a cold shader cache or a long load is no hang. It waits while the engine is
 // deactivated (a lost focus without bAlwaysActive), a debugger is attached or a file dialog is open (Util::PlayerWaitScope).

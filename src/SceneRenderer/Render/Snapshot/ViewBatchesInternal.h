@@ -598,7 +598,7 @@ namespace SceneRenderer::Draws::detail
 
 	/**
 	 * @brief Each set is a shared sorted base, minus tombstoned lanes, plus a delta and a volatile part rebuilt every set. The base is
-	 * rebuilt when the delta or dead lanes grow. See dclf-architecture.md. Builder thread only.
+	 * rebuilt when the delta or dead lanes grow. Builder thread only.
 	 */
 	class SceneLists
 	{

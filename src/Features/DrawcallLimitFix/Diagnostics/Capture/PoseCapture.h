@@ -13,8 +13,7 @@
  * palette blocks it keeps the samples the presentation blend drew from and the blend factor. The uploaded rows are kept only when they
  * are neither those samples' blend nor a record's palette.
  *
- * It listens to the pose events (SceneRenderer/Observe/PoseEvents.h) while it records. docs/development/diagnostic-capture.md has the
- * file format.
+ * It listens to the pose events (SceneRenderer/Observe/PoseEvents.h) while it records. tools/capture/poses.py reads the file.
  */
 namespace PoseCapture
 {

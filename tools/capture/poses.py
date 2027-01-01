@@ -1,6 +1,6 @@
 """poses: replays the skinning a capture recorded. Needs numpy.
 
-A capture's poses/poses.bin (PoseCapture.h; the format is in docs/development/diagnostic-capture.md) holds, for every character near
+A capture's poses/poses.bin (written by PoseCapture.cpp; Poses below reads every tag) holds, for every character near
 the player during the window:
 - once per skin: its mesh (bind transforms, vertices as CS draws them, triangles) and the skeleton bones it names;
 - every pose taken: each actor record CS published (the stage that published it: actor-job, player-3d, republish, foreign) and

@@ -6,13 +6,18 @@
 #include <string>
 
 /**
- * @brief The table of everything in CS that holds object lifetimes (docs/development/lifetimes.md).
+ * @brief The table of everything in CS that holds object lifetimes. docs/development/render-thread.md says how to hold an
+ * engine object.
  *
  * Every holder registers one row at start-up. Rows are counted on request only, each at its own side's safe point, so a count never races the holder.
  *
  * The world is DCLF's: its first ticket to its LeaveWorld. A row bound to it names the function that lets go of its holds. EndWorld runs the Game side's,
  * and the other sides run theirs at their next safe point (RunEnds). Then the settle check counts the World rows until all read zero, and logs what is
  * left at its deadline.
+ *
+ * An end never waits. If a job still reads what the row holds, the end queues the release behind that job, and the row counts it until it goes.
+ * What the engine keeps attached across a world's end (the player, distant land, cells that stay) is bound to its record, not to the world. Its attach
+ * doesn't come again, so an end must not drop work such an object still needs.
  */
 namespace Snapshot::Holders
 {

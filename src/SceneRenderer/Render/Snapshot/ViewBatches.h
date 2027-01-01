@@ -1,7 +1,6 @@
 #pragma once
 
-// The CPU pipeline's view batches, one immutable set per snapshot. Its sequences must be GPU ready before the snapshot is posted. See
-// dclf-architecture.md.
+// The CPU pipeline's view batches, one immutable set per snapshot. Its sequences must be GPU ready before the snapshot is posted.
 
 #include "SceneRenderer/Render/Direct/Direct.h"
 

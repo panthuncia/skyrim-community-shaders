@@ -82,7 +82,7 @@ namespace SceneRenderer
 	 * Two kinds of job share one chain on DCLF's pool. The game half kicks a sampling job per ticket, which samples what moved. The render
 	 * half kicks an upload job per render, which applies the tickets up to its own, blends moving rows to the presentation time and stages
 	 * what each version lacks for the scatter (FrameValuesScatter.cpp). It then always signals the frame wait timeline, even after a
-	 * failure. Only the scatter's batches wait for it, on the GPU. See docs/development/dclf-architecture.md.
+	 * failure. Only the scatter's batches wait for it, on the GPU.
 	 */
 	class FrameValues
 	{

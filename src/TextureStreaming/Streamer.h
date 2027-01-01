@@ -11,7 +11,7 @@ struct ID3D11Resource;
 struct ID3D11ShaderResourceView;
 
 /**
- * @brief The game's file textures as shells with mip windows (docs/development/texture-streaming.md).
+ * @brief The game's file textures as shells with mip windows.
  *
  * The engine holds a shell, a texture and view with the file's description and no storage. A bind of it reads its window, a texture holding
  * mips [top, last]. The renderer's scheduler builds windows on background threads, and a low-priority worker decides them from the demand the

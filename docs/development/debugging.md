@@ -1,175 +1,108 @@
 # Debugging
 
-Where to start when something looks wrong, is slow, or crashes, and how to prove a fix. This page picks the tool. The linked pages
-hold the details.
+What to use when something looks wrong, is slow or crashes.
 
-Use `Dev-Fast` or another non-Release build: switches that only tests read are not in Release builds ([how to set one](#how-switches-are-read)).
-
-## The workflow
-
-1. **Say what is wrong in one sentence**, with the place, the mode and the graphics card.
-2. **Look whether it is known:** the project's issues, and [issues that come from other mods](./mod-compatibility.md#known-issues-that-come-from-other-mods).
-3. **Find the shortest way to show it:** a save near the place, as few steps as possible, the same way every time.
-4. **Find out which modes show it** (next section). That alone often names the half of the code at fault.
-5. **Measure it** with the tool for that kind of problem ([Pick the tool](#pick-the-tool)), so "better" is a number.
-6. **Change one thing at a time.** Use switches and toggles first, then code.
-7. **Show that the fix works:** the same steps that failed now pass, in every mode the change touches. Look at the pictures yourself.
-
-Before each try, know what its result will tell you that you don't know yet. One mode is enough when the code is the same in all
-of them.
+Use `Dev-Fast` or another non-Release build. Before you look for a fault in the code, check whether it is
+[a known effect of another mod](./mod-compatibility.md), and find out which modes show it.
 
 ## The modes, and what a difference means
 
-The "Graphics API" settings choose the mode for the next start. The switches override them.
+The menu's Graphics API settings choose the mode for the next start. A switch overrides them.
 
-| Mode                    | Set by                                                    | What runs                                                              | Use it for                                                    |
-| ----------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Vulkan                  | `CS_ORG_NATIVE_BACKEND=vulkan`                            | The render graph on its own render thread                              | The default                                                   |
-| DirectX 12              | `CS_ORG_NATIVE_BACKEND=d3d12`                             | The same on D3D12                                                      | Tells a Vulkan or driver fault from one of ours               |
-| Lockstep, on either API | "Multithreaded engine" off, or `CS_ORG_NATIVE_LOCKSTEP=1` | No render thread: input, update and render in order on the main thread | The compatibility mode; tells a threading fault from a port's |
+| Mode       | Switch                         | What runs                                                      |
+| ---------- | ------------------------------ | -------------------------------------------------------------- |
+| Vulkan     | `CS_ORG_NATIVE_BACKEND=vulkan` | The default: the render graph, on a render thread of its own   |
+| DirectX 12 | `CS_ORG_NATIVE_BACKEND=d3d12`  | The same on D3D12                                              |
+| Lockstep   | `CS_ORG_NATIVE_LOCKSTEP=1`     | On either API: input, update and render in order on one thread |
 
-- Right in lockstep only: the render thread, the simulation lane, presentation interpolation, or a race between the game
-  and render threads.
-- Wrong on one API only: the backend (BasicRHI), a shader's compile for that API, or the driver.
-- Wrong in every mode: a port, a feature, the engine or another mod. Switch features off first, then start the game without Community
-  Shaders.
+- **Right only in lockstep:** the game and render threads race, or presentation interpolation is wrong.
+- **Wrong on one API only:** a shader's build for that API, BasicRHI's backend, or the driver ([driver traps](./driver-traps.md)).
+- **Wrong in every mode:** a feature, the scene renderer, the game or another mod. Switch features off one at a time, then start the
+  game without Community Shaders.
 
 ## How switches are read
 
-- Every switch is an environment variable. CS reads them through `src/Utils/Switches.h`, and `src/Utils/SwitchTable.h` lists its own.
-- The libraries list theirs: [ORG's](../../extern/OpenRenderGraph/docs/switches.md) (`ORG_*`) and [BasicRHI's](../../extern/BasicRHI/SWITCHES.md) (`BASICRHI_*`).
-  `DXVK_*` and `VK_*` names are DXVK's and the Vulkan loader's: `VK_LOADER_LAYERS_DISABLE=<globs>` leaves out layers, and
-  `DXVK_DEVICE_MEMORY_REPORT=1` makes our DXVK log the driver's memory by object type every 10 s.
-- `CommunityShaders.env` and `CommunityShaders-DCLF.ini`, beside the log, are flat files of `NAME=value` lines. Both are written into the
-  environment at load, so BasicRHI, DXVK and the Vulkan loader get theirs too. A variable that is already set wins, and the `.env` file goes first.
-- The files exist because Mod Organizer 2 gives the game an environment of its own: variables a launcher sets may never arrive.
-- A switch keeps the value it had when first read. A few only give a menu setting its first value, and the menu changes that live.
-- Release builds read CS's switches of the kind `Test` as unset.
-- The log's `[DCLF] switches:` line lists what is set. `UNKNOWN (read by nothing)` is a misspelt or removed `CS_DCLF_*` name.
-  `[DCLF] featureset: REDUCED by` names switches that turn part of DCLF off. A validation or timing run must say `full`.
+A switch is an environment variable. Mod Organizer 2 may not pass on the variables you set, so put them as `NAME=value` lines in
+`CommunityShaders.env`, in the log folder (`Documents\My Games\Skyrim Special Edition\SKSE`). They apply at the next start.
+
+`src/Utils/SwitchTable.h` lists the switches of Community Shaders. The libraries list theirs:
+[ORG](../../extern/OpenRenderGraph/docs/switches.md), [BasicRHI](../../extern/BasicRHI/SWITCHES.md). Release builds ignore the
+switches of the kind `Test`.
 
 ## Pick the tool
 
-| You see                                                  | Start with                                                                                                          |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| A wrong picture that stays                               | Screenshots in two modes; [Wrong pictures](#wrong-pictures)                                                         |
-| Something flashes for a frame or two                     | [Flicker](#flicker)                                                                                                 |
-| Something is missing or wrongly placed in DCLF's drawing | `CS_DCLF_PARITY=1` and a [diagnostic capture](./diagnostic-capture.md)                                              |
-| Wrong values on the GPU                                  | [Looking at GPU data](#looking-at-gpu-data)                                                                         |
-| Wrong order, barriers or waits in the graph              | The [graph's schedule](./render-graph-schedule.md)                                                                  |
-| Vulkan or D3D12 misuse suspected                         | `CS_ORG_NATIVE_VALIDATION=1`; [validation](./crashes.md#the-validation-layers)                                      |
-| Stutter, low frame rate                                  | [Performance](#performance)                                                                                         |
-| Growing or high memory                                   | [Memory](#memory)                                                                                                   |
-| A crash, hang or lost device                             | [Crashes, hangs and lost devices](./crashes.md)                                                                     |
-| The game stops at an address lookup                      | [Address Library audit](#address-library-audit)                                                                     |
-| A problem on a player's machine                          | Ask for a [diagnostic capture](./diagnostic-capture.md): one zip with logs, settings, timings and the scene's state |
+| You see                                     | Start with                                                                                                                        |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| A problem on a player's machine             | A [diagnostic capture](#the-diagnostic-capture)                                                                                   |
+| A wrong picture                             | The Texture Viewer (menu: Advanced, Shader Debug), or a capture's `pixel` and `contents`                                          |
+| A flicker                                   | A recording of the window, frame by frame. Find the first render target that flickers                                             |
+| An object missing or in the wrong place     | `CS_DCLF_PARITY=1`, which compares what is drawn with the game's scene and logs the differences                                   |
+| Wrong values in a buffer                    | `org::RunReadback` in your branch. Never wait for the result: a wait hides the timing faults you look for                         |
+| API misuse, missing barriers                | The [validation layer](#validation)                                                                                               |
+| The HLSL is right and the result isn't      | The driver's code for it: `BASICRHI_VK_DUMP_ISA=<folder>`                                                                         |
+| Slow frames                                 | A capture's `timing`. Then `CS_GPU_EVENT_TIMERS=<frames>` or [hardware counters](./nsight-perf.md) for the GPU, Tracy for the CPU |
+| High or growing memory                      | A capture's `memory`, and `end/vram.json` for video memory                                                                        |
+| A crash, a hang or a lost device            | [Crashes and hangs](#crashes-and-hangs)                                                                                           |
+| The game stops at an Address Library lookup | `tools/re/address_audit.py`, which checks every id against each game version's library                                            |
 
-## Wrong pictures
+When you compare frame times, use the same save, place, hour and weather, with no frame limit and no validation. Keep the
+game window in focus, or frame generation stops. Wait until the pipelines are compiled, and alternate the two builds.
 
-- Compare with a picture of a good build from the same save, place, hour and weather, with time and AI stopped.
-- Two starts of one build differ too (eye adaptation, wind, NPCs). Check that a difference repeats before you call it a defect.
-- Look at an intermediate target instead of the frame: the Texture Viewer, or a capture's pictures of what each pass wrote
-  (`tools/capture/capture.py contents <zip> <pass> --pictures <dir>`).
-- Switch features off one at a time in the menu, and DCLF's parts with its switches.
-- Iterating on a shader needs no restart: [hot reload](./dclf-hot-reload.md). To show that a refactored shader is unchanged, see
-  [shader-workflow.md](./shader-workflow.md#verifying-refactors).
-- On AMD's RDNA2 cards, read the rule on `||` guards in `AGENTS.md` first: that compiler fault looks like bad data.
+## The diagnostic capture
 
-## Flicker
+One zip with the logs, settings, timings, memory, a screenshot, and everything one frame gave the GPU. It works in every build. Ask a
+player to press "Create diagnostic capture" in the menu while the problem is visible, without a resolution or upscaling change
+first. The file is `CS-Capture-<time>.zip` in the log folder.
 
-A fault that lasts one frame is missing from most screenshots. Look at consecutive frames: record the window at the frame rate the
-game runs at, and step through the recording.
-
-- Hold the camera still first. What still flickers does not depend on motion.
-- Flicker in the multithreaded engine that is gone in lockstep is usually state that the game and render threads both touch.
-- Look at earlier targets (normals, the shadow mask) to find the first pass that flickers.
-- Some of it is real motion: an object that passes close to the eye, fire, a fight.
-
-## Looking at GPU data
-
-To look at a texture in the running game, open the **Texture Viewer** on the menu's Shader Debug page. It lists every render graph
-texture by name and shows any mip, slice and channel with a value range. A pass of your own needs nothing for this but a texture
-name. Greyed out textures share their memory within a frame: use a frame capture for those, and for DCLF's own buffers and images.
-
-From the least effort to the most:
-
-1. **Existing reports.** `CS_DCLF_STATS=1` logs DCLF's counts every 300 frames, and `CS_DCLF_PARITY=1` compares what it
-   draws with what it should ([switches](./dclf-validation.md#switches)).
-2. **The [schedule](./render-graph-schedule.md).** `CS_ORG_GRAPH_RESOURCES_FRAME=<n>` writes every epoch's passes, barriers and cross-queue waits at
-   frame n.
-3. **A diagnostic capture,** from the menu button. It times every pass, has a picture of what each one wrote, and audits the
-   placement rows, palettes and textures the frame draws with.
-4. **A readback of your own,** for a value no report has. Write the value to a small buffer in the shader and copy it out with
-   `org::RunReadback` (`extern/OpenRenderGraph/include/Render/RunReadback.h`).
-    - [Readback](./org-passes.md#10-readback) has the rules. Never add a map or a flush that waits: it hides the timing faults you are looking for.
-    - Examples: `Diagnostics/Draws/CullCounters.cpp` (DCLF) and the wrapper in `PostProcessing/PostEffect.h`.
-    - Keep it in your branch only, or behind a switch.
-5. **RenderDoc** captures the next frame from its panel in the menu, if your version supports the device's descriptor extensions.
-6. **The driver's shader code,** when the HLSL is right and the result isn't: `BASICRHI_VK_DUMP_ISA=<folder>`.
-
-In a running game, the DevBench tools (`communityshaders.*`) change settings, reload pipelines and read pass times. They suit
-exploring. For anything you want to compare, change one setting and start again: a script that steers the game from outside races
-the frames.
-
-## Performance
-
-1. **Get the numbers right first** ([Timing runs](#timing-runs)).
-2. **Frame rate:** the same save, place, hour and weather, with no frame limit, after the picture has settled.
-3. **Find the side.** A long frame with little render thread time is the GPU's or a wait. A diagnostic capture shows both
-   (`capture.py timing`).
-4. **CPU:** Tracy or AMD uProf over a part of the session. Single long frames are in a capture's `frames.csv`.
-5. **GPU:** [Nsight Perf](./nsight-perf.md) for counters per pass on NVIDIA. For AMD and Intel, a diagnostic capture can add an RGP profile or the driver's
-   counters per pass ([GPU captures](./diagnostic-capture.md#amd-and-intel-gpu-captures)).
-6. **Uneven motion at a good frame rate:** a diagnostic capture's `motion/` folder ([the bundle](./diagnostic-capture.md#the-bundle)).
-
-Report what your change adds or saves in its own passes, hooks or jobs. A whole frame includes the engine and hides it.
-
-### Timing runs
-
-- **Wait for the pipelines.** They compile in the first frames of play.
-- **The game window needs the focus.** CS skips its upscaler while the window is unusable (`Upscaling::IsWindowUnusable`), which makes the run faster.
-  The log must have `[Streamline] DLSS evaluate` if you compare DLSS runs.
-- **Nothing else runs:** no builds, no background recording.
-- **No parity and no validation layer.** The Vulkan Configurator can force the layer on for every program, and `VK_LOADER_LAYERS_DISABLE` doesn't
-  override it. Check that `VkLayer_khronos_validation.dll` is not loaded.
-- **Alternate the builds:** A, B, A, B. Two runs of one build can differ by more than your change.
-- Compare whole frames first (`[Perf] rendered` in the log, with `CS_FRAME_RATE_LOG=1`). `CS_GPU_EVENT_TIMERS=<frames>` then times every pass ([GPU
-  timers](./render-graph.md#gpu-timers-from-the-graph)). Range profilers wait for the GPU around each range, so many small passes look dearer than one
-  large one ([nsight-perf.md](./nsight-perf.md)).
-
-## Memory
-
-- A diagnostic capture's `memory.json` says whether it is video memory, shared memory or the process's own.
-- The process's own: `capture.py memory` names the owners and the growth over the session ([system memory](./diagnostic-capture.md#system-memory)).
-- Video memory over budget makes passes slow without any error. The cost follows how much a resource is read and written each frame, not
-  its size: small targets that a ray march or a multi-tap filter samples many times per pixel cost most, sampled textures little.
-- `[Memory]` lines in the log: a load or a preparation was refused memory, waited, and got it or gave up. BasicRHI's `refusal` warnings name
-  the resource, the heap that refused it and the number of allocations. To make a texture or a buffer off the render thread, use
-  `RenderGraph::WithMemory` (`src/RenderGraph/MemoryWait.h`), so a full card makes it wait instead of ending the game.
-  `BASICRHI_LOCAL_BUDGET_MIB` makes the Vulkan device refuse video memory past a limit, and with
-  `BASICRHI_LOCAL_BUDGET_ONLY=1` system memory does not step in.
-- What CS still holds after a world's end, and which caches grow: the holder table's census and checks
-  ([lifetimes.md](./lifetimes.md)).
-
-## Address Library audit
-
-CommonLib stops the game at the lookup of an id that the running game version's library lacks. `tools/re/address_audit.py` checks every id the source uses
-against each version's library before a game runs:
+Read it with `tools/capture/capture.py`, `summary` first. `--help` lists all commands.
 
 ```bash
-python tools/re/address_audit.py --library-dir "<MO2 instance>/mods/Address Library for SKSE Plugins/SKSE/Plugins"
-python tools/re/address_audit.py --forms-only    # no libraries: only that every id use is in a form the tool reads
+python tools/capture/capture.py summary <zip>            # what is wrong or missing
+python tools/capture/capture.py timing <zip>             # frame times, waits, and GPU time per pass
+python tools/capture/capture.py pass <zip> <name>        # a pass: its commands, inputs and outputs
+python tools/capture/capture.py contents <zip> <name> --pictures <dir>   # what it wrote
+python tools/capture/capture.py pixel <zip> <x> <y>      # the object at a pixel, and where its colour came from
+python tools/capture/capture.py mesh <zip>               # meshes with wrong data
+python tools/capture/capture.py memory <zip>             # who holds the system memory
 ```
 
-The comment at its top lists the options, the forms it reads and the runtimes each id is looked up on. It reports an id it can't read: a helper takes a
-`REL::RelocationID`, so that its callers name their ids. The `address-audit` pre-commit hook and `tests/test_address_audit.py` check the forms everywhere, and the ids where `CS_ADDRESS_LIBRARY` names
-the libraries. CI has none: they are not in the repository.
+- The timing of every pass costs time itself, so don't compare the frame rates of captures with those of normal play.
+- `contents` shows the memory after a pass. If a pass declares a write and doesn't make it, you see what was there before, often
+  another texture.
+- For a wrong pixel, `pixel` finds where a NaN starts. A value that is merely wrong has no mark: compare the listed values yourself.
+- On AMD and Intel GPUs, a setting under the capture button adds the vendor's own GPU profile from the next start on. Don't ask a
+  player for AMD's "Crash dump (RGD)" mode lightly: the tool can freeze the game at start, and has locked up a machine on D3D12.
 
-**A miss.** Find the function or global on that runtime (Ghidra, or a byte match against the other runtime's code) and give its id: `Engine::Offset`'s third
-slot, or `Util::VersionedRelocation::ResolveID(se, ae, ae1799)`. There is no exemption list; a bare `REL::ID` behind a runtime branch lists only the runtimes
-that reach it in `BARE_IDS`. A miss on GOG alone: pick the GOG id in the source when `Util::Runtime::IsGog()`, and name the pair in `GOG_RENAMED`.
+To add your feature's state to the zip, call `RegisterSnapshot` (`src/Diagnostics/Capture/Helpers.h`), as the
+[feature template](../new-feature-template/NewFeature.cpp) does. Code that gives a command list or a queue to a vendor library must note
+that with `rhi::notes::Opaque` or `org::capture::NoteOpaque`. Otherwise the captured frame has a gap that nobody can see.
 
-## Reporting a result
+## Crashes and hangs
 
-Give the build, the mode, the graphics card, what you saw and what you did **not** test. File an issue for a defect you leave open,
-with the steps that show it.
+Save the log folder before you start the game again: a new start writes new logs. If the menu then offers "Package its logs", that zip
+has the last session's logs and dumps.
+
+- **Crash:** the `[CRASH]` lines in `CommunityShaders.log`, and `CommunityShaders.dmp` beside the game's executable. Lines
+  with `first-chance exception` can be harmless. A crash logger plugin names an address after the nearest symbol it knows, which can be the wrong
+  function, and may end the game before the dump is written.
+- **Hang:** after 15 s without a frame, `CommunityShaders-Hang-<time>.txt` beside the log has every thread's stack, the stuck one first.
+- **Lost device:** set `DXVK_DEBUG=hang` and make it happen again. Without these markers the log can't say how far the GPU got. Then try the
+  [validation layer](#validation). On NVIDIA, a build with `AFTERMATH=ON` also writes a `.nv-gpudmp` for Nsight Graphics. Its shader
+  hashes are of rewritten modules: find them with `BASICRHI_VK_DUMP_LOWERED=<folder>`, on the same build and GPU.
+- **Memory used after it was freed:** `ORG_GPU_LEDGER=2` in a `Dev-Fast` or debug build, with `ORG_GPU_LEDGER_HANDLES=1` for textures read
+  through descriptors. Findings are `[GPULEDGER]` lines ([the checks](../../extern/OpenRenderGraph/docs/gpu-memory-ledger.md)).
+
+A rare fault needs many tries to show that a fix works: at one loss in twenty starts, about 60 clean ones. Run the unfixed build again at
+the end, because a GPU fault can leave a state that outlives the game.
+
+## Validation
+
+`CS_ORG_NATIVE_VALIDATION=1` turns on Vulkan's validation layer, or D3D12's debug layer. Messages go to `CommunityShaders.log`. On Vulkan,
+choose the checks with the layer's own variables, such as `VK_KHRONOS_VALIDATION_VALIDATE_SYNC=1` or `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1`.
+On D3D12, `SARP_D3D12_GPU_VALIDATION=1` adds GPU-based validation.
+
+- The Vulkan layer reports each kind of message 10 times at most. `VK_KHRONOS_VALIDATION_DUPLICATE_MESSAGE_LIMIT` raises that.
+- Synchronization validation doesn't see reads through descriptor heaps, which is most of the scene's. No message there proves nothing.
+- These come from the vendors' libraries, not from us: `VkDeviceCreateInfo-ppEnabledExtensionNames-03328`,
+  `VkImageMemoryBarrier-newLayout-01198` (Streamline), `vkQueueSubmit2-semaphore-03868`, `vkAcquireNextImageKHR-semaphore-01779` and
+  `VkGraphicsPipelineCreateInfo-pDynamicStates-00749` (FSR frame generation).
