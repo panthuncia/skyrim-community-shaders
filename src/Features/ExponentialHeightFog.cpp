@@ -150,6 +150,9 @@ ExponentialHeightFog::GpuSettings ExponentialHeightFog::GetCommonBufferData() co
 	// Shaders gate every fog draw on `enabled`; the volumetric prepass is not gated by it
 	if (IsSuppressed() || IsHiddenInWorldMap())
 		data.enabled = 0;
+	// Where IBL is off for the scene, its sky SH still holds the last scene that had it.
+	if (globals::features::ibl.IsDisabledForCurrentScene())
+		data.useSkyIBL = 0;
 	// The shaders read the volumes only once a run wrote the bound versions.
 	// While Atmosphere and Fog's shared volume replaces the volumes, the switch stays: that volume scatters the fog
 	// volumetrically only with it on.
