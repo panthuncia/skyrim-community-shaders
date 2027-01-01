@@ -3914,7 +3914,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	endif
 	const bool dirLightVisible = dirDetailedShadow != 0 || (readsSoftShadow && dirSoftShadow != 0);
 
-	// The light's colour is read only here, so shadowed pixels skip what dims it on the way.
+	// Every other use of the light's colour is multiplied by dirDetailedShadow, so shadowed pixels skip what dims it on the way.
 	[branch] if (dirLightVisible)
 	{
 #	if defined(EXP_HEIGHT_FOG)
