@@ -101,6 +101,9 @@ runs beside it:
 - **A load ends when its objects are drawn.** `SceneRenderer/Render/LoadHold.h` keeps the loading screen up until two settled frames in a row, so nothing
   pops in. With an empty shader cache that can take minutes. Opening the map holds the last picture in the same way. New code that leaves out a draw whose
   pipeline or texture isn't ready calls `LoadHold::NoteLag`, or the hold ends too early.
+- **Objects that replace their LOD don't fade in**, unlike in the game without CS. The LOD of a cell stays until all of the cell's objects that have LOD can be
+  drawn, and both change in one update. A fade would show an object and its LOD at once, or leave a hole. In the cell where the player is, objects don't wait for the
+  others: each fades in over the LOD until all are there. Objects without LOD fade in as in the game (`Features/Lod/LodCovers.h`).
 - **A plugin can hide parts of the first-person body after the shadow maps.** Improved Camera does, by shrinking nodes. `SceneRenderer/Api/LatePoses.h` says how the
   passes from the depth on draw such a node shrunk while the shadows keep it.
 
