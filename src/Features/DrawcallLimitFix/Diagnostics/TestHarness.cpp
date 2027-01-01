@@ -80,6 +80,9 @@ namespace DCLF
 				const auto readback = TextureFeedback::TakeReadbackStats();
 				logger::info("[TextureStreaming] feedback readback since the last report: {} copies read, {:.1f} frames old on average when read, {} at most", readback.reads,
 					readback.reads ? double(readback.ageFrames) / double(readback.reads) : 0.0, readback.maxAge);
+				const auto reports = Features::Streaming::TakeReportStats();
+				logger::info("[TextureStreaming] feedback reports: {} of {} materials and {} of {} grass draws have one; {} words of a slot's past user refused since the last report",
+					reports.materialsReporting, reports.materials, reports.grassReporting, reports.grassSlots, reports.pastWords);
 				return true;
 			}
 			if (a_command == "dclf:tex-dump" || a_command.starts_with("dclf:tex-dump=")) {
