@@ -263,7 +263,7 @@ void GraphicsAPI::DrawSettings()
 	const auto& theme = Menu::GetSingleton()->GetTheme();
 	const char* const tooltips[] = {
 		T(TKEY("mode_vulkan_tooltip"), "Community Shaders makes its own Vulkan device and draws the game through its render graph. The default."),
-		T(TKEY("mode_d3d12_tooltip"), "As Vulkan, on a DirectX 12 device. Some features are not available yet."),
+		T(TKEY("mode_d3d12_tooltip"), "Community Shaders makes its own DirectX 12 device and draws the game on it as it does with Vulkan."),
 	};
 
 	const auto boot = g_boot.mode;
