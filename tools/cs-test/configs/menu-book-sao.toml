@@ -1,0 +1,37 @@
+# A book opened twice, and the game's own SAO (Screen Space GI's Vanilla SSAO) at half and then at full size.
+# The book appears once its pages are drawn, so each book shot must show text. Read in the log: "the engine's shape changed" names
+# the SAO's size. Compose it: native-vulkan+menu-book-sao.
+extends = ["base"]
+steps = """
+world-ready  weather 10E1F2
++0           pin
++120         shot sao-half
++1           console ConfigureSAO downscaled 0
++120         shot sao-after-console
++1           book
++150         shot book
++1           page next
++150         shot book-next
++1           menu Book Menu=hide
++240         book
++10          shot book-again-early
++120         shot book-again
++1           menu Book Menu=hide
++60          shot world-after
++1           exit
+"""
+
+[game_ini.Display]
+bSAODownscaled = 1
+
+[prefs_ini.Display]
+bSAODownscaled = 1
+
+[saved_settings."Screen Space GI"]
+EnableVanillaSSAO = true
+
+[run]
+timeout_s = 240
+
+[expect]
+reach = "world-ready"
