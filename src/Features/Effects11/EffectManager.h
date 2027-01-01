@@ -119,9 +119,12 @@ public:
 
 	bool IsInitialized() const { return initialized; }
 
-	/** @brief True when a usable preset is present; enbeffect.fx is required, so its absence means no preset.
+	/** @brief True when a usable preset is present; enbeffect.fx is required, so without one that compiles there is no preset.
 		Effects11 must stay fully inert in that case, leaving the image untouched. */
 	bool IsPresetLoaded() const { return enbEffect.IsCompiled(); }
+
+	/** @brief The preset's enbeffect.fx loaded, but its shaders do not build: there is no preset until the files are loaded again. Render thread. */
+	void FailPreset(const std::string& a_reason);
 
 	bool performanceMode = false;
 

@@ -37,6 +37,8 @@ public:
 	virtual void Unload();  // Drop everything the file gave
 
 	bool IsCompiled() const { return filePresent && errors.empty(); }
+	/** @brief For a file that loaded and turns out not to run: an error like those of loading it. Applying the effect again clears it. */
+	void Fail(std::string a_reason) { errors.push_back(std::move(a_reason)); }
 	bool IsFilePresent() const { return filePresent; }
 	const std::vector<std::string>& GetErrors() const { return errors; }
 

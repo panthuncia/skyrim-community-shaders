@@ -492,7 +492,7 @@ namespace
 	void LogSkipped(Fx a_fx, std::string_view a_file, std::string_view a_reason)
 	{
 		logger::warn("[ORG] Effects11: {} does not run ({}); {}", a_file, a_reason,
-			a_fx == Fx::Effect ? "without it the preset does not run, and the game's own tonemap draws" : "the preset runs without it");
+			a_fx == Fx::Effect ? "without it the preset is off" : "the preset runs without it");
 	}
 
 	/** @brief $Globals when a_cbuffer is empty. Null when the pass has none. */
@@ -1502,6 +1502,13 @@ struct FxRuntime::Impl
 		return plan && plan->draws ? plan : nullptr;
 	}
 
+	/** @brief The adopted plan. Null for one made before a reload, which says nothing about the reloaded files. */
+	std::shared_ptr<const FxPlan> CurrentPlan() const
+	{
+		auto plan = RF::Revision::Adopted().Program(programs);
+		return plan && plan->generation == generation ? plan : nullptr;
+	}
+
 	/** @brief False is fatal (Frame/Declare.h), so the reason is logged first. */
 	bool MakeClient(const std::shared_ptr<const FxPlan>& a_plan, FrameAnchors::ClientDesc& a_client)
 	{
@@ -1761,11 +1768,24 @@ std::vector<std::pair<std::string, std::string>> FxRuntime::GraphSkips() const
 	if (!impl)
 		return skips;
 	for (std::size_t i = 0; i < kEffects; ++i)
-		if (const auto& effect = EffectOf(static_cast<Fx>(i)); !effect.graphError.empty() && Runs(static_cast<Fx>(i)))
+		if (const auto& effect = EffectOf(static_cast<Fx>(i)); static_cast<Fx>(i) != Fx::Effect && !effect.graphError.empty() && Runs(static_cast<Fx>(i)))
 			skips.emplace_back(effect.GetName(), effect.graphError);
-	// A plan made before a reload says nothing about the reloaded files.
-	if (const auto plan = RF::Revision::Adopted().Program(impl->programs); plan && plan->generation == impl->generation)
+	if (const auto plan = impl->CurrentPlan())
 		for (const auto& file : plan->skipped)
-			skips.emplace_back(file.file, file.reason);
+			if (file.effect != Fx::Effect)
+				skips.emplace_back(file.file, file.reason);
 	return skips;
+}
+
+std::optional<std::string> FxRuntime::PresetFailure() const
+{
+	if (!impl)
+		return std::nullopt;
+	if (const auto& effect = EffectOf(Fx::Effect); !effect.graphError.empty())
+		return effect.graphError;
+	if (const auto plan = impl->CurrentPlan())
+		for (const auto& file : plan->skipped)
+			if (file.effect == Fx::Effect)
+				return file.reason;
+	return std::nullopt;
 }

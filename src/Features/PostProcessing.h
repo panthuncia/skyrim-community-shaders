@@ -192,6 +192,7 @@ struct PostProcessing : Feature
 	/** @brief For a diagnostic capture. Render thread. */
 	std::string DescribeState() const;
 	virtual void Prepass() override;
+	virtual void Reset() override;
 
 	/** @brief Whether a Post Processing effect replaces the vanilla one this frame. Render thread. */
 	bool SkipsVanillaBloom() const;

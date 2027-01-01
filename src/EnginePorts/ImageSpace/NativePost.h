@@ -83,7 +83,6 @@ namespace RenderGraph::Engine::ImageSpace
 			// multiplier, the multiplier's w, then the fog far, near and amount.
 			std::array<const float*, 7> underwaterFog = SevenAt(REL::RelocationID(528176, 415121));
 			std::array<const float*, 7> dofCustom = SevenAt(REL::RelocationID(528191, 415136));  // the depth of field's custom range (mode bit 0x80)
-			const bool* dofCompute = At<bool>(REL::RelocationID(513727, 391684));                // the depth of field blurs with its compute shaders
 			const bool* blurCameraGate = At<bool>(REL::RelocationID(527646, 414598));            // Main::RenderWorld tracks the camera for the full-screen blur
 			const float* getHitScale = At<float>(REL::RelocationID(528473, 415419));
 			const float* getHitAmount = At<float>(REL::RelocationID(528474, 415420));

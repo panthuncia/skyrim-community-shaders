@@ -144,6 +144,26 @@ namespace PostProcessingMode
 		resolved = true;
 	}
 
+	void LeaveEffects11()
+	{
+		// The switch takes more than a frame, and each of them asks.
+		if (heldMode == Mode::Effects11)
+			return;
+		heldMode = Mode::Effects11;
+		const Mode mode = ResolveDefaultMode();
+		Apply(mode);
+		logger::info("Post Processing Mode: {} (chosen Effects11, whose preset does not work)", magic_enum::enum_name(mode));
+	}
+
+	void ReturnHeld()
+	{
+		if (!heldMode || !IsAvailable(*heldMode))
+			return;
+		const Mode mode = *heldMode;
+		Set(mode);
+		logger::info("Post Processing Mode: {} (chosen, and available again)", magic_enum::enum_name(mode));
+	}
+
 	void ApplyReloaded()
 	{
 		if (resolved)
