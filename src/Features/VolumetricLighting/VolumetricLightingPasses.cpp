@@ -295,7 +295,8 @@ namespace
 		const RE::NiPoint3& eye = a_camera.position;
 		// The cascade ends are the light's +0x5a4.
 		const auto* set = DCLF::Features::Shadows::Native::RenderSet();
-		if (const auto* sun = set && set->sun.light ? &set->sun : nullptr) {
+		// Without this frame's cascades the splits stay 0, as without a sun.
+		if (const auto* sun = set && set->sun.light && DCLF::Features::Shadows::Native::DrewSunMaps() ? &set->sun : nullptr) {
 			const auto count = sun->maps;
 			const auto split = [&](float a_end) { return (a_end * f - f * n) / ((f - n) * a_end); };
 			rows[17][0] = split(sun->end[0]);
