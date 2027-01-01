@@ -1,4 +1,5 @@
 #include "SceneRenderer/Extensions/MaterialPorts.h"
+#include "SceneRenderer/Extensions/Refuse.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 
 #include <algorithm>
@@ -24,6 +25,8 @@ namespace SceneRenderer
 			layout.offset[i] = static_cast<std::uint8_t>(next);
 			next += layout.size[i];
 		}
+		if (next > kScratchRegion)
+			Extensions::Refuse("a material stage's {} variables take {} floats, past the {} before the scratch region", a_count, next, kScratchRegion);
 		return layout;
 	}
 }
@@ -62,8 +65,12 @@ namespace SceneRenderer::Extensions
 			auto& entry = table[kind];
 			entry.name = port.name;
 			entry.shaderType = port.shaderType;
-			entry.rtti = port.propertyRtti ? port.propertyRtti() : nullptr;
-			entry.vtable = port.materialVtable ? port.materialVtable() : nullptr;
+			const void* rtti = port.propertyRtti ? port.propertyRtti() : nullptr;
+			const void* vtable = port.materialVtable ? port.materialVtable() : nullptr;
+			if (const auto taken = std::max(PortOfRtti(rtti), PortOfVtable(vtable)))
+				Refuse("material port {} has the property or material class of {}", port.name, table[taken].name);
+			entry.rtti = rtti;
+			entry.vtable = vtable;
 			entry.materialBytes = port.materialBytes;
 			entry.textureFields = port.textureFields;
 			entry.space.vs = StageOf(port.vs);
