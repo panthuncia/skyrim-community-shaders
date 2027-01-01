@@ -25,6 +25,7 @@ namespace TextureViewer
 		bool densityWeighted = false;              // G, B and A are stored multiplied by R
 		std::array<float, 2> range{ 0.0f, 1.0f };  // shown black and white
 		bool smooth = false;                       // filter between texels. Flat textures only, in a format that can be filtered
+		float paperWhite = 0.0f;                   // in nits, for an HDR10 picture (PQ, BT.2020). 0 for any other
 	};
 
 	/** @brief Before the ImGui client is declared. */
