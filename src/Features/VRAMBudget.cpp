@@ -243,8 +243,11 @@ void VRAMBudget::Tick()
 	const double usageMiB = usage.load() / kMiB;
 	const double budgetMiB = budget.load() / kMiB;
 
+	const auto ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
+	const bool loading = !ui || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME);
 	if (purgeAt) {
-		if (now < purgeAt)
+		// A load keeps its memory calls to itself. The purge runs after it.
+		if (now < purgeAt || loading)
 			return;
 		purgeAt = 0;
 		char state[2]{};
@@ -259,29 +262,32 @@ void VRAMBudget::Tick()
 	// The gap between the two edges keeps it from switching back and forth.
 	const double loadLimitMiB = targetMiB * (unloadsBeforeLoads ? kLoadShare - 0.05 : kLoadShare);
 	SetUnloadBeforeLoads(threshold < 100.0f && usageMiB > loadLimitMiB);
-	if (threshold >= 100.0f)
+	if (threshold >= 100.0f) {
+		exhausted = false;
 		return;
+	}
 	if (usage.load() <= Vram::Target().Limit(budget.load())) {
 		exhausted = false;
 		return;
 	}
-	const auto ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
 	const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
-	if (!tes || !tes->gridCells || !ui || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) || !player || !player->GetParentCell())
+	if (!tes || !tes->gridCells || loading || !player || !player->GetParentCell())
 		return;
 
 	const auto start = std::chrono::steady_clock::now();
 	std::string what;
-	const std::uint32_t unloaded = Unload(tes, what);
-	if (what.empty()) {
+	const auto unloaded = Unload(tes, what);
+	if (!unloaded) {
 		if (!exhausted.exchange(true))
 			logger::info("[VRAM Budget] {:.0f} of {:.0f} MiB: over the threshold with no cached cells left to unload", usageMiB, budgetMiB);
 		return;
 	}
+	if (what.empty())
+		return;
 	const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
 
 	exhausted = false;
-	cellsUnloaded += unloaded;
+	cellsUnloaded += *unloaded;
 	purgeAt = Now() + Ticks(kRelease);
 	logger::info("[VRAM Budget] {:.0f} of {:.0f} MiB, target {:.0f}: {} in {:.1f} ms", usageMiB, budgetMiB, targetMiB, what, ms);
 }
@@ -334,7 +340,7 @@ std::vector<RE::TESObjectCELL*> VRAMBudget::PickVictims(RE::TES* a_tes) const
 	return victims;
 }
 
-std::uint32_t VRAMBudget::Unload(RE::TES* a_tes, std::string& o_what)
+std::optional<std::uint32_t> VRAMBudget::Unload(RE::TES* a_tes, std::string& o_what)
 {
 	const auto grid = a_tes->gridCells;
 	const bool gridAttached = grid->cells && std::any_of(grid->cells, grid->cells + grid->length * grid->length, [](auto* a_cell) { return a_cell != nullptr; });
@@ -358,7 +364,7 @@ std::uint32_t VRAMBudget::Unload(RE::TES* a_tes, std::string& o_what)
 		return count;
 	}
 	if (!distantLand && victims.empty())
-		return 0;
+		return std::nullopt;
 
 	char state[2]{};
 	BeginMemoryFree(state);
@@ -377,9 +383,11 @@ std::uint32_t VRAMBudget::Unload(RE::TES* a_tes, std::string& o_what)
 			else
 				RemoveExteriorFromBuffer(a_tes, cell);
 		}
-		o_what = std::format("unloaded {} cells", count);
+		if (count)
+			o_what = std::format("unloaded {} cells", count);
 	}
-	FreeAll();
+	if (!o_what.empty())
+		FreeAll();
 	EndMemoryFree(state);
 	return count;
 }

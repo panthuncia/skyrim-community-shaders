@@ -53,8 +53,9 @@ private:
 	/** @brief Samples VRAM use, and takes the next step if it is over. */
 	void Tick();
 
-	/** @brief Unloads some cells, or takes the step that has to come first, and returns the cells unloaded. o_what stays empty when nothing is left. */
-	std::uint32_t Unload(RE::TES* a_tes, std::string& o_what);
+	/** @brief Unloads some cells, or takes the step that has to come first, and returns the cells unloaded: 0 with o_what empty when another
+	 * thread took hold of the cells meanwhile, and nothing when none are left. */
+	std::optional<std::uint32_t> Unload(RE::TES* a_tes, std::string& o_what);
 
 	/** @brief The cells that are safe to unload now, in the order they should go, at most a step's worth. */
 	std::vector<RE::TESObjectCELL*> PickVictims(RE::TES* a_tes) const;
