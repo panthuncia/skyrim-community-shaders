@@ -31,8 +31,8 @@ public:
 		// The VL descriptor's first twelve floats, which are the weather's render data as last copied.
 		std::array<float, 12> descriptor{};
 		std::array<float, 3> sunDirection{};  // the sun shadow light's direction, normalised (zero when too short)
-		std::array<float, 3> sunDiffuse{};    // the sun light's colour the VL colour blends from: the engine's, or Physical Sky's in the working space over its full sun
-		bool sunWorking = false;              // sunDiffuse is Physical Sky's working-space light, divided by its full sun's luminance
+		std::array<float, 3> sunDiffuse{};    // the sun light's diffuse, which the VL colour blends from: the engine's or Physical Sky's
+		bool sunWorking = false;              // sunDiffuse is Physical Sky's, in the working space and at its own scale
 		std::array<float, 3> noiseOffset{};   // the noise scroll, stepped once per game update
 		bool cascadeFlag = false;             // the generate's row 18 x (an INI value equal to 1)
 		float temporal = 0.0f;                // the weather's temporal factor (SE 100298, AE 107015)
