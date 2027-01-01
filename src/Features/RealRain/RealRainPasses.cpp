@@ -360,6 +360,10 @@ struct RealRainPasses::Impl
 			gate->OpenDispatch(kTraceEntry, Groups(quarter[0]), Groups(quarter[1]));
 			gate->OpenDraw(kCompositeEntry);
 			gate->OpenDispatch(kHistoryEntry, 1);
+			FrameAnchors::AfterSubmit([this, version = Frame::Revision::Adopted().Version(curtainHistory)] {
+				Frame::NoteWritten(curtainHistory, version);
+				traceHistory.Written();
+			});
 		}
 		if (pending->drawn.shells) {
 			latch->Write(run, sizeof(PassValues), std::as_bytes(pending->drift));
@@ -449,7 +453,6 @@ void RealRainPasses::Draw(const Rain& a_rain)
 	if (drawn.shells)
 		run.drift = rain.BuildDriftTable();
 	impl->pending = run;
-	const auto* history = Frame::Revision::Adopted().Version(impl->curtainHistory);
 	const auto result = FrameAnchors::Tap(kClientId);
 	impl->pending.reset();
 	if (!result) {
@@ -457,10 +460,5 @@ void RealRainPasses::Draw(const Rain& a_rain)
 		s_missed.Report(result.status == FrameAnchors::RunStatus::Idle    ? "idle (the schedule does not hold them)" :
 						result.status == FrameAnchors::RunStatus::Refused ? "refused" :
 																			"their epoch failed");
-		return;
-	}
-	if (drawn.curtains) {
-		Frame::NoteWritten(impl->curtainHistory, history);
-		impl->traceHistory.Written();
 	}
 }
