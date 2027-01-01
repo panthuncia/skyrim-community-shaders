@@ -201,7 +201,7 @@
         "src/SceneRenderer/Gpu/WriterPublish.cpp": 1,
         "src/SceneRenderer/LatePoses/LatePoseOverrides.cpp": 1,
         "src/SceneRenderer/Observe/ReleaseGuard.cpp": 1,
-        "src/SceneRenderer/Observe/SoleHolds.h": 2,
+        "src/SceneRenderer/Observe/SoleHolds.h": 1,
         "src/SceneRenderer/Render/DrawFamilies/FamilyDecisions.cpp": 1,
         "src/SceneRenderer/Render/Readback/Visibility.cpp": 1,
         "src/SceneRenderer/Scene/Coordinator/ApplyEvents.cpp": 5,
