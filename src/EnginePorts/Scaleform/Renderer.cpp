@@ -817,23 +817,29 @@ namespace RenderGraph::Engine::Scaleform
 			{
 				// The UI job is joined and this is the thread that would handle messages, so the stack stays as it is through the call.
 				auto* menu = due.Take(CS_ENGINE_READ(UI, RE::UI::GetSingleton())->menuStack);
-				if (!Frame::MemoryDemand::Held(Memory))
+				if (!Frame::MemoryDemand::Held(Memory)) {
+					called = false;
 					drawn.store(false, std::memory_order_relaxed);
+				}
 				// A repeat's stream has no displays of a call that was left out.
-				if (!menu || !Frame::MemoryDemand::Held(Memory) || (a_repeat && !drawn.load(std::memory_order_relaxed)))
+				if (!menu || !Frame::MemoryDemand::Held(Memory) || (a_repeat && !called))
 					return;
 				// DrawInterface keeps the bound target and depth when one is set, so the pages' targets must not stay bound.
 				auto& shadow = CS_ENGINE_READ(ShadowState, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData();
 				const auto target = shadow.renderTargets[0];
 				const auto depth = shadow.depthStencil;
 				const auto slice = shadow.depthStencilSlice;
+				const auto heldBack = Count().heldBack.load(std::memory_order_relaxed);
 				running = true;
 				{
 					const MovieLock movies;
 					func(menu);
 				}
 				running = false;
-				drawn.store(true, std::memory_order_relaxed);
+				called = true;
+				// Each display is replayed at its end, inside the call. One that had to wait is drawn by a later call.
+				if (Count().heldBack.load(std::memory_order_relaxed) == heldBack)
+					drawn.store(true, std::memory_order_relaxed);
 				if (shadow.renderTargets[0] != target || shadow.depthStencil != depth || shadow.depthStencilSlice != slice) {
 					shadow.renderTargets[0] = target;
 					shadow.setRenderTargetMode[0] = RE::BSGraphics::SetRenderTargetMode::SRTM_NO_CLEAR;
@@ -846,7 +852,9 @@ namespace RenderGraph::Engine::Scaleform
 
 			static inline DueMenu due;
 			static inline bool running = false;
-			/** @brief Whether the menu drew into the memory its targets have now. */
+			/** @brief Whether the menu was called since its targets have their memory. */
+			static inline bool called = false;
+			/** @brief Whether a call drew everything into that memory. */
 			static inline std::atomic<bool> drawn{ false };
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -1153,7 +1161,7 @@ namespace RenderGraph::Engine::Scaleform
 		};
 	}
 
-	bool OpenStreamDrew(const RE::GTexture* a_texture, const float (&a_uv)[4])
+	bool OpenStreamReads(const RE::GTexture* a_texture)
 	{
 		// Only the thread that records the UI may look at its stream.
 		if (t_uiMode == UiMode::None || !Rec().stream)
@@ -1162,9 +1170,15 @@ namespace RenderGraph::Engine::Scaleform
 		const auto named = stream.named.find(a_texture);
 		if (named == stream.named.end())
 			return false;
-		const auto view = ReadTextureInfo(a_texture).view;
-		if (stream.textures[named->second].view != view)
+		return stream.textures[named->second].view == ReadTextureInfo(a_texture).view;
+	}
+
+	bool OpenStreamDrew(const RE::GTexture* a_texture, const float (&a_uv)[4])
+	{
+		if (!OpenStreamReads(a_texture))
 			return false;
+		const auto& stream = *Rec().stream;
+		const auto& view = stream.textures[stream.named.find(a_texture)->second].view;
 		// Back to where the stream first named the texture with this view.
 		for (auto it = stream.commands.rbegin(); it != stream.commands.rend(); ++it) {
 			if (it->key != a_texture)
@@ -1290,6 +1304,11 @@ namespace RenderGraph::Engine::Scaleform
 		}
 		NoteOtherUiWork("a menu scene");
 		return t_uiMode != UiMode::RecordOnly;
+	}
+
+	void NoteEffectHeldBack()
+	{
+		Count().heldBack.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void NoteOtherUiWork(const char* a_what)

@@ -115,6 +115,8 @@ namespace RenderGraph::Engine::ImageSpace
 			RaiseShape("ImageSpace at Begin: the blurs moved to the other side of the tonemap");
 		} else if (SaoWanted() != RaisedShape().sao) {
 			RaiseShape("ImageSpace at Begin: the SAO was switched");
+		} else if (SaoHalfNow() != RaisedShape().saoHalf) {
+			RaiseShape("ImageSpace at Begin: the SAO's size changed");
 		}
 	}
 
@@ -167,11 +169,6 @@ namespace RenderGraph::Engine::ImageSpace
 		return { .twins = twins, .format = Chain().adapt[0].format };
 	}
 
-	bool ChainTonemapTargets(TonemapTargets& a_out)
-	{
-		return Chain().inHdr && ChainSceneTargets(a_out);
-	}
-
 	bool ChainSceneTargets(TonemapTargets& a_out)
 	{
 		const auto& chain = Chain();
@@ -187,7 +184,6 @@ namespace RenderGraph::Engine::ImageSpace
 		a_out.output = ImportOf(ImportOfName(final));
 		a_out.inputFormat = RtvFormatOf(kDisplayMain, a_out.input);
 		a_out.outputFormat = RtvFormatOf(final, a_out.output);
-		a_out.chain = true;
 		return a_out.input && a_out.output;
 	}
 

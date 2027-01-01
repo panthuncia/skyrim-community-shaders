@@ -140,7 +140,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			winrt::com_ptr<ID3D11ShaderResourceView> view;
 			FrameAnchors::Texture texture;
 			std::uint64_t lastCommit = 0;
-			bool engineTarget = false;  // read by its declared index only
+			std::uint64_t generation = 0;  // the first readsGeneration whose client declares it
+			bool engineTarget = false;     // read by its declared index only
 		};
 
 		using Reads = std::vector<FrameAnchors::Texture>;
@@ -200,14 +201,27 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			std::string ownId;            // set when this client registers colour itself, as for HDR's twin
 			rhi::Format colourFormat = rhi::Format::Unknown;
 			rhi::Format depthFormat = rhi::Format::Unknown;
-			std::uint32_t width = 0, height = 0;
 			const GraphResources::Texture2D* declared = nullptr;  // a scratch image's. Its size changes only at adoption
 			// One per instance. Empty when the graph can't draw onto the surface.
 			std::vector<std::shared_ptr<const Slots>> slots;
 
 			bool Drawable() const { return !slots.empty(); }
-			std::uint32_t Width() const { return declared ? declared->Desc().Width : width; }
-			std::uint32_t Height() const { return declared ? declared->Desc().Height : height; }
+			/**
+			 * @brief The size its draws can cover, in the version the frame uses. It is the graph textures' size: kMAIN's engine texture has the
+			 * render size, and the displays draw onto its display-sized twin.
+			 */
+			std::uint32_t Width() const
+			{
+				if (declared)
+					return declared->Desc().Width;
+				return depth ? std::min(colour.Width(), depth.Width()) : colour.Width();
+			}
+			std::uint32_t Height() const
+			{
+				if (declared)
+					return declared->Desc().Height;
+				return depth ? std::min(colour.Height(), depth.Height()) : colour.Height();
+			}
 
 			/** @brief Empties every slot, so an older build's pass on this surface draws nothing more. */
 			void Clear() const
@@ -225,10 +239,11 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			return slots;
 		}
 
-		/** @brief The surfaces generation a registration was made with. */
+		/** @brief The surfaces and reads generations a registration was made with. */
 		struct ClientState
 		{
 			std::uint64_t surfaces = 0;
+			std::uint64_t reads = 0;
 		};
 
 		struct ClientKey
@@ -285,10 +300,12 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			Display* pending = nullptr;
 			Surface* pendingSurface = nullptr;
 			bool pendingMasks = false;
+			std::uint64_t pendingReads = 0;                                     // the reads generation the build it draws with declares
 			std::vector<std::shared_ptr<const RasterProgram>> pendingPrograms;  // null for a clear
 			bool committed = false;
 			const char* commitReason = nullptr;
 			const char* partialReason = nullptr;  // why some of its draws are missing while the rest is drawn
+			bool partialWaits = false;            // some of them wait for a texture, and a later frame draws them
 		};
 
 		PathState& Path()
@@ -592,7 +609,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			return EngineTargetOf(resource.get());
 		}
 
-		/** @brief The declared read for a display texture, or null when it is read untracked. a_new: the next build declares it. */
+		/** @brief The declared read for a display texture, or null when it is read untracked. a_new: the build drawn with does not declare it yet. */
 		const void* DeclaredRead(PathState& a_state, ID3D11ShaderResourceView* a_view, bool& a_new, bool& a_engineTarget)
 		{
 			a_new = false;
@@ -602,6 +619,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			for (auto& read : a_state.reads)
 				if (read.view.get() == a_view) {
 					read.lastCommit = a_state.commits;
+					a_new = read.generation > a_state.pendingReads;
 					a_engineTarget = read.engineTarget;
 					return read.texture.Key();
 				}
@@ -635,6 +653,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			read.view.copy_from(a_view);
 			read.texture = texture;
 			read.lastCommit = a_state.commits;
+			read.generation = a_state.readsGeneration + 1;  // RegisterReads raises it after this run
 			read.engineTarget = target >= 0;
 			a_engineTarget = read.engineTarget;
 			a_state.reads.push_back(std::move(read));
@@ -723,7 +742,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 						UiTrace::Resolved(i, readKind, added ? "a new engine target read, declared from the next build" : "");
 					if (added) {
 						state.partialReason = "a draw of a new engine target read (drawn once the UI stage's build declares it)";
-						waiting[i] = true;
+						waiting[i] = state.partialWaits = true;
 					}
 					continue;
 				}
@@ -735,7 +754,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 						UiTrace::Resolved(i, readKind, ::DCLF::GpuTextures::DescribeFailure(view, 0, outcome));
 					if (outcome.Waits()) {
 						state.partialReason = "a draw of a texture that is still loading";
-						waiting[i] = true;
+						waiting[i] = state.partialWaits = true;
 						continue;
 					}
 					// Never readable: its draws read zero, as D3D11 reads a texture without a view.
@@ -919,7 +938,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 					const auto drawable = std::ranges::count_if(state.surfaces, [](const auto& a_surface) { return a_surface->Drawable(); });
 					logger::info("[ORG] Scaleform: a client for the next revision with {} surfaces and {} tracked reads (registration {})", drawable,
 						state.reads.size(), state.registrations);
-					return std::make_shared<ClientState>(ClientState{ a_key.surfaces });
+					return std::make_shared<ClientState>(ClientState{ a_key.surfaces, a_key.reads });
 				});
 		}
 
@@ -1076,20 +1095,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			return depth >= 0 ? AfterUpscale(FrameAnchors::Depth(static_cast<std::uint32_t>(depth))) : FrameAnchors::Texture{};
 		}
 
-		/** @brief Takes the size a_surface's draws can cover. Its depth may be the smaller one: main depth stands for the display-sized one. */
-		D3D11_TEXTURE2D_DESC TakeSize(Surface& a_surface)
-		{
-			D3D11_TEXTURE2D_DESC desc{};
-			a_surface.colourTexture->GetDesc(&desc);
-			a_surface.width = desc.Width;
-			a_surface.height = desc.Height;
-			if (a_surface.depthTexture && a_surface.depth) {
-				a_surface.width = std::min(a_surface.width, a_surface.depth.Width());
-				a_surface.height = std::min(a_surface.height, a_surface.depth.Height());
-			}
-			return desc;
-		}
-
 		/** @brief Makes the role's surface. It has no passes when the target can't be imported. */
 		std::shared_ptr<Surface> MakeSurface(Role a_role, ID3D11Texture2D* a_colour, DXGI_FORMAT a_format, ID3D11Texture2D* a_depth)
 		{
@@ -1102,9 +1107,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			surface->depth = DepthTextureOf(a_depth);
 			if (surface->depth)
 				surface->depthFormat = surface->depth.Format();
-			const auto colourDesc = TakeSize(*surface);
 			logger::info("[ORG] Scaleform: the {} surface: {} ({}x{}, DXGI format {}), depth {}", RoleName(a_role),
-				!surface->ownId.empty() ? surface->ownId : (surface->colour.Id().empty() ? std::string("an engine target") : surface->colour.Id()), colourDesc.Width, colourDesc.Height, static_cast<int>(a_format),
+				!surface->ownId.empty() ? surface->ownId : (surface->colour.Id().empty() ? std::string("an engine target") : surface->colour.Id()), surface->Width(), surface->Height(), static_cast<int>(a_format),
 				surface->depth ? "an engine depth-stencil" : (a_depth ? "not importable" : "none"));
 			if (surface->colour && surface->colourFormat != rhi::Format::Unknown)
 				surface->slots = MakeSlots();
@@ -1175,9 +1179,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				return nullptr;
 			surface->colourTexture.copy_from(a_target.texture);
 			surface->depthTexture.copy_from(depthTexture);
-			const auto desc = TakeSize(*surface);
 			logger::info("[ORG] Scaleform: the {} texture was made again ({}x{}); its surface draws it as the slot's next version, nothing is built",
-				RoleName(a_role), desc.Width, desc.Height);
+				RoleName(a_role), surface->Width(), surface->Height());
 			return surface;
 		}
 
@@ -1201,8 +1204,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			}
 		}
 
-		/** @brief The surface a_display draws onto. Null with a_reason when there is none yet or the graph can't draw onto it. */
-		Surface* SurfaceFor(PathState& a_state, const Display& a_display, const ColourTarget& a_target, bool a_masks, const char*& a_reason)
+		/** @brief The surface a_display draws onto. Null with a_reason when the graph can't draw onto it, or with a_lagged when it can't yet. */
+		Surface* SurfaceFor(PathState& a_state, const Display& a_display, const ColourTarget& a_target, bool a_masks, const char*& a_reason, bool& a_lagged)
 		{
 			if (a_display.scratch != -1) {
 				auto* scratch = const_cast<Surface*>(ScratchSurface(a_state, a_display.scratch));
@@ -1240,6 +1243,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				if (DeclareSurface(a_state, role)) {
 					++a_state.surfacesGeneration;
 					ObserveClientKey(a_state);
+					a_lagged = true;
 				}
 				a_reason = "a surface made again (drawn once the Interface graph is built with it)";
 				return nullptr;
@@ -1399,7 +1403,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		const bool masks = a_display.scratch == -1 && a_display.depth && std::ranges::any_of(a_display.commands, [](const Command& a_command) {
 			return a_command.kind == Command::Kind::ClearStencil || a_command.state.stencil != Stencil::Off;
 		});
-		Surface* surface = SurfaceFor(state, a_display, UiTargetOf(a_display), masks, a_reason);
+		Surface* surface = SurfaceFor(state, a_display, UiTargetOf(a_display), masks, a_reason, a_lagged);
 		if (!surface)
 			return false;
 		// The render thread never builds a pipeline. Until a revision with it is adopted the whole segment waits, since a missing fill or
@@ -1442,7 +1446,9 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		state.pending = &a_display;
 		state.pendingSurface = surface;
 		state.pendingMasks = masks;
+		state.pendingReads = held->reads;
 		state.partialReason = nullptr;
+		state.partialWaits = false;
 		state.commitReason = nullptr;
 		state.committed = false;
 		a_reason = nullptr;
@@ -1458,6 +1464,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			RegisterReads(state);
 		if (!a_reason) {
 			a_reason = state.partialReason;
+			a_lagged = state.partialWaits;
 			return true;
 		}
 		Failure(a_reason);

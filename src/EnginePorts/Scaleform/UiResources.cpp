@@ -190,19 +190,20 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			}
 		}
 
+		/** @brief Queues a_upload for the stream open now. Numbered under the lock, so the queue is in stream order whichever threads add to it. */
 		void Queue(Upload a_upload)
 		{
 			auto& uploads = UiResources::Queue();
 			std::scoped_lock lock(uploads.mutex);
+			a_upload.sequence = g_uploadSequence.load(std::memory_order_acquire);
 			uploads.queue.push_back(std::move(a_upload));
 		}
 
 		/** @brief Queues a copy of a whole level's a_size bytes. */
-		void QueueLevel(std::uint64_t a_sequence, ID3D11Texture2D* a_texture, std::size_t a_level, UINT a_rowPitch, const void* a_bytes, std::size_t a_size)
+		void QueueLevel(ID3D11Texture2D* a_texture, std::size_t a_level, UINT a_rowPitch, const void* a_bytes, std::size_t a_size)
 		{
 			const auto* const bytes = static_cast<const std::byte*>(a_bytes);
 			Upload upload;
-			upload.sequence = a_sequence;
 			upload.texture.copy_from(a_texture);
 			upload.subresource = static_cast<UINT>(a_level);
 			upload.whole = true;
@@ -232,7 +233,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		}
 
 		/** @brief Gives a_texture new memory with the old contents, for writes that draws already recorded must not see. */
-		bool StartVersion(Texture& a_texture, std::uint64_t a_sequence)
+		bool StartVersion(Texture& a_texture)
 		{
 			auto* device = Device();
 			// A watched side texture keeps writing the memory it knows.
@@ -244,7 +245,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				return false;
 			Util::SetResourceName(made.get(), "Scaleform::Texture %ux%u format %u", a_texture.desc.Width, a_texture.desc.Height, static_cast<unsigned>(a_texture.desc.Format));
 			Upload copy;
-			copy.sequence = a_sequence;
 			copy.texture = made;
 			copy.copyOf.copy_from(a_texture.texture);
 			Queue(std::move(copy));
@@ -254,6 +254,16 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			a_texture.view = view.detach();
 			g_newVersions.fetch_add(1, std::memory_order_relaxed);
 			return true;
+		}
+
+		/** @brief Before a write over what the open stream has drawn: gives a_texture new memory, or logs that the draws show the new contents. */
+		void KeepDrawn(Texture& a_texture)
+		{
+			if (StartVersion(a_texture))
+				return;
+			static std::atomic_flag logged;
+			if (!logged.test_and_set())
+				logger::warn("[ORG] Scaleform: a texture written after a draw of the same frame read it could not get new memory; the draw shows the new contents (logged once)");
 		}
 
 		void* TextureDestroy(Texture* a_self, std::uint32_t a_flags)
@@ -373,12 +383,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				(void)s_mismatch.Report("its image has another pixel size than the texture");
 				return;
 			}
-			const auto sequence = g_uploadSequence.load(std::memory_order_acquire);
-			if (OverwritesDrawn(*a_self, a_level, a_count, a_rects) && !StartVersion(*a_self, sequence)) {
-				static std::atomic_flag logged;
-				if (!logged.test_and_set())
-					logger::warn("[ORG] Scaleform: a texture written after a draw of the same frame read it could not get new memory; the draw shows the new contents (logged once)");
-			}
+			if (OverwritesDrawn(*a_self, a_level, a_count, a_rects))
+				KeepDrawn(*a_self);
 			for (std::int32_t i = 0; i < a_count; ++i) {
 				const auto& rect = a_rects[i];
 				const auto width = static_cast<std::uint32_t>(rect.src.right - rect.src.left);
@@ -386,7 +392,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				if (!width || !height || rect.src.right < rect.src.left || rect.src.bottom < rect.src.top)
 					continue;
 				Upload upload;
-				upload.sequence = sequence;
 				upload.texture.copy_from(a_self->texture);
 				upload.subresource = static_cast<UINT>(a_level);
 				upload.box = { static_cast<UINT>(rect.dest.x), static_cast<UINT>(rect.dest.y), 0, static_cast<UINT>(rect.dest.x) + width,
@@ -444,23 +449,24 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		{
 			if (!a_self->texture || !a_self->mapped || a_count <= 0 || a_level < 0)
 				return false;
+			// Whole levels are written, so any draw that read the texture would change.
+			if (OpenStreamReads(reinterpret_cast<const RE::GTexture*>(a_self)))
+				KeepDrawn(*a_self);
 			const std::uint32_t bpp = BytesPerPixel(a_self->desc.Format);
-			const auto sequence = g_uploadSequence.load(std::memory_order_acquire);
 			for (std::int32_t i = 0; i < a_count && static_cast<UINT>(a_level + i) < a_self->desc.MipLevels; ++i) {
 				std::uint32_t width = 0, height = 0;
 				const auto offset = LevelOffset(a_self->desc, static_cast<std::uint32_t>(a_level + i), width, height);
-				QueueLevel(sequence, a_self->texture, static_cast<std::size_t>(a_level + i), width * bpp, a_self->mapped + offset, width * height * bpp);
+				QueueLevel(a_self->texture, static_cast<std::size_t>(a_level + i), width * bpp, a_self->mapped + offset, width * height * bpp);
 			}
 			return true;
 		}
 
-		/** @brief A worker: queues a_contents for a_copy as uploads of the stream open now. */
+		/** @brief A worker: queues a_contents for a_copy. */
 		void QueueSideContents(const winrt::com_ptr<ID3D11Texture2D>& a_copy, const Tripwire::ForeignDraws::SideTextureMapping& a_contents)
 		{
-			const auto sequence = g_uploadSequence.load(std::memory_order_acquire);
 			for (std::size_t level = 0; level < a_contents.desc.MipLevels; ++level) {
 				const auto& from = a_contents.levels[level];
-				QueueLevel(sequence, a_copy.get(), level, from.SysMemPitch, from.pSysMem, from.SysMemSlicePitch);
+				QueueLevel(a_copy.get(), level, from.SysMemPitch, from.pSysMem, from.SysMemSlicePitch);
 			}
 		}
 
@@ -694,6 +700,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				uploads.queue.pop_front();
 			}
 		}
+		std::uint64_t applied = g_appliedSequence.load(std::memory_order_relaxed);
+		while (applied < a_sequence && !g_appliedSequence.compare_exchange_weak(applied, a_sequence, std::memory_order_relaxed)) {}
 		if (ready.empty())
 			return;
 		auto* context = Context();
@@ -711,8 +719,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			context->UpdateSubresource(upload.texture.get(), upload.subresource, upload.whole ? nullptr : &upload.box, upload.bytes.data(), upload.rowPitch, 0);
 			textures->push_back(std::move(upload.texture));
 		}
-		std::uint64_t applied = g_appliedSequence.load(std::memory_order_relaxed);
-		while (applied < a_sequence && !g_appliedSequence.compare_exchange_weak(applied, a_sequence, std::memory_order_relaxed)) {}
 		RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::move(textures));
 	}
 

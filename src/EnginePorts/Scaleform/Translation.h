@@ -119,6 +119,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		std::mutex mutex;                                                             // guards reasons
 		std::map<std::string, std::uint64_t> reasons;                                 // a whole display counts once
 		std::atomic<std::uint64_t> draws3D{ 0 }, blurs{ 0 }, colorMatrices{ 0 }, pushes{ 0 };
+		std::atomic<std::uint64_t> heldBack{ 0 };  // segments and ImageSpace effects that wait for something to be built or loaded
 	};
 
 	Counters& Count();
@@ -256,8 +257,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		float offsetX, offsetY;
 		std::uint8_t color[4];   // B, G, R, A
 		std::uint8_t color2[4];  // B, G, R, A
-		float strength;
-		float cxform[8];  // rMul, rAdd, gMul, gAdd, bMul, bAdd, aMul, aAdd
+		float strength;          // the game's renderer never reads it, so neither do the filters
+		float cxform[8];         // rMul, rAdd, gMul, gAdd, bMul, bAdd, aMul, aAdd
 	};
 	static_assert(sizeof(BlurParams) == 0x44);
 
