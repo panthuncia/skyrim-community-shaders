@@ -431,9 +431,12 @@ namespace SceneRenderer
 
 	void DrawPipelines::Impl::FailWarmUp(const PipelineLine& a_line, std::string_view a_why)
 	{
-		PipelineManifest().Forget(a_line.tag, a_line.words);
-		// The shipped manifest may list it too, so the next start must know not to try it.
-		UnbuildablePipelines().Record(a_line.tag, a_line.words);
+		// After a hot reload the cause may be an edit in progress, so the lists for the next start keep it.
+		if (!ShaderPrograms::SourcesReloaded()) {
+			PipelineManifest().Forget(a_line.tag, a_line.words);
+			// The shipped manifest may list it too, so the next start must know not to try it.
+			UnbuildablePipelines().Record(a_line.tag, a_line.words);
+		}
 		warmUp.failed.fetch_add(1, std::memory_order_relaxed);
 		const auto found = warmUp.builds.find(a_line);
 		logger::warn("[DCLF] pipeline precompile: {} failed: {}; left out of the next startup, built again if the scene asks for it", found->second.spec.what, a_why);

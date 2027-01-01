@@ -255,6 +255,8 @@ namespace SceneRenderer
 
 		/** @brief Any thread. */
 		static std::uint64_t CurrentSourcesGeneration();
+		/** @brief Any thread. Whether a shader hot reload ran in this session, so a shader that doesn't compile may be an edit in progress. */
+		static bool SourcesReloaded() { return CurrentSourcesGeneration() != 0; }
 		static std::string SourcePathOf(const RE::BSShader& a_shader);
 
 		/**
