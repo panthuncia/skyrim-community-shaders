@@ -760,8 +760,10 @@ namespace DCLF
 			Program start;
 			Reset(start);
 			addOccluders(start, a_startRoom, kRoomOccluders);
-			if (FindRoom(a_startRoom) < 0)
-				frame.rooms[AddRoom(a_startRoom)] = std::move(start);
+			// An earlier walk may have reached this room through a portal. The start is in it, so its own program replaces that one, as
+			// the engine's map insert does (AE 76122).
+			const auto found = FindRoom(a_startRoom);
+			frame.rooms[found < 0 ? AddRoom(a_startRoom) : static_cast<std::uint32_t>(found)] = std::move(start);
 		}
 		std::deque<const void*> queue{ a_startRoom };
 		while (!queue.empty()) {
@@ -907,7 +909,7 @@ namespace DCLF
 		// The process's planes (NiCullingProcess::SetFrustum through the camera) and AE 76165's camera-relative copy.
 		camera.camera = a_camera;
 		const auto& world = *reinterpret_cast<const RE::NiTransform*>(a_camera + kCameraRotation);  // lifetime-ok: the walk's copy
-		const auto& frustum = *reinterpret_cast<const RE::NiFrustum*>(a_camera + kCameraFrustum);     // lifetime-ok: the walk's copy
+		const auto& frustum = *reinterpret_cast<const RE::NiFrustum*>(a_camera + kCameraFrustum);   // lifetime-ok: the walk's copy
 		camera.eye = { world.translate.x, world.translate.y, world.translate.z };
 		ShadowCameras::Planes planes;
 		ShadowCameras::FrustumPlanes(frustum, world, planes);
@@ -954,7 +956,7 @@ namespace DCLF
 		return side > 0.0f;
 	}
 
-	void PortalWalk::RunMain(const Portals::GraphCopy& a_graph, const std::byte* a_camera)
+	void PortalWalk::RunMain(const Portals::GraphCopy& a_graph, const std::byte* a_camera, const void* a_cameraRoom)
 	{
 		graph = &a_graph;
 		edgeFlags = a_graph.edgeFlags;
@@ -970,13 +972,19 @@ namespace DCLF
 				Note("graph occluder plane {}: {}", a_occluder, judged ? "used" : "not used");
 			}
 		});
-		// From every room holding the near plane's centre, else from unbound space.
-		for (const void* room : graph->rooms)
-			if (room && graph->RoomHolds(room, point.data())) {
-				Walk(room, !frame.cameraRoom);
-				if (!frame.cameraRoom)
-					frame.cameraRoom = room;
-			}
+		// From the last camera room alone while it holds the near plane's centre, else from every room that does, else from unbound space.
+		// Each walk starts unbound space's program again, so after several it lacks the paths of all but the last.
+		if (a_cameraRoom && std::ranges::contains(graph->rooms, a_cameraRoom) && graph->RoomHolds(a_cameraRoom, point.data())) {
+			Walk(a_cameraRoom, true);
+			frame.cameraRoom = a_cameraRoom;
+		} else {
+			for (const void* room : graph->rooms)
+				if (room && graph->RoomHolds(room, point.data())) {
+					Walk(room, !frame.cameraRoom);
+					if (!frame.cameraRoom)
+						frame.cameraRoom = room;
+				}
+		}
 		if (!frame.cameraRoom)
 			Walk(nullptr, true);
 		frame.nearPoint = point;
@@ -995,6 +1003,7 @@ namespace DCLF
 		camera.view = {};
 		sphere = &a_sphere;
 		bool any = false;
+		// As the engine does for a light (AE 106400), each start counts as the first: visibleUnbound is the last one's.
 		for (const void* room : graph->rooms)
 			if (room && graph->RoomHolds(room, point.data())) {
 				Walk(room, true);
