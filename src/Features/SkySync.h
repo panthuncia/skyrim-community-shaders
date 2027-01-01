@@ -25,8 +25,6 @@ public:
 	* The next main tick applies them to the sun light, as a paused game runs no Sky::Update.
 	*/
 	void PublishWorkingLightColors(const std::optional<std::array<RE::NiColor, 3>>& a_colors);
-	/** @brief The Physical Sky colours the sun light holds in this update; none while it keeps the weather's sunlight. Game thread. */
-	const std::optional<std::array<RE::NiColor, 3>>& AppliedLightColors() const { return appliedLightColors; }
 
 	friend struct PhysicalSky;
 
@@ -172,7 +170,7 @@ public:
 		std::array<RE::NiPoint3, 3> directions{};     // world space, by Caster; as the light uses them
 		DirectionalLightBlend blend{};
 		bool active = false;                                    // the last Update steered the light
-		std::optional<std::array<RE::NiColor, 3>> lightColors;  // AppliedLightColors, by Caster
+		std::optional<std::array<RE::NiColor, 3>> lightColors;  // the sun light's Physical Sky colours, by Caster
 
 		struct Debug
 		{
