@@ -21,21 +21,21 @@ namespace DCLF::Features::Water::Port
 	// The comments give what each holds.
 	namespace Address
 	{
-		inline constexpr Engine::Offset kViewProjJittered{ { 391664 }, { 513713 } };    // bool: WorldViewProj uses the jittered view-projection
-		inline constexpr Engine::Offset kSunDir{ { 415113 }, { 528168 } };              // float[4]
-		inline constexpr Engine::Offset kSunColor{ { 415117 }, { 528172 } };            // float[4]
-		inline constexpr Engine::Offset kWaterLighting{ { 414848 }, { 527901 } };       // float[4]: multiplies the water colours
-		inline constexpr Engine::Offset kDefaultFogColor{ { 410515 }, { 523935 } };     // float[3]: the fog colours without a fog property
-		inline constexpr Engine::Offset kSsrIntensity{ { 391666 }, { 513715 } };        // float: SSRParams.x while SSR is on
-		inline constexpr Engine::Offset kSsrBlur{ { 391669 }, { 513717 } };             // float: SSRParams.y
-		inline constexpr Engine::Offset kSsrPerturbation{ { 391672 }, { 513719 } };     // float: SSRParams2.x
-		inline constexpr Engine::Offset kWhiteTexture{ { 411503 }, { 525021 } };        // NiSourceTexture*: a normal map slot without a texture
-		inline constexpr Engine::Offset kDisplacementMesh{ { 402400 }, { 516235 } };    // float[2]: the wading surface's place in the world
-		inline constexpr Engine::Offset kCameraUnderwater{ { 415111 }, { 528166 } };    // bool: TESWaterSystem::SetUnderwaterVariables writes it
-		inline constexpr Engine::Offset kWaterEnabled{ { 391120 }, { 513342 } };        // bool: TESWaterSystem::Enable writes it
-		inline constexpr Engine::Offset kLocalMapPasses{ { 414746 }, { 527793 } };      // bool: GetRenderPasses takes the local map's path
-		inline constexpr Engine::Offset kWaterLOD{ { 402322 }, { 516171 } };            // NiNode*: BGSTerrainManager's "WaterLOD" node
-		inline constexpr Engine::Offset kReflectionTimer{ { 390953 }, { 513213 } };     // float: SetupMaterial's ReflectionColor.w
+		inline constexpr Engine::Offset kViewProjJittered{ { 391664 }, { 513713 } };  // bool: WorldViewProj uses the jittered view-projection
+		inline constexpr Engine::Offset kSunDir{ { 415113 }, { 528168 } };            // float[4]
+		inline constexpr Engine::Offset kSunColor{ { 415117 }, { 528172 } };          // float[4]
+		inline constexpr Engine::Offset kWaterLighting{ { 414848 }, { 527901 } };     // float[4]: multiplies the water colours
+		inline constexpr Engine::Offset kDefaultFogColor{ { 410515 }, { 523935 } };   // float[3]: the fog colours without a fog property
+		inline constexpr Engine::Offset kSsrIntensity{ { 391666 }, { 513715 } };      // float: SSRParams.x while SSR is on
+		inline constexpr Engine::Offset kSsrBlur{ { 391669 }, { 513717 } };           // float: SSRParams.y
+		inline constexpr Engine::Offset kSsrPerturbation{ { 391672 }, { 513719 } };   // float: SSRParams2.x
+		inline constexpr Engine::Offset kWhiteTexture{ { 411503 }, { 525021 } };      // NiSourceTexture*: a normal map slot without a texture
+		inline constexpr Engine::Offset kDisplacementMesh{ { 402400 }, { 516235 } };  // float[2]: the wading surface's place in the world
+		inline constexpr Engine::Offset kCameraUnderwater{ { 415111 }, { 528166 } };  // bool: TESWaterSystem::SetUnderwaterVariables writes it
+		inline constexpr Engine::Offset kWaterEnabled{ { 391120 }, { 513342 } };      // bool: TESWaterSystem::Enable writes it
+		inline constexpr Engine::Offset kLocalMapPasses{ { 414746 }, { 527793 } };    // bool: GetRenderPasses takes the local map's path
+		inline constexpr Engine::Offset kWaterLOD{ { 402322 }, { 516171 } };          // NiNode*: BGSTerrainManager's "WaterLOD" node
+		inline constexpr Engine::Offset kReflectionTimer{ { 390953 }, { 513213 } };   // float: SetupMaterial's ReflectionColor.w
 	}
 
 	/** @brief One float4 row as the engine writes it. A component it leaves out is zero. */
@@ -82,9 +82,9 @@ namespace DCLF::Features::Water::Port
 		bool linearLighting = false;  // Linear Lighting converts the colours
 		// The world's flow map. No cells in an interior, or before the map is made.
 		WaterFlowMap::Grid flow;
-		bool unifiedWater = false;        // Unified Water draws the distant water of this worldspace
-		bool inInterior = false;          // TES's interior cell or the player's cell. The cubemap fix tests it
-		bool mapMenuOpen = false;         // the cubemap fix leaves the map menu alone
+		bool unifiedWater = false;  // Unified Water draws the distant water of this worldspace
+		bool inInterior = false;    // TES's interior cell or the player's cell
+		bool mapMenuOpen = false;   // kREFLECTIONS stays bound in the map menu
 		bool operator==(const FrameInputs&) const = default;
 	};
 
@@ -137,9 +137,9 @@ namespace DCLF::Features::Water::Port
 	/** @brief What SetupGeometry reads of a shape. Fixed until an engine write. */
 	struct ObjectInputs
 	{
-		std::uint32_t waterFlags = 0;                             // BSWaterShaderProperty +0x88
-		std::uint32_t stencilBit = 0;                             // +0x8C: the water type's stencil bit (2..0x80)
-		std::array<float, 4> plane{};                             // +0xA0: normal and constant
+		std::uint32_t waterFlags = 0;  // BSWaterShaderProperty +0x88
+		std::uint32_t stencilBit = 0;  // +0x8C: the water type's stencil bit (2..0x80)
+		std::array<float, 4> plane{};  // +0xA0: normal and constant
 		RE::NiTransform world;
 		float localScale = 1.0f;
 		std::uint32_t vertexDescLow = 0;  // the geometry's VertexDesc low word (+0x148)

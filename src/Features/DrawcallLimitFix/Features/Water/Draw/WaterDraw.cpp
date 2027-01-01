@@ -123,7 +123,7 @@ namespace DCLF::Features::Water::Indirect
 			return block && !block->inputs.inInterior && WaterFlowMap::Current() ? WaterFlowMap::kId : std::string_view{};
 		}
 
-		/** @brief CS's cubemap fix leaves t3 empty where the engine binds kREFLECTIONS: in an interior, outside the map menu. */
+		/** @brief CS leaves t3 empty where the engine binds kREFLECTIONS: in an interior, outside the map menu. */
 		bool GlobalCubeUnbound()
 		{
 			const auto* block = Snapshot::CurrentBlock<Port::GameBlock>();
