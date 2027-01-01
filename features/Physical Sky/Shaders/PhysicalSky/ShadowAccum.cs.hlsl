@@ -29,8 +29,8 @@ SHADOW_ACCUM_RESOURCES(ORG_RESOURCE)
 #define PS_ENABLE_DIRLIGHT_TRANSMITTANCE
 #define PS_LINEAR_SHADOW_SAMPLER
 #include "Common/FrameBuffer.hlsli"
-#include "Common/Random.hlsli"
 #include "Common/PhysicalSky/Common.hlsli"
+#include "Common/Random.hlsli"
 
 #if defined(HALF_RES)
 #	define RES_MULT 2

@@ -66,17 +66,17 @@ namespace DCLF::Features::Water::WaterScene
 	/** @brief Water.hlsl's kDCLFWaterFrame* places. */
 	enum class FrameRowEntry : std::uint32_t
 	{
-		Frame,             // x the framebuffer range, y the reflection timer at the render's game time, z 1 in an interior, w 1 with Unified Water
-		VposOffset,        // PS b0 c0, as with the Depth bit
-		CameraData,        // PS b0 c2
-		SunDir,            // PS b0 c3
-		SunColor,          // PS b0 c4
-		Lighting,          // Port::MaterialFrameRows, as Fog and Ssr
-		Fog,               // FogParam.xy, power, clamp
-		FogNearColor,      // rgb
-		FogFarColor,       // rgb
-		Ssr,               // SSRParams.xy, SSRParams2.x
-		Flow,              // WaterFlowMap::Grid
+		Frame,         // x the framebuffer range, y the reflection timer at the render's game time, z 1 in an interior, w 1 with Unified Water
+		VposOffset,    // PS b0 c0, as with the Depth bit
+		CameraData,    // PS b0 c2
+		SunDir,        // PS b0 c3
+		SunColor,      // PS b0 c4
+		Lighting,      // Port::MaterialFrameRows, as Fog and Ssr
+		Fog,           // FogParam.xy, power, clamp
+		FogNearColor,  // rgb
+		FogFarColor,   // rgb
+		Ssr,           // SSRParams.xy, SSRParams2.x
+		Flow,          // WaterFlowMap::Grid
 		Count
 	};
 	inline constexpr std::uint32_t kFrameRows = static_cast<std::uint32_t>(FrameRowEntry::Count);

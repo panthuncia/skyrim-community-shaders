@@ -131,9 +131,9 @@ public:
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::WetnessEffects;
 
 		bool sky = false;
-		bool fullSky = false;        // Sky::mode is kFull
-		bool gameRains = false;      // Sky::IsRaining
-		bool hasWeather = false;     // the sky has a current weather
+		bool fullSky = false;     // Sky::mode is kFull
+		bool gameRains = false;   // Sky::IsRaining
+		bool hasWeather = false;  // the sky has a current weather
 		float weatherPct = 0.0f;
 		float raining = 0.0f;        // the weathers' rain intensity, faded as Sky::IsRaining fades it
 		float wetness = 0.0f;        // the weathers' wetness, current plus last, at most 1
@@ -212,7 +212,7 @@ public:
 private:
 	void DrawWeatherAnalysis() const;
 
-	size_t rainTimer = 0;                  // microseconds; size_t for precision
+	size_t rainTimer = 0;  // microseconds; size_t for precision
 	Snapshot::UpdateTick steppedSnapshot;
 	bool splashesOfStormsLoaded = false;
 

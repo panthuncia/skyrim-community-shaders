@@ -2,7 +2,6 @@
 
 #include "RenderGraph/FrameAnchorsInternal.h"
 
-
 #include <Render/LatchBlock.h>
 
 namespace FrameAnchors

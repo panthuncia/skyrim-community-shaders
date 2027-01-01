@@ -14,36 +14,36 @@ namespace SharedData
 	static const uint TonemapOwnerEffects11 = 2;
 
 // X(type, name), B(name) for a bool: the members of SharedData after WaterData, in order.
-#define SHARED_DATA_MEMBERS(X, B)                                                                       \
-	X(float4, DirLightDirection)                                                                        \
-	X(float4, DirLightColor)                                                                            \
-	X(float4, SunDirection)                                                                             \
-	X(float4, SunColor)                                                                                 \
-	X(float4, MasserDirection)                                                                          \
-	X(float4, MasserColor)                                                                              \
-	X(float4, SecundaDirection)                                                                         \
-	X(float4, SecundaColor)                                                                             \
-	X(float4, CameraData)                                                                               \
-	X(float4, BufferDim)                                                                                \
-	X(float, Timer)                                                                                     \
-	X(uint, FrameCount)                                                                                 \
-	X(uint, FrameCountAlwaysActive)                                                                     \
-	B(InInterior) /* If the current cell is an interior */                                              \
-	B(HasDirectionalShadows)                                                                            \
-	B(InMapMenu)      /* If the world/local map is open (the renderer is still deferred here) */        \
-	B(HideSky)        /* HideSky flag in WorldSpace, e.g. Blackreach */                                 \
-	X(float, MipBias) /* Offset to mip level for TAA sharpness */                                       \
-	X(float, TerrainMipBias) /* MipBias for terrain pages, less TerrainVT::BiasEase */                  \
-	X(uint, PostWaterComposite) /* ViewAtmosphere::CompositeState, 0 without a composite after water */ \
-	X(uint, ResetHistory)                                                                               \
-	X(uint, TonemapOwner)                                                                               \
-	X(float4, AmbientSHR)                                                                               \
-	X(float4, AmbientSHG)                                                                               \
-	X(float4, AmbientSHB)                                                                               \
-	X(float4, HDRData)                                                                                  \
-	X(float, PreExposure)                                                                               \
-	X(float, RcpPreExposure)                                                                            \
-	X(float, PreviousPreExposure)                                                                       \
+#define SHARED_DATA_MEMBERS(X, B)                                                                          \
+	X(float4, DirLightDirection)                                                                           \
+	X(float4, DirLightColor)                                                                               \
+	X(float4, SunDirection)                                                                                \
+	X(float4, SunColor)                                                                                    \
+	X(float4, MasserDirection)                                                                             \
+	X(float4, MasserColor)                                                                                 \
+	X(float4, SecundaDirection)                                                                            \
+	X(float4, SecundaColor)                                                                                \
+	X(float4, CameraData)                                                                                  \
+	X(float4, BufferDim)                                                                                   \
+	X(float, Timer)                                                                                        \
+	X(uint, FrameCount)                                                                                    \
+	X(uint, FrameCountAlwaysActive)                                                                        \
+	B(InInterior) /* If the current cell is an interior */                                                 \
+	B(HasDirectionalShadows)                                                                               \
+	B(InMapMenu)                /* If the world/local map is open (the renderer is still deferred here) */ \
+	B(HideSky)                  /* HideSky flag in WorldSpace, e.g. Blackreach */                          \
+	X(float, MipBias)           /* Offset to mip level for TAA sharpness */                                \
+	X(float, TerrainMipBias)    /* MipBias for terrain pages, less TerrainVT::BiasEase */                  \
+	X(uint, PostWaterComposite) /* ViewAtmosphere::CompositeState, 0 without a composite after water */    \
+	X(uint, ResetHistory)                                                                                  \
+	X(uint, TonemapOwner)                                                                                  \
+	X(float4, AmbientSHR)                                                                                  \
+	X(float4, AmbientSHG)                                                                                  \
+	X(float4, AmbientSHB)                                                                                  \
+	X(float4, HDRData)                                                                                     \
+	X(float, PreExposure)                                                                                  \
+	X(float, RcpPreExposure)                                                                               \
+	X(float, PreviousPreExposure)                                                                          \
 	X(float, PreExposureHistoryRatio)
 #define SHARED_DATA_MEMBER(type, name) type NSCB(SharedData, name);
 #define SHARED_DATA_BOOL(name) ORG_SHARED_BOOL NSCB(SharedData, name);

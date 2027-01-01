@@ -7,8 +7,8 @@
 // Must match TreeWindConstants in TreeWind.h.
 cbuffer TreeWindConstants : register(b0)
 {
-	uint ClocksIndex;  // RWStructuredBuffer<TreeClock>
-	uint FrameIndex;   // StructuredBuffer<TreeWindFrameRow>, one row (every commit's)
+	uint ClocksIndex;   // RWStructuredBuffer<TreeClock>
+	uint FrameIndex;    // StructuredBuffer<TreeWindFrameRow>, one row (every commit's)
 	uint2 WindIndices;  // RWStructuredBuffer<float4>, the two wind buffers, by render parity (WindSlot)
 }
 

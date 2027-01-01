@@ -29,7 +29,7 @@ namespace FrameAnchors
 			bool all = true;  // before the stage's first key, or with absence off
 			std::vector<Client> clients;
 			std::uint64_t serial = 0;
-			std::uint64_t frame = 0;   // the frame whose Begin made it
+			std::uint64_t frame = 0;  // the frame whose Begin made it
 
 			/** @brief a_hint: keys list clients in the stage's order. */
 			const Client* Find(const Desc* a_desc, std::size_t a_hint = SIZE_MAX) const

@@ -17,8 +17,8 @@ namespace SceneRenderer::ScenePublish
 		float radius;  // NiLight radius.x
 		float fade;
 		float diffuse[3];
-		bool hidden;        // the NiLight's kHidden
-		bool mainOwned;     // its reference is the player or a projectile: the main thread writes it between seals
+		bool hidden;     // the NiLight's kHidden
+		bool mainOwned;  // its reference is the player or a projectile: the main thread writes it between seals
 		bool operator==(const LightRecord&) const = default;
 	};
 

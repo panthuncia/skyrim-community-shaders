@@ -63,7 +63,7 @@ namespace SceneRenderer::Api
 		const std::shared_ptr<Draws::ShadowResources>* shadow = nullptr;  // Shadow shape
 		const std::shared_ptr<Draws::ViewResources>* view = nullptr;      // View shape, or a hosted epoch's view
 		std::span<const std::shared_ptr<Draws::ViewResources>> hosted;    // in epoch row order, for a Main epoch that hosts view epochs
-		std::shared_ptr<const void> state;  // null when setup made none
+		std::shared_ptr<const void> state;                                // null when setup made none
 
 		// A make reads views and shadow slots from here, never from live fields the render thread changes.
 		const Draws::BuildState* build = nullptr;

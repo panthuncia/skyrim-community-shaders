@@ -21,11 +21,11 @@ namespace SceneRenderer
 		PropertyEvent,  // a property's flags, material or controller (SceneEvents)
 		SwitchEvent,
 		TextureReply,
-		Catalog,    // a new pipeline catalog
-		LoadDrain,  // a Present or frame start under a load screen
-		Capture,    // the game half's captures for the pass
-		Channel,    // a feature's stacked event, or Extensions::WakeComponents
-		Holders,    // a holder census wants the scene lane's counts
+		Catalog,           // a new pipeline catalog
+		LoadDrain,         // a Present or frame start under a load screen
+		Capture,           // the game half's captures for the pass
+		Channel,           // a feature's stacked event, or Extensions::WakeComponents
+		Holders,           // a holder census wants the scene lane's counts
 		PublicationTaken,  // the snapshot builder took the publication that held changes back
 		Count
 	};

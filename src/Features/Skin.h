@@ -290,8 +290,8 @@ private:
 	MaterialCache library{ &SkinLibrary::Read };
 	TextureCache textures{ &SkinTextures::Load };
 	std::vector<WetnessBlock::Entry> actorWetness;  ///< Each actor's, sorted as the block, from which the next capture fades.
-	uint64_t finishedLoads = 0;  ///< SkinFiles::FinishedLoads at the last capture.
-	uint32_t lastPrune = 0;      ///< a render frame
+	uint64_t finishedLoads = 0;                     ///< SkinFiles::FinishedLoads at the last capture.
+	uint32_t lastPrune = 0;                         ///< a render frame
 
 	// The render side's: the settings, the editor and the menu.
 	Editor editor;
@@ -302,7 +302,7 @@ private:
 
 	// Between them.
 	org::async::LatestSlot<Inputs> postedInputs;
-	std::atomic<uint32_t> worldsEnded{ 0 };       ///< GameReset counts; the editor lets go of its character.
+	std::atomic<uint32_t> worldsEnded{ 0 };  ///< GameReset counts; the editor lets go of its character.
 
 	/** @brief Posts new Inputs. Render side, after every change of the settings or the drafts. */
 	void Invalidate();

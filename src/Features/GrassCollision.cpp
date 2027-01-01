@@ -35,7 +35,7 @@ namespace
 
 	struct CachedBody
 	{
-		RE::NiPointer<RE::NiAVObject> node;   // the body's scene object, held so the pointers below stay comparable
+		RE::NiPointer<RE::NiAVObject> node;  // the body's scene object, held so the pointers below stay comparable
 		const RE::NiCollisionObject* object;
 		RE::bhkRigidBody* body;
 		float radius;
@@ -443,9 +443,9 @@ namespace
 			RE::FormID formID = 0;
 			Simulation::Publication::Clock clock{};
 		};
-		std::uint64_t taken = 0;      // the snapshot's id plus one
-		std::vector<Actor> actors;    // by box
-		std::vector<float4> bodies;   // as published, in the world, by the boxes' indices
+		std::uint64_t taken = 0;     // the snapshot's id plus one
+		std::vector<Actor> actors;   // by box
+		std::vector<float4> bodies;  // as published, in the world, by the boxes' indices
 		Snapshot::PresentationTrack track;
 		GrassCollision::Colliders drawn;
 	};

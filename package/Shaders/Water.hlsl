@@ -206,19 +206,19 @@ struct DCLFWaterObject
 	uint3 Padding;
 };
 
-static const uint kDCLFWaterFrameRegister = 59;          // Mirrors WaterScene::kFrameRowRegister
-static const uint kDCLFWaterObjectsRegister = 42;        // Mirrors kObjectRowsRegister
-static const uint kDCLFWaterFrameRow = 0;                // Mirrors FrameRowEntry::Frame. x is the framebuffer range, y the reflection timer at the render's game time, z 1 in an interior, w 1 with Unified Water
-static const uint kDCLFWaterFrameVposOffset = 1;         // Mirrors FrameRowEntry::VposOffset
-static const uint kDCLFWaterFrameCameraData = 2;         // Mirrors FrameRowEntry::CameraData
-static const uint kDCLFWaterFrameSunDir = 3;             // Mirrors FrameRowEntry::SunDir
-static const uint kDCLFWaterFrameSunColor = 4;           // Mirrors FrameRowEntry::SunColor
-static const uint kDCLFWaterFrameLighting = 5;           // Mirrors FrameRowEntry::Lighting
-static const uint kDCLFWaterFrameFog = 6;                // Mirrors FrameRowEntry::Fog. FogParam.xy, power, clamp
-static const uint kDCLFWaterFrameFogNearColor = 7;       // Mirrors FrameRowEntry::FogNearColor
-static const uint kDCLFWaterFrameFogFarColor = 8;        // Mirrors FrameRowEntry::FogFarColor
-static const uint kDCLFWaterFrameSsr = 9;                // Mirrors FrameRowEntry::Ssr
-static const uint kDCLFWaterFrameFlow = 10;              // Mirrors FrameRowEntry::Flow. The flow map's width, height and offsets in cells
+static const uint kDCLFWaterFrameRegister = 59;        // Mirrors WaterScene::kFrameRowRegister
+static const uint kDCLFWaterObjectsRegister = 42;      // Mirrors kObjectRowsRegister
+static const uint kDCLFWaterFrameRow = 0;              // Mirrors FrameRowEntry::Frame. x is the framebuffer range, y the reflection timer at the render's game time, z 1 in an interior, w 1 with Unified Water
+static const uint kDCLFWaterFrameVposOffset = 1;       // Mirrors FrameRowEntry::VposOffset
+static const uint kDCLFWaterFrameCameraData = 2;       // Mirrors FrameRowEntry::CameraData
+static const uint kDCLFWaterFrameSunDir = 3;           // Mirrors FrameRowEntry::SunDir
+static const uint kDCLFWaterFrameSunColor = 4;         // Mirrors FrameRowEntry::SunColor
+static const uint kDCLFWaterFrameLighting = 5;         // Mirrors FrameRowEntry::Lighting
+static const uint kDCLFWaterFrameFog = 6;              // Mirrors FrameRowEntry::Fog. FogParam.xy, power, clamp
+static const uint kDCLFWaterFrameFogNearColor = 7;     // Mirrors FrameRowEntry::FogNearColor
+static const uint kDCLFWaterFrameFogFarColor = 8;      // Mirrors FrameRowEntry::FogFarColor
+static const uint kDCLFWaterFrameSsr = 9;              // Mirrors FrameRowEntry::Ssr
+static const uint kDCLFWaterFrameFlow = 10;            // Mirrors FrameRowEntry::Flow. The flow map's width, height and offsets in cells
 static const uint kDCLFWaterFlagVertexColors = 0x100;  // Mirrors Port::kWaterFlagVertexColors
 static const uint kDCLFWaterFlagFlowmap = 0x8000;      // Mirrors Port::kWaterFlagFlowmap
 // The material reads the global reflection cube, the frame's kREFLECTIONS at GlobalCubeMapTex.
@@ -2103,11 +2103,11 @@ PS_OUTPUT DCLFWaterPixel(PS_INPUT input, uint a_instance)
 #			if !defined(DCLF_PULLED)
 		return DCLFWaterPixel(input, 0);
 #			elif defined(DCLF_UNKEYED_DRAWS)
-		return DCLFWaterPixel(input, input.DCLFDrawInstance);
+	return DCLFWaterPixel(input, input.DCLFDrawInstance);
 #			else
-		PS_OUTPUT psout = (PS_OUTPUT)0;
-		DCLF_FOR_EACH_DRAW(input.DCLFDrawInstance, psout = DCLFWaterPixel(input, drawInstance));
-		return psout;
+	PS_OUTPUT psout = (PS_OUTPUT)0;
+	DCLF_FOR_EACH_DRAW(input.DCLFDrawInstance, psout = DCLFWaterPixel(input, drawInstance));
+	return psout;
 #			endif
 	}
 #		endif

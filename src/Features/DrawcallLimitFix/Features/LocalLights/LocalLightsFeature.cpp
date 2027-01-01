@@ -2,8 +2,8 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalLights.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
 
-#include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Api/LightVolumes.h"
+#include "SceneRenderer/Extensions/ClassifyInputs.h"
 
 namespace DCLF::Features::LocalLights
 {

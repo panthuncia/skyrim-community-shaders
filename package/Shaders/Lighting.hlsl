@@ -1747,7 +1747,7 @@ float4 BlendLandscapeGlint(PS_INPUT input, bool landscapeSeams)
 	return glintParameters;
 }
 #		endif
-#	endif      // LANDSCAPE
+#	endif  // LANDSCAPE
 
 #	if defined(LANDSCAPE) && defined(EMAT)
 /// Height-sharpened landscape layer weights at `coords` (sum 1), from the layers of `input`, and

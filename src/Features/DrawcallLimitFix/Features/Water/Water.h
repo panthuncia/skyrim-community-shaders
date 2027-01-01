@@ -122,8 +122,8 @@ namespace DCLF::Features::Water
 		View view = View::Surface;
 		std::vector<Draw> draws;
 		Family::LitHeaders::Indices headerIndices{};
-		Integrations::PhysicalSky::LatchedHandles physSky{};                 // Physical Sky's resources and samplers, latched with every draw
-		Family::Owners owners;                                               // the textures' imports and the buffers' leases
+		Integrations::PhysicalSky::LatchedHandles physSky{};  // Physical Sky's resources and samplers, latched with every draw
+		Family::Owners owners;                                // the textures' imports and the buffers' leases
 		// Its owners are in owners.
 		ClaimedWater claimed;
 		// Set by the first commit that hands claimed on, because it belongs to that frame and a later commit of the same run must not repeat it.

@@ -85,7 +85,7 @@ namespace SceneRenderer::Draws
 		BuildDrawsConstants constants{};
 		std::uint32_t dispatchOffset = 0;  // ShadowLatchLayout::BuildDispatchOffset
 		std::uint32_t views = 0;
-		bool fadeRoots = false;            // the fade roots' rows are bound (their view's index)
+		bool fadeRoots = false;  // the fade roots' rows are bound (their view's index)
 	};
 
 	/**

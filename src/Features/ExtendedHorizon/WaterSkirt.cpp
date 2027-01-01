@@ -294,8 +294,8 @@ namespace
 	struct WaterSkirt final : RE::BSTEventSink<RE::MenuOpenCloseEvent>
 	{
 		Control control;
-		float farWaterDistance = 0.0f;       // the radius while the skirt is shown
-		RE::TESWorldSpace* world = nullptr;  // the exterior the skirt was built for
+		float farWaterDistance = 0.0f;              // the radius while the skirt is shown
+		RE::TESWorldSpace* world = nullptr;         // the exterior the skirt was built for
 		Util::WorldspaceFilter allowedWorldspaces;  // control's
 		RE::NiPointer<RE::NiNode> root;
 		RE::NiPointer<RE::BSTriShape> donor;

@@ -907,7 +907,7 @@ namespace DCLF
 		// The process's planes (NiCullingProcess::SetFrustum through the camera) and AE 76165's camera-relative copy.
 		camera.camera = a_camera;
 		const auto& world = *reinterpret_cast<const RE::NiTransform*>(a_camera + kCameraRotation);  // lifetime-ok: the walk's copy
-		const auto& frustum = *reinterpret_cast<const RE::NiFrustum*>(a_camera + kCameraFrustum);     // lifetime-ok: the walk's copy
+		const auto& frustum = *reinterpret_cast<const RE::NiFrustum*>(a_camera + kCameraFrustum);   // lifetime-ok: the walk's copy
 		camera.eye = { world.translate.x, world.translate.y, world.translate.z };
 		ShadowCameras::Planes planes;
 		ShadowCameras::FrustumPlanes(frustum, world, planes);

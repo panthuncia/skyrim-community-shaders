@@ -31,9 +31,9 @@ static const uint kNoObject = 0xFFFFFFFFu;  // Mirrors Fades::kNoObject
 // The stamp in the low 28 bits, the fade drop in bit 31.
 // A header: the appended count, which may pass capacity, the run's stamp, and the reset epoch, which the host writes. Then four words
 // per event.
-static const uint kHeaderWords = 4;  // Mirrors kVisibilityEventHeaderWords
-static const uint kKindRoot = 0;     // Mirrors kVisibilityKindRoot
-static const uint kKindObject = 1;   // Mirrors kVisibilityKindObject
+static const uint kHeaderWords = 4;          // Mirrors kVisibilityEventHeaderWords
+static const uint kKindRoot = 0;             // Mirrors kVisibilityKindRoot
+static const uint kKindObject = 1;           // Mirrors kVisibilityKindObject
 static const uint kBitVisible = 1u << 0;     // Mirrors kVisibilityBitVisible. Root InView, or an object stamped and not fade-hidden
 static const uint kBitVerdict = 1u << 2;     // Mirrors kVisibilityBitVerdict. FadeStateCS updated the root's listing this frame
 static const uint kBitFadeHidden = 1u << 3;  // Mirrors kVisibilityBitFadeHidden. An object stamped in view but dropped by its root's fade

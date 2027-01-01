@@ -171,7 +171,7 @@ public:
 		std::array<RE::NiPoint3, 3> rawDirections{};  // world space, by Caster; zero when not computed
 		std::array<RE::NiPoint3, 3> directions{};     // world space, by Caster; as the light uses them
 		DirectionalLightBlend blend{};
-		bool active = false;                          // the last Update steered the light
+		bool active = false;                                    // the last Update steered the light
 		std::optional<std::array<RE::NiColor, 3>> lightColors;  // AppliedLightColors, by Caster
 
 		struct Debug

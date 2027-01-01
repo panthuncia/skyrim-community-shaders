@@ -138,9 +138,9 @@ namespace Snapshot
 		WaterPort,    // Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h, DCLF::Features::Water::Port::GameBlock
 		// The post.
 		VolumetricLightingRender,  // Features/VolumetricLighting/VolumetricLightingPasses.h, VolumetricLightingPasses::Block
-		SkinWetness,  // Features/Skin.h, Skin::WetnessBlock
-		LookCamera,  // Features/CameraLatencyFix/LateLook.h, CameraLatency::LateLook::LookCamera
-		SceneSettings,  // CSEditor/SceneManager/SceneSettingsManager.h, SceneSettingsManager::ContextBlock
+		SkinWetness,               // Features/Skin.h, Skin::WetnessBlock
+		LookCamera,                // Features/CameraLatencyFix/LateLook.h, CameraLatency::LateLook::LookCamera
+		SceneSettings,             // CSEditor/SceneManager/SceneSettingsManager.h, SceneSettingsManager::ContextBlock
 		Count
 	};
 

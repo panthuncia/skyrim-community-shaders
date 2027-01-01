@@ -168,7 +168,7 @@ namespace DCLF::Features::Lod::LodGates
 			return ((before & 1u) != 0) != a_hidden;
 		}
 
-				struct Block
+		struct Block
 		{
 			std::uintptr_t block = 0;   // the handle's +0x28
 			std::uintptr_t handle = 0;  // the stolen handle, whose reference we own. 0 for incoming blocks

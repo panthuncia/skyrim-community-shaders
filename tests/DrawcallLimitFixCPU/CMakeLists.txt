@@ -90,20 +90,21 @@ foreach(
     file(READ "${_path}" _text)
     string(REGEX REPLACE "#include[^\n]*" "" _text "${_text}")
     string(
-        REGEX REPLACE
-        "([(,] ?)(inout|out) ([A-Za-z0-9_]+) "
+        REGEX REPLACE "([(,] ?)(inout|out) ([A-Za-z0-9_]+) "
         "\\1\\3& "
         _text
         "${_text}"
     )
     string(APPEND _fade_shader "${_text}\n")
 endforeach()
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/shaders/FadeUpdateShader.h" "${_fade_shader}")
+file(
+    WRITE "${CMAKE_CURRENT_BINARY_DIR}/shaders/FadeUpdateShader.h"
+    "${_fade_shader}"
+)
 dclf_test(DclfFadeUpdateTests FadeUpdateTests.cpp)
 target_sources(
     DclfFadeUpdateTests
-    PRIVATE
-        ../../src/Features/DrawcallLimitFix/Features/Fades/FadeUpdate.cpp
+    PRIVATE ../../src/Features/DrawcallLimitFix/Features/Fades/FadeUpdate.cpp
 )
 target_include_directories(
     DclfFadeUpdateTests
@@ -124,10 +125,7 @@ dclf_test(ParkGateTests ParkGateTests.cpp)
 dclf_test(ClockSourceTests ClockSourceTests.cpp)
 dclf_test(SeqlockTests SeqlockTests.cpp)
 dclf_test(CursorClipTests CursorClipTests.cpp)
-target_compile_definitions(
-    CursorClipTests
-    PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN
-)
+target_compile_definitions(CursorClipTests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(CursorClipTests PRIVATE user32)
 dclf_test(CloudCaptureWindowTests CloudCaptureWindowTests.cpp)
 dclf_test(SkyModesTests SkyModesTests.cpp)
@@ -170,9 +168,6 @@ if(WIN32)
                 ${_cs_cull_kernels}/CullAvx2.cpp
                 ${_cs_cull_kernels}/CullAvx512.cpp
         )
-        target_link_libraries(
-            ${target}
-            PRIVATE ORGModuleServices::SphereCull
-        )
+        target_link_libraries(${target} PRIVATE ORGModuleServices::SphereCull)
     endforeach()
 endif()

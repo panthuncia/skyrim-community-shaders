@@ -6,10 +6,10 @@
 #include "Common/Game.hlsli"
 #include "Common/Math.hlsli"
 #include "Common/OrgResources.hlsli"
+#include "Common/PhysicalSky/ShadowVolume.hlsli"
 #include "Common/Random.hlsli"
 #include "Common/SharedData.hlsli"
 #include "Common/ViewAtmosphere.hlsli"
-#include "Common/PhysicalSky/ShadowVolume.hlsli"
 
 #if defined(CLOUD_SHADOWS)
 #	include "CloudShadows/CloudShadows.hlsli"

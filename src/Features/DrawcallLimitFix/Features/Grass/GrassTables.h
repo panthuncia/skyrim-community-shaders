@@ -80,7 +80,7 @@ namespace DCLF::Features::Grass
 		// The index buffer the draws bind, in units of kArenaUnitIndices. A new version needs no copy, since GrassIndicesCS writes all of it each
 		// frame.
 		Draws::Versioned indexArena;
-		std::array<org::services::FilledVersion, 4> filled;  // instances, owners, shapes, meshes
+		std::array<org::services::FilledVersion, 4> filled;        // instances, owners, shapes, meshes
 		std::shared_ptr<org::Buffer> draw, draws, light, buckets;  // of a fixed size
 		RenderGraph::BufferRef drawRef, lightRef, bucketsRef;
 		org::OwnedDescriptorBinding wrapSampler;

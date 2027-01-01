@@ -14,7 +14,7 @@ namespace RenderGraph::Frame
 	public:
 		enum class Kind : std::uint8_t
 		{
-			Unset,  // not given: History is born Zero, everything else Undefined
+			Unset,      // not given: History is born Zero, everything else Undefined
 			Undefined,  // the first writer writes the whole texture; the only birth a depth or multisampled texture may have
 			Zero,
 			Value,  // every texel one value, given as floats and encoded in the texture's format

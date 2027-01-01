@@ -437,8 +437,7 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 VS_OUTPUT DCLFParticleVertex(uint a_vertex)
 {
 	ParticleHeaderStatics();
-	[branch] if ((a_vertex >> 2) >= ParticleQuads)
-		return (VS_OUTPUT)0;
+	[branch] if ((a_vertex >> 2) >= ParticleQuads) return (VS_OUTPUT)0;
 	const uint row = ParticleBlock + 12 + a_vertex * 3;
 	VS_INPUT input;
 	input.Position = DCLFPalettes[row];

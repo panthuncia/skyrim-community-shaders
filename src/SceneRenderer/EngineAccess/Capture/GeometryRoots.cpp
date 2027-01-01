@@ -3,13 +3,13 @@
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 
 #include "RenderGraph/Async/EventQueue.h"
+#include "SceneRenderer/Api/ObjectContributors.h"
 #include "SceneRenderer/EngineAccess/Capture/KeyCounts.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
-#include "SceneRenderer/Api/ObjectContributors.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
 

@@ -64,7 +64,7 @@ struct HistogramAutoExposure : public PostProcessFeature
 	// From the pass's readbacks.
 	std::array<uint32_t, 256> histogramData = {};
 	float meteredLuminance = 0.18f;  // the adapted scene luminance
-	bool restartRequested = false;  // the pass takes it and restarts the adaptation
+	bool restartRequested = false;   // the pass takes it and restarts the adaptation
 	int64_t adaptationReadbackFrame = -1;
 
 	struct ExposureParameters

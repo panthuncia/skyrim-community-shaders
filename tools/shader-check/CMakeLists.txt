@@ -13,9 +13,7 @@ project(shader-check LANGUAGES C CXX)
 set(_extern "${CMAKE_CURRENT_LIST_DIR}/../../extern")
 set(_spirv_tools "${_extern}/BasicRHI/third_party/SPIRV-Tools")
 
-set(SPIRV-Headers_SOURCE_DIR
-    "${_extern}/BasicRHI/third_party/SPIRV-Headers"
-)
+set(SPIRV-Headers_SOURCE_DIR "${_extern}/BasicRHI/third_party/SPIRV-Headers")
 set(SPIRV_SKIP_EXECUTABLES ON CACHE BOOL "" FORCE)
 set(SPIRV_SKIP_TESTS ON CACHE BOOL "" FORCE)
 set(SPIRV_WERROR OFF CACHE BOOL "" FORCE)

@@ -91,7 +91,7 @@ namespace SceneRenderer::Api
 		org::services::GrowableBufferSet::Build& build;
 		const std::shared_ptr<void>& state;
 		std::span<const std::uint32_t> inputs;  // the posted input words
-		std::uint32_t objectRows = 0;  // stable object-slot high-water mark
+		std::uint32_t objectRows = 0;           // stable object-slot high-water mark
 
 		template <class T>
 		const T& State() const

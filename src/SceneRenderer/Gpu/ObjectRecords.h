@@ -38,9 +38,9 @@ namespace SceneRenderer::WriterPublish
 	struct ObjectRecord
 	{
 		float transform[28]{};
-		std::uint64_t seq = 0;     // the publish, across all objects: whether it is older than a removal
-		std::uint32_t order = 0;   // the read, of this geometry: the highest is the newest
-		PlacementRows::Turn turn;  // under billboards. transform then holds the unturned values
+		std::uint64_t seq = 0;      // the publish, across all objects: whether it is older than a removal
+		std::uint32_t order = 0;    // the read, of this geometry: the highest is the newest
+		PlacementRows::Turn turn;   // under billboards. transform then holds the unturned values
 		bool drawnIsWorld = false;  // LOD: the draw's previous world is the current one
 		// Main for a main-thread write in a pass that runs no lane step, else Lane (projectiles and the sync point included).
 		Simulation::Publication::Clock clock = Simulation::Publication::Clock::Lane;

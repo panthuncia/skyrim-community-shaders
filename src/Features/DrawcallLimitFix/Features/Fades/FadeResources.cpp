@@ -68,7 +68,7 @@ namespace DCLF::Features::Fades
 			}
 			const auto& batch = *scene->portalBatch;
 			a_setup.PerFamily(Api::RootStatesFamily(), { scene->fadeRoots, scene->fadeRootPrograms, scene->fadeAnimated, scene->fadeStates, scene->fadeReported,
-																  scene->fadeStatesOut[0], scene->fadeStatesOut[1], batch.queries, batch.results });
+														   scene->fadeStatesOut[0], scene->fadeStatesOut[1], batch.queries, batch.results });
 			a_setup.Plain(scene->fadeFrameBuffer);
 			return scene;
 		}

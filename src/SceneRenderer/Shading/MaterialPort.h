@@ -10,8 +10,8 @@
 #include <d3d11.h>
 #include <winrt/base.h>
 
-#include "SceneRenderer/EngineAccess/Capture/PushStack.h"
 #include "SceneRenderer/Api/MaterialWrites.h"
+#include "SceneRenderer/EngineAccess/Capture/PushStack.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/MaterialPortFrame.h"
@@ -47,13 +47,13 @@ namespace SceneRenderer
 		/** @brief A material's fields and texture views at one point. */
 		struct MaterialSnapshot
 		{
-			const void* key = nullptr;                                  // the material
+			const void* key = nullptr;  // the material
 			const void* vtable = nullptr;
 			std::uint32_t feature = 0;
-			std::uint8_t materialClass = Extensions::kNoMaterialClass;  // a material contributor's class (Extensions::MaterialClassOf)
-			std::uint8_t port = 0;                                      // its material port's kind, 0 for Lighting
-			bool emptyOverlay = false;                                  // a Lighting material's SceneCapture::ShowsEmptyOverlay
-			std::uint32_t size = 0;                                     // bytes taken
+			std::uint8_t materialClass = Extensions::kNoMaterialClass;     // a material contributor's class (Extensions::MaterialClassOf)
+			std::uint8_t port = 0;                                         // its material port's kind, 0 for Lighting
+			bool emptyOverlay = false;                                     // a Lighting material's SceneCapture::ShowsEmptyOverlay
+			std::uint32_t size = 0;                                        // bytes taken
 			alignas(16) std::array<std::byte, kMaxMaterialBytes> bytes{};  // so a contributor can read them as its class
 			std::uint32_t textureCount = 0;
 			std::array<TextureField, kMaxTextureFields> textures{};

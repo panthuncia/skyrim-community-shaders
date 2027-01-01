@@ -80,14 +80,14 @@ struct PerformanceOverlay : OverlayFeature
 	// ============================================================================
 	struct Settings
 	{
-		static constexpr float kMaxUpdateInterval = 2.0f;                 // seconds - Maximum update interval
-		static constexpr float kDefaultWindowPadding = 10.0f;             // pixels - Default window padding
-		static constexpr float kClassicBaseWidth = 320.0f;                // pixels - Classic content width for FPS, graphs and VRAM
-		static constexpr float kDrawCallsTableWidth = 460.0f;             // pixels - Classic content width with the draw calls table or pass graph
-		static constexpr ImVec2 kClassicCellPadding = { 6.0f, 2.0f };     // pixels - Classic draw calls table cell padding
-		static constexpr int kMinFrameHistorySize = 120;                  // 2s @ 60fps, 0.5s @ 240fps
-		static constexpr int kMaxFrameHistorySize = 1800;                 // 30s @ 60fps, 7.5s @ 240fps
-		static constexpr float kMinTargetFPS = 30.0f;                     // Target FPS slider range
+		static constexpr float kMaxUpdateInterval = 2.0f;              // seconds - Maximum update interval
+		static constexpr float kDefaultWindowPadding = 10.0f;          // pixels - Default window padding
+		static constexpr float kClassicBaseWidth = 320.0f;             // pixels - Classic content width for FPS, graphs and VRAM
+		static constexpr float kDrawCallsTableWidth = 460.0f;          // pixels - Classic content width with the draw calls table or pass graph
+		static constexpr ImVec2 kClassicCellPadding = { 6.0f, 2.0f };  // pixels - Classic draw calls table cell padding
+		static constexpr int kMinFrameHistorySize = 120;               // 2s @ 60fps, 0.5s @ 240fps
+		static constexpr int kMaxFrameHistorySize = 1800;              // 30s @ 60fps, 7.5s @ 240fps
+		static constexpr float kMinTargetFPS = 30.0f;                  // Target FPS slider range
 		static constexpr float kMaxTargetFPS = 360.0f;
 		static constexpr float kStutterRatio = 2.0f;  // A frame this many times the smoothed frametime counts as a stutter
 

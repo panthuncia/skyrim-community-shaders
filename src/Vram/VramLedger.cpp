@@ -53,10 +53,10 @@ namespace Vram
 		struct GraphPart
 		{
 			std::vector<Row> rows;
-			std::uint64_t slack = 0;        // free space in the allocator's device-local blocks
-			std::uint64_t ledgerBytes = 0;  // device-local vkAllocateMemory, exact (BasicRHI's live ledger)
+			std::uint64_t slack = 0;                                    // free space in the allocator's device-local blocks
+			std::uint64_t ledgerBytes = 0;                              // device-local vkAllocateMemory, exact (BasicRHI's live ledger)
 			std::vector<std::pair<std::string, std::uint64_t>> driver;  // device-local memory no vkAllocateMemory shows, from the driver's report
-			std::uint64_t driverDeviceMemory = 0;  // the report's "device memory": every vkAllocateMemory on the device
+			std::uint64_t driverDeviceMemory = 0;                       // the report's "device memory": every vkAllocateMemory on the device
 		};
 
 		// BasicRHI's live ledger: every vkAllocateMemory not freed, by site and kind. Its rows are not counted, as the resources' rows are.
@@ -286,8 +286,7 @@ namespace Vram
 				if (!bytes)
 					return;
 				left -= Signed(bytes);
-				rest.push_back({ .name = a_name, .owner = a_owner, .type = "Rest", .source = "Rest", .category = a_owner, .bytes = bytes,
-					.flags = org::ui::MemoryRowFlag_Unattributed });
+				rest.push_back({ .name = a_name, .owner = a_owner, .type = "Rest", .source = "Rest", .category = a_owner, .bytes = bytes, .flags = org::ui::MemoryRowFlag_Unattributed });
 			};
 			add("Free space in the allocator's blocks", "Free/Allocator blocks", Signed(a_graph.slack));
 			add("Allocations no resource claims, such as descriptor heaps", "ORG/Not tracked", Untracked(a_snapshot, a_graph));

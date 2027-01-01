@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "RenderGraph/Frame/Revision.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Render/FrameDriver.h"
@@ -40,7 +39,7 @@ namespace SceneRenderer
 		std::uint32_t sceneStep = 0;    // a repeated render moves on
 		std::uint64_t publication = 0;  // the installed publication's sequence, 0 for none
 		std::uint64_t world = 0;        // Snapshot::Holders::WorldStamp
-		bool utilityShader = false;  // the engine's exists
+		bool utilityShader = false;     // the engine's exists
 		std::shared_ptr<const FrameGlobals> globals;
 		std::shared_ptr<const LatePoses::FramePlan> latePlan;  // every render of the ticket uses it
 		std::uint64_t valuesSample = 0;                        // the newest frame values sampling job at its game half. Its renders upload no later rows

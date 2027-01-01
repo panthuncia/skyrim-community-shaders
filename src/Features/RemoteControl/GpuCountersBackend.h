@@ -54,9 +54,9 @@ namespace GpuCounters::detail
 	{
 		std::uint64_t id = 0;
 		CaptureConfiguration configuration;
-		std::uint32_t delayFrames = 0;       // left before the backend's first Advance
-		std::uint32_t sample = 0;            // samples completed
-		std::size_t passesSubmitted = 0;     // of the current sample
+		std::uint32_t delayFrames = 0;    // left before the backend's first Advance
+		std::uint32_t sample = 0;         // samples completed
+		std::size_t passesSubmitted = 0;  // of the current sample
 		std::size_t passesPerSample = 0;
 		CaptureResult result;
 	};

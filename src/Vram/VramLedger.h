@@ -15,13 +15,13 @@ namespace Vram
 	struct Row
 	{
 		std::string name;
-		std::string owner;     // '/' nests: "CS/ScreenSpaceGI"
-		std::string type;      // "Texture", "Buffer"
+		std::string owner;  // '/' nests: "CS/ScreenSpaceGI"
+		std::string type;   // "Texture", "Buffer"
 		std::string source;
 		std::string category;  // the widget's category view
 		std::string detail;
 		std::uint64_t bytes = 0;
-		std::uint64_t uid = 0;  // ORG resource ID
+		std::uint64_t uid = 0;    // ORG resource ID
 		std::uint32_t flags = 0;  // org::ui::MemoryRowFlags
 		bool deviceLocal = true;
 	};
@@ -34,7 +34,7 @@ namespace Vram
 		std::uint64_t usage = 0;  // process-wide
 		std::uint64_t budget = 0;
 		std::uint64_t attributed = 0;
-		bool usageAtBudget = false;    // AMD clamps it there: the real usage may be higher
+		bool usageAtBudget = false;  // AMD clamps it there: the real usage may be higher
 	};
 
 	struct Snapshot

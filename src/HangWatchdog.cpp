@@ -32,13 +32,13 @@ namespace HangWatchdog
 		constexpr std::uint32_t kHelperTimeoutMs = 180000;  // a dump of a large process can take a while
 
 		std::atomic<bool> started{ false };
-		std::atomic<bool> ignored{ false };            // Ignore ran: the process is ending
-		std::atomic<bool> watching{ false };           // its settings are read: the beats count
-		std::atomic<std::uint64_t> lastBeat{ 0 };      // Util::AwakeMs() at the last Present; 0 before the first after Start
-		std::atomic<std::uint32_t> renderThread{ 0 };  // the thread of the last Present
+		std::atomic<bool> ignored{ false };                  // Ignore ran: the process is ending
+		std::atomic<bool> watching{ false };                 // its settings are read: the beats count
+		std::atomic<std::uint64_t> lastBeat{ 0 };            // Util::AwakeMs() at the last Present; 0 before the first after Start
+		std::atomic<std::uint32_t> renderThread{ 0 };        // the thread of the last Present
 		std::uint64_t thresholdMs = kDefaultSeconds * 1000;  // 0: no reports
 		std::atomic<std::uint64_t> lastMainUpdate{ 0 };      // Util::AwakeMs() at the last game update; 0 before the first after Start
-		std::atomic<std::uint64_t> progressEvents{ 0 };  // loading progress: cells attached
+		std::atomic<std::uint64_t> progressEvents{ 0 };      // loading progress: cells attached
 
 		class CellAttachSink final : public RE::BSTEventSink<RE::TESCellAttachDetachEvent>
 		{

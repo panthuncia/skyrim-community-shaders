@@ -241,13 +241,13 @@ namespace RenderGraph::Engine::Tripwire
 	}
 
 	// The engine clears no unordered access view.
-#define TW_CLEAR_UNORDERED(Name, Value)                                                                        \
+#define TW_CLEAR_UNORDERED(Name, Value)                                                                          \
 	void STDMETHODCALLTYPE DeviceContextHandle::Name(ID3D11UnorderedAccessView* a_view, const Value a_values[4]) \
-	{                                                                                                           \
-		TW_SITE(Name);                                                                                          \
-		if (auto* const twForeign = ForeignDraws::For(twCaller, ForeignDraws::Call::Work))                      \
-			return ForeignClear(twForeign, twSite, &ID3D11DeviceContext::Name, a_view, a_values);               \
-		core.Trip(twSite.slot, twSite.method, twCaller);                                                        \
+	{                                                                                                            \
+		TW_SITE(Name);                                                                                           \
+		if (auto* const twForeign = ForeignDraws::For(twCaller, ForeignDraws::Call::Work))                       \
+			return ForeignClear(twForeign, twSite, &ID3D11DeviceContext::Name, a_view, a_values);                \
+		core.Trip(twSite.slot, twSite.method, twCaller);                                                         \
 	}
 
 	TW_CLEAR_UNORDERED(ClearUnorderedAccessViewUint, UINT)

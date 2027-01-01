@@ -33,7 +33,7 @@ namespace DCLF::Diagnostics::PlayerParity
 		std::uint32_t references = 1;  // a property or alpha is shared by every instance of its mesh
 		std::uint8_t type = 0;         // SceneMirror::kTypeNames, or kEvicted
 		std::uint32_t fields = 0;
-		std::uint64_t count = 0;       // the probes that found them missed
+		std::uint64_t count = 0;  // the probes that found them missed
 		std::uint32_t firstFrame = 0, lastFrame = 0;
 		std::string example;  // the first difference, as the mirror parity logs it
 		OffenderName name{};  // complete once the game thread looked it up

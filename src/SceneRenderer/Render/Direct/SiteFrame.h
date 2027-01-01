@@ -148,7 +148,7 @@ namespace SceneRenderer::Direct::detail
 	/** @brief Everything a frame's sites made, kept until the frame's submissions have retired, and the memory the slot's next frame uses again. */
 	struct FrameSlot : SlotFrame
 	{
-		std::vector<CullArena> arenas;  // per pool worker
+		std::vector<CullArena> arenas;                     // per pool worker
 		std::vector<std::unique_ptr<CulledQueue>> queues;  // reused, because an EventQueue's ring is never freed
 		std::size_t queuesUsed = 0;
 		// The pool's first indices after the frame's first drawing commit.

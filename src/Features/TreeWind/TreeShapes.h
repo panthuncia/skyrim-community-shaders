@@ -39,7 +39,7 @@ namespace TreeShapes
 		std::uint64_t propertyFlags = 0;  // BSShaderProperty::EShaderPropertyFlag bits
 		bool subIndex = false;            // a BSSubIndexTriShape: DynDOLOD's merged object LOD
 		bool triShape = false;
-		bool treeName = false;            // named 'treepassthru'
+		bool treeName = false;  // named 'treepassthru'
 		std::uint32_t vertexCount = 0, triangleCount = 0;
 		float worldScale = 1.0f;
 	};
@@ -78,7 +78,7 @@ namespace TreeShapes
 		std::unordered_set<const void*> trunkShapes;
 		std::vector<CrownTree> trees;
 		std::unordered_map<int64_t, std::vector<int>> treeGrid;
-		std::unordered_set<const void*> crownShapes;             // the shapes whose trees are in trees
+		std::unordered_set<const void*> crownShapes;  // the shapes whose trees are in trees
 		std::vector<Segment> segments;
 		std::unordered_map<int64_t, std::vector<int>> segmentGrid;
 		uint32_t generation = 0;  // bumped when any are added, so shapes that follow them rebuild

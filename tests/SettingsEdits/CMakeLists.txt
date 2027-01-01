@@ -7,8 +7,5 @@ find_package(nlohmann_json CONFIG REQUIRED)
 add_executable(SettingsEditsTests SettingsEditsTests.cpp)
 target_compile_features(SettingsEditsTests PRIVATE cxx_std_23)
 target_include_directories(SettingsEditsTests PRIVATE ../../src)
-target_link_libraries(
-    SettingsEditsTests
-    PRIVATE nlohmann_json::nlohmann_json
-)
+target_link_libraries(SettingsEditsTests PRIVATE nlohmann_json::nlohmann_json)
 add_test(NAME SettingsEditsTests COMMAND SettingsEditsTests)

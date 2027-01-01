@@ -46,7 +46,7 @@ namespace RenderGraph::Engine::ImageSpace
 	struct StartSteps
 	{
 		StepGroup<StartBuild> group;
-		bool maskDrawn = false;   // the underwater mask was drawn and not cleared (NativePost)
+		bool maskDrawn = false;  // the underwater mask was drawn and not cleared (NativePost)
 	};
 
 	StartSteps& Start();

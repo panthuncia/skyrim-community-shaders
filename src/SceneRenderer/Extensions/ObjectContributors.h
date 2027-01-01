@@ -260,7 +260,7 @@ namespace SceneRenderer::Extensions
 		// The clip textures the sun needs this cell are not made yet. The load hold waits on it.
 		bool mapsPending = false;
 		// The rest is one commit's: each starts with none.
-		std::uint32_t excludedCasters = 0;  // the feature bits the sun views drop casters by, for BuildDrawsLatch::viewExcludedFeatureBits
+		std::uint32_t excludedCasters = 0;                                      // the feature bits the sun views drop casters by, for BuildDrawsLatch::viewExcludedFeatureBits
 		std::vector<std::pair<std::uint32_t, CasterClipTexture>> clipTextures;  // by shadow slot
 
 		void BeginCommit()

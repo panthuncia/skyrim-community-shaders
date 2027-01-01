@@ -73,7 +73,7 @@ namespace TextureStreaming
 			ID3D11ShaderResourceView* shell = nullptr;     // not held
 			const ID3D11Resource* shellTexture = nullptr;  // an identity, which the shell keeps
 			std::uint64_t residentBytes = 0;
-			std::string failure;  // of the last failed load
+			std::string failure;                                // of the last failed load
 			std::shared_ptr<GraphWindows::Window> graphWindow;  // the shell's window
 
 			std::atomic<std::uint32_t> residentTop{ Policy::kNoWindow };
@@ -681,9 +681,9 @@ namespace TextureStreaming
 		struct Controller
 		{
 			Policy::Pullback pullback;
-			Stats stats;                                                  // what each tick publishes
-			std::uint64_t outsideBytes = 0;                               // device-local memory that is not ORG's allocator's: the swap chain, the driver
-			std::uint64_t otherBytes = 0;                                 // what is not windows, smoothed
+			Stats stats;                     // what each tick publishes
+			std::uint64_t outsideBytes = 0;  // device-local memory that is not ORG's allocator's: the swap chain, the driver
+			std::uint64_t otherBytes = 0;    // what is not windows, smoothed
 			bool measured = false;
 			std::uint64_t reportedBytes = 0;  // the highest use a report was written for
 			bool reportedOver = false;

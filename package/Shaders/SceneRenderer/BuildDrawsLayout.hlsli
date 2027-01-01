@@ -17,7 +17,7 @@ using uint = std::uint32_t;
 struct DrawViewWords
 {
 	uint mask SHARED_DEFAULT(0);
-	uint shadowKey SHARED_DEFAULT(~0u);  // caster key slot, shared by every caster mode
+	uint shadowKey SHARED_DEFAULT(~0u);              // caster key slot, shared by every caster mode
 	uint occlusionKey[2] SHARED_DEFAULTS(~0u, ~0u);  // each occlusion map's key slot
 };
 
@@ -216,7 +216,8 @@ struct SunEntryProcess
 {
 	uint mask SHARED_DEFAULT(0);  // the active planes
 	uint pad[3] SHARED_DEFAULTS();
-	SHARED_FLOAT4_ARRAY(planes, 6) SHARED_DEFAULTS();  // (normal, constant), inside where dot(normal, p) - constant >= 0
+	SHARED_FLOAT4_ARRAY(planes, 6)
+	SHARED_DEFAULTS();  // (normal, constant), inside where dot(normal, p) - constant >= 0
 #ifdef __cplusplus
 	bool operator==(const SunEntryProcess&) const = default;
 #endif
@@ -226,17 +227,18 @@ struct GpuCascade
 {
 	uint masks[2] SHARED_DEFAULTS();
 	uint pad[2] SHARED_DEFAULTS();
-	SHARED_FLOAT4_ARRAY(planes, 12) SHARED_DEFAULTS();
+	SHARED_FLOAT4_ARRAY(planes, 12)
+	SHARED_DEFAULTS();
 };
 static const uint kSunRegionHeader = 16;
 
 /** @brief One cull volume of a local shadow light. A light with several shadowmap descriptors has one each, with the same mask bit. */
 struct GpuShadowVolume
 {
-	uint masks[2];     // the active planes: frustum (planes 0-5), custom (6-11)
-	uint maskBit;      // Light Limit Fix's ShadowBitMask bit (1 << maskIndex)
-	uint affectsLand;  // 1 when landscape takes this light too
-	SHARED_FLOAT4(sphere);  // the light's centre and radius
+	uint masks[2];                    // the active planes: frustum (planes 0-5), custom (6-11)
+	uint maskBit;                     // Light Limit Fix's ShadowBitMask bit (1 << maskIndex)
+	uint affectsLand;                 // 1 when landscape takes this light too
+	SHARED_FLOAT4(sphere);            // the light's centre and radius
 	SHARED_FLOAT4_ARRAY(planes, 12);  // (normal, constant), inside where dot(normal, p) - constant >= 0
 	// A portal-strict point light's atlas entry + 1. 0 means not gated.
 	uint portalContext;

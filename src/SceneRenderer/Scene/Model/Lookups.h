@@ -50,9 +50,9 @@ namespace SceneRenderer
 		struct Pipeline
 		{
 			PipelineKey key{};
-			std::uint32_t setIndex = kNone;  // in the published PipelineCatalog; kNone while compiling or unused
+			std::uint32_t setIndex = kNone;                        // in the published PipelineCatalog; kNone while compiling or unused
 			std::shared_ptr<const PipelineReflection> reflection;  // the catalog entry's, null while setIndex is kNone
-			std::uint32_t version = 0;  // new whenever any of the above changes (NextVersion)
+			std::uint32_t version = 0;                             // new whenever any of the above changes (NextVersion)
 		};
 
 		/** @brief Sealed together and never written after. The lease's last release runs on the cleanup queue. */

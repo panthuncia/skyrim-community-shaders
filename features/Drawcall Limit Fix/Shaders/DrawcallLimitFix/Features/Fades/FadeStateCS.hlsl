@@ -28,10 +28,10 @@ cbuffer FadeStateConstants : register(b0)
 	uint PortalResultsIndex;
 }
 
-static const uint kNoObject = 0xFFFFFFFFu;         // Mirrors Fades::kNoObject
-static const uint kFadeRootMapHiddenShift = 18;    // Mirrors kFadeRootMapHiddenShift
-static const uint kFadeEventHeaderWords = 4;       // Mirrors kFadeEventHeaderWords
-static const uint kFadeEventWords = 8;             // Mirrors kFadeEventWords
+static const uint kNoObject = 0xFFFFFFFFu;       // Mirrors Fades::kNoObject
+static const uint kFadeRootMapHiddenShift = 18;  // Mirrors kFadeRootMapHiddenShift
+static const uint kFadeEventHeaderWords = 4;     // Mirrors kFadeEventHeaderWords
+static const uint kFadeEventWords = 8;           // Mirrors kFadeEventWords
 
 // The main camera's cull test for the root, as Process1 (AE 76553) makes it before OnVisible, through DCLF's portal programs.
 static const uint kFadeRootAlwaysDraw = 1u << 20;        // Mirrors kFadeRootAlwaysDraw

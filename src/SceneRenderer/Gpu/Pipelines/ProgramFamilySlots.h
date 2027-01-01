@@ -16,7 +16,7 @@ namespace SceneRenderer
 		std::uint32_t keyBit;
 		std::uint32_t spareShift;   // kProgramFamilySpareBits of them
 		std::uint64_t stageKeyBit;  // free of the other fields of a stage key (StageKeyOf checks)
-		std::uint64_t zSalt;  // XORed into its pipelines' Z key's vertex hash
+		std::uint64_t zSalt;        // XORed into its pipelines' Z key's vertex hash
 	};
 	/** @brief The spare key bits a family may use, at its spareShift. */
 	inline constexpr std::uint32_t kProgramFamilySpareBits = 7u;

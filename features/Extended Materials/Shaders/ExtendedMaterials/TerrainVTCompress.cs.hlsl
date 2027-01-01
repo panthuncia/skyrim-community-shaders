@@ -14,14 +14,14 @@ struct CompressTiles
 {
 	uint4 Land;  // x: bit t is set when layer t of Land was drawn this frame
 };
-#define COMPRESS_RESOURCES(X)                       \
-	X(SRV, Texture2D<float4>, Scratch0, 0)          \
-	X(SRV, Texture2D<float4>, Scratch1, 1)          \
-	X(SRV, Texture2D<float4>, Scratch2, 2)          \
-	X(SRV, Texture2D<float4>, Scratch3, 3)          \
-	X(UAV, RWTexture2DArray<uint4>, Blocks, 0)      \
-	X(UAV, RWTexture2D<uint2>, HeightBlocks, 1)     \
-	X(SRV, Texture2DArray<uint4>, Land, 4)          \
+#define COMPRESS_RESOURCES(X)                   \
+	X(SRV, Texture2D<float4>, Scratch0, 0)      \
+	X(SRV, Texture2D<float4>, Scratch1, 1)      \
+	X(SRV, Texture2D<float4>, Scratch2, 2)      \
+	X(SRV, Texture2D<float4>, Scratch3, 3)      \
+	X(UAV, RWTexture2DArray<uint4>, Blocks, 0)  \
+	X(UAV, RWTexture2D<uint2>, HeightBlocks, 1) \
+	X(SRV, Texture2DArray<uint4>, Land, 4)      \
 	X(LATCH, CompressTiles, Tiles, 0)
 ORG_PUSH_BLOCK(COMPRESS_RESOURCES(ORG_HANDLE))
 COMPRESS_RESOURCES(ORG_RESOURCE)

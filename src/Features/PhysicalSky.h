@@ -446,7 +446,7 @@ struct PhysicalSky final : public Feature
 	CloudFile importedShapeNoise;
 	CloudFile importedAdjustmentLut;
 	std::array<CloudFile, 3> adoptedCloudTextures;  // before the checks that may refuse one
-	uint64_t adoptedCloudRevision = 0;  // ndfTexManager's at the last adoption
+	uint64_t adoptedCloudRevision = 0;              // ndfTexManager's at the last adoption
 	CloudNoiseGenerator cloudNoiseGenerator;
 	TextureManager ndfTexManager{ "Cloud Map" };
 	NdfManager ndfManager;

@@ -16,7 +16,7 @@ namespace CrashDump
 	/** @brief The plugin writes a request, the helper the answer (written, error, bytes, answered). */
 	struct Shared
 	{
-		std::uint32_t threadId;           ///< a crash's faulting thread, or a hang's stuck thread
+		std::uint32_t threadId;  ///< a crash's faulting thread, or a hang's stuck thread
 		RequestKind kind;
 		std::uint64_t exceptionPointers;  ///< a crash's EXCEPTION_POINTERS* in the game's address space
 		wchar_t dumpPath[1024];           ///< a hang's minidump

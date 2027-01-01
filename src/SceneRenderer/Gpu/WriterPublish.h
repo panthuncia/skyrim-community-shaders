@@ -89,7 +89,7 @@ namespace SceneRenderer::WriterPublish
 	{
 		const RE::BSGeometry* geometry = nullptr;  // a key
 		float transform[28]{};
-		PlacementRows::Turn turn;  // under billboards. transform then holds the unturned values
+		PlacementRows::Turn turn;     // under billboards. transform then holds the unturned values
 		bool drawnIsWorld = false;    // LOD: the draw's previous world is the current one
 		std::uint32_t paletteAt = 0;  // in ActorRecord::palette
 		std::uint32_t paletteRows = 0;

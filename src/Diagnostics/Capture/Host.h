@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -21,10 +20,10 @@ namespace Diagnostics::Capture
 	/** @brief The threads a section can have work run on. */
 	enum class Thread : std::uint8_t
 	{
-		Render,     // where the capture runs
-		Game,       // the only one that may read engine memory
+		Render,  // where the capture runs
+		Game,    // the only one that may read engine memory
 		SceneLane,
-		Worker,     // blocking work: files, long walks, driver calls
+		Worker,  // blocking work: files, long walks, driver calls
 		Count
 	};
 

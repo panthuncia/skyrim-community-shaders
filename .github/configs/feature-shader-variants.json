@@ -72,13 +72,7 @@
         "DeferredCompositeCS.hlsl": [
             { "defines": [] },
             {
-                "defines": [
-                    "DYNAMIC_CUBEMAPS",
-                    "SKYLIGHTING",
-                    "SSGI",
-                    "IBL",
-                    "TERRAIN_BLENDING"
-                ]
+                "defines": ["DYNAMIC_CUBEMAPS", "SKYLIGHTING", "SSGI", "IBL", "TERRAIN_BLENDING"]
             },
             {
                 "defines": [

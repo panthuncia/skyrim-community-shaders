@@ -111,7 +111,7 @@ public:
 		kWaylandUnreachable,   // Proton's Wayland mode asked for, but Wine draws through X11: it could not reach the compositor
 		kX11OnWaylandDesktop,  // Wine draws through XWayland on a Wayland desktop
 		kX11Desktop,
-		kWaylandNoHdr10,       // Wine draws through Wayland, but the Vulkan surface offers no HDR10
+		kWaylandNoHdr10,  // Wine draws through Wayland, but the Vulkan surface offers no HDR10
 		kUnknown,
 	};
 	static HostHdr hostHdr;

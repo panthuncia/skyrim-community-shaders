@@ -30,7 +30,7 @@ namespace SceneRenderer
 	/** @brief What SetupTechnique reads of the engine. */
 	struct TechniqueInputs
 	{
-		std::array<float, 4> highDetailRange{};          // LodHighDetailRange (AE 390958), less the margin AE 470029 in z and w
+		std::array<float, 4> highDetailRange{};  // LodHighDetailRange (AE 390958), less the margin AE 470029 in z and w
 		ID3D11ShaderResourceView* shadowMask = nullptr;
 		std::uint32_t shadowMaskFilter = 0;  // t14's (iShadowMaskQuarter)
 		bool shadowMaskSized = false;        // the texture exists, so shadowMaskInverseSize is set

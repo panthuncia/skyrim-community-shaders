@@ -29,7 +29,7 @@ namespace FrameAnchors
 		std::uint64_t generation = 0;      // the scheduled registration's ClientDesc::generation
 		bool draws = false;                // the frame's schedule of that stage has the client on
 		Reason reason = Reason::NoStage;
-		bool built = false;  // the stage's built graph holds the client
+		bool built = false;                 // the stage's built graph holds the client
 		std::shared_ptr<const void> state;  // the scheduled registration's ClientDesc::state, while it draws
 
 		/** @brief A run of the anchor taps the stage now, or the stage owns the work and has no schedule yet. */

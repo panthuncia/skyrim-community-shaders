@@ -66,7 +66,7 @@ namespace DCLF::Features::Lod::Gates
 		ankerl::unordered_dense::map<std::uint64_t, LodGate> lodGates;
 		// The gates' roots live in the coordinator's marks. Tags are erased with their tracked entry.
 		ankerl::unordered_dense::map<const RE::BSGeometry*, GateTag> gateTags;
-		std::vector<const void*> gateEntries;       // scratch, reused by each walk
+		std::vector<const void*> gateEntries;             // scratch, reused by each walk
 		std::vector<LodGates::Outcome> gateOutcomesHeld;  // taken, not applied yet
 		GateStats gateStats;
 	};

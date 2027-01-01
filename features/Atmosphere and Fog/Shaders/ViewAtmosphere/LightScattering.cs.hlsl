@@ -39,9 +39,9 @@ ORG_RESOURCE(UNREAD_LATCH, StrictLightDataValues, StrictLightData, 3)
 static uint FarthestDepthMips = DepthPyramid.Mips;
 static float2 FarthestDepthSize = DepthPyramid.Size;
 
+#include "Common/PhysicalSky/Common.hlsli"
 #include "Common/Random.hlsli"
 #include "Common/ViewAtmosphere.hlsli"
-#include "Common/PhysicalSky/Common.hlsli"
 
 ORG_HEADER_SAMPLER(SamplerState, LinearSampler, 0)
 ORG_HEADER_SAMPLER(SamplerComparisonState, ShadowSampler, 1)

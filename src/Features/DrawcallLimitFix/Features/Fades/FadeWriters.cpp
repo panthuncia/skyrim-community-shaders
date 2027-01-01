@@ -50,7 +50,7 @@ namespace DCLF::Features::Fades
 			kAnimatedPublished
 		};
 		std::atomic<std::uint32_t> animatedState{ kAnimatedEmpty };
-		AnimatedFadeInputs animatedInputs{};  // written by the claimer only, read once published
+		AnimatedFadeInputs animatedInputs{};          // written by the claimer only, read once published
 		std::uint64_t batchSerial = 0;                // game thread
 		std::atomic<std::uint64_t> takenSerial{ 0 };  // render side: the newest batch a render took
 		// Published at Main::Update's entry. The main pass's readers end before the next entry. The overlapped lane's tail (lists 5-7 on job
@@ -63,7 +63,7 @@ namespace DCLF::Features::Fades
 			std::shared_ptr<const void> tables;
 			std::uint64_t joins = 0;
 		};
-		std::vector<RetiredTables> retiredTables;   // main thread
+		std::vector<RetiredTables> retiredTables;  // main thread
 
 		/** @brief Null before the family's first write. */
 		const Scene::FadeRootTables* RootsOf(const void* a_tables)

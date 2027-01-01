@@ -18,9 +18,9 @@ ORG_RESOURCE(UNREAD, Texture2D<float4>, MeanProfile, 69)
 ORG_RESOURCE(UNREAD, Texture2D<float4>, TexDiskPhaseLut, 106)
 ORG_RESOURCE(UNREAD, Texture3D<float>, TexShadowVolume, 112)
 
-#include "Common/ViewAtmosphere.hlsli"
 #include "Common/PhysicalSky/Common.hlsli"
 #include "Common/PhysicalSky/Lightning.hlsli"
+#include "Common/ViewAtmosphere.hlsli"
 #define SKYLIGHTING_PROBE_REGISTER t50
 #include "Common/Skylighting.hlsli"
 

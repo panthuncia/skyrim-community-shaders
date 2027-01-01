@@ -69,7 +69,7 @@ private:
 
 	bool discovered = false;
 	Util::FileRead<std::shared_ptr<const DirectX::ScratchImage>> read;  // lastWorldspace's file, null when it could not be read
-	std::string lastWorldspace;  // Land worldspace at the previous load call; empty in interiors.
+	std::string lastWorldspace;                                         // Land worldspace at the previous load call; empty in interiors.
 	std::unordered_map<std::string, Metadata> heightmaps;
 	Metadata* cachedHeightmap = nullptr;
 	uint32_t width = 0;

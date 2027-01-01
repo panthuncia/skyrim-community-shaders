@@ -47,7 +47,7 @@ namespace SceneRenderer::Draws
 		// The placement's, at cull mode 1, which the Utility shader sets for every pass except two-sided ones.
 		std::uint32_t rasterState = 0;
 		bool sunView = false;  // also drops the casters whose shadows miss the whole view frustum
-		bool focus = false;     // draws only focusTarget's members
+		bool focus = false;    // draws only focusTarget's members
 		const void* focusTarget = nullptr;
 		std::uint32_t portalContext = 0;
 		bool parabolic = false, parabolicBack = false, parabolicBothSides = false;

@@ -89,7 +89,7 @@ namespace DCLF::Features::BloodSplatter
 		// The world point the flare comes from, when a light gives one.
 		std::array<float, 3> flarePoint{};
 		bool hasFlarePoint = false;
-		std::vector<DrawInputs> draws;                // RenderBatches' order: the flares, then the splatters
+		std::vector<DrawInputs> draws;  // RenderBatches' order: the flares, then the splatters
 		std::vector<Snapshot::EngineRef> geometries;
 		std::string refused;  // why the draws could not be taken
 		bool operator==(const Block&) const = default;
