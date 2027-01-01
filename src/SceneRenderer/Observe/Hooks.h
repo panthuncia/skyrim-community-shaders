@@ -35,7 +35,7 @@ namespace DCLF::Diagnostics
 	 * diagnostics only through Observe() and these.
 	 *
 	 * Observers subscribe at Install, before DCLF's threads start, and the registry is read-only after that, so Notify takes no lock. An
-	 * observer runs on its Notify's thread and must not change what the main path does.
+	 * observer runs on its Notify's thread and must not change what the main path does. Passes it adds (MainGraphPasses) only read.
 	 */
 	namespace Detail
 	{

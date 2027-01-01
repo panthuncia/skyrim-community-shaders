@@ -187,6 +187,12 @@ bool ScreenshotPasses::HasFreshCleanScene() const
 	return impl && impl->clean->copied == globals::state->frameCount;
 }
 
+bool ScreenshotPasses::CleanSceneIsHdr() const
+{
+	const auto held = impl ? impl->clean->client.Adopted() : nullptr;
+	return held && held->hdr;
+}
+
 FrameAnchors::Texture ScreenshotPasses::CleanSceneTexture() const
 {
 	return impl ? RenderGraph::AnchorPasses::TextureOf(*impl->clean->texture) : FrameAnchors::Texture{};

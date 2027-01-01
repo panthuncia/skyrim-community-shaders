@@ -73,8 +73,8 @@ namespace SceneRenderer
 		std::uint64_t setWaiting = 0;
 		std::string setWaitingFirst;
 		std::uint32_t inputs = 0;             // casters submitted over the modes the last shadow commit used
-		std::uint32_t deferredPipelines = 0;  // casters without a ready shadow pipeline, last commit
-		std::uint32_t skippedTexture = 0;     // alpha-tested casters whose diffuse could not be resolved, last commit
+		std::uint32_t deferredPipelines = 0;  // casters that wait for a shadow pipeline or texture, last commit
+		std::uint32_t skippedTexture = 0;     // those of them whose diffuse could not be resolved
 		std::uint32_t records = 0;            // material rows, last frame
 	};
 

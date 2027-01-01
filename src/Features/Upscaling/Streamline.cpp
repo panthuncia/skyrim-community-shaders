@@ -82,7 +82,11 @@ namespace
 				logger::warn("[Streamline/SL] {}", a_msg);
 			break;
 		default:
-			logger::trace("[Streamline/SL] {}", a_msg);
+			// Which FSR version the device got explains a picture or a frame rate.
+			if (a_msg && std::strstr(a_msg, "FidelityFX"))
+				logger::info("[Streamline/SL] {}", a_msg);
+			else
+				logger::trace("[Streamline/SL] {}", a_msg);
 			break;
 		}
 	}

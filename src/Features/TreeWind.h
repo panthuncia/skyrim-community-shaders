@@ -8,8 +8,8 @@
 /**
  * @brief Wind sway for DynDOLOD tree LOD.
  *
- * Keeps a wind clock that follows the weather. The TREE_WIND define adds the matching vertex offset to
- * Lighting.hlsl and Utility.hlsl, so the colour, depth and shadow passes move together. Drawcall Limit Fix's
+ * Keeps a wind clock that follows the weather. The TREE_WIND define adds the vertex offset to
+ * Lighting.hlsl, whose vertex stage the depth passes use too. Tree LOD casts no shadows. Drawcall Limit Fix's
  * records give each tree LOD shape its wind and bend data.
  */
 struct TreeWind : Feature

@@ -70,7 +70,7 @@ namespace SceneRenderer::Api
 		virtual void RegisterHeldGroup(const HeldGroupContribution& a_group) = 0;
 		virtual void RegisterDeferredRange(const DeferredRangeContribution& a_range) = 0;
 		virtual void RegisterPaletteRows(const PaletteRowsContribution& a_rows) = 0;
-		/** @brief Returns the port's material kind. Lighting is kind 0, and ports count up from 1. */
+		/** @brief a_port.kind is the port's material kind. Lighting is kind 0. */
 		virtual void RegisterMaterialPort(const MaterialPortContribution& a_port) = 0;
 		/** @brief The family's shader type must belong to a material port. */
 		virtual void RegisterProgramFamily(const ProgramFamilyContribution& a_family) = 0;
@@ -96,7 +96,7 @@ namespace SceneRenderer::Api
 	 * @brief A feature DCLF installs, listed in Features/FeatureList.cpp.
 	 *
 	 * - earlyHooks: engine hooks that must be in before Core's engine side reads what they change. Registers nothing.
-	 * - preflight: checks every engine site the feature will hook, before any hook is written. A conflict leaves DCLF off.
+	 * - preflight: checks every engine site the feature will hook, before any hook is written. A conflict stops the game with a message.
 	 */
 	struct Feature
 	{

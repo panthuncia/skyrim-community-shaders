@@ -41,7 +41,7 @@ namespace RenderGraph::Engine::Pipeline
 	std::shared_ptr<const DepthStencilDescription> FindDepthStencil(ID3D11DepthStencilState* a_object);
 	std::shared_ptr<const RasterDescription> FindRaster(ID3D11RasterizerState* a_object);
 
-	// The engine's state tables. Read live, since Deferred swaps entries at runtime. Null when out of range.
+	// The engine's state tables. Read at each call. Null when out of range.
 	ID3D11DepthStencilState* EngineDepthStencilState(std::uint32_t a_depthMode, std::uint32_t a_stencilMode);
 	ID3D11RasterizerState* EngineRasterState(std::uint32_t a_fill, std::uint32_t a_cull, std::uint32_t a_depthBias, std::uint32_t a_scissor);
 	ID3D11BlendState* EngineBlendState(std::uint32_t a_mode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra);

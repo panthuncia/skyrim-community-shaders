@@ -331,7 +331,7 @@ struct IDXGISwapChain_Present
 	/** @brief The render side's frame end, on the thread that presents. It reads only the adopted snapshot, CS's frame and render-owned state. */
 	static HRESULT RenderFrameEnd(IDXGISwapChain* This, UINT SyncInterval, UINT Flags)
 	{
-		// The engine lock's 1/61 s, while bLockFramerate is CS's to hold (no Reflex). Waiting here counts the work below toward the interval.
+		// The frame-rate limit of a frame that native's render thread does not draw. Waiting here counts the work below toward the interval.
 		if (const auto waited = ExternalLimits::WaitAtPresent(); waited.count() > 0)
 			FrameTiming::AddWaitMs(std::chrono::duration<double, std::milli>(waited).count());
 		RenderGraph::Engine::Native::RenderThread::NotePresentEntered();

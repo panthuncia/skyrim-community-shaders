@@ -102,7 +102,7 @@ namespace SceneRenderer
 	}
 
 	/**
-	 * @brief Tracks everything under attached cells' Static, Dynamic, MultiBound and Actor nodes. Terrain, markers and water are not tracked.
+	 * @brief Tracks what the scene capture reports under the attached cells, terrain included.
 	 * Engine references it lets go of go through the retirement chain to the retire queue, released on the main thread, never on its threads.
 	 * The private bases hold its state, one per header in State/. Their functions are declared here.
 	 */

@@ -432,8 +432,11 @@ namespace SceneRenderer::Draws
 				}
 				mode.faces.resize(keptFaces);
 				out.deferredPipelines += static_cast<std::uint32_t>(mode.waiting.size());
-				for (const std::uint32_t o : mode.waiting)
+				for (const std::uint32_t o : mode.waiting) {
 					out.setWaiting += o < mode.waitingMark.size() && mode.waitingMark[o] ? 1 : 0;
+					const std::uint32_t record = o < k.objectRecord.size() ? k.objectRecord[o] : 0;
+					out.skippedTexture += record != 0 && record != ShadowKept::kNoRecord && !(record < k.slotReady.size() && k.slotReady[record]) ? 1 : 0;
+				}
 			}
 			for (const std::uint32_t o : faceObjects) {
 				const std::uint32_t streamIndex = StreamGeometry(b.tables, o, b.in.addresses.streamBuffer);
@@ -563,6 +566,7 @@ namespace SceneRenderer::Draws
 				const auto* material = haveShadowMaterials ? a_tables.shadowMaterial[o] : nullptr;
 				if (!material) {
 					++a_out.skippedTexture;
+					++a_out.deferredPipelines;
 					continue;
 				}
 				if (auto it = recordByMaterial.find(material); it != recordByMaterial.end()) {
@@ -575,6 +579,7 @@ namespace SceneRenderer::Draws
 				if (textureIt == a_lookups.shadowTextures.end() || textureIt->second == Lookups::kNone ||
 					!TexcoordWrites::Records().At(material, a_in.textureBuffer, a_in.textureFlips, row.texcoord)) {
 					++a_out.skippedTexture;
+					++a_out.deferredPipelines;
 					continue;
 				}
 				row.diffuse = textureIt->second;

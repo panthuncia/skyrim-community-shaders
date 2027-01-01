@@ -38,6 +38,9 @@ public:
 
 	FrameAnchors::Texture CleanSceneTexture() const;
 
+	/** @brief Whether the clean scene is the HDR composite: PQ, BT.2020. */
+	bool CleanSceneIsHdr() const;
+
 	~ScreenshotPasses();
 
 private:

@@ -42,7 +42,7 @@ void CameraLatencyFix::DrawDeveloperOptions()
 
 void CameraLatencyFix::DrawSettings()
 {
-	if (!installed)
+	if (!hooksInstalled)
 		Util::Text::WrappedWarning("%s", T(TKEY("not_installed"),
 											 "Another mod changed the game's input code, so this fix is not running and the settings below do nothing. "
 											 "CommunityShaders.log has the details."));
@@ -64,8 +64,8 @@ void CameraLatencyFix::DrawSettings()
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("raw_input_tooltip"),
 							  "Community Shaders reads the mouse and gamepad on its own thread. On: the mouse comes from Windows "
-							  "Raw Input, every report as it arrives, and the cursor is kept inside the game window while you play. Off: the same thread "
-							  "reads the game's DirectInput mouse 1000 times a second instead. Turn it off if another mod that reads the mouse stops "
+							  "Raw Input, every report as it arrives. Off: the same thread reads the game's DirectInput mouse 1000 times a second "
+							  "instead. Either way the cursor is kept inside the game window while you play. Turn it off if another mod that reads the mouse stops "
 							  "working. The thread also switches to DirectInput by itself when another program keeps taking Raw Input."));
 	}
 }
@@ -82,7 +82,7 @@ void CameraLatencyFix::PostPostLoad()
 	CameraLatency::UpdateChain::Install();
 	CameraLatency::InputTap::Install();
 	CameraLatency::LateLook::Install();
-	installed = true;
+	hooksInstalled = true;
 }
 
 void CameraLatencyFix::SaveSettings(json& o_json)

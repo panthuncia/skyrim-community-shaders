@@ -53,7 +53,6 @@ namespace
 		{ Ids::kDeveloper, "menu.advanced.enable_developer_mode", "Enable Developer Mode" },
 		{ Ids::kDeveloper, "menu.advanced.enable_file_watcher", "Enable File Watcher" },
 		{ Ids::kDeveloper, "menu.advanced.dump_feature_defaults", "Dump All Feature Defaults to JSON" },
-		{ Ids::kDeveloper, "menu.advanced.statistics", "Statistics" },
 		{ Ids::kDeveloper, "menu.advanced.shader_store_limit", "Shader Store Size Limit" },
 		// Logging
 		{ Ids::kLogging, "menu.advanced.log_level", "Log Level" },
@@ -202,7 +201,7 @@ void AdvancedSettingsRenderer::RenderSimulationSection()
 		drawClock(T("menu.advanced.motion_debug_lane_clock",
 					  "NPC and physics clock: period %.2f ms, delay %.2f ms, margin %.2f ms, alpha %.2f; %llu samples, %llu anchors, %llu late renders"),
 			Presentation::Clock::Lane);
-		ImGui::TextDisabled("%s", T("menu.advanced.motion_debug_input_hint", "The mouse and gamepad source is in Camera Latency Fix's Debug section."));
+		ImGui::TextDisabled("%s", T("menu.advanced.motion_debug_input_hint", "A diagnostic capture's late-look.txt names the mouse and gamepad source."));
 	}
 }
 

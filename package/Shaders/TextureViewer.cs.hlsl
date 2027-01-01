@@ -2,6 +2,7 @@
 // ARRAY, VOLUME, CUBE: what the source is, or a 2D texture without them.
 // INTEGER: for an integer format.
 
+#include "Common/Color.hlsli"
 #include "Common/OrgResources.hlsli"
 #include "TextureViewerConstants.hlsli"
 
@@ -78,6 +79,9 @@ float3 FaceDirection(uint face, float2 at)
 #endif
 	if (View.Source.w != 0)
 		value.yzw /= max(value.x, 1e-6);
+	// Back to the SDR picture the HDR composite was made from, its paper white shown white (HDROutputCS.hlsl).
+	if (View.Range.z > 0)
+		value.rgb = TransferFunctions::LinearToGamma22(max(0.0, Color::BT2020ToBT709(Color::pq::Decode(saturate(value.rgb), View.Range.z))));
 	const float3 color = View.Source.z == 0 ? value.rgb : value[min(View.Source.z - 1, 3u)].xxx;
 	const float3 shown = saturate((color - View.Range.x) / max(View.Range.y - View.Range.x, 1e-6));
 	Output[uint2(tid.x + View.Tile.x, tid.y)] = float4(shown, 1);

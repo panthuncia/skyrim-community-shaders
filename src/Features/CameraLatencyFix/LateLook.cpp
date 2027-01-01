@@ -614,7 +614,7 @@ namespace CameraLatency::LateLook
 
 	void OnPollDispatched(RE::InputEvent* const* a_events)
 	{
-		if (!globals::features::cameraLatencyFix.installed || !a_events)
+		if (!globals::features::cameraLatencyFix.hooksInstalled || !a_events)
 			return;
 		bool mouse = false, stick = false;
 		for (const auto* event = *a_events; event; event = event->next) {
@@ -641,7 +641,7 @@ namespace CameraLatency::LateLook
 
 	void OnPollLookOwner(bool a_uiTook)
 	{
-		if (!globals::features::cameraLatencyFix.installed)
+		if (!globals::features::cameraLatencyFix.hooksInstalled)
 			return;
 		bool menu = true;
 		if (!a_uiTook) {
@@ -673,7 +673,7 @@ namespace CameraLatency::LateLook
 		const float horse = gains.mounted ? gains.horseMult : 1.0f;
 		controls->data.lookInputVec.x += static_cast<float>(a_x) * gains.sensitivity * gains.xScale * horse / PollDelta();
 		controls->data.lookInputVec.y += static_cast<float>(-a_y) * (gains.invertY ? -1.0f : 1.0f) * gains.sensitivity * gains.yScale * horse;
-		if (globals::features::cameraLatencyFix.installed)
+		if (globals::features::cameraLatencyFix.hooksInstalled)
 			InputTap::ConsumeVirtual({ static_cast<double>(a_x), static_cast<double>(a_y) });
 	}
 
@@ -700,9 +700,9 @@ namespace CameraLatency::LateLook
 			"Settings as adopted: late look {}, unlock third-person yaw {}, raw input {}\n"
 			"True Directional Movement loaded {}, third-person yaw unlocked {}\n"
 			"Mouse source {}; Raw Input reports {}, registration lost {}, DirectInput reads {}; gamepad {}, polls {}; cursor confined {}\n",
-			feature.installed, feature.lateLook.Adopted(), settings.UnlockThirdPersonYaw.Adopted(), settings.RawInput.Adopted(), TrueDirectionalMovementLoaded(), YawUnlocked(),
+			feature.hooksInstalled, feature.lateLook.Adopted(), settings.UnlockThirdPersonYaw.Adopted(), settings.RawInput.Adopted(), TrueDirectionalMovementLoaded(), YawUnlocked(),
 			source, input.reports, input.registrationLost, input.fallbackReads, input.padConnected ? "connected" : "none", input.padPolls, Input::CursorGate::Confined());
-		if (feature.installed) {
+		if (feature.hooksInstalled) {
 			text += "\n[hooks]\n";
 			for (const auto& line : LookHooks::Lines())
 				text += line + '\n';

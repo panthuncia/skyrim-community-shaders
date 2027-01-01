@@ -3,7 +3,7 @@ Radeon Developer Panel command line tool, from AMD's Radeon Developer Tool Suite
 
 Community Shaders starts RadeonDeveloperPanelCLI.exe at game start when the
 "AMD GPU capture" setting on Settings > Diagnostic Capture is not Off. It records
-an RGP profile, an RMV memory trace or an RGD crash dump into
+an RGP profile or an RGD crash dump into
 <SKSE log folder>\AmdGpuCapture\<date>-<time>\, and the diagnostic capture adds
 it to its zip. rgd.exe writes the text and JSON summaries beside a crash dump.
 

@@ -12,6 +12,7 @@
 #include "SceneRenderer/Settings/Toggles.h"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -177,7 +178,15 @@ namespace DCLF::Features::Particles::ParticleSnapshots
 			return true;
 		}
 
-		/** @brief Part of the system is not drawn. */
+		/** @brief A system whose last strips are left out. */
+		void NoteShortened(const RE::NiParticleSystem& a_system)
+		{
+			static std::atomic<bool> s_logged = false;
+			if (!s_logged.exchange(true))
+				logger::warn("[DCLF] particles: '{}' is drawn without its last strips: they have more points than a snapshot holds ({}). Further systems are not logged",
+					a_system.name.c_str() ? a_system.name.c_str() : "", kMaxStripPoints);
+		}
+
 		void NoteCut(const RE::NiParticleSystem& a_system, std::string_view a_reason)
 		{
 			NoteDropped("particles", a_reason, a_system.name.c_str() ? a_system.name.c_str() : "");
@@ -206,7 +215,7 @@ namespace DCLF::Features::Particles::ParticleSnapshots
 		{
 			a_slot.rows.clear();
 			if (const auto* data = DataOf(a_system); data && !FillStrips(*data, a_slot.rows))
-				NoteCut(a_system, "its strips have more points than a snapshot holds (kMaxStripPoints)");
+				NoteShortened(a_system);
 			// Strips keep their space: SetupGeometry (AE 107527) folds the bound's centre into the world for quads only.
 			FillSystem(a_system, {}, a_slot);
 		}

@@ -10,7 +10,7 @@ namespace SceneRenderer::HookSites
 	/**
 	 * @brief DCLF's engine hook sites, checked before any hook is written. A hook that chains takes whatever another plugin left at the site,
 	 * and one that skips its call skips that plugin's hook with it, logged once per site. An inline patch needs the engine's own bytes. A
-	 * conflict leaves DCLF off with an error naming the site and the module that holds it, rather than half installed. Sites held by
+	 * conflict stops the game with a message naming the site and the module that holds it, rather than half installed. Sites held by
 	 * Community Shaders' own code are not conflicts. Main thread, at PostPostLoad.
 	 */
 

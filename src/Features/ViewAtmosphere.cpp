@@ -163,9 +163,10 @@ void ViewAtmosphere::SetupResources()
 
 ViewAtmosphere::AtlasLayout ViewAtmosphere::LayoutAt(const RenderGraph::Frame::Inputs& a_in) const
 {
-	// For the display: the grids cover the whole view, and the shaders map the dynamic-resolution region.
-	const auto display = a_in.Get(RenderGraph::Frame::Vars::DisplaySize());
-	const float2 screen{ static_cast<float>(display.width), static_cast<float>(display.height) };
+	// A cell covers a number of rendered pixels, so the grids get smaller with the render resolution when upscaling. They still cover
+	// the whole view.
+	const auto render = a_in.Get(RenderGraph::Frame::Vars::RenderSize());
+	const float2 screen{ static_cast<float>(render.width), static_cast<float>(render.height) };
 	const auto pixels = [&](const auto& a_setting) { return std::clamp(a_in.Get(a_setting), 4u, 64u); };
 	const auto slices = [&](const auto& a_setting) { return std::clamp(a_in.Get(a_setting), 16u, 160u); };
 	// The later grids are never finer than the near grid.

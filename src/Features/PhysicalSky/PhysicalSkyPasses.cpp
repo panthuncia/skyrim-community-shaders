@@ -383,7 +383,7 @@ void PhysicalSkyPasses::MakeTextures(const D3D11_TEXTURE2D_DESC& a_main)
 	// The next frame's reflection faces read them too.
 	const GraphResources::Options history{ .lifetime = GraphResources::Lifetime::History, .birth = Birth::Zero() };
 	SkyTextures().skyTail = fixed2D(kSkyTailId, PhysicalSky::kSvLutW, PhysicalSky::kSvLutH, DXGI_FORMAT_R16G16B16A16_FLOAT, history);
-	// The pass covers the dynamic-resolution region. Every version is born zero, which is no shadow.
+	// Every version is born zero, which is no shadow.
 	auto shadowDesc = a_main;
 	shadowDesc.Format = DXGI_FORMAT_R8_UNORM;
 	shadowDesc.MipLevels = 1;
@@ -455,7 +455,7 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 	}
 
 	const bool half = a_feature.settings.halfResApShadow && !latch.clear;
-	// The dynamic-resolution region.
+	// The render size, which a texture of an older revision can be smaller than.
 	const auto extent = RenderGraph::Frame::Revision::Adopted().Extent(SkyTextures().apShadow);
 	std::uint32_t width = (std::min)(static_cast<std::uint32_t>(a_feature.cbData.frameDim.x), extent[0]);
 	std::uint32_t height = (std::min)(static_cast<std::uint32_t>(a_feature.cbData.frameDim.y), extent[1]);

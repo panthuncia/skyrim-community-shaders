@@ -111,7 +111,7 @@ struct ViewAtmospherePasses::Impl
 	{
 		using namespace RenderGraph::Frame;
 		const auto& s = globals::features::viewAtmosphere.settings;
-		const auto dependencies = DependsOn(Vars::DisplaySize(), s.nearPixelSize, s.nearSlices, s.middlePixelSize, s.middleSlices, s.distantPixelSize,
+		const auto dependencies = DependsOn(Vars::RenderSize(), s.nearPixelSize, s.nearSlices, s.middlePixelSize, s.middleSlices, s.distantPixelSize,
 			s.distantSlices);
 		// One texel while the shared volume is off, so it switches with the revision that switches the volume.
 		const auto exists = [&] { return ExistsWhen(SharedVolumeDependencies(), [this](const Inputs& a_in) { return SharedVolumeAt(a_in); }); };

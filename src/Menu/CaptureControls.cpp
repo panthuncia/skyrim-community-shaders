@@ -78,7 +78,8 @@ namespace CaptureControls
 				Util::HoverTip(T(TKEY("button_tooltip"),
 					"Records what Community Shaders is doing for a few seconds and writes one zip to send to the developer. Press it while the "
 					"problem is visible (slow frames, see-through characters), then close the menu: the capture starts two seconds later. The zip "
-					"holds your logs, settings, load order, the programs' DLLs loaded in the game, your hardware and place in the game, and a screenshot."));
+					"holds your logs, settings, load order, the programs' DLLs loaded in the game and the functions other mods hook, your hardware and "
+					"place in the game, the poses of nearby characters, the GPU's data of a few frames, and screenshots."));
 				ImGui::SameLine();
 				ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
 				ImGui::SliderInt("##CaptureSeconds", &seconds, 5, 30, T(TKEY("seconds"), "%d s"));
