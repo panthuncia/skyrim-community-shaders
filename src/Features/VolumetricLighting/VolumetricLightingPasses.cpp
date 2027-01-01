@@ -245,34 +245,12 @@ namespace
 				const float inverse = 1.0f / length;
 				block.sunDirection = { inverse * x, inverse * y, inverse * z };
 			}
-			// The colour VL blends from, on the engine's scale. With Physical Sky's light override on, the diffuse is the procedural sun or
-			// moon in the working space, at Physical Sky's scale (often near 100). Divided by the luminance of its full sun it is 1 at noon,
-			// as the engine's sun is, and keeps its change over the day and night.
-			auto& linear = globals::features::linearLighting;
 			const auto& diffuse = niLight->GetLightRuntimeData().diffuse;
-			block.sunWorking = false;
 			block.sunDiffuse = { diffuse.red, diffuse.green, diffuse.blue };
-			if (linear.IsSunlightOverridden(niLight)) {
-				// The working space's luminance weights: ACEScg's (AP1) or Rec. 709's.
-				const bool ap1 = linear.IsACEScgActive();
-				const auto luminance = [ap1](const RE::NiColor& a_c) {
-					return ap1 ? 0.2722287f * a_c.red + 0.6740818f * a_c.green + 0.0536895f * a_c.blue :
-					             0.2126f * a_c.red + 0.7152f * a_c.green + 0.0722f * a_c.blue;
-				};
-				// The colours that are in this light, not newer ones that no update has applied.
-				const auto& colors = globals::features::skySync.AppliedLightColors();
-				if (const float full = colors ? luminance((*colors)[0]) : 0.0f; full > 1.0e-6f) {
-					block.sunWorking = true;
-					block.sunDiffuse = { diffuse.red / full, diffuse.green / full, diffuse.blue / full };
-				} else {
-					// The engine's colour, which SetSunlightColor kept.
-					const auto engine = linear.EngineLightColor(niLight);
-					block.sunDiffuse = { engine.red, engine.green, engine.blue };
-				}
-			}
+			block.sunWorking = globals::features::linearLighting.IsSunlightOverridden(niLight);
 		}
 		// For NativeColour.
-		auto& linear = globals::features::linearLighting;
+		const auto& linear = globals::features::linearLighting;
 		block.linearLighting = linear.loaded && linear.IsLinearLightingActive();
 		block.acescg = block.linearLighting && linear.IsACEScgActive();
 		block.cascadeFlag = Global<std::int32_t>(REL::RelocationID(513334, 391108)) == 1;
@@ -683,13 +661,25 @@ std::array<float, 3> VolumetricLightingPasses::NativeColour()
 	if (!block)
 		return {};
 	const auto& data = DataOf(block->descriptor);
-	const auto& sun = block->sunDiffuse;
+	auto sun = block->sunDiffuse;
 	const float blend = data.customColor.contribution;
-	// A working-space sun blends with the weather's colour in the working space; an engine sun blends in game units first.
 	std::array<float, 3> custom{ data.color.red, data.color.green, data.color.blue };
-	if (block->sunWorking && block->linearLighting)
-		LinearLighting::SRGBToWorking(custom.data(), block->acescg);
+	if (block->sunWorking) {
+		// Physical Sky's sun is in the working space already. With Linear Lighting its diffuse is the sunlight's illuminance, and without
+		// it the light a white surface reflects, which is the illuminance over pi. The shafts take the second, so that they and the
+		// sunlit surfaces keep their proportion at any illuminance. The weather's colour is made for a sun near 1, so it is scaled by
+		// the sun's luminance.
+		const float toReflected = block->linearLighting ? 1.0f / RE::NI_PI : 1.0f;
+		sun = { sun[0] * toReflected, sun[1] * toReflected, sun[2] * toReflected };
+		// The luminance weights of ACEScg (AP1) or Rec. 709.
+		const float luminance = block->acescg ? 0.2722287f * sun[0] + 0.6740818f * sun[1] + 0.0536895f * sun[2] :
+		                                        0.2126f * sun[0] + 0.7152f * sun[1] + 0.0722f * sun[2];
+		if (block->linearLighting)
+			LinearLighting::SRGBToWorking(custom.data(), block->acescg);
+		custom = { custom[0] * luminance, custom[1] * luminance, custom[2] * luminance };
+	}
 	std::array<float, 3> colour{ (custom[0] - sun[0]) * blend + sun[0], (custom[1] - sun[1]) * blend + sun[1], (custom[2] - sun[2]) * blend + sun[2] };
+	// An engine sun and the weather's colour blend in game units.
 	if (!block->sunWorking && block->linearLighting)
 		LinearLighting::SRGBToWorking(colour.data(), block->acescg);
 	return colour;
