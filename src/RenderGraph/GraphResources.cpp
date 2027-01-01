@@ -17,6 +17,7 @@
 #include "RenderGraph/TextureShape.h"
 #include "Utils/D3D.h"
 
+#include <ORGModuleServices/Passes/PassResource.h>
 #include <ORGModuleServices/TexelEncoding.h>
 #include <ORGModuleServices/VersionedTextureGrowth.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
