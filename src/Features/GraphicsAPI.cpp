@@ -195,6 +195,7 @@ namespace
 void GraphicsAPI::ApplyAtBoot()
 {
 	Boot boot;
+	// A test run reads only the switches, else Vulkan, so the player's choice never changes what it runs.
 	const bool testRun = Testing::Configured();
 	const Saved saved = testRun ? Saved{} : FromSettings();
 	if (const auto switched = FromSwitches()) {

@@ -19,7 +19,7 @@
  *    choice.
  *
  * "Multithreaded engine" off is the compatibility mode: input, update and render run in order on the main thread
- * (RenderGraph::Mode::Lockstep). CS_ORG_NATIVE_LOCKSTEP overrides it, and a test run ignores the setting.
+ * (RenderGraph::Mode::Lockstep). CS_ORG_NATIVE_LOCKSTEP overrides it.
  */
 struct GraphicsAPI : Feature
 {
