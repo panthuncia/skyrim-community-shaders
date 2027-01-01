@@ -62,7 +62,7 @@ namespace DCLF
 		 * FrameContext's. The chains come from one version of the scene family's records.
 		 */
 		void ProgramsOf(std::span<const void* const> a_nodes, std::span<std::uint32_t> a_out) const;
-		/** @brief 1 + the room's index in FrameContext's graph, else kPortalNoProgram. */
+		/** @brief 1 + the room's index in FrameContext's graph, else kPortalNoProgram. The same threads as FrameContext. */
 		std::uint32_t ProgramOfRoom(const void* a_room) const;
 		/** @brief Changes whenever ProgramsOf's or Portals::ChainOf's answers may have. Read it before them, so that they are never older than it. */
 		std::uint64_t ProgramsVersion() const;
@@ -106,7 +106,7 @@ namespace DCLF
 		void PublishContext();
 		/** @brief Logs, once, a read of the walk's own state from another thread than the walk's, whose next walk rewrites it. */
 		void NoteWalkRead() const;
-		std::atomic<std::thread::id> walkThread{};            // Build's thread
+		std::atomic<std::thread::id> walkThread{};  // Build's thread
 
 		// The main walk, then the lights' in turn, which go on from its shape scratch.
 		PortalWalk walk;
