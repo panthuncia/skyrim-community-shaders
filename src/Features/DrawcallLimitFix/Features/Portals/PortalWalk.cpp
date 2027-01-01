@@ -760,8 +760,10 @@ namespace DCLF
 			Program start;
 			Reset(start);
 			addOccluders(start, a_startRoom, kRoomOccluders);
-			if (FindRoom(a_startRoom) < 0)
-				frame.rooms[AddRoom(a_startRoom)] = std::move(start);
+			// An earlier walk may have reached this room through a portal. The start is in it, so its own program replaces that one, as
+			// the engine's map insert does (AE 76122).
+			const auto found = FindRoom(a_startRoom);
+			frame.rooms[found < 0 ? AddRoom(a_startRoom) : static_cast<std::uint32_t>(found)] = std::move(start);
 		}
 		std::deque<const void*> queue{ a_startRoom };
 		while (!queue.empty()) {
@@ -907,7 +909,7 @@ namespace DCLF
 		// The process's planes (NiCullingProcess::SetFrustum through the camera) and AE 76165's camera-relative copy.
 		camera.camera = a_camera;
 		const auto& world = *reinterpret_cast<const RE::NiTransform*>(a_camera + kCameraRotation);  // lifetime-ok: the walk's copy
-		const auto& frustum = *reinterpret_cast<const RE::NiFrustum*>(a_camera + kCameraFrustum);     // lifetime-ok: the walk's copy
+		const auto& frustum = *reinterpret_cast<const RE::NiFrustum*>(a_camera + kCameraFrustum);   // lifetime-ok: the walk's copy
 		camera.eye = { world.translate.x, world.translate.y, world.translate.z };
 		ShadowCameras::Planes planes;
 		ShadowCameras::FrustumPlanes(frustum, world, planes);
