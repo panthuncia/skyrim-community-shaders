@@ -114,8 +114,8 @@ cmake --install ./build/ALL --config Release --prefix $MOD_FOLDER
 
 #### Build a package
 
-You can build packages for optional CMake targets. AIO targets use maximum-compression solid 7z;
-CI rejects an AIO archive that is 100 MB or larger. Feature and Core targets remain ZIP files.
+You can build packages for optional CMake targets. AIO targets use maximum-compression solid 7z.
+Feature and Core targets remain ZIP files.
 Currently support `Package-AIO-Manual`, `Package-Core`, and `Package-<Feature>`:
 
 ```pwsh
