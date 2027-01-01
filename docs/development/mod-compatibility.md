@@ -35,6 +35,12 @@ The log lists what a plugin asked for and did not get. `CS_FOREIGN_DRAWS=0` drop
 - **`Inventory3DManager::Render` draws only inside a menu's `PostDisplay`.** Other scenes that a plugin submits are not drawn, except the local map, which
   appears in a later frame.
 
+## ENB presets
+
+Effects11 runs ENB-style presets from the source of their `.fx` files. Encrypted ones (files that start with `KIEFX`) don't work. They never give out
+their source, only the effect compiled to D3D11 bytecode, and CS would have to translate that bytecode to SPIR-V, which it can't do. Use an unencrypted
+version of the preset.
+
 ## Reporting writes through SWF
 
 The scene renderer, Drawcall Limit Fix (DCLF), draws from its own copy of the scene. The engine's functions that change an object are hooked, so a change
