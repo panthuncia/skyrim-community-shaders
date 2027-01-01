@@ -27,7 +27,7 @@ runs:
         - name: Fetch Streamline LFS assets
           shell: pwsh
           run: |
-              git -C extern/Streamline lfs pull
+              git -C extern/Streamline lfs pull --include "external/**"
               if ($LASTEXITCODE -ne 0) {
                 throw "Fetching Streamline's LFS assets failed with exit code $LASTEXITCODE"
               }
