@@ -118,7 +118,7 @@ void CloudStormManager::Update(TextureManager& textures, const CloudTexture& pat
 		activation.clear();
 		activeWorldspace.clear();
 		storms.wind.clear();
-		replacement.reset();
+		storms.replacement.reset();
 		key.reset();
 		storms.altitude = float2{};
 		return;
@@ -160,11 +160,17 @@ void CloudStormManager::Update(TextureManager& textures, const CloudTexture& pat
 	const auto previousIds = std::exchange(activeIds, {});
 	const auto previousStorms = std::exchange(storms.active, {});
 	const auto previousWind = std::exchange(storms.wind, {});
-	replacement.reset();
+	storms.replacement.reset();
 	storms.altitude = float2{ FLT_MAX, -FLT_MAX };
 	auto next = std::make_shared<Replacement>();
 	std::vector<std::array<CloudTexture, 5>> sources;
 	for (const auto& id : nextKey.instances) {
+		if (storms.active.size() == CloudStormSet::kMaxStorms) {
+			static bool logged = false;
+			if (!std::exchange(logged, true))
+				logger::warn("PhysicalSky: more than {} storms are active ({}); the rest are left out", CloudStormSet::kMaxStorms, nextKey.instances.size());
+			break;
+		}
 		const auto& instance = instances.at(id);
 		const float values[] = { instance.center.x, instance.center.y, instance.radius, instance.backHalfSize,
 			instance.backRotation, instance.coreHeight, instance.altitude, instance.height, instance.strength,
@@ -260,15 +266,17 @@ void CloudStormManager::Update(TextureManager& textures, const CloudTexture& pat
 	}
 	nextKey.textureRevision = textures.revision;
 	key = std::move(nextKey);
-	lightingRevision = ~uint64_t(0);
+	storms.lightingDiameter = -1.f;
 	if (!storms.active.empty())
-		replacement = std::move(next);
+		storms.replacement = std::move(next);
 	if (storms.active.empty()) {
 		storms.altitude = float2{};
 		return;
 	}
 	const auto count = storms.Count();
-	if (!height || height->Desc().ArraySize != count) {
+	// Other sources need another registration. The clouds draw the last storms from the last maps until then, so those stay as they are.
+	if (!height || mapSources != sources) {
+		mapSources = sources;
 		height = StormTexture(count, "PhysicalSky::StormHeight");
 		modeling = StormTexture(count, "PhysicalSky::StormModeling");
 		++mapSet;
@@ -425,7 +433,7 @@ void CloudStormSet::CommitMotion()
 		wind[index].history = active[index].parcels;
 }
 
-bool CloudStormManager::Replacement::Replaces(const RE::BSGeometry* geometry) const
+bool CloudStormReplacement::Replaces(const RE::BSGeometry* geometry) const
 {
 	if (!geometry)
 		return false;
@@ -447,7 +455,7 @@ bool CloudStormManager::Replacement::Replaces(const RE::BSGeometry* geometry) co
 	return false;
 }
 
-bool CloudStormManager::Replacement::NamesTexture(std::string_view path) const
+bool CloudStormReplacement::NamesTexture(std::string_view path) const
 {
 	const auto normalize = [](char c) { return c == '/' ? '\\' : static_cast<char>(std::tolower(static_cast<unsigned char>(c))); };
 	return std::ranges::any_of(textures, [&](const std::string& expected) {
@@ -587,6 +595,8 @@ void CloudStormManager::DrawSettings()
 	if (Util::Button(T(TKEY("storm_reload"), "Reload instances")))
 		LoadInstances();
 	ImGui::SameLine();
+	// The files that are being read replace every instance, so an edit made now would be lost.
+	const Util::DisableGuard reading(instanceRead.Pending());
 	if (Util::Button(T(TKEY("storm_new"), "New instance"))) {
 		for (uint32_t i = 1;; ++i) {
 			const auto id = std::format("Storm{}", i);

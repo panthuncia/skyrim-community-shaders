@@ -323,6 +323,8 @@ bool VolumetricCloudsPasses::QueueLightningQuery()
 	if (!impl || !impl->pending)
 		return false;
 	impl->pending->query = true;
+	// An older query's stamp would take its candidates for this one's, also when this run is dropped.
+	impl->queryStamp.reset();
 	impl->Open(*impl->pending, kLightningQuery, 1);
 	return true;
 }
@@ -360,20 +362,18 @@ namespace
 		void PutLatch(const PhysicalSkyPasses::ShadowLatch& light)
 		{
 			auto cloud = c;
-			if (cloud.stormCount > kMaxLatchStorms || cloud.voxelCount > kMaxLatchVoxels || cloud.localNdfAltitude.w > float(kMaxLatchWeights)) {
+			if (cloud.voxelCount > kMaxLatchVoxels || cloud.localNdfAltitude.w > float(kMaxLatchWeights)) {
 				static bool logged = false;
 				if (!std::exchange(logged, true))
-					logger::warn("[ORG] Physical Sky clouds: more storms ({}), voxel clouds ({}) or local layers ({}) than the latch holds; the rest are left out",
-						cloud.stormCount, cloud.voxelCount, cloud.localNdfAltitude.w);
-				cloud.stormCount = std::min(cloud.stormCount, kMaxLatchStorms);
+					logger::warn("[ORG] Physical Sky clouds: more voxel clouds ({}) or local layers ({}) than the latch holds; the rest are left out",
+						cloud.voxelCount, cloud.localNdfAltitude.w);
 				cloud.voxelCount = std::min(cloud.voxelCount, kMaxLatchVoxels);
 				cloud.localNdfAltitude.w = std::min(cloud.localNdfAltitude.w, float(kMaxLatchWeights));
 			}
 			Impl::Put(frame, kCloudOffset, cloud);
 			Impl::Put(frame, kShadowLightOffset, light);
 			const auto& instances = storms.active;
-			const auto stormCount = std::min<std::size_t>(instances.size(), kMaxLatchStorms);
-			std::memcpy(frame.latch.data() + kStormsOffset, instances.data(), stormCount * sizeof(CloudStormData));
+			std::memcpy(frame.latch.data() + kStormsOffset, instances.data(), instances.size() * sizeof(CloudStormData));
 			if (instances.size() == 1)
 				Impl::Put(frame, kSingleStormOffset, instances.front());
 			const auto& weights = f.cloudPlacement.Local().layerWeights;

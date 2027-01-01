@@ -129,7 +129,8 @@ struct CloudMaps::Impl
 	struct Manager
 	{
 		StepList steps;
-		std::vector<std::optional<StepValues>> waiting;  // by step
+		std::vector<std::optional<StepValues>> waiting;  // by step, until its run was submitted
+		bool committed = false;                          // the frame's commit took them
 
 		bool Waits() const
 		{
@@ -144,21 +145,53 @@ struct CloudMaps::Impl
 	// Whether the frame's description has the client on.
 	bool declared = false;
 
-	bool Pending() const { return std::ranges::any_of(managers, &Manager::Waits); }
+	bool Pending() const
+	{
+		return std::ranges::any_of(managers, [](const Manager& a_manager) { return !a_manager.committed && a_manager.Waits(); });
+	}
 
-	/** @brief Runs the waiting steps of each manager whose list the registration holds. */
+	/** @brief At the frame's start. What a dropped run took has to run again. */
+	bool Declare()
+	{
+		for (auto& manager : managers)
+			manager.committed = false;
+		return declared = Pending();
+	}
+
+	/**
+	* @brief Runs the waiting steps of each manager whose list the registration holds. A manager also waits while a map that its steps
+	* read is still to be written by an earlier one that waits, as its steps would run once, from the old contents.
+	*/
 	void Commit(const Registration& a_registration)
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
 			return;
 		const auto run = org::host::CurrentRun(*host);
+		std::unordered_set<MapPtr> late;
 		for (std::size_t owner = 0; owner < kOwners; ++owner) {
 			auto& manager = managers[owner];
-			if (!manager.Waits() || a_registration.lists[owner] != manager.steps)
+			if (!manager.Waits())
 				continue;
+			bool waits = a_registration.lists[owner] != manager.steps;
+			std::vector<MapPtr> writes;
 			for (std::size_t i = 0; i < manager.waiting.size(); ++i) {
-				const auto values = std::exchange(manager.waiting[i], std::nullopt);
+				if (!manager.waiting[i])
+					continue;
+				for (const auto& input : (*manager.steps)[i].inputs) {
+					if (input.Writes())
+						writes.push_back(input.texture.map);
+					else
+						waits |= late.contains(input.texture.map);
+				}
+			}
+			if (waits) {
+				late.insert(writes.begin(), writes.end());
+				continue;
+			}
+			manager.committed = true;
+			for (std::size_t i = 0; i < manager.waiting.size(); ++i) {
+				const auto& values = manager.waiting[i];
 				if (!values)
 					continue;
 				const auto& step = (*manager.steps)[i];
@@ -168,7 +201,20 @@ struct CloudMaps::Impl
 				// The mips' group counts are their constants.
 				if (step.program != Program::Mips)
 					a_registration.gate->OpenDispatch(placed.entry, values->groups[0], values->groups[1], values->groups[2]);
-				for (const auto& input : step.inputs)
+			}
+		}
+	}
+
+	/** @brief After the committed run was submitted. */
+	void Executed()
+	{
+		for (auto& manager : managers) {
+			if (!std::exchange(manager.committed, false))
+				continue;
+			for (std::size_t i = 0; i < manager.waiting.size(); ++i) {
+				if (!std::exchange(manager.waiting[i], std::nullopt))
+					continue;
+				for (const auto& input : (*manager.steps)[i].inputs)
 					if (input.Writes())
 						s_written.insert(input.texture.map);
 			}
@@ -341,7 +387,7 @@ void CloudMaps::Setup(const PhysicalSky& a_feature)
 		// The maps rarely change. In the other frames the passes record only their barriers. Work submitted after a frame started waits.
 		a_client.declared = [weak] {
 			const auto state = weak.lock();
-			return state && (state->declared = state->Pending());
+			return state && state->Declare();
 		};
 		a_client.active = [weak] {
 			const auto state = weak.lock();
@@ -350,6 +396,10 @@ void CloudMaps::Setup(const PhysicalSky& a_feature)
 		a_client.commit = [weak, registration](const FrameAnchors::Point&) {
 			if (const auto state = weak.lock())
 				state->Commit(*registration);
+		};
+		a_client.executed = [weak](const FrameAnchors::Point&) {
+			if (const auto state = weak.lock())
+				state->Executed();
 		};
 	};
 	const auto& settings = a_feature.settings;
@@ -407,6 +457,7 @@ void CloudMaps::Submit(Owner a_owner, std::vector<Step> a_steps)
 			waiting[i] = std::move(manager.waiting[i]);  // it still has to run
 	}
 	manager.waiting = std::move(waiting);
+	manager.committed = false;
 	if (!manager.steps || *manager.steps != *steps) {
 		manager.steps = std::move(steps);
 		s_changed = true;
