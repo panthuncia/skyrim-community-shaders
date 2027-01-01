@@ -173,8 +173,8 @@ namespace DCLF::Diagnostics::PlayerParity
 			logger::warn("[DCLF] compatibility monitor: a {} {}: {}{} <- OFFENDER", TypeName(a_type), FieldNames(a_type, a_fields), a_example,
 				a_form ? fmt::format(", reference {:08X} ({})", a_form, offender.name.plugin) : "");
 		else
-			logger::warn("[DCLF] compatibility monitor: {} {} changed with no hook on an object of reference {:08X} ({}) <- OFFENDER", TypeName(a_type),
-				FieldNames(a_type, a_fields), a_form, a_form ? offender.name.plugin : std::string("no reference"));
+			logger::warn("[DCLF] compatibility monitor: {} {} changed with no hook on an object of reference {:08X} ({}); first: {} <- OFFENDER", TypeName(a_type),
+				FieldNames(a_type, a_fields), a_form, a_form ? offender.name.plugin : std::string("no reference"), offender.example);
 	}
 
 	void NameOffenders()
