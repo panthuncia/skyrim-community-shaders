@@ -1,0 +1,28 @@
+# Dynamic Cubemaps and Light Limit Fix off at boot, with Physical Sky and Linear Lighting on. Physical Sky still reads the scene's depth:
+# near objects have no haze over them. Menu models have their lights, in the working space.
+# Compose it: native-vulkan+no-cubemaps-llf.
+extends = ["base"]
+steps = """
+held-frame   shot loading-model
+world-ready  pin SkyrimClear 13
++1           setting PhysicalSky.enabled=true
++240         shot sky
++1           menu InventoryMenu=show
++60          key Right
++150         shot inventory-item
++1           menu InventoryMenu=hide
++60          exit
+"""
+
+[features]
+DynamicCubemaps = false
+LightLimitFix = false
+PhysicalSky = true
+LinearLighting = true
+
+[run]
+timeout_s = 240
+
+[expect]
+reach = "world-ready"
+shots = ["loading-model", "sky", "inventory-item"]
