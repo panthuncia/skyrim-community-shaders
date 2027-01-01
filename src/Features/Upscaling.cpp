@@ -215,16 +215,14 @@ void Upscaling::DrawSettings()
 				if (settings.sharpnessEnabledDLSS)
 					ImGui::SliderFloat(T(TKEY("sharpness"), "Sharpness"), &settings.sharpnessDLSS, 0.0f, 1.0f, "%.1f");
 
-				const std::vector<const char*> models = {
+				const char* models[] = {
 					T(TKEY("dlss_model_preset_default"), "Default"),
 					T(TKEY("dlss_model_preset_j"), "Preset J"),
 					T(TKEY("dlss_model_preset_k"), "Preset K"),
 					T(TKEY("dlss_model_preset_l"), "Preset L"),
 					T(TKEY("dlss_model_preset_m"), "Preset M"),
 				};
-				int model = static_cast<int>(settings.presetDLSS);
-				if (DrawStepper(T(TKEY("dlss_model_preset"), "DLSS Model Preset"), &model, models))
-					settings.presetDLSS = static_cast<uint>(model);
+				ImGui::Combo(T(TKEY("dlss_model_preset"), "DLSS Model Preset"), (int*)&settings.presetDLSS, models, IM_ARRAYSIZE(models));
 				if (auto _tt = Util::HoverTooltipWrapper()) {
 					ImGui::Text("%s", T(TKEY("dlss_model_preset_tooltip"),
 										  "Choose which DLSS AI model preset to use.\n"
