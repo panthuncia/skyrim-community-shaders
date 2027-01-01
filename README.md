@@ -144,7 +144,8 @@ If you want an example CMakeUserPreset to start off with you can copy the `CMake
 #### TRACY_SUPPORT
 
 - This option is default `"OFF"`
-- This will enable tracy support, might need to delete build folder when this option is changed
+- `"ON"` builds the Tracy profiler into the plugin and the render graph. It starts when a profiler on the same computer connects
+- `"OFF"` compiles it out of both. The `Release` preset always has it off
 
 When using custom preset you can call BuildRelease.bat with an parameter to specify which preset to configure eg:
 `.\BuildRelease.bat ALL-WITH-AUTO-DEPLOYMENT`
