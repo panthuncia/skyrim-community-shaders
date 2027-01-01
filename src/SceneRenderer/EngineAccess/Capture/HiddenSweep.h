@@ -1,6 +1,6 @@
 #pragma once
 
-// The one read of engine memory outside the write hooks and the captures: every update the main thread reads the hidden bits of a few objects
+// A read of the live scene outside the write hooks and the captures: every update the main thread reads the hidden bits of a few objects
 // of the live scene graph, round and round.
 //
 // SceneWriterFramework reports most stores to the hidden bit. A plugin that uses CommonLib's SetAppCulled has the store compiled into its own
