@@ -538,7 +538,7 @@ struct VolumetricLightingPasses::Impl
 		// A request for no temporal blend applies to the first render after it.
 		const bool noTemporal = noTemporalSeen && *noTemporalSeen != block->noTemporal;
 		noTemporalSeen = block->noTemporal;
-		if (client.Registered())
+		if (client.MayRun())
 			Draw(*block, size, noTemporal ? 0.0f : block->temporal);
 		else
 			skipped.Report("the client is not registered yet (the first revision after a VL render found the sky's noise gradient registers it)");

@@ -1086,6 +1086,7 @@ namespace FrameAnchors
 			if (state.frameRecording[d])
 				OpenInputs(state, d, a_frame.slot);
 		}
+		DropRetired(state);
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
 			ZoneScopedN("CS.Anchors.UpdateKey");
 			UpdateKey(state, d, a_frame.Holds(static_cast<SegmentId>(d)), a_frame);

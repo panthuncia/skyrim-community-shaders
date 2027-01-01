@@ -213,7 +213,13 @@ namespace FrameAnchors
 	/** @brief For a pass recorded ahead whose Record reads its run's slot: a new value makes its recording again. Any thread. */
 	std::uint64_t UniqueRevision();
 
-	/** @brief Until the client's anchors rebuild, old graphs still hold its passes, with gates closed and no callbacks. */
+	/**
+	* @brief Leaves a client out of the next builds. Until the frame runs on one of those, its schedule still holds the registration, and the
+	* client is placed and tapped as before, so its work ends in the frame whose build no longer has its passes.
+	*/
+	void Retire(std::string_view a_id, const std::source_location& a_where = std::source_location::current());
+
+	/** @brief Ends a client at once, for one whose state goes away. Old graphs still hold its passes, with gates closed and no callbacks. */
 	void Unregister(std::string_view a_id, const std::source_location& a_where = std::source_location::current());
 
 	/**
