@@ -131,6 +131,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE ORGModuleServices::ImGui)
 if(ORG_MODULE_SERVICES_SHADER_DIR)
     file(
         GLOB _oms_pass_shaders
+        CONFIGURE_DEPENDS
         "${ORG_MODULE_SERVICES_SHADER_DIR}/*.hlsl"
         "${ORG_MODULE_SERVICES_SHADER_DIR}/*.hlsli"
         "${ORG_MODULE_SERVICES_SHADER_DIR}/*.h"
