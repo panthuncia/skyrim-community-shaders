@@ -443,7 +443,7 @@ namespace SceneRenderer
 						views += fmt::format("{}mode {:#x} target {} slice {} at ({} {}) {}x{} {} inputs (capacity {})", views.empty() ? "" : "; ",
 							p.renderMode, view.target, view.slice, view.x, view.y, view.width, view.height, payload.ModeInputs(view.modeIndex), view.capacity);
 					}
-					logger::info("[DCLF] shadow epoch: {} views ({} without a pipeline, {} without a texture), {} material rows ({} in the payload): {}",
+					logger::info("[DCLF] shadow epoch: {} views ({} casters waiting, {} of them for a texture), {} material rows ({} in the payload): {}",
 						target.views.size(), shadowStats.deferredPipelines, shadowStats.skippedTexture, shadowStats.records, a_commit.parts[PayloadPart::ShadowRows].units, views);
 				}
 			}

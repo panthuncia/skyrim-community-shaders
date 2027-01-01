@@ -122,6 +122,6 @@ namespace SceneRenderer::Blend
 		}
 	}
 
-	/** @brief The widest this CPU has, or CS_SIMD_LEVEL's (FrameValuesBlend.cpp). Any thread. */
+	/** @brief The widest this CPU has, or the lower one CS_SIMD_LEVEL asks for. Any thread. */
 	const Kernels& Active();
 }

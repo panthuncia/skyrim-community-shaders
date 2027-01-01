@@ -43,7 +43,7 @@ public:
 				T("feature.upscaling.key_feature_2", "FSR (FidelityFX Super Resolution) support"),
 				T("feature.upscaling.key_feature_5", "XeSS (Xe Super Sampling) support"),
 				T("feature.upscaling.key_feature_3", "TAA (Temporal Anti-Aliasing) support"),
-				T("feature.upscaling.key_feature_4", "FSR 3 and DLSS frame generation support") } };
+				T("feature.upscaling.key_feature_4", "FSR and DLSS frame generation support") } };
 	};
 
 	float2 jitter = { 0, 0 };

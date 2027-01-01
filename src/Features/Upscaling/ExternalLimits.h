@@ -1,7 +1,8 @@
 #pragma once
 
 /**
- * @brief The frame-rate caps that run on the thread calling Renderer::End, folded into CS's limiter.
+ * @brief The frame-rate caps that run on the thread calling Renderer::End, folded into CS's limiter, and that limiter's part for the
+ * frames that native's render thread does not draw.
  *
  * Renderer::End busy-waits to 1/61 s while bLockFramerate:Display is on, and SSE Display Tweaks replaces its Present call with
  * one that busy-waits to its FramerateLimit first. Both wait after the frame is recorded, on top of Reflex's sleep before it.
@@ -12,6 +13,8 @@
  *   every frame.
  * - Display Tweaks: where CS's limiter does not take it over, its wait stays the limiter while the render thread runs, which moves the
  *   waits inside End to before the next frame (EndWaitMover).
+ * - CS's own limits (Upscaling::GetRenderedFrameRateLimit): without Reflex, WaitAtPresent holds them for the frames that another thread
+ *   presents: all of them with the multithreaded engine off, else those of pausing menus, the map and loading screens.
  */
 namespace ExternalLimits
 {
@@ -22,9 +25,9 @@ namespace ExternalLimits
 	double RenderedFrameRateLimit();
 
 	/**
-	* @brief The presenting thread, at the Present hook's entry. The engine lock's wait, while CS holds it in place of bLockFramerate:
-	* returns once 1/61 s has passed since the previous call returned. A frame already late starts the interval again rather than
-	* catching up. Returns the time waited.
+	* @brief The presenting thread, at the Present hook's entry. Holds the engine lock's rate, while CS holds it in place of
+	* bLockFramerate, and CS's own limits, as far as neither FrameLimiter nor Reflex does. Returns once the limit's interval has passed
+	* since the previous call returned. A frame already late starts the interval again rather than catching up. Returns the time waited.
 	*/
 	std::chrono::steady_clock::duration WaitAtPresent();
 

@@ -6,6 +6,7 @@
 #include "Utils/FileSystem.h"
 #include "Utils/Modules.h"
 #include "Utils/WinApi.h"
+#include "Utils/Wine.h"
 
 #include <Psapi.h>
 #include <dxgi1_2.h>
@@ -82,11 +83,14 @@ namespace Compat::ReShade
 					version.string("."), canIdle ? "can" : "can't", watches ? "watches" : "doesn't watch"),
 				{ .what = I18n::GetSingleton()->Format("ui.fatal.reshade_directx", { { "file", file } },
 					  "ReShade is installed for DirectX, as {file} in the game folder, but Community Shaders draws the game with Vulkan. The two don't work together."),
-					.advice = I18n::GetSingleton()->Format("ui.fatal.reshade_directx_advice",
-						{ { "file", file }, { "ini", Util::PathHelpers::ToUtf8(Util::PathHelpers::GetFeatureIniPath("GraphicsAPI")) } },
-						"- To use ReShade with Vulkan: remove {file} from the game folder, then run ReShade's installer again and choose Vulkan.\n"
-						"- To use the ReShade you have: let Community Shaders draw with DirectX 12, with these lines in {ini}:\n\n[Override]\nMode = d3d12\n\n"
-						"- To play without ReShade: remove {file} from the game folder.") });
+					// Linux has no DirectX 12 to change to (Features/GraphicsAPI.cpp).
+					.advice = Util::Wine::OnLinux() ? I18n::GetSingleton()->Format("ui.fatal.reshade_directx_advice_linux", { { "file", file } },
+														  "Remove {file} from the game folder. It is ReShade for DirectX, and on Linux the game runs on Vulkan only.") :
+					                                  I18n::GetSingleton()->Format("ui.fatal.reshade_directx_advice",
+														  { { "file", file }, { "ini", Util::PathHelpers::ToUtf8(Util::PathHelpers::GetFeatureIniPath("GraphicsAPI")) } },
+														  "- To use ReShade with Vulkan: remove {file} from the game folder, then run ReShade's installer again and choose Vulkan.\n"
+														  "- To use the ReShade you have: let Community Shaders draw with DirectX 12, with these lines in {ini}:\n\n[Override]\nMode = d3d12\n\n"
+														  "- To play without ReShade: remove {file} from the game folder.") });
 		}
 		g_idleFile = file;
 		logger::warn("[ReShade] {} is ReShade {} for DirectX, and the graphics mode is Vulkan: it is told to make no effects. Its Vulkan install, or DirectX 12, would work", file,

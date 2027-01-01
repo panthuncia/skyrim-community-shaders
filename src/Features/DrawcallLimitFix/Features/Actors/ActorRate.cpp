@@ -27,7 +27,7 @@ namespace DCLF::Features::Actors
 {
 	namespace
 	{
-		// The same on AE 1.6.1170 and SE 1.5.97.
+		// The same on SE 1.5.97, AE 1.6.1170, AE 1.7.104 and GOG.
 		constexpr std::size_t kMiddleHighSkinProperty = 0x178;  // MiddleHighProcessData's, which Actor::ModifyAnimationUpdateData reads
 		constexpr std::size_t kPropertyStamp = 0x80;            // BSShaderProperty::lastAccumulatedFrameCount
 

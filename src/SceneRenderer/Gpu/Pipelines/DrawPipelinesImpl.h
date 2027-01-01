@@ -851,8 +851,12 @@ namespace SceneRenderer
 			ProgramList programs;
 			ProgramFailure failure;
 			const auto missing = FindPrograms(a_spec, programs, failure);
-			if (failure.failed)
+			if (failure.failed) {
+				// A shader edit that doesn't compile: the next reload asks again (RetryAfterSourcesMoved).
+				if (ShaderPrograms::SourcesReloaded())
+					return FailKey(a_family, a_key, a_spec.what, ProgramFailureReason(failure));
 				FailProgram(failure);
+			}
 			if (missing) {
 				a_family.programWaiters[*missing].push_back(a_key);
 				return;

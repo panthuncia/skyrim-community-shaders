@@ -51,5 +51,5 @@ struct CameraLatencyFix : Feature
 	CS::Setting<bool> lateLook = true;
 
 	/** @brief The input tap, the early poll and late look are in. They go in together at load, or not at all. Any thread. */
-	bool installed = false;
+	bool hooksInstalled = false;
 };

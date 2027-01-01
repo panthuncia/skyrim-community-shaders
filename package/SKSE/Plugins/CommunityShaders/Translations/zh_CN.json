@@ -4291,7 +4291,7 @@
     "feature.upscaling.key_feature_1": "DLSS（深度学习超采样）支持",
     "feature.upscaling.key_feature_2": "FSR（FidelityFX超分辨率）支持",
     "feature.upscaling.key_feature_3": "TAA（时间抗锯齿）支持",
-    "feature.upscaling.key_feature_4": "支持 FSR 3 和 DLSS 帧生成",
+    "feature.upscaling.key_feature_4": "支持 FSR 和 DLSS 帧生成",
     "feature.upscaling.key_feature_5": "XeSS（Xe 超级采样）支持",
     "feature.upscaling.ll_header": "低延迟",
     "feature.upscaling.method_taa": "TAA",

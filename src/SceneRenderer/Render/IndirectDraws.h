@@ -176,7 +176,7 @@ namespace SceneRenderer
 		 * which then lets go of what it kept for it.
 		 */
 		void LeaveWorld();
-		/** @brief Main thread, out of the world. a_scene left the post and won't be adopted. Counts as SceneTaken, so the next world's scenes are made. */
+		/** @brief Any thread. a_scene left the post and won't be adopted. Counts as SceneTaken, so the next world's scenes are made. */
 		void ScenePassedOver(const std::shared_ptr<const void>& a_scene);
 		/** @brief Scene lane. Marks frame a_frame's scene pass as done, for the pump's watch and the reports. */
 		void NoteScenePassDone(std::uint32_t a_frame);

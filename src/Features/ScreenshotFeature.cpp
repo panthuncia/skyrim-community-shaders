@@ -531,7 +531,10 @@ void ScreenshotFeature::DrawSettings()
 		subrect.DrawEditor({}, 1.0f);
 		return;
 	}
-	subrect.DrawEditor([&](float a_width) { TextureViewer::Image(preview, {}, a_width); }, static_cast<float>(width) / static_cast<float>(height));
+	// With HDR on, the clean scene is the composite, in the display's encoding.
+	const auto& hdr = globals::features::hdrDisplay;
+	const TextureViewer::View view{ .paperWhite = passes.CleanSceneIsHdr() ? static_cast<float>(hdr.settings.hdrPaperWhite) : 0.0f };
+	subrect.DrawEditor([&](float a_width) { TextureViewer::Image(preview, view, a_width); }, static_cast<float>(width) / static_cast<float>(height));
 }
 
 bool ScreenshotFeature::UserCapturePending() const

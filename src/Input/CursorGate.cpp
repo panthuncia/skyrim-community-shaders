@@ -375,8 +375,20 @@ namespace Input::CursorGate
 			});
 			logger::info("[Cursor] the game acts on the cursor only while its window has the focus{}",
 				Get().background.load(std::memory_order_acquire) ? "; CS_WINDOW_BACKGROUND=1: the window opens behind the others" : "");
-		} else
+		} else {
+			// What the rest of the gate asks is whether these are null.
+			g_clipCursor = nullptr;
+			g_setCursorPos = nullptr;
+			g_showCursor = nullptr;
+			g_setCapture = nullptr;
+			g_setForegroundWindow = nullptr;
+			g_setActiveWindow = nullptr;
+			g_setFocus = nullptr;
+			g_bringWindowToTop = nullptr;
+			g_showWindow = nullptr;
+			g_setWindowPos = nullptr;
 			logger::error("[Cursor] the cursor functions could not be detoured (error {}): other code can act on the cursor while the game is unfocused", result);
+		}
 	}
 
 	std::optional<LRESULT> HandleMessage(HWND a_window, UINT a_message, WPARAM a_wParam, LPARAM a_lParam)

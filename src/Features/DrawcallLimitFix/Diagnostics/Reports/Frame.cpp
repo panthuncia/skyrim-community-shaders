@@ -110,7 +110,7 @@ namespace DCLF::Reports
 			for (std::size_t r = 0; r < shadow.notReadyReasons.size(); ++r)
 				if (shadow.notReadyReasons[r])
 					notReadyReasons += fmt::format(" {}={}", kShadowNotReadyNames[r], shadow.notReadyReasons[r]);
-			logger::info("[DCLF] shadow views: {} captured, {} drawn, {} not ready ({}); last mode {} inputs ({} without a pipeline, {} without a texture), {} records; the set's casters {} / {} / {} (plain / clamped / paraboloid); {} members a shadow build could not draw{}{}",
+			logger::info("[DCLF] shadow views: {} captured, {} drawn, {} not ready ({}); last mode {} inputs ({} casters waiting, {} of them for a texture), {} records; the set's casters {} / {} / {} (plain / clamped / paraboloid); {} members a shadow build could not draw{}{}",
 				shadow.views, shadow.viewsDrawn, shadow.notReady, notReadyReasons.empty() ? "-" : notReadyReasons.c_str() + 1, shadow.inputs, shadow.deferredPipelines,
 				shadow.skippedTexture, shadow.records, shadow.casters[0], shadow.casters[1], shadow.casters[2], shadow.setWaiting, shadow.setWaiting ? " <- SET SHADOW" : "",
 				shadow.setWaitingFirst.empty() ? "" : " (first: " + shadow.setWaitingFirst + ")");

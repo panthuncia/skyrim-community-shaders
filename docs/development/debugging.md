@@ -23,7 +23,8 @@ The menu's Graphics API settings choose the mode for the next start. A switch ov
 ## How switches are read
 
 A switch is an environment variable. Mod Organizer 2 may not pass on the variables you set, so put them as `NAME=value` lines in
-`CommunityShaders.env`, in the log folder (`Documents\My Games\Skyrim Special Edition\SKSE`). They apply at the next start.
+`CommunityShaders.env`, in the log folder (`Documents\My Games\Skyrim Special Edition\SKSE`). They apply at the next start. Community Shaders also reads
+`CommunityShaders-DCLF.ini` in the same folder, for which the environment and `CommunityShaders.env` go first.
 
 `src/Utils/SwitchTable.h` lists the switches of Community Shaders. The libraries list theirs:
 [ORG](../../extern/OpenRenderGraph/docs/switches.md), [BasicRHI](../../extern/BasicRHI/SWITCHES.md). Release builds ignore the

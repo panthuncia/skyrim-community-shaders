@@ -4293,7 +4293,7 @@
     "feature.upscaling.key_feature_1": "Поддержка DLSS (Deep Learning Super Sampling)",
     "feature.upscaling.key_feature_2": "Поддержка FSR (FidelityFX Super Resolution)",
     "feature.upscaling.key_feature_3": "Поддержка TAA (Temporal Anti-Aliasing)",
-    "feature.upscaling.key_feature_4": "Поддержка генерации кадров FSR 3 и DLSS",
+    "feature.upscaling.key_feature_4": "Поддержка генерации кадров FSR и DLSS",
     "feature.upscaling.key_feature_5": "Поддержка XeSS (Xe Super Sampling)",
     "feature.upscaling.ll_header": "Низкая задержка",
     "feature.upscaling.method_taa": "TAA",

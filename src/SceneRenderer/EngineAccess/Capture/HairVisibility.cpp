@@ -1,5 +1,4 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
-#include "SceneRenderer/EngineAccess/HookSites.h"
 
 namespace SceneRenderer::Scene
 {
@@ -41,8 +40,9 @@ namespace SceneRenderer::Scene
 		// plugin has handled kDataLoaded, and Detours relocates a jump it finds there.
 		tasks->AddTask([] {
 			stl::detour_thunk<HairVisibility>(REL::RelocationID(24220, 24724));
-			if (HairVisibility::func.address())
-				HookSites::NoteDetour("hair visibility for worn headgear (Hair Suppression Fix)", HairVisibility::func.address());
+			// Only the two mods above need it, and DCLF has checked its hook sites before this, so a failure is logged and not fatal.
+			if (!HairVisibility::func.address())
+				logger::warn("[DCLF] hidden events: the hair visibility function could not be detoured, so hair hidden or shown by Hair Suppression Fix or Dynamic Helmet Hair is not reported");
 		});
 	}
 }

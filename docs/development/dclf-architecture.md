@@ -96,6 +96,14 @@ runs beside it:
 - **Fades.** DCLF is the only writer of `currentFade` for the objects it draws.
 - **Visible rooms, tree culling results, and the stamp that keeps visible actors animated** at the full rate.
 
+## Loads and late poses
+
+- **A load ends when its objects are drawn.** `SceneRenderer/Render/LoadHold.h` keeps the loading screen up until two settled frames in a row, so nothing
+  pops in. With an empty shader cache that can take minutes. Opening the map holds the last picture in the same way. New code that leaves out a draw whose
+  pipeline or texture isn't ready calls `LoadHold::NoteLag`, or the hold ends too early.
+- **A plugin can hide parts of the first-person body after the shadow maps.** Improved Camera does, by shrinking nodes. `SceneRenderer/Api/LatePoses.h` says how the
+  passes from the depth on draw such a node shrunk while the shadows keep it.
+
 ## Textures
 
 The game's textures are the largest part of its video memory, so DCLF streams them: each has only the mips that its surfaces need now

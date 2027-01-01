@@ -5,7 +5,8 @@
 // The load coordinator (SE 13214 / AE 13363) ends a load by posting the loading menu's close at +0x211. The hold keeps that message, so
 // the menu stays open and keeps the game paused while the world's frames run under it. A load with no loading menu, or a re-entry when
 // the map menu opens, holds the presents instead. It ends after two settled frames in a row, or after a stall.
-// It also ends when it hides a menu that waits for the player. A message box opens above the kept loading menu, so it ends no hold.
+// It also ends early when it hides a menu that waits for the player, when the loading menu or the map closed by itself, and when the game
+// pauses under another menu, since a paused world brings nothing more. A message box opens above the kept loading menu, so it ends no hold.
 //
 // The game side starts holds and the render side's frame end ends them. Neither waits for the other: the hold's state is one word.
 

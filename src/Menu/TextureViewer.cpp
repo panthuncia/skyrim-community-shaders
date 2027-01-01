@@ -254,7 +254,7 @@ namespace TextureViewer
 		const Request request{ .source = { a_texture, shape->kind, shape->integer },
 			.constants = { .Tile = { static_cast<std::uint32_t>(tile) * kTile, tileWidth, tileHeight, a_view.smooth && shape->kind == Kind::Flat ? 1u : 0u },
 				.Source = { mip, (std::min)(a_view.slice, shape->slices - 1), a_view.channel, a_view.densityWeighted ? 1u : 0u },
-				.Range = { low, high, 0.0f, 0.0f } } };
+				.Range = { low, high, a_view.paperWhite, 0.0f } } };
 		QueueProgram(request.source);
 		s_state->requests.push_back(request);
 

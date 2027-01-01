@@ -144,10 +144,10 @@ namespace RenderGraph::Engine::Native
 	{
 		RenderGraph::Fatal("native rendering",
 			fmt::format("it cannot run without Drawcall Limit Fix: {}. CS withholds the engine's draws and DCLF draws the world, so the "
-						"world would be empty. Turn DCLF on.",
+						"world would be empty.",
 				a_cause),
-			{ .what = T("ui.fatal.needs_dclf", "Community Shaders needs the Drawcall Limit Fix feature, which is turned off or could not start."),
-				.advice = T("ui.fatal.needs_dclf_advice", "Turn Drawcall Limit Fix on.") + ("\n\n" + RenderGraph::GeneralFatalAdvice()) });
+			{ .what = T("ui.fatal.needs_dclf", "Drawcall Limit Fix, the part of Community Shaders that draws the world, could not start."),
+				.advice = T("ui.fatal.needs_dclf_advice", "If the details name another mod, update or remove it. If you set CS_DCLF=0 or CS_DISABLE_FEATURES, take it out again.") + ("\n\n" + RenderGraph::GeneralFatalAdvice()) });
 	}
 
 	void ApplySwitches()

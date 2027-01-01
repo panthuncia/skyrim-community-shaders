@@ -1,7 +1,9 @@
 #include "Features/Upscaling/ExternalLimits.h"
 #include "Compat/Compat.h"
 
+#include "Features/Upscaling.h"
 #include "Features/Upscaling/Streamline.h"
+#include "Globals.h"
 #include "RenderGraph/Native/FrameLimiter.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "Snapshot/EngineReads.h"
@@ -21,6 +23,8 @@ namespace ExternalLimits
 
 		// CS holds the engine lock's interval at the present (WaitAtPresent): bLockFramerate was on and Reflex cannot pace.
 		std::atomic<bool> g_csHoldsLock{ false };
+		// Display Tweaks' limit, which it holds itself before the frames that other threads than native's render thread present. 0 for none.
+		std::atomic<double> g_displayTweaksLimit{ 0.0 };
 
 		/** @brief [Render] FramerateLimit in a_file, or a_fallback when the file or the key is missing or not a number. */
 		double DisplayTweaksLimitIn(const std::filesystem::path& a_file, double a_fallback)
@@ -65,6 +69,7 @@ namespace ExternalLimits
 				// Display Tweaks turns bLockFramerate off itself and limits in its Present replacement.
 				limits.rendered = DisplayTweaksLimit();
 				limits.displayTweaks = true;
+				g_displayTweaksLimit.store(limits.rendered, std::memory_order_release);
 				logger::info("[Pacing] SSE Display Tweaks' FramerateLimit: {:.1f} fps", limits.rendered);
 			} else if (auto* lock = CS_ENGINE_READ(Ini, RE::GetINISetting("bLockFramerate:Display")); lock && lock->GetBool()) {
 				limits.rendered = kEngineLockFps;
@@ -105,23 +110,35 @@ namespace ExternalLimits
 	std::chrono::steady_clock::duration WaitAtPresent()
 	{
 		using clock = std::chrono::steady_clock;
-		static clock::time_point s_next{};
+		static clock::time_point s_last{};
 		namespace Native = RenderGraph::Engine::Native;
-		const bool limiterHolds = Native::FrameLimiter::On() && Native::RenderThread::OnRenderThread();
-		if (limiterHolds || !g_csHoldsLock.load(std::memory_order_acquire)) {
-			s_next = {};
+		double fps = 0.0;
+		if (!Native::FrameLimiter::On() || !Native::RenderThread::OnRenderThread()) {
+			if (g_csHoldsLock.load(std::memory_order_acquire))
+				fps = kEngineLockFps;
+			// Reflex, where the card has it, holds CS's own limits at the input poll of these frames.
+			if (Native::FrameLimiter::On() && !Streamline::GetSingleton()->IsReflexSupported()) {
+				const double own = globals::features::upscaling.PublishedPacing().renderedLimit;
+				// Two limiters at about the same rate drift against each other, so the tighter one waits alone.
+				const double tweaks = g_displayTweaksLimit.load(std::memory_order_acquire);
+				if (tweaks <= 0.0 || own < tweaks)
+					fps = Tighter(fps, own);
+			}
+		}
+		if (fps <= 0.0) {
+			s_last = {};
 			return {};
 		}
-		constexpr auto kPeriod = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double, std::milli>(kEngineLockMs));
 		const auto start = clock::now();
-		if (s_next == clock::time_point{} || start >= s_next) {
-			s_next = start + kPeriod;
+		const auto next = s_last + std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / fps));
+		if (s_last == clock::time_point{} || start >= next) {
+			s_last = start;
 			return {};
 		}
-		ZoneScopedN("CS.Present.EngineLock");
-		Util::SleepUntil(s_next);
+		ZoneScopedN("CS.Present.FrameLimit");
+		Util::SleepUntil(next);
 		// The next interval starts at this one's deadline, so a late wake-up does not lengthen the average period.
-		s_next += kPeriod;
+		s_last = next;
 		return clock::now() - start;
 	}
 

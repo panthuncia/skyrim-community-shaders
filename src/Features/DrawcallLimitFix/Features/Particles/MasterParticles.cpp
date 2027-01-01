@@ -6,7 +6,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
-#include "SceneRenderer/Render/Dropped.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <mutex>
@@ -86,14 +85,13 @@ namespace DCLF::Features::Particles::MasterParticles
 	{
 		if (installed)
 			return;
-		// A call to any other game function means the code moved, and the masters stay the engine's.
+		// A call to any other game function means the code moved. Nothing else draws the masters, so that is fatal (HookSites::Conflicts).
 		const auto removal = REL::Offset(kRemovalCall).address();
 		const auto setAt = REL::Offset(kArraySetAt).address();
 		if (!Util::VersionedRelocation::IsCallTo(removal, setAt)) {
 			const auto module = HookSites::BranchTargetModule(removal);
 			if (module == HookSites::ModuleOf(setAt)) {
-				logger::warn("[DCLF] master particles: the call at {:#x} is not the master removal's SetAt; they stay the engine's", removal);
-				NoteDropped("particles", "the particle manager's master removal is not the expected call", "master particle systems");
+				HookSites::NoteFailed("the particle manager's master removal (AE 76601)", "its call does not reach SetAt");
 				return;
 			}
 			logger::info("[DCLF] master particles: the master removal at {:#x} is hooked by {}; DCLF's thunk chains onto it", removal, module);
