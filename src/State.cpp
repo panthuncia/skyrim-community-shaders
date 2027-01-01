@@ -105,15 +105,6 @@ void State::UpdateSkyShaderPermutation(std::uint32_t a_skyObjectType, const void
 	}
 }
 
-void State::OnShadowMaskDraw()
-{
-	if (globals::features::volumetricShadows.loaded)
-		globals::features::volumetricShadows.OnShadowMaskDraw();
-	Deferred::NoteSunMask();
-	if (globals::features::skylighting.loaded)
-		globals::features::skylighting.sunMaskDrawn = true;
-}
-
 State::TonemapOwner State::GetTonemapOwner()
 {
 	const auto frame = Snapshot::Render().Tick();

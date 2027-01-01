@@ -26,16 +26,7 @@ public:
 
 	bool HasShaderDefine(RE::BSShader::Type shaderType) override;
 
-	/**
-	 * @brief Whether the sun's last shadow mask was drawn from the maps that the copy (t18) was made from, so draws may read it. It holds
-	 * until the next mask, so a frame's reflection faces read the last frame's shadows. Render thread.
-	 */
-	bool sharedShadowMapWritten = false;
-
 	virtual void SetupResources() override;
-
-	/** @brief At the sun's shadow mask draw. */
-	void OnShadowMaskDraw();
 
 	struct Settings
 	{

@@ -2,7 +2,6 @@
 
 #include "Globals.h"
 #include "I18n/I18n.h"
-#include "State.h"
 #include "Utils/GameThread.h"
 #include "Utils/UI.h"
 #include "VolumetricShadows/VolumetricShadowsPasses.h"
@@ -26,11 +25,6 @@ namespace
 void VolumetricShadows::SetupResources()
 {
 	VolumetricShadowsPasses::Get().Setup();
-}
-
-void VolumetricShadows::OnShadowMaskDraw()
-{
-	sharedShadowMapWritten = globals::state->HasDirectionalShadows();
 }
 
 void VolumetricShadows::DrawSettings()

@@ -1,6 +1,7 @@
 #include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
+#include "Deferred.h"
 #include "Features/VolumetricShadows.h"
 #include "Features/VolumetricShadows/VolumetricShadowsPasses.h"
 
@@ -8,11 +9,10 @@ namespace DCLF::Integrations::VolumetricShadows
 {
 	namespace
 	{
-		// The map as the last shadow mask left it. The faces' commit comes before this frame's mask, so they read the last frame's shadows.
+		// The copy is of the cascades in Deferred::Sun. The faces' commit comes before this frame's, so they read the last frame's shadows.
 		std::string_view SharedShadowMapId()
 		{
-			const auto& shadows = globals::features::volumetricShadows;
-			return shadows.loaded && shadows.sharedShadowMapWritten ? VolumetricShadowsPasses::kShadowCopyId : std::string_view{};
+			return globals::features::volumetricShadows.loaded && Deferred::Sun().map ? VolumetricShadowsPasses::kShadowCopyId : std::string_view{};
 		}
 
 		void Install(Api::InstallContext& a_context)
