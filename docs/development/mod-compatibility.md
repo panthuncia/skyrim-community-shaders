@@ -102,9 +102,10 @@ then calls on the main thread after every step. `src/Simulation/Step.h` has the 
 ## Buffers and textures
 
 Buffers and textures that a plugin makes with the engine's device can be used in the scene: CS copies them and follows later writes. Buffers that the
-GPU writes, and 3D and multisampled textures, are not copied. Nor are the results of `CopyResource` or `CopySubresourceRegion` into a vertex or index
-buffer: a mesh in the scene keeps what the CPU wrote last, so fill it with `UpdateSubresource` or a map. A game texture's pixels can't be read: with
-texture streaming on, the engine's texture has no storage.
+GPU writes, and 3D and multisampled textures, are not copied. Fill a mesh's vertex or index buffer with `UpdateSubresource` or a map, or with
+`CopyResource` or `CopySubresourceRegion` from a staging buffer, or from a dynamic vertex or index buffer, that the CPU filled. After a copy from any
+other source, the mesh in the scene keeps its last contents. A game texture's pixels can't be read: with texture streaming on, the engine's texture has
+no storage.
 
 ## Bone matrices
 
