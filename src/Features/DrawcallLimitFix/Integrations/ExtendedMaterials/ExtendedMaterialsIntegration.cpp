@@ -39,7 +39,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 
 		// Set at install.
 		Api::ViewSetId gView;
-		Api::ReferenceFactId movableFact;
+		Api::ReferenceFactId restsFact;
 
 		struct BakeState
 		{
@@ -181,13 +181,13 @@ namespace DCLF::Integrations::ExtendedMaterials
 				a_text += pages->Describe() + "\n";
 		}
 
-		// On the capturing thread. As TerrainBlending's hook tells what draws over the ground without fading into it.
-		bool MovesOverGround(const RE::TESObjectREFR& a_reference)
+		// On the capturing thread. What rests on the ground rather than grows out of it, so it doesn't fade into it.
+		bool RestsOnGround(const RE::TESObjectREFR& a_reference)
 		{
 			if (a_reference.IsActor())
 				return true;
 			const auto* base = const_cast<RE::TESObjectREFR&>(a_reference).GetBaseObject();
-			return base && base->IsInventoryObject();
+			return base && (base->IsInventoryObject() || base->Is(RE::FormType::Container, RE::FormType::MovableStatic, RE::FormType::Furniture, RE::FormType::Door));
 		}
 
 		bool KeepsOutOfGround(const Api::LightingJoinView& a_view)
@@ -195,7 +195,9 @@ namespace DCLF::Integrations::ExtendedMaterials
 			using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 			if (!globals::features::extendedMaterials.terrainPages)
 				return false;
-			return (a_view.PropertyFlags() & static_cast<std::uint64_t>(Flag::kNoTransparencyMultiSample)) != 0 || a_view.Fact(movableFact);
+			// A runtime decal (blood) would take the ground's colour.
+			constexpr auto kNoBlend = static_cast<std::uint64_t>(Flag::kNoTransparencyMultiSample) | static_cast<std::uint64_t>(Flag::kDynamicDecal);
+			return (a_view.PropertyFlags() & kNoBlend) != 0 || a_view.Fact(restsFact);
 		}
 
 		void Install(Api::InstallContext& a_context)
@@ -215,7 +217,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 			a_context.RegisterFrameTexture({ .name = "LOD terrain data", .textureRegister = 27, .faces = true, .graphResources = { Passes::kLodDataId }, .depth = true });
 			a_context.RegisterFrameTexture({ .name = "LOD terrain constants", .textureRegister = 33, .faces = true, .graphResources = { Passes::kLodConstantsId }, .depth = true, .declared = NullKind::StructuredBuffer });
 
-			movableFact = a_context.RegisterReferenceFact({ .name = "moves over the ground", .none = false, .sample = &MovesOverGround });
+			restsFact = a_context.RegisterReferenceFact({ .name = "rests on the ground", .none = false, .sample = &RestsOnGround });
 			a_context.RegisterFeatureObjectBit({ .bit = kFeatureNoGroundBlend, .applies = &KeepsOutOfGround, .recordFlag = kRecordNoGroundBlend });
 			InstallParallaxMaterials(a_context);
 		}

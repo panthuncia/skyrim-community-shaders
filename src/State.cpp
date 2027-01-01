@@ -1434,9 +1434,8 @@ void State::UpdateLateSharedData(bool a_inWorld)
 			// Only a frame that draws the world renders below the display size.
 			const auto renderSize = Upscaling::FrameRendersWorld() ? Util::RenderSize() : display;
 			data.MipBias = std::log2f(renderSize.x / display.x);
-			// DLSS keeps detail a mip sharper. At 1080p the terrain page pool is small, and a view that asks for more pages than it holds
-			// shows coarse ones, so the extra mip waits until they fit.
-			if (upscaleMethod == Upscaling::UpscaleMethod::kDLSS && !(display.y <= 1080.0f && terrainPagesCrowded))
+			// DLSS keeps detail a mip sharper.
+			if (upscaleMethod == Upscaling::UpscaleMethod::kDLSS)
 				data.MipBias -= 1.0f;
 		} else {
 			data.MipBias = 0;
@@ -1444,6 +1443,7 @@ void State::UpdateLateSharedData(bool a_inWorld)
 	} else {
 		data.MipBias = 0;
 	}
+	data.TerrainMipBias = std::min(data.MipBias + terrainBiasEase, 0.0f);
 }
 
 void State::UpdateSharedData(bool a_inWorld)
@@ -1453,7 +1453,7 @@ void State::UpdateSharedData(bool a_inWorld)
 	const bool newRender = std::exchange(sharedDataRender, render) != render;
 	if (newRender) {
 		// Once a render, since its depth and colour draws need the same mips.
-		terrainPagesCrowded = globals::features::extendedMaterials.TerrainPagesCrowded();
+		terrainBiasEase = globals::features::extendedMaterials.TerrainBiasEase();
 		MakeSharedData();
 	}
 	UpdateLateSharedData(a_inWorld);

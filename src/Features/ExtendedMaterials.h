@@ -94,8 +94,8 @@ struct ExtendedMaterials : Feature
 	/** @brief TerrainVTActive in a_in's revision, for a declaration that depends on DrawcallLimitFix::PipelineDependency(). */
 	bool TerrainVTActiveIn(const RenderGraph::Frame::Inputs& a_in) const;
 
-	/** @brief The view asks for more terrain pages than fit (TerrainVT::Crowded). Any thread. */
-	bool TerrainPagesCrowded() const;
+	/** @brief Mips to take off the upscaler's mip bias for the terrain pages (TerrainVT::BiasEase). Any thread. */
+	float TerrainBiasEase() const;
 
 	/** @brief True while LOD terrain draws the landscape layers; otherwise it draws its LOD textures and loaded terrain fades to them. Render thread. */
 	bool ExtendsTerrainIntoLod() const { return loaded && settings.ExtendTerrainIntoLod && TerrainVTActive(); }

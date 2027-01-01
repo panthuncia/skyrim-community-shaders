@@ -348,8 +348,8 @@ public:
 		ProjectedTextureIsSRGB = 1 << 12,
 		Forward = 1 << 13,  ///< DCLF draw of the engine's blended pass, whose second target takes the color
 		IsSecunda = 1 << 14,
-		HairNormalFlow = 1 << 16,     ///< Hair normal map holds the normal xy in RG and the flow xy in BA (HairSpecular)
-		LeafCards = 1 << 17,          ///< Tree-animated or free-standing two-sided shape: leaf cards when it is also alpha-tested
+		HairNormalFlow = 1 << 16,  ///< Hair normal map holds the normal xy in RG and the flow xy in BA (HairSpecular)
+		LeafCards = 1 << 17,       ///< Tree-animated or free-standing two-sided shape: leaf cards when it is also alpha-tested
 	};
 
 	/** @brief Bitflags describing extra feature-specific properties related to terrain displacement and material models. */
@@ -533,7 +533,7 @@ private:
 	 */
 	void UpdateLateSharedData(bool a_inWorld);
 	std::uint64_t sharedDataRender = UINT64_MAX;  // the FrameClock frame MakeSharedData last ran in
-	bool terrainPagesCrowded = false;             // ExtendedMaterials::TerrainPagesCrowded in that frame
+	float terrainBiasEase = 0.0f;                 // ExtendedMaterials::TerrainBiasEase in that frame
 	uint historyResetFrame = UINT_MAX;
 	uint historyBreakFrame = UINT_MAX;  // the frame historyBreaks last counted
 	std::uint32_t historyBreaks = 0;
