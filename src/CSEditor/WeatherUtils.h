@@ -172,7 +172,7 @@ namespace WidgetFactory
 	}
 
 	/**
-	 * @brief Populate a widget container from the game's form array.
+	 * @brief Populate a widget container from the game's form array. The widgets hold the forms' own values; Widget::Load adds the saved ones.
 	 *
 	 * WidgetType must have a constructor taking FormType*.
 	 * @tparam WidgetType The widget class to instantiate per form.
@@ -193,7 +193,6 @@ namespace WidgetFactory
 			if (form) {
 				auto widget = std::make_unique<WidgetType>(form);
 				widget->CacheFormData();
-				widget->Load(false);
 				widgets.push_back(std::move(widget));
 			}
 		}

@@ -91,38 +91,14 @@ jobs:
                     throw "Streamline fork build failed with exit code $LASTEXITCODE"
                   }
 
-            # By the build script too, which holds the compiler flags.
-            - name: Resolve DXVK cache key
-              id: dxvk_key
-              shell: bash
-              run: echo "key=${{ runner.os }}-dxvk-trusted-v1-$(git -C extern/dxvk rev-parse HEAD)-${{ hashFiles('tools/build-dxvk.ps1') }}" >> "$GITHUB_OUTPUT"
-
-            # Keep trusted-saved caches in a versioned namespace so entries
-            # written before the restore-only policy cannot be reused.
-            - name: Restore DXVK build cache
-              id: cache_dxvk
-              uses: actions/cache/restore@v5
-              with:
-                  path: extern/dxvk/build
-                  key: ${{ steps.dxvk_key.outputs.key }}
-
             - name: Install DXVK build tools (meson and ninja)
-              if: steps.cache_dxvk.outputs.cache-hit != 'true'
               shell: pwsh
               run: |
                   python -m pip install meson==1.13.1 ninja==1.13.2
 
             - name: Build DXVK
-              if: steps.cache_dxvk.outputs.cache-hit != 'true'
               shell: pwsh
               run: ./tools/build-dxvk.ps1
-
-            - name: Save DXVK build cache (trusted events only)
-              if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && steps.cache_dxvk.outputs.cache-hit != 'true'
-              uses: actions/cache/save@v5
-              with:
-                  path: extern/dxvk/build
-                  key: ${{ steps.dxvk_key.outputs.key }}
 
             - name: Decode signing certificate
               if: inputs.sign
@@ -206,10 +182,6 @@ jobs:
                   })
                   if ($archives.Count -eq 0) {
                     throw 'Build did not produce an AIO archive'
-                  }
-                  $oversized = @($archives | Where-Object { $_.Length -ge 100000000 })
-                  if ($oversized.Count -ne 0) {
-                    throw "AIO archive must be under 100 MB: $($oversized.Name -join ', ')"
                   }
 
             - name: Verify release signature

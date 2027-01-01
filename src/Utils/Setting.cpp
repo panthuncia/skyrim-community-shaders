@@ -23,6 +23,7 @@ namespace CS
 
 		struct SettingTable
 		{
+			// The render thread takes it at a frame's adoption. Every holder keeps it for a few lookups and copies.
 			std::mutex mutex;
 			std::map<SettingVariableId, BoundSetting> settings;
 			bool adopting = false;  // frame revisions publish the adopted values
@@ -67,9 +68,9 @@ namespace CS
 
 	SettingVariableId SettingRegistry::Declare(std::string_view a_name)
 	{
+		auto name = fmt::format("Setting.{}", a_name);
 		auto& table = Settings();
 		const std::scoped_lock lock(table.mutex);
-		auto name = fmt::format("Setting.{}", a_name);
 		auto id = Vars::Store().Find(name);
 		if (id == org::services::kNoVariable)
 			id = Vars::Store().Declare(std::move(name), SettingValue{}).index;

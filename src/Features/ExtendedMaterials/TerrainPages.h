@@ -92,8 +92,8 @@ public:
 	/** @brief Shown() as the log's line. Render thread. */
 	std::string Describe() { return Describe(Shown()); }
 
-	/** @brief TerrainVT::Crowded, as of the lane's last pass. Any thread. */
-	bool Crowded() const { return crowded.load(std::memory_order_relaxed); }
+	/** @brief TerrainVT::BiasEase, as of the lane's last pass. Any thread. */
+	float BiasEase() const { return biasEase.load(std::memory_order_relaxed); }
 
 private:
 	static constexpr std::uint32_t kWindow = 600;
@@ -139,7 +139,7 @@ private:
 	// Lane to render thread.
 	org::async::LatestSlot<Plan> plans;
 	org::async::LatestSlot<TerrainVT::Counters> windows;
-	std::atomic<bool> crowded{ false };
+	std::atomic<float> biasEase{ 0.0f };
 
 	// Render thread.
 	std::unique_ptr<Plan> plan;

@@ -71,7 +71,7 @@ To clone the repository with all submodules, run the following command in your t
 ```bash
 git clone https://github.com/community-shaders/skyrim-community-shaders.git --recursive
 cd skyrim-community-shaders
-git -C extern/Streamline lfs pull
+git -C extern/Streamline lfs pull --include "external/**"
 ```
 
 ### Visual Studio build

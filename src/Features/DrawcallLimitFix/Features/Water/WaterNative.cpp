@@ -225,7 +225,7 @@ namespace DCLF::Features::Water::Native
 			std::uint32_t address = 0, filter = 0;
 		};
 
-		/** @brief SetupGeometry's textures, then the cubemap fix's rewrite. */
+		/** @brief SetupGeometry's textures, without kREFLECTIONS in interiors. */
 		bool SlotsOf(const Frame& a_frame, std::uint32_t a_descriptor, const std::byte* a_material, std::array<Slot, kMaterialSlots>& a_slots, std::string& a_why)
 		{
 			a_slots = {};
@@ -246,7 +246,7 @@ namespace DCLF::Features::Water::Native
 				bind(11, REX::W32::AsReal(targets[RE::RENDER_TARGET::kSSR_RAW].SRV), 0, 1);
 				const void* cube = Engine::At<const void*>(a_material, kStaticCube);
 				auto* view = !Engine::At<std::uint8_t>(a_material, kGlobalCubeByte) && cube ? Family::ViewOf(cube) : Unwrap(reflections);
-				// The cubemap fix leaves kREFLECTIONS unbound in interiors, outside the map menu.
+				// CS leaves kREFLECTIONS unbound in interiors, outside the map menu.
 				if (a_frame.port.inInterior && !a_frame.port.mapMenuOpen && view == Unwrap(reflections))
 					view = nullptr;
 				bind(3, view, 0, 1);

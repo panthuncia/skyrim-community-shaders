@@ -33,6 +33,10 @@ public:
 	/// Readbacks a tile must go unrequested before it can be evicted. The 1/8-res feedback flickers
 	/// between neighbouring pages, so a shorter age evicts pages still on screen.
 	static constexpr uint32_t kEvictAge = 16;
+	/// Mips the bias eases per readback. Demand stays high for kEvictAge readbacks after a turn, which moves the bias by only 1/16.
+	static constexpr float kBiasEaseStep = 1.0f / 256.0f;
+	/// Covers the strongest bias, about -2.6 with DLSS Ultra Performance.
+	static constexpr float kMaxBiasEase = 3.0f;
 
 	/// Request buffer layout in uints: the view, kMips x 128 bitmap words, kMips x int2 window origins.
 	static constexpr uint32_t kHeaderUints = 8;
@@ -120,10 +124,10 @@ public:
 	void DecodeRequests(const uint32_t* data);
 
 	/**
-	 * @brief The view asks for more pages than the pool has tiles, as of the last readback. It ends once a view also has room for
-	 * the pages of textures a mip sharper, so a sharper mip bias that follows it never makes the pool crowded again in the same view.
+	 * @brief Mips to take off the upscaler's mip bias. It grows with each readback that asks for more tiles than the pool has, and
+	 * shrinks while a sixteenth of them is free, so it rests in a steady view.
 	 */
-	bool Crowded() const { return crowded; }
+	float BiasEase() const { return biasEase; }
 
 	/// What the pages did, summed over a window of TerrainPages' passes.
 	struct Counters
@@ -169,6 +173,9 @@ private:
 	double Rank(const Page& page) const;
 	uint32_t* TableEntry(const Page& page);
 
+	/** @brief True once a tile's page has gone unrequested for kEvictAge readbacks. */
+	bool Unrequested(const Tile& tile) const { return tile.lastRequested + kEvictAge <= readbackSerial; }
+
 	/** @brief Frees a tile: clears its page-table entry when it still points there. */
 	void Evict(uint32_t tileIndex);
 
@@ -179,7 +186,6 @@ private:
 	 */
 	int32_t AllocateTile(const Page& page);
 
-	bool crowded = false;
 	TerrainVTPasses::Writes& writes;
 
 	std::array<uint32_t, kTableSize * kTableSize * kMips> cpuTable{};
@@ -189,6 +195,7 @@ private:
 	std::unordered_map<uint64_t, uint32_t> resident;  // page key -> tile index
 	std::vector<Page> pending;                        // requested, not baked, from the latest readback
 	uint32_t readbackSerial = 0;
+	float biasEase = 0.0f;
 	View view;  // the first of the readbacks that share it (SameView)
 	uint32_t viewSerial = 0;
 };

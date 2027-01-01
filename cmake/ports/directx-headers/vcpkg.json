@@ -6,5 +6,5 @@
     "homepage": "https://devblogs.microsoft.com/directx/",
     "documentation": "https://devblogs.microsoft.com/directx/gettingstarted-dx12agility/",
     "license": "MIT",
-    "supports": "(windows & !arm32 & !xbox) | linux"
+    "supports": "windows & x64"
 }

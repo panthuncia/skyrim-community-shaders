@@ -169,7 +169,11 @@ namespace Simulation::Physics
 			RenderGraph::Fatal("Havok split", "a Havok hook could not be installed");
 		// Before the lane's sync point, since the pass's kind is still this pass's there.
 		RenderGraph::Engine::MainTick::AddFirst("the Havok split's tick front", [] { g_tickHold.emplace(); });
-		RenderGraph::Engine::MainTick::Add("the Havok split's tick end", [] { g_tickHold.reset(); });
+		RenderGraph::Engine::MainTick::Add("the Havok split's tick end", [] {
+			if (Lane::NextPassStepsLane())
+				LanePassNext();
+			g_tickHold.reset();
+		});
 		RenderGraph::Engine::MainTick::AddIdle("the Havok input set's release", [] { ReleaseApplied(); });
 		g_installed = true;
 		logger::info(

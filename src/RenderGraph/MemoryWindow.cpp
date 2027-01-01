@@ -22,11 +22,14 @@ namespace RenderGraphMemory
 		{
 			org::ui::MemorySnapshot out;
 			std::unordered_map<std::string, std::uint64_t> categories;
-			out.resources.reserve(a_snapshot.rows.size());
-			for (const auto& row : a_snapshot.rows) {
-				if (!(row.flags & org::ui::MemoryRowFlag_NotCounted)) {
+			out.resources.reserve(a_snapshot.rows.size() + a_snapshot.rest.size());
+			// The totals are video memory, and with the rest they are the usage the driver reports and the overlay shows. System memory is
+			// listed only; the Heaps view has its totals.
+			const auto add = [&](const Vram::Row& row) {
+				const bool counted = row.deviceLocal && !(row.flags & org::ui::MemoryRowFlag_NotCounted);
+				if (counted) {
 					out.totalBytes += row.bytes;
-					categories[row.category + (row.deviceLocal ? "" : " (host)")] += row.bytes;
+					categories[row.category] += row.bytes;
 				}
 				out.resources.push_back({ .name = row.name,
 					.type = row.detail.empty() ? row.type : row.type + " " + row.detail,
@@ -35,8 +38,10 @@ namespace RenderGraphMemory
 					.owner = row.owner,
 					.source = row.source,
 					.heap = row.deviceLocal ? "Device" : "Host",
-					.flags = row.flags });
-			}
+					.flags = row.flags | (counted ? 0u : org::ui::MemoryRowFlag_NotCounted) });
+			};
+			std::ranges::for_each(a_snapshot.rows, add);
+			std::ranges::for_each(a_snapshot.rest, add);
 			for (auto& [label, bytes] : categories)
 				if (bytes)
 					out.categories.push_back({ label, bytes });

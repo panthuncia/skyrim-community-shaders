@@ -52,6 +52,7 @@ void TerrainVT::DecodeRequests(const uint32_t* data)
 	}
 	counters.requestedPerMip = {};
 	pending.clear();
+	uint32_t pagesWithoutTile = 0;
 	for (uint32_t mip = 0; mip < kMips; ++mip) {
 		const int32_t originX = static_cast<int32_t>(data[kOriginsOffset + mip * 2]);
 		const int32_t originY = static_cast<int32_t>(data[kOriginsOffset + mip * 2 + 1]);
@@ -77,16 +78,22 @@ void TerrainVT::DecodeRequests(const uint32_t* data)
 						}
 						continue;
 					}
+				} else {
+					++pagesWithoutTile;
 				}
 				pending.push_back(page);
 			}
 		}
 	}
 	counters.requested = static_cast<uint32_t>(pending.size());
-	// A mip sharper, each page becomes four at most, and this one shows until they are baked.
-	const size_t wanted = std::accumulate(counters.requestedPerMip.begin(), counters.requestedPerMip.end(), size_t{ 0 });
-	counters.marked += static_cast<uint32_t>(wanted);
-	crowded = (crowded ? 5 * wanted : wanted) > tiles.size();
+	counters.marked += std::accumulate(counters.requestedPerMip.begin(), counters.requestedPerMip.end(), 0u);
+
+	// By age alone: AllocateTile keeps this view's tiles for good, and those of pages the eased bias no longer asks for don't count.
+	const size_t demand = pagesWithoutTile + std::ranges::count_if(tiles, [&](const Tile& tile) { return tile.used && !Unrequested(tile); });
+	if (demand > tiles.size())
+		biasEase = std::min(biasEase + kBiasEaseStep, kMaxBiasEase);
+	else if (demand < tiles.size() * 15 / 16)
+		biasEase = std::max(biasEase - kBiasEaseStep, 0.0f);
 }
 
 void TerrainVT::Evict(uint32_t tileIndex)
@@ -135,7 +142,7 @@ int32_t TerrainVT::AllocateTile(const Page& page)
 		const auto& tile = tiles[i];
 		if (!tile.used)
 			return static_cast<int32_t>(i);
-		if (tile.lastRequested < viewSerial && tile.lastRequested + kEvictAge <= readbackSerial && (oldest < 0 || tile.lastRequested < tiles[oldest].lastRequested))
+		if (tile.lastRequested < viewSerial && Unrequested(tile) && (oldest < 0 || tile.lastRequested < tiles[oldest].lastRequested))
 			oldest = static_cast<int32_t>(i);
 		if (const double rank = Rank(tile.page); rank > lastRank) {
 			last = static_cast<int32_t>(i);
@@ -256,7 +263,7 @@ void TerrainVT::InvalidateAll()
 void TerrainVT::ResetTable(uint32_t a_tileRows)
 {
 	InvalidateAll();
-	crowded = false;
+	biasEase = 0.0f;
 	tiles.assign(static_cast<size_t>(kTilesX) * a_tileRows, Tile{});
 	dirtyMips = (1u << kMips) - 1;
 }

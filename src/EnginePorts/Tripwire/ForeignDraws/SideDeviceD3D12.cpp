@@ -1,5 +1,6 @@
 // Built outside unity batches: d3d11on12.h brings the Windows SDK's d3d12.h, which clashes with DirectX-Headers' copy.
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
+#include "EnginePorts/Tripwire/ForeignDraws/SideMemory.h"
 
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/Native/Native.h"
@@ -65,6 +66,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 					logger::warn("[ORG] foreign draws: D3D11On12 could not wrap {} ({:#x})", a_name, static_cast<std::uint32_t>(result));
 					return nullptr;
 				}
+				SideMemory::NoteOwn(kOwnTextures, made->texture.get());
 				made->image = ::RenderGraph::ImportD3D12Resource(Native::Device()->Get(), made->resource.get(), a_name);
 				if (!made->image) {
 					logger::warn("[ORG] foreign draws: {} could not be imported", a_name);

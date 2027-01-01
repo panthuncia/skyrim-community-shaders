@@ -40,6 +40,8 @@ namespace Vram
 	struct Snapshot
 	{
 		std::vector<Row> rows;
+		// The rest of the video memory the driver reports: free space in blocks, unclaimed allocations, and what the driver and others keep.
+		std::vector<Row> rest;
 		std::vector<Heap> heaps;
 		std::vector<org::ui::MemoryReconciliationRow> reconciliation;  // device-local heaps
 	};

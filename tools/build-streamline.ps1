@@ -49,15 +49,18 @@ if (Test-Path $vswhere) {
 }
 if (-not $msbuild) { Stop-Build "MSBuild not found; install Visual Studio with the C++ workload" }
 
-# Generate the project tree only when it is missing.
-if (-not (Test-Path $Sln)) {
-    Write-Host "[build-streamline] generating VS solution (setup.bat: packman + premake)..."
-    # setup.bat requires the Streamline root as cmd's working directory.
-    $prevEAP = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    & cmd /c "cd /d $SlSrc && .\setup.bat vs2022" 2>&1 | Write-Host
-    $ErrorActionPreference = $prevEAP
-    if (-not (Test-Path $Sln)) { Stop-Build "setup.bat did not produce $Sln" }
-}
+# The fork's projects name Visual Studio 2026's toolset.
+$vsVersion = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationVersion
+if (-not $env:SL_PLATFORM_TOOLSET -and $vsVersion -like '17.*') { $env:SL_PLATFORM_TOOLSET = 'v143' }
+
+# premake expands the source globs when it generates, so a new commit needs new project files.
+Write-Host "[build-streamline] generating VS solution (setup.bat: packman + premake)..."
+# setup.bat requires the Streamline root as cmd's working directory.
+$prevEAP = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+& cmd /c "cd /d $SlSrc && .\setup.bat vs2022" 2>&1 | Write-Host
+$setupExit = $LASTEXITCODE
+$ErrorActionPreference = $prevEAP
+if ($setupExit -ne 0 -or -not (Test-Path $Sln)) { Stop-Build "setup.bat did not produce $Sln" }
 
 # No stamp while the DLLs are being replaced, so a build that fails part-way is never taken for a finished one.
 if (Test-Path $Stamp) { Remove-Item $Stamp -Force }

@@ -1798,7 +1798,12 @@ static const float SHADOW_HISTORY_WEIGHT = 0.1;
 	float3 offset = frac(0.5 + rayStep * increment) - 0.5;
 	offset = float3(axis == 0u ? 0.0 : offset.x, axis == 1u ? 0.0 : offset.y, axis == 2u ? 0.0 : offset.z);
 	const float current = TexShadowVolume.SampleLevel(TransmittanceSampler, (float3(pixel) + 0.5 - offset) / float3(dims), 0);
-	RWShadowVolume[pixel] = info.historyValid != 0u ? lerp(TexShadowVolumeHistory[pixel], current, SHADOW_HISTORY_WEIGHT) : current;
+	// The grid follows the camera in whole voxels, so the history of this place can be at another index.
+	const float2 cellSize = info.shadowVolumeRange / float2(dims.xy);
+	const int2 moved = int2(floor(FrameBuffer::CameraPosAdjust.xy / cellSize)) - int2(floor(info.previousCamera.xy / cellSize));
+	const int3 previous = int3(int2(pixel.xy) + moved, pixel.z);
+	const bool useHistory = info.historyValid != 0u && all(previous.xy >= 0) && all(previous.xy < int2(dims.xy));
+	RWShadowVolume[pixel] = useHistory ? lerp(TexShadowVolumeHistory[previous], current, SHADOW_HISTORY_WEIGHT) : current;
 }
 
 ORG_HEADER_UAV(RWTexture2D<float4>, RWCloudShadowMean, 0)

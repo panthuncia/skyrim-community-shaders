@@ -15,6 +15,7 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Native/ChainedCalls.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
@@ -117,12 +118,9 @@ namespace DCLF::Features::Shadows::Native
 		{
 			// Read at the first use, once every plugin has placed its hooks.
 			static const auto target = [] {
-				const std::uintptr_t offset = REL::Module::IsAE() ? 0x15A : 0x4B;
-				const auto site = REL::RelocationID(100414, 107132).address() + offset;
-				const auto called = Util::EngineCallTarget(site);
+				const auto called = Util::EngineCallTarget(RenderGraph::Engine::Native::ChainedCalls::AfterFullFrustumSite());
 				if (!called)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("no call at {} +0x{:X}, where the shadow selection calls through",
-																   REL::Module::IsAE() ? 107132 : 100414, offset));
+					::RenderGraph::Fatal("Drawcall Limit Fix", "CalculateAndDrawShadowCasterLights has no call where the shadow selection calls through");
 				return reinterpret_cast<void (*)(RE::ShadowSceneNode*, void*)>(called);
 			}();
 			target(SceneNode(), SceneRenderer::Engine::Global<void**>(SceneRenderer::Engine::Address::kListProcesses)[0]);

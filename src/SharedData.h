@@ -23,8 +23,8 @@ struct alignas(16) SharedDataCB
 	uint InMapMenu;
 	uint HideSky;
 	float MipBias;
-	float pad0 = 0.0f;
-	uint PostWaterComposite;  // ViewAtmosphere::CompositeState
+	float TerrainMipBias = 0.0f;  // MipBias as eased for the terrain pages (TerrainVT::BiasEase)
+	uint PostWaterComposite;      // ViewAtmosphere::CompositeState
 	uint ResetHistory;
 	uint TonemapOwner;
 	float4 AmbientSHR;

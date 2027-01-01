@@ -12,6 +12,7 @@
 #include "RenderGraph/Native/SceneClient.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
+#include "Utils/Hash.h"
 #include "Utils/Logging.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
@@ -256,10 +257,10 @@ namespace RenderGraph::Engine::Skeleton
 				const auto flags = a_frame.spec->OpenFlags(a_recording.Run());
 				if (a_frame.spec->Depth() || !flags)
 					return flags;
-				std::uint64_t key = 14695981039346656037ull;  // FNV-1a over the colour's words
+				Util::Fnv1a key;
 				for (const auto word : std::bit_cast<std::array<std::uint32_t, 4>>(a_frame.spec->ColourOf(a_recording.Run())))
-					key = (key ^ word) * 1099511628211ull;
-				return key;
+					key.Mix(word);
+				return key.Value();
 			}
 
 			static void Record(const ClearBindings& a_bindings, const ClearFrame& a_frame, org::PassRecordContext& a_recording)

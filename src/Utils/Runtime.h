@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
+#include <string_view>
 
 /**
  * @brief The game runtimes CS's engine patches are checked against.
@@ -53,21 +53,6 @@ namespace Util::Runtime
 	/** @brief Whether the running game is the GOG build, whose code differs from 1.6.1170's at a few call sites. */
 	inline bool IsGog() noexcept { return Running() == Game::AeGog1179; }
 
-	/** @brief A set of runtimes, one bit per Game. */
-	using Set = std::uint32_t;
-	constexpr Set Bit(Game a_game) noexcept { return Set{ 1 } << static_cast<std::uint32_t>(a_game); }
-	inline constexpr Set kSe1597 = Bit(Game::Se1597);
-	inline constexpr Set kAe1170 = Bit(Game::Ae1170);
-	inline constexpr Set kAe17104 = Bit(Game::Ae17104);
-	inline constexpr Set kAeGog1179 = Bit(Game::AeGog1179);
-	/** @brief SE 1.5.97 and AE 1.6.1170. */
-	inline constexpr Set kSeAe = kSe1597 | kAe1170;
-	/** @brief Every runtime CS knows. */
-	inline constexpr Set kAll = kSe1597 | kAe1170 | kAe17104 | kAeGog1179;
-
-	/** @brief Whether the running game is in a_set. */
-	inline bool In(Set a_set) noexcept { return (a_set & Bit(Running())) != 0; }
-
-	/** @brief The runtimes in a_set, for log lines ("SE 1.5.97, AE 1.6.1170, AE 1.7.104 and AE 1.6.1179 GOG"). */
-	std::string Names(Set a_set);
+	/** @brief The supported runtimes, for messages. */
+	inline constexpr std::string_view kSupported = "SE 1.5.97, AE 1.6.1170, AE 1.7.104 and AE 1.6.1179 GOG";
 }

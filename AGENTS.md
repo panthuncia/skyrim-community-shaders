@@ -45,7 +45,7 @@ of ours (`src/EnginePorts/Tripwire`). VR is not supported: the game stops at loa
 ### Build Options
 
 **Compiler**: Clang (LLVM 22, `cmake/toolchains/clang-cl.cmake`) with Ninja, for the plugin and its vcpkg dependencies
-**Presets**: `ALL` (universal SE/AE, default), `ALL-VS2022`, `ALL-DEBUG`, `Dev-Fast`, `PR` (see `CMakePresets.json`)
+**Presets**: `ALL` (universal SE/AE, default), `ALL-VS2022`, `ALL-DEBUG`, `Dev-Fast`, `PR`, `Release` (see `CMakePresets.json`)
 
 **CMake Options** (set in user preset):
 
@@ -73,7 +73,7 @@ of ours (`src/EnginePorts/Tripwire`). VR is not supported: the game stops at loa
 **Quick targets** (common):
 
 - `PREPARE_AIO`, `prepare_shaders`, `COPY_SHADERS`, `AIO_ZIP_PACKAGE`
-- `FORMAT_CODE`, `generate_shader_configs`
+- `FORMAT_CODE`
 
 For full details about manual packaging targets (Package-Core, Package-AIO-Manual, Package-<Feature>, AIO) and example workflows, see the "Build Instructions" section in `README.md` to avoid duplication.
 

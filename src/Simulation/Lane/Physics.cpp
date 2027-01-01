@@ -63,8 +63,9 @@ namespace Simulation::Physics
 		// Who uses the world: the main thread (kMain, a WorldHold) or a step on another thread (kStep). They exclude each other, but a waiting join
 		// (kJoining) lets the step go first.
 		// The Cell animations job also holds the tail's step until the next player phase has ended, a join waits or the main thread idles (kIdle), so the
-		// step runs beside the middle of a main pass (cull, capture), which does not use the world. The bits above count the player phases that ended.
-		constexpr std::uint32_t kMain = 1, kStep = 2, kJoining = 4, kIdle = 8, kPhaseEnd = 16;
+		// step runs beside the middle of a main pass (cull, capture), which does not use the world. The next pass has no such phase to wait for when it
+		// steps the lane, since it joins first (kLaneNext). The bits above count the player phases that ended.
+		constexpr std::uint32_t kMain = 1, kStep = 2, kJoining = 4, kIdle = 8, kLaneNext = 16, kPhaseEnd = 32;
 		std::atomic<std::uint32_t> g_world{ 0 };
 		std::uint32_t g_holds = 0;  // main thread: its nested holds
 
@@ -126,7 +127,14 @@ namespace Simulation::Physics
 			ClearWorld(kMain);
 	}
 
-	void PlayerPhaseEnds() noexcept { g_world.fetch_add(kPhaseEnd, std::memory_order_acq_rel); }
+	void PlayerPhaseEnds() noexcept
+	{
+		// The tail that kLaneNext let go was joined before this phase. The next one is not queued yet.
+		g_world.fetch_and(~kLaneNext, std::memory_order_acq_rel);
+		g_world.fetch_add(kPhaseEnd, std::memory_order_acq_rel);
+	}
+
+	void LanePassNext() noexcept { SetWorld(kLaneNext); }
 
 	void JoinBegin() noexcept { SetWorld(kJoining); }
 	void JoinEnd() noexcept { ClearWorld(kJoining); }
@@ -138,7 +146,7 @@ namespace Simulation::Physics
 	{
 		auto s = g_world.load(std::memory_order_acquire);
 		const auto phase = s / kPhaseEnd;
-		while (HeldByMain(s) || (!(s & (kJoining | kIdle)) && s / kPhaseEnd == phase))
+		while (HeldByMain(s) || (!(s & (kJoining | kIdle | kLaneNext)) && s / kPhaseEnd == phase))
 			s = NextWorld(s);
 	}
 

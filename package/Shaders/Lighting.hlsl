@@ -1237,7 +1237,7 @@ float3 GetWorldMapBaseColor(float3 sampledBaseColor, float3 workingBaseColor, fl
 
 // Terrain Blending through the terrain virtual texture: static objects fade into the ground material they stand on.
 // Actors walk over the ground, so skinned meshes keep their own. Skinned tangent-space meshes reach the pixel shader
-// without SKINNED; Drawcall Limit Fix flags those, and loose items, in their object records.
+// without SKINNED; Drawcall Limit Fix flags those, runtime decals and objects resting on the ground in their object records.
 #	if defined(TERRAIN_BLENDING_OBJECTS) && defined(EM_TERRAIN_VT) && !defined(LANDSCAPE) && !defined(LODLANDSCAPE) && !defined(LOD) && !defined(SKINNED)
 #		define EM_TERRAIN_VT_OBJECTS
 // World units above the ground over which an object fades into it.
@@ -1675,7 +1675,7 @@ LandscapeBlend BlendLandscapeLayers(PS_INPUT input, float2 uv, bool landscapeSea
 #			endif
 
 #			if defined(EM_VT_BAKE)
-	const float mipBias = SharedData::MipBias + TerrainVT::BakeMipBias;
+	const float mipBias = TerrainVT::BakeMipBias;
 #			else
 	const float mipBias = SharedData::MipBias;
 #			endif
@@ -1946,6 +1946,9 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	else
 	const bool inWorld = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld);
 #	endif
+
+	// First, as the outputs need only this of the previous position.
+	float2 screenMotionVector = MotionBlur::GetSSMotionVector(input.WorldPosition, input.PreviousWorldPosition);
 
 #	if defined(WALL_RAIN_FIRST)
 	float3 rainNormal = float3(input.TBN0.z, input.TBN1.z, input.TBN2.z);
@@ -3778,6 +3781,105 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	// Filtered moments mix window bars with deeper casters and can leak light through both.
 	dirSoftShadow = min(dirSoftShadow * softWindowWeight, hasWindowShadows ? min(shadowMapDetailedShadow * detailedWindowWeight, windowVisibility) : windowVisibility);
 
+	// The light loops need the most registers of the whole shader, and AMD GPUs run fewer waves at a time the more registers a shader needs.
+	// What the loops do not use is therefore computed here: they then hold a few results instead of the many inputs.
+
+	// sRGB by default, linear if LL on
+	float3 emitColor = EmitColor;
+#	if !defined(LANDSCAPE) && !defined(LODLANDSCAPE)
+	bool hasEmissive = (0x3F & (Permutation::PixelShaderDescriptor >> 24)) == Permutation::LightingTechnique::Glowmap;
+#		if defined(TRUE_PBR)
+	hasEmissive = hasEmissive || ((PBRFlags & PBR::Flags::HasEmissive) != 0);
+#		endif
+	[branch] if (hasEmissive)
+	{
+		float3 glowColor = ColorManagement::TextureToWorking(LIGHTING_SAMPLE(TexGlowSampler, SampGlowSampler, uv).xyz, PBRTextures) * SharedData::linearLightingSettings.glowmapMult;
+
+#		if defined(TRUE_PBR)
+		float3 emitVertexColor = GetPBRVertexColor(input.Color.xyz);
+		emitColor = emitColor * Color::LinearToPBRMaterial(glowColor) * Color::LinearToPBRMaterial(emitVertexColor);
+#		else
+		emitColor *= glowColor;
+#		endif  // TRUE_PBR
+	}
+#	endif
+
+#	if defined(LANDSCAPE)
+	if (SharedData::lodBlendingSettings.DisableTerrainVertexColors)
+		input.Color.xyz = 1;
+	else
+		input.Color.xyz /= max(max(max(input.Color.x, input.Color.y), input.Color.z), EPSILON_DIVISION);
+#	endif
+
+#	if !defined(HAIR)
+	float encodedVertexAO = max(max(input.Color.r, input.Color.g), input.Color.b);
+#	endif
+
+#	if defined(LANDSCAPE)
+	const float outputAlpha = 0;
+#	else
+	float outputAlpha;
+	{
+#		if !defined(DO_ALPHA_TEST) || defined(SPARKLE)
+		float alpha = baseColor.w;
+#			if defined(EMAT) && !defined(LANDSCAPE)
+#				if defined(PARALLAX)
+		alpha = TexColorSampler.SampleBias(SampColorSampler, uvOriginal, SharedData::MipBias).w;
+#				elif defined(TRUE_PBR)
+		[branch] if (PBRParallax)
+		{
+			alpha = TexColorSampler.SampleBias(SampColorSampler, uvOriginal, SharedData::MipBias).w;
+		}
+#				endif
+#			endif
+		alpha = TestedAlpha(alpha, input.Position.xy, input.Color.w);
+#		endif
+
+#		if defined(ANISOTROPIC_ALPHA)
+		// Uniform alpha material settings
+		uint AlphaMaterialModel = ExtendedTranslucency::GetMaterialModelFromDescriptor(Permutation::ExtraFeatureDescriptor);
+		float AlphaMaterialReduction = 0.f;
+		float AlphaMaterialSoftness = 0.f;
+		float AlphaMaterialStrength = 0.f;
+		[branch] if (AlphaMaterialModel == ExtendedTranslucency::MaterialModel::Default)
+		{
+			AlphaMaterialModel = SharedData::extendedTranslucencySettings.MaterialModel;
+			AlphaMaterialReduction = SharedData::extendedTranslucencySettings.Reduction;
+			AlphaMaterialSoftness = SharedData::extendedTranslucencySettings.Softness;
+			AlphaMaterialStrength = SharedData::extendedTranslucencySettings.Strength;
+		}
+
+		[branch] if (ExtendedTranslucency::IsValidMaterial(AlphaMaterialModel))
+		{
+			if (alpha >= 0.0156862754 && alpha < 1.0) {
+				float originalAlpha = alpha;
+				alpha = alpha * (1.0 - AlphaMaterialReduction);
+				[branch] if (AlphaMaterialModel == ExtendedTranslucency::MaterialModel::AnisotropicFabric)
+				{
+#			if defined(SKINNED) || !defined(MODELSPACENORMALS)
+					alpha = ExtendedTranslucency::GetViewDependentAlphaFabric2D(alpha, viewDirection, tbnTr);
+#			else
+					alpha = ExtendedTranslucency::GetViewDependentAlphaFabric1D(alpha, viewDirection, worldNormal.xyz);
+#			endif
+				}
+				else if (AlphaMaterialModel == ExtendedTranslucency::MaterialModel::IsotropicFabric)
+				{
+					alpha = ExtendedTranslucency::GetViewDependentAlphaFabric1D(alpha, viewDirection, worldNormal.xyz);
+				}
+				else
+				{
+					alpha = ExtendedTranslucency::GetViewDependentAlphaNaive(alpha, viewDirection, worldNormal.xyz);
+				}
+				alpha = saturate(ExtendedTranslucency::SoftClamp(alpha, 2.0f - AlphaMaterialSoftness));
+				alpha = lerp(alpha, originalAlpha, AlphaMaterialStrength);
+			}
+		}
+#		endif  // ANISOTROPIC_ALPHA
+
+		outputAlpha = alpha;
+	}
+#	endif
+
 	float3 diffuseColor = 0.0.xxx;
 	float3 specularColor = 0.0.xxx;
 	float3 transmissionColor = 0.0.xxx;
@@ -4210,26 +4312,6 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	worldNormal.xyz = input.EyeNormal;
 #	endif  // EYE
 
-	// sRGB by default, linear if LL on
-	float3 emitColor = EmitColor;
-#	if !defined(LANDSCAPE) && !defined(LODLANDSCAPE)
-	bool hasEmissive = (0x3F & (Permutation::PixelShaderDescriptor >> 24)) == Permutation::LightingTechnique::Glowmap;
-#		if defined(TRUE_PBR)
-	hasEmissive = hasEmissive || ((PBRFlags & PBR::Flags::HasEmissive) != 0);
-#		endif
-	[branch] if (hasEmissive)
-	{
-		float3 glowColor = ColorManagement::TextureToWorking(LIGHTING_SAMPLE(TexGlowSampler, SampGlowSampler, uv).xyz, PBRTextures) * SharedData::linearLightingSettings.glowmapMult;
-
-#		if defined(TRUE_PBR)
-		float3 emitVertexColor = GetPBRVertexColor(input.Color.xyz);
-		emitColor = emitColor * Color::LinearToPBRMaterial(glowColor) * Color::LinearToPBRMaterial(emitVertexColor);
-#		else
-		emitColor *= glowColor;
-#		endif  // TRUE_PBR
-	}
-#	endif
-
 #	if !defined(TRUE_PBR)
 	diffuseColor += emitColor.xyz;
 #	endif
@@ -4272,13 +4354,6 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	endif
 		directionalAmbientColor = GetAmbientLighting(ambientNormal, input.WorldPosition.xyz, inWorld, inReflection);
 
-#	if defined(LANDSCAPE)
-	if (SharedData::lodBlendingSettings.DisableTerrainVertexColors)
-		input.Color.xyz = 1;
-	else
-		input.Color.xyz /= max(max(max(input.Color.x, input.Color.y), input.Color.z), EPSILON_DIVISION);
-#	endif
-
 #	if defined(HAIR)
 #		if defined(CS_HAIR_SHADING)
 	float3 vertexColor = SharedData::hairSpecularSettings.Enabled ? 1 : hairTint * hairVertexColor;
@@ -4290,7 +4365,6 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	float skylightingDiffuse = Skylighting::GetSkylightingDiffuse(skylightingSH, input.WorldPosition.xyz, ambientNormal);
 #		endif
 #	else
-	float encodedVertexAO = max(max(input.Color.r, input.Color.g), input.Color.b);
 #		if defined(TRUE_PBR)
 	float3 vertexColor = 1;
 #		else
@@ -4314,8 +4388,6 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	endif  // defined (HAIR)
 
 	float3 reflectionDiffuseColor = diffuseColor + directionalAmbientColor;
-
-	float2 screenMotionVector = MotionBlur::GetSSMotionVector(input.WorldPosition, input.PreviousWorldPosition);
 
 #	if defined(WETNESS_EFFECTS)
 #		if !(defined(FACEGEN) || defined(FACEGEN_RGB_TINT) || defined(EYE)) || defined(TREE_ANIM)
@@ -4671,69 +4743,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	color.xyz = 0;
 #	endif
 
-#	if defined(LANDSCAPE)
-	psout.Diffuse.w = 0;
-#	else
-	{
-#		if !defined(DO_ALPHA_TEST) || defined(SPARKLE)
-		float alpha = baseColor.w;
-#			if defined(EMAT) && !defined(LANDSCAPE)
-#				if defined(PARALLAX)
-		alpha = TexColorSampler.SampleBias(SampColorSampler, uvOriginal, SharedData::MipBias).w;
-#				elif defined(TRUE_PBR)
-		[branch] if (PBRParallax)
-		{
-			alpha = TexColorSampler.SampleBias(SampColorSampler, uvOriginal, SharedData::MipBias).w;
-		}
-#				endif
-#			endif
-		alpha = TestedAlpha(alpha, input.Position.xy, input.Color.w);
-#		endif
-
-#		if defined(ANISOTROPIC_ALPHA)
-		// Uniform alpha material settings
-		uint AlphaMaterialModel = ExtendedTranslucency::GetMaterialModelFromDescriptor(Permutation::ExtraFeatureDescriptor);
-		float AlphaMaterialReduction = 0.f;
-		float AlphaMaterialSoftness = 0.f;
-		float AlphaMaterialStrength = 0.f;
-		[branch] if (AlphaMaterialModel == ExtendedTranslucency::MaterialModel::Default)
-		{
-			AlphaMaterialModel = SharedData::extendedTranslucencySettings.MaterialModel;
-			AlphaMaterialReduction = SharedData::extendedTranslucencySettings.Reduction;
-			AlphaMaterialSoftness = SharedData::extendedTranslucencySettings.Softness;
-			AlphaMaterialStrength = SharedData::extendedTranslucencySettings.Strength;
-		}
-
-		[branch] if (ExtendedTranslucency::IsValidMaterial(AlphaMaterialModel))
-		{
-			if (alpha >= 0.0156862754 && alpha < 1.0) {
-				float originalAlpha = alpha;
-				alpha = alpha * (1.0 - AlphaMaterialReduction);
-				[branch] if (AlphaMaterialModel == ExtendedTranslucency::MaterialModel::AnisotropicFabric)
-				{
-#			if defined(SKINNED) || !defined(MODELSPACENORMALS)
-					alpha = ExtendedTranslucency::GetViewDependentAlphaFabric2D(alpha, viewDirection, tbnTr);
-#			else
-					alpha = ExtendedTranslucency::GetViewDependentAlphaFabric1D(alpha, viewDirection, worldNormal.xyz);
-#			endif
-				}
-				else if (AlphaMaterialModel == ExtendedTranslucency::MaterialModel::IsotropicFabric)
-				{
-					alpha = ExtendedTranslucency::GetViewDependentAlphaFabric1D(alpha, viewDirection, worldNormal.xyz);
-				}
-				else
-				{
-					alpha = ExtendedTranslucency::GetViewDependentAlphaNaive(alpha, viewDirection, worldNormal.xyz);
-				}
-				alpha = saturate(ExtendedTranslucency::SoftClamp(alpha, 2.0f - AlphaMaterialSoftness));
-				alpha = lerp(alpha, originalAlpha, AlphaMaterialStrength);
-			}
-		}
-#		endif  // ANISOTROPIC_ALPHA
-
-		psout.Diffuse.w = alpha;
-	}
-#	endif
+	psout.Diffuse.w = outputAlpha;
 
 #	if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
 	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {

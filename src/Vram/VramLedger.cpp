@@ -4,6 +4,7 @@
 #include "Vram/VramLedger.h"
 
 #include "EnginePorts/Textures/EngineTextures.h"
+#include "EnginePorts/Tripwire/ForeignDraws/SideMemory.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Native/Native.h"
 #include "Vram/Attribution.h"
@@ -17,6 +18,7 @@
 #include <Render/MemoryIntrospectionAPI.h>
 #include <Render/RenderGraph/RenderGraph.h>
 #include <Resources/MemoryGroup.h>
+#include <Resources/RangePool.h>
 #include <Resources/Relocation.h>
 
 #include <nlohmann/json.hpp>
@@ -37,6 +39,9 @@ namespace Vram
 		// HeapsOf's two entries.
 		constexpr std::uint32_t kVideoHeap = 0;
 		constexpr std::uint32_t kSystemHeap = 1;
+
+		// The source of rows on the side device (AppendSideDevice). All others are ORG's.
+		constexpr const char* kSideSource = "D3D11";
 
 		double MiB(std::uint64_t a_bytes) { return double(a_bytes) / (1024.0 * 1024.0); }
 
@@ -108,6 +113,22 @@ namespace Vram
 				row.category = "ORG/Committed texture";
 				row.bytes = image.bytes;
 				a_part.rows.push_back(std::move(row));
+			}
+		}
+
+		/** @brief The D3D11 objects of other plugins, and CS's own on their device. BasicRHI's ledger does not have their memory. */
+		void AppendSideDevice(GraphPart& a_part)
+		{
+			for (auto& item : RenderGraph::Engine::Tripwire::ForeignDraws::SideMemory::Live()) {
+				const char* const type = item.texture ? "Texture" : "Buffer";
+				a_part.rows.push_back({ .name = fmt::format("{} {}", item.owner.substr(item.owner.rfind('/') + 1), item.detail),
+					.owner = item.owner,
+					.type = type,
+					.source = kSideSource,
+					.category = item.owner.starts_with("CS/") ? "ORG/Overlays of other plugins" : item.owner,
+					.detail = std::move(item.detail),
+					.bytes = item.bytes,
+					.deviceLocal = item.deviceLocal });
 			}
 		}
 
@@ -238,14 +259,51 @@ namespace Vram
 			return bytes;
 		}
 
+		/** @brief The counted video memory on the side device, which BasicRHI's ledger does not have. */
+		std::uint64_t SideBytes(const Snapshot& a_snapshot)
+		{
+			std::uint64_t bytes = 0;
+			for (const auto& row : a_snapshot.rows)
+				if (row.deviceLocal && row.source == kSideSource)
+					bytes += row.bytes;
+			return bytes;
+		}
+
+		/** @brief What the ledger has that neither a counted row nor the free space explains. Negative when rows count memory twice. */
+		std::int64_t Untracked(const Snapshot& a_snapshot, const GraphPart& a_graph)
+		{
+			const auto graphCounted = CountedBytes(a_snapshot, true) - SideBytes(a_snapshot);
+			return Signed(a_graph.ledgerBytes) - Signed(graphCounted) - Signed(a_graph.slack);
+		}
+
+		/** @brief The rest of the driver's usage, so that with the counted rows it adds up to that usage. */
+		std::vector<Row> Rest(const Snapshot& a_snapshot, const GraphPart& a_graph)
+		{
+			std::vector<Row> rest;
+			std::int64_t left = Signed(a_snapshot.heaps[kVideoHeap].usage) - Signed(CountedBytes(a_snapshot, true));
+			const auto add = [&](const char* a_name, const char* a_owner, std::int64_t a_bytes) {
+				const auto bytes = Clamp((std::min)(a_bytes, left));
+				if (!bytes)
+					return;
+				left -= Signed(bytes);
+				rest.push_back({ .name = a_name, .owner = a_owner, .type = "Rest", .source = "Rest", .category = a_owner, .bytes = bytes,
+					.flags = org::ui::MemoryRowFlag_Unattributed });
+			};
+			add("Free space in the allocator's blocks", "Free/Allocator blocks", Signed(a_graph.slack));
+			add("Allocations no resource claims, such as descriptor heaps", "ORG/Not tracked", Untracked(a_snapshot, a_graph));
+			add("Graphics driver, swap chain, upscaler, frame generation and pipelines", "Driver and others/Not attributed", left);
+			return rest;
+		}
+
 		// From the driver's usage of the device-local heaps down to resources. Each total's children add up to it, with a residual for the rest.
 		std::vector<org::ui::MemoryReconciliationRow> Reconcile(const Snapshot& a_snapshot, const GraphPart& a_graph)
 		{
 			const Heap& heap = a_snapshot.heaps[kVideoHeap];
-			const auto graphCounted = CountedBytes(a_snapshot, true);
+			const auto side = SideBytes(a_snapshot);
+			const auto graphCounted = CountedBytes(a_snapshot, true) - side;
 			const auto graphAliasPools = CountedBytes(a_snapshot, true, org::ui::MemoryRowFlag_Internal);
 			// The ledger is exact, so what resources and slack leave of it is untracked.
-			const auto untracked = Signed(a_graph.ledgerBytes) - Signed(graphCounted) - Signed(a_graph.slack);
+			const auto untracked = Untracked(a_snapshot, a_graph);
 
 			std::vector<org::ui::MemoryReconciliationRow> lines;
 			lines.push_back({ "Device-local heap usage (driver)", heap.usage, Kind::Total, 0,
@@ -271,6 +329,9 @@ namespace Vram
 			lines.push_back({ "Not accounted by ORG", Clamp(opaque), Kind::Opaque, 1,
 				opaque < 0 ? fmt::format("ORG accounts for {:.1f} MB more than the driver reports", MiB(Clamp(-opaque))) :
 							 "swapchain, pipelines, descriptor and query pools, the driver's own, other APIs in the process" });
+			if (side)
+				lines.push_back({ "D3D11 objects of other plugins", side, Kind::Attributed, 2,
+					"textures and buffers on the D3D11 device other plugins draw with, sized by their descriptions; the list has each one by plugin" });
 			for (const auto& [what, bytes] : a_graph.driver)
 				lines.push_back({ "Driver: " + what, bytes, Kind::Opaque, 2, "from the driver's device memory report; part of the line above" });
 			if (a_graph.driverDeviceMemory) {
@@ -303,6 +364,7 @@ namespace Vram
 		AppendTrackedResources(part, *graph);
 		ReadGraphLedger(part, device);
 		AppendOwnImages(part);
+		AppendSideDevice(part);
 		ReadDriverReport(part, device);
 		AppendAllocatorOwners(part);
 
@@ -310,6 +372,7 @@ namespace Vram
 		snapshot.heaps[kVideoHeap].attributed = CountedBytes(snapshot, true);
 		snapshot.heaps[kSystemHeap].attributed = CountedBytes(snapshot, false);
 
+		snapshot.rest = Rest(snapshot, part);
 		snapshot.reconciliation = Reconcile(snapshot, part);
 		return snapshot;
 	}
@@ -379,6 +442,25 @@ namespace Vram
 			return json;
 		}
 
+		/** @brief How full the geometry pool's pages are. A page's bytes past `live` are holes, or room at its end. */
+		nlohmann::json GeometryPoolJson()
+		{
+			const auto* pool = RenderGraphRuntime::Get().GeometryPool();
+			if (!pool)
+				return nullptr;
+			const auto report = pool->MakeReport();
+			std::uint64_t used = 0, live = 0, listed = 0, handedOut = 0;
+			for (const auto& page : report.pages) {
+				used += page.end;
+				live += page.live;
+				listed += page.listed;
+				handedOut += page.handedOut;
+			}
+			return { { "pages", report.pages.size() }, { "pageBytes", report.pageBytes }, { "usedBytes", used }, { "liveBytes", live },
+				{ "currentBytes", listed }, { "rangesHandedOut", handedOut }, { "ownBuffers", report.ownBuffers }, { "ownBytes", report.ownBytes },
+				{ "movedBytes", report.movedBytes } };
+		}
+
 		/** @brief The replaced graph versions something still holds, longest held first. */
 		nlohmann::json HeldVersionsJson()
 		{
@@ -414,6 +496,9 @@ namespace Vram
 		json["engineTextures"] = EngineTexturesJson(snapshot);
 		json["heldVersions"] = HeldVersionsJson();
 		json["driverObjects"] = DriverObjectsJson();
+		json["geometryPool"] = GeometryPoolJson();
+		for (const auto& row : snapshot.rest)
+			json["rest"].push_back({ { "name", row.name }, { "owner", row.owner }, { "bytes", row.bytes } });
 		for (const auto& row : snapshot.rows)
 			json["rows"].push_back({ { "name", row.name }, { "owner", row.owner }, { "type", row.type }, { "source", row.source },
 				{ "detail", row.detail }, { "bytes", row.bytes }, { "uid", row.uid }, { "flags", row.flags }, { "deviceLocal", row.deviceLocal },

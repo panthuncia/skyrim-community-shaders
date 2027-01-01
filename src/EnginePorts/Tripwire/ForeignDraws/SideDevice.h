@@ -14,6 +14,9 @@
 
 namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 {
+	/** @brief The VRAM owner of the textures CS makes on the side device: overlay rings and targets, and engine mirrors. */
+	inline constexpr const char* kOwnTextures = "CS/Overlays of other plugins";
+
 	/** @brief A texture both devices use, which rests in one state between their uses. */
 	struct RingTexture
 	{

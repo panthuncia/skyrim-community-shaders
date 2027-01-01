@@ -61,7 +61,7 @@ namespace SceneRenderer::MaterialWrites
 		}
 		bool ControllerDestinationTablesKnown()
 		{
-			static const bool known = Util::Runtime::In(Util::Runtime::kSeAe | Util::Runtime::kAeGog1179) &&
+			static const bool known = Util::Runtime::Running() != Util::Runtime::Game::Ae17104 &&
 			                          Engine::Address::kFloatControllerTargets.Known() && Engine::Address::kColorControllerTargets.Known();
 			return known;
 		}

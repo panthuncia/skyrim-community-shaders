@@ -106,6 +106,20 @@ CS does the work of `Main::RenderPlayerView`, `RenderDepth`, `RenderShadowMaps`,
 **inside** those functions, on their batches and passes, on the engine's shadow caster selection or on a shader's `SetupGeometry` never runs. It
 installs without an error.
 
+CS looks for such hooks and names the mods, so that a player knows which part of a mod is missing: in the log (`[Compat] <plugin>.dll changes ...`), as
+warnings on the Drawcall Limit Fix page and in a capture's `plugin-hooks.json` (`src/EnginePorts/ForeignHooks/`).
+
+- `NeverRun.cpp` lists the functions and vtable slots, for each game version. A function whose every caller is in the list is in it too, such as
+  `BSCullingProcess::Process` and the single draws. One that a menu, a load or the game update still calls is left out.
+- The check looks at vtable slots, function entries and the calls and jumps inside each function, also behind CS's own hooks. It runs once after
+  kDataLoaded and once when a world is loaded, since some plugins hook that late.
+- Of two plugins' hooks on one function only the last is visible. CS also looks at kPostPostLoad and kDataLoaded and keeps what it saw, so the first
+  one is missed only when both plugins hook between two looks.
+- A hook over CS's detour of a function that CS replaces at its entry, or over a call that CS makes itself, runs and gets no warning
+  (`NeverRun::Entry`, `RenderGraph/Native/ChainedCalls.h`).
+- A hook that goes through code made at run time, as xbyak and SafetyHook make, belongs to no module. The log only counts those.
+- When CS starts to do a mod's work for it, add the mod to `kHandled` in `ForeignHooks.cpp`.
+
 A hook on a **call** that `RenderPlayerView` makes still runs. CS calls the call site's hook chain at that point, with its own version at the end
 (`src/RenderGraph/Native/RenderScene.h`).
 

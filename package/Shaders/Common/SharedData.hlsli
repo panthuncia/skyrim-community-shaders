@@ -33,7 +33,7 @@ namespace SharedData
 	B(InMapMenu)      /* If the world/local map is open (the renderer is still deferred here) */        \
 	B(HideSky)        /* HideSky flag in WorldSpace, e.g. Blackreach */                                 \
 	X(float, MipBias) /* Offset to mip level for TAA sharpness */                                       \
-	X(float, SharedDataPad)                                                                             \
+	X(float, TerrainMipBias) /* MipBias for terrain pages, less TerrainVT::BiasEase */                  \
 	X(uint, PostWaterComposite) /* ViewAtmosphere::CompositeState, 0 without a composite after water */ \
 	X(uint, ResetHistory)                                                                               \
 	X(uint, TonemapOwner)                                                                               \

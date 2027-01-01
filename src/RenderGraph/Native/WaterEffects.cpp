@@ -3,6 +3,7 @@
 #include "RenderGraph/Native/WaterEffects.h"
 
 #include "EnginePorts/CodeCheck.h"
+#include "EnginePorts/ForeignHooks/ForeignHooks.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
@@ -44,6 +45,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		{
 			CodeCheck::RequireSkippingCall(kArea, a_what, a_site, a_target.address(), "while CS draws the game");
 			stl::write_thunk_call<T>(a_site);
+			ForeignHooks::NoteReplacedCall(a_site, a_target);
 		}
 
 		/** @brief Fatal unless a_site holds the engine's own code. */
@@ -573,9 +575,6 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		const REL::RelocationID maskRender(100555, 107290);
 		ReplaceCall<UnderwaterMaskRender>("TESWaterSystem::RenderUnderwaterMask's mask render",
 			REL::RelocationID(31417, 32225).address() + REL::Relocate(0x5CB, 0x56E), maskRender);
-		// The render does not run, so neither does another plugin's hook on its own CreateTriShape call.
-		CodeCheck::NoteSkippedHook(kArea, "the underwater mask render's CreateTriShape call", maskRender.address() + REL::Relocate(0x22B, 0x22C),
-			"while CS draws the game", "does not run then");
 		PatchReflectionUpdate();
 		installed = true;
 		logger::info(

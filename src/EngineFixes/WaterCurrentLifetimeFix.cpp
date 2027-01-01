@@ -31,7 +31,6 @@ namespace
 
 EngineFix::Result WaterCurrentLifetimeFix::Install()
 {
-	REL::Relocation<std::uintptr_t> waterData{ RE::VTABLE_ExtraWaterData[0] };
-	WaterDataDelete::func = waterData.write_vfunc(0, WaterDataDelete::thunk);
+	stl::write_vfunc<0, WaterDataDelete>(RE::VTABLE_ExtraWaterData[0]);
 	return Result::Applied;
 }

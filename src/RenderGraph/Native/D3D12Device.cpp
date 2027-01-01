@@ -207,7 +207,7 @@ namespace RenderGraph::Engine
 					choice.error = fmt::format("CS_ORG_D3D12_SDK={} is not 0, 1 or an Agility SDK version number (its D3D12SDKVersion, such as 621)", value);
 					return choice;
 				}
-				const auto directory = Switches::IsSet("CS_ORG_D3D12_SDK_PATH") ? std::filesystem::path(Switches::Value("CS_ORG_D3D12_SDK_PATH")) : ShippedSdkDirectory();
+				const auto directory = Switches::IsSet("CS_ORG_D3D12_SDK_PATH") ? Switches::Path("CS_ORG_D3D12_SDK_PATH") : ShippedSdkDirectory();
 				std::string reason;
 				choice.factory = LoadFactory(version, directory, reason);
 				if (!choice.factory) {

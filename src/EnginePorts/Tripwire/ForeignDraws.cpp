@@ -3,6 +3,7 @@
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
+#include "EnginePorts/Tripwire/ForeignDraws/SideMemory.h"
 #include "EnginePorts/Tripwire/ForeignDraws/SideObjects.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
@@ -606,6 +607,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				return current();
 			}
 			Util::SetResourceName(made->texture.get(), "ForeignDraws::OverlayTarget");
+			SideMemory::NoteOwn(SideDevice::kOwnTextures, made->texture.get());
 			Util::SetResourceName(made->rtv.get(), "ForeignDraws::OverlayTarget RTV");
 			// Plugins get the texture as the back buffer and the view as the bound target.
 			AdoptSideObject(made->texture.get());

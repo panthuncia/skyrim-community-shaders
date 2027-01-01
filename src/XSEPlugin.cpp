@@ -10,6 +10,7 @@
 #include "Diagnostics/Sections/Recovery.h"
 #include "Diagnostics/Sections/Sections.h"
 #include "EngineFix.h"
+#include "EnginePorts/ForeignHooks/ForeignHooks.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/GraphicsAPI.h"
 #include "Features/RenderDoc.h"
@@ -116,7 +117,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	// The hooks go to places inside functions, which another build of the game may have moved.
 	if (Util::Runtime::Running() == Util::Runtime::Game::Unsupported) {
 		const auto game = Util::GetFormattedVersion(REL::Module::get().version());
-		const auto supported = Util::Runtime::Names(Util::Runtime::kAll);
+		const std::string supported(Util::Runtime::kSupported);
 		RenderGraph::Fatal("game version", fmt::format("this game is {}, and the supported ones are {}", game, supported),
 			{ .what = I18n::GetSingleton()->Format("ui.fatal.game_version", { { "game", game }, { "supported", supported } },
 				  "This version of Community Shaders does not support Skyrim {game}. It supports Skyrim {supported}."),
@@ -230,6 +231,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				// DCLF draws the world, so a DCLF that did not load is a startup error.
 				if (!globals::features::drawcallLimitFix.loaded)
 					RenderGraph::Engine::Native::RequireDclf("its feature did not load (see its line above)");
+				RenderGraph::Engine::ForeignHooks::KeepHooks();
 			}
 
 			break;
@@ -247,6 +249,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				// Code off the main thread reads which menus are open from these flags, never the UI's menu map.
 				Util::MenuState::Watch();
 				globals::OnDataLoaded();
+				RenderGraph::Engine::ForeignHooks::OnDataLoaded();
 				HangWatchdog::Start();
 				Scheduling::TaskFramework::Get().engineJobs->DataLoaded();
 				Simulation::OnDataLoaded();

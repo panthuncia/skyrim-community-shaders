@@ -84,6 +84,12 @@ def line_of(text, at):
     return text.count("\n", 0, at) + 1
 
 
+def shader_include(includer, name):
+    """The shader file a C++ file includes: next to it, or below one of the shader folders the build adds to the include path."""
+    folders = [includer.parent, ROOT / "package/Shaders", *sorted(ROOT.glob("features/*/Shaders"))]
+    return next((file.resolve() for folder in folders if (file := folder / name).exists()), includer.parent / name)
+
+
 def read_cpp(path):
     """A C++ file's constants, those of the shader files it includes, and the sizes and offsets its static_asserts state:
     ((sizeof or offsetof, field, scoped type), number)."""
@@ -121,7 +127,7 @@ def read_cpp(path):
         # By line, since stripped code has its lines but not its columns.
         line = line_of(source, match.start())
         scope = scope_at(sum(len(text) + 1 for text in code.split("\n")[: line - 1]))
-        for constant in read_cpp((path.parent / match[1]).resolve())[0]:
+        for constant in read_cpp(shader_include(path, match[1]))[0]:
             constants.append(constant._replace(name=f"{scope}::{constant.name}" if scope else constant.name))
 
     for match in STATIC_ASSERT.finditer(code):

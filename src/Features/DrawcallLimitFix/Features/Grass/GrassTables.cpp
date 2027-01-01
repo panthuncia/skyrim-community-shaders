@@ -80,9 +80,19 @@ namespace DCLF::Features::Grass
 			kCameraTop,
 			kAlphaParams,                   // two floats
 			kFadeClock = kAlphaParams + 2,  // the engine's frame times (BSShaderManager::State timerValues[1]) summed over the captures
+			kShadowsOnGrass,                // the INI settings: bShadowsOnGrass:Display, then three of the section Grass
+			kFadeStart,
+			kFadeRange,
+			kFadeInTime,
 			kGameValues,
 		};
 		Api::FrameGlobalsSlot gameSlot;  // install
+
+		float IniFloat(const char* a_name, float a_fallback)
+		{
+			auto* setting = CS_ENGINE_READ(Ini, RE::GetINISetting(a_name));
+			return setting ? setting->GetFloat() : a_fallback;
+		}
 
 		void CaptureGameValues(float* a_out)
 		{
@@ -113,6 +123,16 @@ namespace DCLF::Features::Grass
 			if (state)
 				fadeClock += state->timerValues[1];
 			a_out[kFadeClock] = static_cast<float>(fadeClock);
+			// Finding a setting by name scans every INI setting, and they live as long as the game.
+			static const RE::Setting* shadowsOnGrass = RE::GetINISetting("bShadowsOnGrass:Display");
+			const auto* shadows = CS_ENGINE_READ(Ini, shadowsOnGrass);
+			a_out[kShadowsOnGrass] = !shadows || shadows->GetBool() ? 1.0f : 0.0f;
+			static const float fadeStart = IniFloat("fGrassStartFadeDistance:Grass", 6000.0f);
+			static const float fadeRange = IniFloat("fGrassFadeRange:Grass", 2000.0f);
+			static const float fadeInTime = IniFloat("fGrassFadeInTime:Grass", 0.0f);
+			a_out[kFadeStart] = fadeStart;
+			a_out[kFadeRange] = fadeRange;
+			a_out[kFadeInTime] = fadeInTime;
 		}
 
 		float Taken(std::uint32_t a_value)
@@ -160,12 +180,6 @@ namespace DCLF::Features::Grass
 			}
 		}
 
-		float IniFloat(const char* a_name, float a_fallback)
-		{
-			auto* setting = RE::GetINISetting(a_name);
-			return setting ? setting->GetFloat() : a_fallback;
-		}
-
 		// Follows Grass Optimizations' CullParams. False without a camera.
 		bool SampleCull(DrawRow& a_row)
 		{
@@ -174,8 +188,7 @@ namespace DCLF::Features::Grass
 				return false;
 			const auto published = globals::features::grassOptimizations.published.Read();
 			const auto settings = published ? *published : GrassOptimizations::VanillaSettings();
-			static const float startFade = IniFloat("fGrassStartFadeDistance:Grass", 6000.0f);
-			static const float vanillaMax = startFade + IniFloat("fGrassFadeRange:Grass", 2000.0f);
+			const float vanillaMax = Taken(kFadeStart) + Taken(kFadeRange);
 			const float maxDistance = settings.RenderDistanceOverride > 0.0f ? settings.RenderDistanceOverride : vanillaMax;
 			auto& cull = a_row.cull;
 			cull.edgeFadeFraction = settings.EnableEdgeFade ? std::clamp(settings.EdgeFadeFraction, 0.0f, 1.0f) : 0.0f;
@@ -614,9 +627,8 @@ namespace DCLF::Features::Grass
 			if (!BindWrapSampler(a_row, a_tables))
 				return false;
 			BindCollisionMask(a_row);
-			static auto* shadowsOnGrass = CS_ENGINE_READ(Ini, RE::GetINISetting("bShadowsOnGrass:Display"));
 			auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
-			const bool engineMask = renderer && (!shadowsOnGrass || shadowsOnGrass->GetBool());
+			const bool engineMask = renderer && Taken(kShadowsOnGrass) != 0.0f;
 			auto* mask = engineMask ? reinterpret_cast<ID3D11ShaderResourceView*>(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK].SRV) : DefaultView(Placeholder::White);
 			std::uint32_t maskIndex = 0;
 			if (engineMask && Extensions::EngineTargetTextureIndex(mask, Extensions::ShadowMaskGraphTextureIds(), maskIndex)) {
@@ -666,7 +678,7 @@ namespace DCLF::Features::Grass
 			row.timeBase = a_tables.timeBase;
 			row.prevTimeBase = a_tables.prevTimeBase;
 			row.fadeNow = a_mirror.FadeClock();
-			static const float fadeIn = IniFloat("fGrassFadeInTime:Grass", 0.0f);
+			const float fadeIn = Taken(kFadeInTime);
 			row.fadeInTimeRcp = fadeIn > 0.0f ? 1.0f / fadeIn : 1e6f;
 			SampleLight(row);
 			const bool sampled = SampleCull(row) && BindFrameTextures(owned, a_tables);

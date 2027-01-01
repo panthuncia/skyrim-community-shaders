@@ -235,7 +235,7 @@ void TerrainPages::Run()
 	Feedback feedback;
 	if (feedbacks.TakeInto(feedback) && feedback.world == laneWorld)
 		residency.DecodeRequests(feedback.words.data());
-	crowded.store(residency.Crowded(), std::memory_order_relaxed);
+	biasEase.store(residency.BiasEase(), std::memory_order_relaxed);
 	Report();
 	if (outstanding)
 		return;

@@ -115,7 +115,7 @@ namespace
 
 	constexpr const char* kUnitFps = "FPS";
 	constexpr const char* kUnitMs = "ms";
-	constexpr const char* kUnitGB = "GB";
+	constexpr const char* kUnitGB = "GiB";
 	constexpr const char* kUnitPercent = "%";
 
 	/** @brief Colour of a frame rate against the target: good from 95% of it, warning from 75%, bad below. */

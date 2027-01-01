@@ -73,9 +73,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\build-streamline
 if errorlevel 1 exit /b 1
 :runtimebuildsdone
 
-rem 'if errorlevel 1' is evaluated at run time; %ERRORLEVEL% inside a
-rem parenthesized block expands at parse time and misses failures.
-
 rem Dev wrappers set SKIP_CONFIGURE=1 to avoid re-running cmake on warm builds.
 rem Shipping and CI builds always reconfigure so file globs (shader lists,
 rem feature paths) are never stale -- without this, new or deleted files are

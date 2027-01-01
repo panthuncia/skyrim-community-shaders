@@ -13,15 +13,6 @@ namespace Util
 	}
 
 	/**
-	 * @brief Fibonacci hashing: the top a_bits bits of a_key times 2^64 / phi, for a table of 2^a_bits slots (1 to 63 bits).
-	 * Spreads keys that differ only in their low bits, such as aligned addresses. For a table's slot, never stored.
-	 */
-	constexpr std::uint64_t FibonacciHash(std::uint64_t a_key, unsigned a_bits) noexcept
-	{
-		return (a_key * 0x9E3779B97F4A7C15ull) >> (64u - a_bits);
-	}
-
-	/**
 	 * @brief A 64-bit FNV-1a hash. Mix folds in one whole word per step, Bytes one byte, which gives other values for the same data.
 	 * Some results are on disk, in Unified Water's cache for one, so what it returns must never change.
 	 */

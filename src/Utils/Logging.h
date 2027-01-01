@@ -25,6 +25,7 @@ namespace Util
 			return !fired.exchange(true, std::memory_order_relaxed);
 		}
 
+		/** @brief Re-arms the flag. */
 		void Reset() noexcept
 		{
 			fired.store(false, std::memory_order_relaxed);
