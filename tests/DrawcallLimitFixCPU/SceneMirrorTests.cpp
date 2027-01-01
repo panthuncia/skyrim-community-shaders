@@ -252,6 +252,24 @@ namespace
 		Require(scene.Under(kCell).empty() && scene.Under(kOther) == Children{ kA }, "an older attach does not take a moved child back");
 	}
 
+	/** @brief A capture of the old parent, taken before the child moved, is applied after the move. */
+	void AWalkPassesOverAnOldLink()
+	{
+		auto scene = World();
+		scene.Attach(2, kA, kCell, 0);
+		scene.Detach(4, kA);
+		scene.Attach(5, kA, kOther, 0);
+		scene.Capture(3, { Node(kCell, kWorld, { kA, kB }) });
+		const auto walked = [&](const void* a_root) {
+			Children keys;
+			const bool missing = ForEachMirror(scene.mirror, a_root, [&](const void* a_key, const NodeRecord&) { keys.push_back(a_key); });
+			return std::pair{ keys, missing };
+		};
+		Require(walked(kCell) == std::pair{ Children{ kCell }, true }, "the old parent's walk passes over the child, and reports the one with no record");
+		Require(walked(kOther) == std::pair{ Children{ kOther, kA }, false }, "the new parent's walk has it");
+		Require(walked(kA).first == Children{ kA }, "a walk visits its root wherever it is");
+	}
+
 	void ACaptureOlderThanADetach()
 	{
 		// One thread captures, another detaches and pushes first.
@@ -320,6 +338,7 @@ namespace
 	{
 		SceneCapture::Records records;
 		records.nodes.push_back(Node(a_geometry.key, kCell));
+		records.nodes.back().kind = SceneCapture::kKindGeometry;
 		PropertyRecord property;
 		property.key = a_geometry.property;
 		property.flags = a_flags;
@@ -414,6 +433,31 @@ namespace
 		Require((Changed(changes, kB, RecordType::Geometry) & GeometryRecord::kSkin) != 0, "the other geometry's change is reported");
 		CaptureSkinned(scene, 5, Skinned(Object(13), kOldPartition, { 1 }));
 		Require(drawn(Object(13)) == kNewPartition, "an older capture on the skin takes the newest partition");
+	}
+
+	/** @brief The geometry that brought a skin's newest partition leaves before an older capture of another one arrives. */
+	void ASkinsNewPartitionOutlivesItsGeometry()
+	{
+		const auto drawn = [](const Scene& a_scene, const void* a_key) { return static_cast<const void*>(a_scene.mirror.Geometry(a_key)->mesh.get()); };
+		for (const bool shared : { true, false }) {
+			auto scene = World();
+			if (shared)
+				CaptureSkinned(scene, 2, Skinned(kB, kOldPartition, { 1 }));
+			CaptureSkinned(scene, 6, Skinned(kA, kNewPartition, { 1 }));
+			scene.Detach(7, kA);
+			CaptureSkinned(scene, 5, Skinned(kB, kOldPartition, { 1 }));
+			Require(drawn(scene, kB) == kNewPartition, "an older capture takes the newest partition of a geometry that left");
+			CaptureSkinned(scene, 8, Skinned(kB, kOldPartition, { 1 }));
+			Require(drawn(scene, kB) == kOldPartition, "a newer capture's partition is the skin's");
+		}
+		// Once no older capture can arrive, another skin can have the address.
+		auto scene = World();
+		CaptureSkinned(scene, 6, Skinned(kA, kNewPartition, { 1 }));
+		scene.Detach(7, kA);
+		scene.Batch(8);
+		scene.Batch(9);
+		CaptureSkinned(scene, 5, Skinned(kB, kOldPartition, { 1 }));
+		Require(drawn(scene, kB) == kOldPartition, "the partition of a skin that left is let go");
 	}
 
 	/** @brief A plugin's release of a mesh names the geometries whose records have it, whatever wrote the records. */
@@ -661,12 +705,14 @@ int main()
 	ADisplacedChild();
 	TwoAttachesPushedInTheOtherOrder();
 	AMovedChild();
+	AWalkPassesOverAnOldLink();
 	ACaptureOlderThanADetach();
 	AWholeListStillApplies();
 	TwoWritesPushedInTheOtherOrder();
 	ChangedFieldsAreReported();
 	ASkinsShownPartitions();
 	ASkinsNewPartition();
+	ASkinsNewPartitionOutlivesItsGeometry();
 	AReleasedMesh();
 	AMaterialWrittenInPlace();
 }
