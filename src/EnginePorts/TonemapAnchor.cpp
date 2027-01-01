@@ -59,7 +59,7 @@ namespace RenderGraph::Engine
 		// Before the anchor runs its passes.
 		FxRuntime::Get().Prepare(fx);
 		if (globals::features::postProcessing.loaded)
-			PostProcessingPasses::Get().BeforeTonemap(targets);
+			PostProcessingPasses::Get().BeforeTonemap();
 		FrameAnchors::Run(FrameAnchors::Anchor::Tonemap);
 
 		auto* state = globals::state;
