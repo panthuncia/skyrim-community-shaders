@@ -1004,6 +1004,19 @@ namespace SceneRenderer::WriterPublish
 			Objects::PublishKey(owner);
 	}
 
+	void OnWritten(const RE::NiAVObject& a_object)
+	{
+		auto* owner = Engine::Lifetime::ReferenceOf(a_object);
+		if (!owner)
+			ScenePublish::PublishPlacementsUnder(&a_object);
+		else if (owner->GetFormType() != RE::FormType::ActorCharacter)
+			Objects::PublishKey(owner);
+		else if (!Actors::t_inWriter) {
+			Actors::MarkDirty(owner->GetFormID());
+			Actors::Publish(owner, ActorSource::Foreign);
+		}
+	}
+
 	void OnHavokNode(const RE::NiAVObject* a_node)
 	{
 		if (a_node)
