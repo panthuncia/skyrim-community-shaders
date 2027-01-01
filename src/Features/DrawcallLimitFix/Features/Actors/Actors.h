@@ -1,6 +1,6 @@
 #pragma once
 
-// The geometry under an actor's 3D and the actor techniques (dclf-architecture.md, "Trees and actors"). Also the
+// The geometry under an actor's 3D and the actor techniques. Also the
 // actors' engine events and the animation stamp (ActorRate.cpp).
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

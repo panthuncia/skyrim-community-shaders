@@ -22,7 +22,7 @@ struct ID3D11Buffer;
 namespace DCLF::Features::TreeLod
 {
 	/*
-	 * Tree LOD (AE 1.6.1170; dclf-architecture.md, "Tree LOD: what the engine does").
+	 * Tree LOD (AE 1.6.1170).
 	 * Each distant tree group is one BSMultiStreamInstanceTriShape under the LOD trees root (AE 402321). The refill
 	 * (AE 31665) packs a group's records for AddGroup (vfunc 0x1E0), and the refill's callers and the detach (AE 31651) take them away with
 	 * RemoveGroup (vfunc 0x1E8). So the mirror takes them there as events and never reads the blocks per frame.

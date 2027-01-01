@@ -1,6 +1,6 @@
 #pragma once
 
-// Object and terrain LOD, drawn by DCLF from the terrain manager's blocks under TES::lodLandRoot. See dclf-architecture.md, "LOD".
+// Object and terrain LOD, drawn by DCLF from the terrain manager's blocks under TES::lodLandRoot.
 // Core owns the LOD fades and the IsLodLand and IsLodObject predicates.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

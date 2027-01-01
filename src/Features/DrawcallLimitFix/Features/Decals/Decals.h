@@ -1,7 +1,7 @@
 #pragma once
 
 // The engine's decals (accumulation hints 2 and 3) and multi-index shapes' layers (hint 12), drawn in decal groups after the opaque draws, each
-// in the engine's draw order (dclf-architecture.md, "Decals and pass layers").
+// in the engine's draw order.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"

@@ -153,7 +153,7 @@ struct DrawcallLimitFix : Feature
 	/** @brief The engine loaded a_shader. Keeps it for its family's pipelines, and asks for the techniques DCLF composes from the Utility shader. */
 	static void NoteShaderLoaded(const RE::BSShader& a_shader);
 	/**
-	 * @brief Render thread. The ray scene, for a pass outside DCLF that traces it (docs/development/ray-scene.md). Ask at setup whether
+	 * @brief Render thread. The ray scene, for a pass outside DCLF that traces it (Common/RayScene.hlsli). Ask at setup whether
 	 * there is one, and in the pass's commit whether this frame has built it.
 	 */
 	static SceneRenderer::Api::RaySceneAccess GetRayScene();

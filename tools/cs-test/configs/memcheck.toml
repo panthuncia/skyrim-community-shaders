@@ -1,4 +1,4 @@
-# Memory write validation (render-graph.md, "Memory write validation"). Guards and command checks run from the start. The
+# Memory write validation (ORG_MEMCHECK in extern/BasicRHI/SWITCHES.md). Guards and command checks run from the start. The
 # content check is armed for 20 presents at the start location and 10 in Dragonsreach: each list then runs alone and every
 # device-local buffer is hashed after it, so armed frames take seconds each. The self-test pass writes outside its declared
 # range once, at the first armed present; its "[MEMCHECK] self-test found:" lines show the checks work and are not errors.

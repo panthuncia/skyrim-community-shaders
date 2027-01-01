@@ -56,7 +56,7 @@ namespace DCLF::Features::Effects
 			// a blend of its own (AE 108321).
 			const bool translucent = a_property.materialAlpha < 1.0f;
 			// Opaque effects such as forge coals draw through decal group 1. When a fade drops their alpha below one the engine blends them, but DCLF
-			// keeps them opaque (dclf-architecture.md, "Opaque effects").
+			// keeps them opaque.
 			a_draw.opaque = !a_draw.blending && !a_draw.decal && !translucent;
 			// GetRenderPasses makes an unblended Falloff or particle pass hint 1, and a sky object's pass outside the sky hint 0x12 (geometry group 13,
 			// with the clouds). Both go to the forward epoch, drawn unblended.

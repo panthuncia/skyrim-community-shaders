@@ -28,8 +28,8 @@ namespace PoseCapture
 
 		Events::Arm g_recording;
 
-		// poses.bin: the header, then chunks of a tag byte, a u32 payload length and the payload. docs/development/diagnostic-capture.md
-		// documents every tag. Tags 10 to 13 and bit 6 of BlockFlags mean something else in older files of this version: don't reuse them.
+		// poses.bin: the header, then chunks of a tag byte, a u32 payload length and the payload. tools/capture/poses.py
+		// reads every tag. Tags 10 to 13 and bit 6 of BlockFlags mean something else in older files of this version: don't reuse them.
 		constexpr char kMagic[8] = { 'C', 'S', 'P', 'O', 'S', 'E', 'S', '\0' };
 		constexpr std::uint32_t kVersion = 1;
 		enum Tag : std::uint8_t

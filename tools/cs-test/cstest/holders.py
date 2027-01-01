@@ -1,7 +1,7 @@
 """expect.holders: the holder table's census (the holders-json step, CommunityShaders-Holders-<n>.json) against a config's limits.
 
 The game writes one census per holders-json step: a row per holder of object lifetimes, with what its holds are bound to (Frame,
-Load, World, Record, Process), its items and bytes (docs/development/lifetimes.md). Censuses are counted from 1.
+Load, World, Record, Process), its items and bytes (src/Snapshot/Holders.h). Censuses are counted from 1.
 
 - world_zero: every World-bound row reads zero, as it must once a world ended (a run that quits to the main menu).
 - max_items, max_bytes: { "<row>" = n }. A row named here is held to its limit instead of to zero.

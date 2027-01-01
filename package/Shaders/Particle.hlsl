@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT AND (LicenseRef-GPL-3.0-with-Modding-Exception WITH GPL-3.0-linking-source-exception)
 // Original code Copyright (c) 2022 Ilya Perapechka (MIT), modifications GPL-3.0 with Modding Exception (see EXCEPTIONS.md)
 
-// Which build is which: docs/development/shader-workflow.md, "Dual-target shaders".
+// Which build is which: docs/development/shader-rules.md, "Resources".
 
 // The ORG build takes the ENVCUBE techniques (rain, snow), and DCLF's pulled one the techniques of shader particle geometry.
 #if defined(CS_ORG_BINDLESS)

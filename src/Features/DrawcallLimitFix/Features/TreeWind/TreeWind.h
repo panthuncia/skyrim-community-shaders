@@ -1,6 +1,6 @@
 #pragma once
 
-// Tree wind (dclf-architecture.md, "Tree wind on the GPU"): the trees DCLF owns are clocked on the GPU (TreeWindCS.hlsl) into wind rows read at
+// Tree wind: the trees DCLF owns are clocked on the GPU (TreeWindCS.hlsl) into wind rows read at
 // t124, and the engine's tree manager stands down for them. Included by the feature's sources only.
 
 #include "SceneRenderer/Api/Feature.h"

@@ -1,6 +1,6 @@
 #pragma once
 
-// Particle shader geometry as DCLF scene objects (dclf-architecture.md, "Particles"): a shader effect's glow on an actor, such as Detect
+// Particle shader geometry as DCLF scene objects: a shader effect's glow on an actor, such as Detect
 // Life's or a fire hit's, under the engine's particle shader root. Rain and snow (the property with an emitter) stay with precipitation.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

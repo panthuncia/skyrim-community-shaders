@@ -607,7 +607,7 @@ namespace Diagnostics::Sections
 
 			std::string Summary()
 			{
-				std::string out = "What the game's updates took and waited for. docs/development/diagnostic-capture.md explains the columns.\n";
+				std::string out = "What the game's updates took and waited for. unaccounted_<where> is code of the engine or of another plugin.\n";
 				auto to = std::back_inserter(out);
 				if (updates.empty()) {
 					fmt::format_to(to, "\nNo whole update in the window ({} update ends seen).\n", rows.updates.rows.size());

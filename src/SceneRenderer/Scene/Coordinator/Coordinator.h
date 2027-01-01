@@ -185,7 +185,7 @@ namespace SceneRenderer
 		/** @brief Decides the DCLF set after the joins. An object joins only once everything its phases draw with is ready. */
 		void CommitSet();
 
-		/** @brief One scene pass. dclf-architecture.md, "One scene pass", follows an object through it. */
+		/** @brief One scene pass: applies the events since the last one, classifies and binds what changed, decides the set, and publishes. */
 		void RunSceneWork();
 		/** @brief For a log line. Reads the mirror, not the object. */
 		const char* NameOf(const void* a_key) const;

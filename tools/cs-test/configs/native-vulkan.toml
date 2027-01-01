@@ -1,4 +1,4 @@
-# Native Vulkan (render-graph.md, "Native mode"), the default mode: BasicRHI's Vulkan device, ORG presents.
+# Native Vulkan, the default mode: BasicRHI's Vulkan device, ORG presents.
 extends = ["base"]
 
 [env]

@@ -1,6 +1,6 @@
 #pragma once
 
-// Draws BSEffectShaderProperty objects (dclf-architecture.md, "The Effect shader in the forward epoch", "Opaque effects"): blended meshes in
+// Draws BSEffectShaderProperty objects: blended meshes in
 // the forward epoch's sort, decals in the decal groups, and opaque ones through decal group 1.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

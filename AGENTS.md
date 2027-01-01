@@ -6,45 +6,29 @@ This file provides guidance for AI assistants working with the Skyrim Community 
 
 **For development guidance, see `.claude/CLAUDE.md`** which covers:
 
-- The render engine's rules in short, and what to read for each task
 - Build wrappers and shader validation
+- The render engine's rules in short, and which guide to read for each task
 - Feature layout and SE/AE runtime targeting (CommonLibSSE-NG)
 - Feature release stages (Alpha / Beta / Unreleased) and versioning
 - Project conventions (resource naming, UI constants, i18n)
 - Commit and branch rules
 
-**Before changing code that runs in a frame**, read `docs/development/engine-rules.md`: the threads, what may wait (the render thread
-waits only for the GPU), lock-free hand-offs, and which helper to use.
-
-**To add a feature or a pass**, start with `docs/new-feature-template/NewFeatureReadme.md` and `docs/development/org-passes.md`. For its
-shaders, `docs/development/shader-rules.md`. To draw scene objects from your own cameras, `docs/development/view-sets.md`.
-
-**To read or hold engine objects**, `docs/development/engine-mirror.md` and `docs/development/lifetimes.md`.
-
-**For debugging and testing in game** (wrong pictures, flicker, crashes, lost devices, performance, memory), start with
-`docs/development/debugging.md`. It picks the tool, gives the first command, and covers setting up the automated test runs (cs-test).
-
-**For native mode's render thread** (frame snapshots, the game/render split, the rules that keep it race-free, testing), start
-with `docs/development/render-thread.md`.
+**Before changing code that runs in a frame**, read `docs/development/engine-rules.md`.
 
 ## Quick Reference
 
 ### Project Type
 
-SKSE plugin providing advanced graphics modifications for Skyrim SE/AE, rendering through OpenRenderGraph (ORG). ORG draws the
-whole frame on Vulkan (the default) or D3D12, on a render thread of its own or, with "Multithreaded engine" off, in step
-with the game's update. The game has no D3D11 device: the engine's D3D11 objects are handles
-of ours (`src/EnginePorts/Tripwire`). VR is not supported: the game stops at load with a message.
+SKSE plugin providing advanced graphics modifications for Skyrim SE/AE. It draws the game through OpenRenderGraph (ORG), on Vulkan (the default) or D3D12. There is no D3D11 device: the engine's D3D11 objects are handles of ours. VR is not supported.
 
 ### Essential Commands
 
 - **Build**: `./BuildRelease.bat [PRESET]` (WSL: use `powershell.exe -Command`)
-- **Shader Test**: `python tools/validate-shaders.py --from-source --filter <file>`
+- **Shader Test**: `python tools/validate-shaders.py --from-source --filter <regex>`
 - **Feature Access**: `globals::features::*` namespace
 
 ### Build Options
 
-**Compiler**: Clang (LLVM 22, `cmake/toolchains/clang-cl.cmake`) with Ninja, for the plugin and its vcpkg dependencies
 **Presets**: `ALL` (universal SE/AE, default), `ALL-VS2022`, `ALL-DEBUG`, `Dev-Fast`, `PR`, `Release` (see `CMakePresets.json`)
 
 **CMake Options** (set in user preset):
@@ -53,20 +37,6 @@ of ours (`src/EnginePorts/Tripwire`). VR is not supported: the game stops at loa
 - `ZIP_TO_DIST=ON` (default) - Create individual feature 7z packages
 - `AIO_ZIP_TO_DIST=ON` (default) - Create all-in-one 7z package
 - `TRACY_SUPPORT=ON` - Enable Tracy profiler integration
-- `SC_UNITY_BUILD=ON` (on in `Dev-Fast` and presets that inherit it) - Compile `src/SceneRenderer/`, `src/Features/DrawcallLimitFix/`, `src/EnginePorts/` and `src/RenderGraph/` in batches of 8 files
-
-**Keeping builds fast** (reasons and details: `docs/development/build-speed.md`):
-
-- Do not include often-edited render-graph headers (`Frame/FrameDescription.h`, `Frame/RecipeTable.h`) from widely included headers (DCLF's `Api/*.h`, `RenderGraphRuntime.h`). Include the narrow header (`Frame/SegmentId.h`) or forward-declare.
-- `include/PCHRenderGraph.h` takes only stable submodule headers, never project headers and never Vulkan or volk headers. Do not add project headers to `include/PCH.h`.
-- In the scene renderer, DCLF, the engine ports and `src/RenderGraph`, give file-local (anonymous-namespace) names specific names, and qualify namespaces a sibling file could shadow (`SceneRenderer::Engine::`). A unity batch is one translation unit, so two files' `kSlots` or `State()` clash.
-- A unity build hides missing includes. CI and the PR preset build without it; check changed files with `-DSC_UNITY_BUILD=OFF` before pushing.
-
-**Include layers** (`tools/layer-rules.txt`, checked by `python tools/layer-check.py` in pre-commit):
-
-- `src/` is layered: the render graph, engine ports, native device and snapshots (`RenderGraph/`, `Snapshot/`, `Simulation/`, `Scheduling/`), then DCLF's `Api/`, its `Core/` (the scene renderer), its ports (`Features/`, `Integrations/`, `Schedule/`, `Native/`), its shell, and its `Diagnostics/` last. A file includes only its own layer and the ones its rule allows.
-- A lower layer reaches a higher one through a hook it declares and the higher layer fills (`RenderGraph/Native/SceneClient.h`, `GpuTextures::SceneHooks`, `SceneRenderer/Observe/` hook points), never by including it. CS features and `src/` hubs reach DCLF through `Api/` or the shell (`Features/DrawcallLimitFix.h`).
-- The rules file lists the includes that still go the wrong way, each with what removes it. Don't add to it; the check fails on an exception the tree no longer needs.
 
 ### Custom CMake Targets
 
@@ -89,30 +59,6 @@ AI-based training, scraping, and other automated or human reuse do not waive the
 
 For detailed explanations, examples, and comprehensive guidance, refer to `.claude/CLAUDE.md`.
 
-### Shader Rule: No Equality-`||` Guards (AMD RDNA2 Miscompile)
+### Shader Rule: No Equality-`||` Guards
 
-**Never write an early `return`, `continue`, `break` or `discard` guarded by an `||` of equality tests in any shader.** AMD's Windows SPIR-V shader compiler for RDNA2 (seen on the RX 6600) miscompiles that shape. Past the guard it treats the equality as true and folds the value to the constant.
-
-Forbidden shapes:
-
-```hlsl
-if (a == 0 || b == 0) return;            // `a` read as 0 below it
-if (k == kNone || k >= count) continue;  // `k` read as `kNone` below it
-if (!written || milestone == last) return;
-```
-
-Write the guard one of these ways instead:
-
-```hlsl
-if (min(a, b) == 0u) return;             // one unsigned relational compare
-
-bool report = written && milestone != last;
-if (report) { /* the work, with no early return behind the test */ }
-
-uint count = (a != 0u && b != 0u) ? n : 0u;  // zero the loop count with a select
-```
-
-- The same applies to the De Morgan form: an `&&` of inequality tests around an early exit.
-- It has broken DCLF shaders four times: the portal programs, texture transforms twice, and the fade write-back (`FadeStateCS.hlsl`, no fade event was ever appended). The symptom looks like bad data or missing synchronization, so it is easy to misdiagnose.
-- When reviewing or editing a shader, rewrite any guard of this shape you find.
-- To confirm a suspected case, dump the driver's ISA with `BASICRHI_VK_DUMP_ISA=<dir>` and look for a constant where a loaded value should be, for example a descriptor load from heap offset `null` (slot 0).
+Never guard an early `return`, `continue`, `break` or `discard` in a shader with an `||` of equality tests, or an `&&` of inequality tests: AMD's compiler for RDNA2 builds it wrong. `docs/development/shader-rules.md` shows what to write instead. Rewrite any such guard you find.

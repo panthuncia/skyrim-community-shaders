@@ -710,7 +710,7 @@ namespace
 	}
 
 	/**
-	 * @brief The render graph's pipeline hot reload (docs/development/dclf-hot-reload.md). A reload publishes a new generation; the
+	 * @brief The render graph's pipeline hot reload. A reload publishes a new generation; the
 	 * adopted generation follows when a frame revision takes the rebuilt graphs.
 	 */
 	json BuildPipelinesResult(const json& a_args)

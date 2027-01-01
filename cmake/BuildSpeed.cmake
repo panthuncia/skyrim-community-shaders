@@ -1,6 +1,8 @@
 # Compile-time settings for the plugin target. They change how the DLL is built, not what it does.
-# Reasons and rules: docs/development/build-speed.md.
+# Most of a compile is parsing headers, so keep often edited headers (RenderGraph/Frame/FrameDescription.h) out of widely
+# included ones, and everything that changes with each commit out of the precompiled header.
 
+# The plugin has no C++20 modules, and CMake would run the preprocessor over every source to look for them.
 set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_SCAN_FOR_MODULES OFF)
 
 # The render graph's heavy submodule headers join the precompiled header (include/PCHRenderGraph.h).

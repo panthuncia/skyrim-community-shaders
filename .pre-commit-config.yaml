@@ -75,7 +75,7 @@ repos:
             pass_filenames: false
             files: ^(src/.*\.(cpp|h|hpp|inl)|tools/layer-(check\.py|rules\.txt))$
           # No new raw reads or writes of engine memory, no reads of engine pointers without an owner, and no stored engine reference without a row in
-          # the holder table (docs/development/engine-rules.md, lifetimes.md).
+          # the holder table (docs/development/engine-rules.md, render-thread.md).
           - id: engine-access
             name: engine access check
             entry: python tools/check-engine-access.py

@@ -5,8 +5,10 @@
 //
 // SceneWriterFramework reports most stores to the hidden bit. A plugin that uses CommonLib's SetAppCulled has the store compiled into its own
 // code, where nothing sees it, and an object it shows would stay away until its next capture. The scene lane compares what was read with the
-// mirror, and a bit that differs becomes a hidden event. It repairs, up to a round late, so nothing may rely on when it comes. See
-// engine-rules.md, rule 6.
+// mirror, and a bit that differs becomes a hidden event. It repairs, up to a round late, so nothing may rely on when it comes.
+//
+// Don't add another such poll: a value whose writer can be hooked needs the hook. This one is safe because it runs where none of the engine's
+// jobs does, keeps no address between updates, reads a limited number of slots, and reads a bit that can't be half written.
 
 #include <array>
 #include <cstdint>

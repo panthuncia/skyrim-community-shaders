@@ -1,7 +1,6 @@
 #pragma once
 
-// Who keeps an old scene version alive: a holder is a Held with the name of its site, and each version counts its holders per site
-// (docs/development/lifetimes.md).
+// Who keeps an old scene version alive: a holder is a Held with the name of its site, and each version counts its holders per site.
 
 #include <algorithm>
 #include <array>

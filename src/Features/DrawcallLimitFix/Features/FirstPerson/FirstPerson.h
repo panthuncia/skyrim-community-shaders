@@ -1,6 +1,6 @@
 #pragma once
 
-// DCLF draws the player's first-person skeleton as a view of the one scene (dclf-architecture.md, "First person as a view bit"), in two
+// DCLF draws the player's first-person skeleton as a view of the one scene, in two
 // epochs: one at the depth commit and one at the colour render. Core keeps what every bucketed view shares, keyed by the view's slot.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

@@ -1,7 +1,7 @@
 #ifndef __RAY_SCENE_DEPENDENCY_HLSL__
 #define __RAY_SCENE_DEPENDENCY_HLSL__
 
-// Tracing the ray scene, the acceleration structure of the world DCLF draws (docs/development/ray-scene.md).
+// Tracing the ray scene, the acceleration structure of the world DCLF draws.
 //
 // A pass declares one buffer, "RayScene::Frame", and runs only in a frame that has a ray scene (DrawcallLimitFix::GetRayScene):
 //

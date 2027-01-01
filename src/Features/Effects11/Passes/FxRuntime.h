@@ -16,7 +16,8 @@ namespace RenderGraph::Engine
 
 /**
 * @brief Effects11's ORG FX runtime. The preset's .fx passes run as graph passes at the Tonemap anchor in place of the game's
-* tonemap. See docs/development/org-fx-runtime.md.
+* tonemap. Where a preset can see a difference (lookup order, a state a pass leaves unset, an unbound texture), the answer is the one of
+* Microsoft's effects framework on D3D11, since authors tuned their files against it.
 *
 * Prepare observes what the chain is planned from. The chain is one declared program on that: the programs lane plans it and builds
 * every program the plan names. The plan is the finished list of passes and the client's key, so a plan and its programs cannot
