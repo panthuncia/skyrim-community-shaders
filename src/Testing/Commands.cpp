@@ -31,6 +31,7 @@
 #	include "Features/HDRDisplay.h"
 #	include "Features/PostProcessing.h"
 #	include "Features/Screenshot/BurstTaker.h"
+#	include "Features/PostProcessing/ColorGradingSave.h"
 #	include "Features/ScreenshotFeature.h"
 #	include "FlickerScope/FlickerScope.h"
 #	include "Globals.h"
@@ -2183,9 +2184,13 @@ namespace Testing
 					manager->Load(a_arg.c_str());
 				return true;
 			});
-			// "pp": <effect type>=0|1, a Post Processing effect's menu toggle.
+			// "pp": <effect type>=0|1, a Post Processing effect's menu toggle; save-grading, Color Grading's "Save LUT and Output Image" button.
 			RegisterCommand("pp", [](const std::string& a_arg, std::string& a_error) {
 				const auto separator = a_arg.rfind('=');
+				if (a_arg == "save-grading") {
+					ColorGradingSave::Request();
+					return true;
+				}
 				const auto type = a_arg.substr(0, separator);
 				bool found = false;
 				for (auto& pipe : globals::features::postProcessing.pipeline)

@@ -18,6 +18,7 @@
 #include "State.h"
 #include "Util.h"
 
+#include "PostProcessing/ColorGradingSave.h"
 #include "PostProcessing/PostProcessingPasses.h"
 
 #include "Features/HDRDisplay.h"
@@ -637,6 +638,11 @@ void PostProcessing::Prepass()
 		pendingSettings = {};
 		UpdateVanillaEffects(globals::state->GetTonemapOwner() == State::TonemapOwner::kPostProcessing);
 	}
+}
+
+void PostProcessing::Reset()
+{
+	ColorGradingSave::Service();
 }
 
 void PostProcessing::Capture(Snapshot::Builder& a_builder)

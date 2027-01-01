@@ -38,8 +38,8 @@ namespace RenderGraph
 		static std::shared_ptr<HostCopy> Submit(std::string_view a_label, std::vector<Part> a_parts, std::shared_ptr<const void> a_keep = {});
 
 		/** @brief The first mip of a graph texture's current version, as part 0. Throws as Submit does, and for a texture without one or in a
-		*  block-compressed format. Render thread. */
-		static std::shared_ptr<HostCopy> SubmitTexture(std::string_view a_label, const FrameAnchors::Texture& a_texture);
+		*  block-compressed format. a_depth is a volume's: its slices follow one another, each with the texture's height in rows. Render thread. */
+		static std::shared_ptr<HostCopy> SubmitTexture(std::string_view a_label, const FrameAnchors::Texture& a_texture, std::uint32_t a_depth = 1);
 
 		/** @brief Any thread. */
 		bool Done() const;

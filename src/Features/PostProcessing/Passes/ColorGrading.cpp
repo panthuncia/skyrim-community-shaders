@@ -3,6 +3,7 @@
 
 #include "Features/PostProcessing.h"
 #include "Features/PostProcessing/ColorGrading.h"
+#include "Features/PostProcessing/ColorGradingSave.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/KeyedBake.h"
 #include "RenderGraph/GraphResources.h"
@@ -83,6 +84,29 @@ namespace PostChain
 				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 		}
 
+		/** @brief What a build that saves the graded image has for it. */
+		struct SavedImage
+		{
+			std::shared_ptr<GraphResources::Texture2D> texture;
+			LatchRegion<PostProcessing::CopyCB> constants;
+			FrameAnchors::Texture lut;
+		};
+
+		/** @brief For SaveGraded. Persistent, since it is read after the frame, when the chain's transient images may hold other texels. */
+		SavedImage MakeSaved(Builder& a_builder, const GraphResources::Texture3D& a_lut)
+		{
+			const auto& shape = a_builder.GetShape();
+			const CD3D11_TEXTURE2D_DESC desc(kFormat, shape.width, shape.height, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
+			SavedImage saved{ .texture = std::make_shared<GraphResources::Texture2D>(desc, "PostProcessing::ColorGrading::Saved",
+								  GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .remadeOnResize = true }),
+				.constants = a_builder.Latch<PostProcessing::CopyCB>(),
+				.lut = ImageOf(a_lut, kFormat).graph };
+			a_builder.Register(*saved.texture);
+			a_builder.Publish(Published::kSavedGrading, ImageOf(*saved.texture, kFormat));
+			a_builder.PublishLatch(Published::kSavedGradingConstants, saved.constants);
+			return saved;
+		}
+
 		/** @brief The preview's R, G and B from the halves of each texel. */
 		void TakeCurve(ColorGrading& a_grading, const std::vector<std::byte>& a_bytes)
 		{
@@ -101,8 +125,8 @@ namespace PostChain
 		{
 		public:
 			ColorGradingRun(LatchRegion<ColorGrading::ColorCB> a_constants, Condition a_bakes, std::shared_ptr<org::RunReadback> a_curve,
-				ExternalTwins a_external, ExternalVersions a_externalVersions, std::uint32_t a_tonemapId) :
-				constants(a_constants), bakes(a_bakes), curve(std::move(a_curve)),
+				ExternalTwins a_external, ExternalVersions a_externalVersions, std::uint32_t a_tonemapId, std::optional<SavedImage> a_saved) :
+				constants(a_constants), bakes(a_bakes), curve(std::move(a_curve)), saved(std::move(a_saved)),
 				external(std::move(a_external)), externalVersions(a_externalVersions), tonemapId(a_tonemapId) {}
 
 			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
@@ -119,6 +143,10 @@ namespace PostChain
 				else if (!sameLuts)
 					DropExternalLuts(data);
 				a_commit.Write(constants, data);
+				if (saved) {
+					a_commit.Write(saved->constants, PostProcessing::CopyCB{});
+					usesLut = !data.skipLUT;
+				}
 				if (curve) {
 					curve->Commit(a_commit.Run());
 					TakeCurve(grading, curve->Take(0));
@@ -134,12 +162,16 @@ namespace PostChain
 			{
 				if (curve)
 					curve->Executed();
+				if (saved)
+					ColorGradingSave::Drawn(ImageOf(*saved->texture, kFormat).graph, usesLut ? saved->lut : FrameAnchors::Texture{});
 			}
 
 		private:
 			LatchRegion<ColorGrading::ColorCB> constants;
 			Condition bakes;
 			std::shared_ptr<org::RunReadback> curve;        // the effect's, null in a build without the curve preview
+			std::optional<SavedImage> saved;                // null unless the build saves the graded image
+			bool usesLut = false;                           // the last commit's grading reads the LUT
 			ExternalTwins external;                         // held while the build runs
 			ExternalVersions externalVersions;              // what external binds, 0 for an empty slot
 			std::uint32_t tonemapId;                        // the tonemapper the programs were compiled with
@@ -162,6 +194,7 @@ namespace PostChain
 				ForEachActiveLut(grading, [&](std::size_t a_slot, const auto& a_lut) { bound[a_slot] = a_lut.texture; });
 				boundVersions = ActiveExternalVersions(grading);
 				std::ranges::copy(boundVersions, std::back_inserter(a_observed));
+				a_observed.push_back(ColorGradingSave::Requested() ? 1u : 0u);
 				// The curve preview's passes exist only while the menu shows it.
 				a_observed.push_back(grading.curvePreviewFrame >= static_cast<std::int64_t>(globals::state->frameCount) - 1 ? 1u : 0u);
 				// Last, as BuildRun reads it.
@@ -185,6 +218,7 @@ namespace PostChain
 				const bool fused = Grades(a_builder.GetFusion());
 				const auto constants = a_builder.ConstantLatch<ColorGrading::ColorCB>();
 				const auto bakes = a_builder.When();
+				const auto saved = a_inputs.observed[a_inputs.observed.size() - 3] ? std::optional(MakeSaved(a_builder, *lut)) : std::nullopt;
 				const auto linear = Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 				// COLOR_GRADING_RESOURCES order.
 				const auto bindings = [&](Bind a_color, Bind a_lut, Bind a_rwLut) {
@@ -210,10 +244,11 @@ namespace PostChain
 						.bindings = bindings(Bind::Srv(a_builder.Current()), Bind::Srv(*lut), Bind::Unused()),
 						.target = image });
 					a_builder.SetCurrent(image);
+					SaveGraded(a_builder, image);
 				}
 				const auto makeRun = [&](std::shared_ptr<org::RunReadback> a_curve) {
 					return std::make_shared<ColorGradingRun>(constants, bakes, std::move(a_curve), bound, boundVersions,
-						static_cast<std::uint32_t>(a_inputs.observed.back()));
+						static_cast<std::uint32_t>(a_inputs.observed.back()), saved);
 				};
 				if (!a_inputs.observed[a_inputs.observed.size() - 2])
 					return makeRun(nullptr);
@@ -241,6 +276,14 @@ namespace PostChain
 			ExternalTwins bound;                              // in shader slot order, from Update
 			ExternalVersions boundVersions{};
 		};
+	}
+
+	void SaveGraded(Builder& a_builder, const Image& a_graded)
+	{
+		const auto target = a_builder.Find(Published::kSavedGrading);
+		const auto constants = a_builder.FindLatch<PostProcessing::CopyCB>(Published::kSavedGradingConstants);
+		if (target && constants)
+			a_builder.Draw({ .name = "save", .shader = { kCopyShader }, .bindings = { Bind::Srv(a_graded), Bind::Latch(*constants) }, .target = target });
 	}
 
 	std::unique_ptr<Effect> MakeColorGrading() { return std::make_unique<ColorGradingEffect>(); }
