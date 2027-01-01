@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <iterator>
 
 namespace DCLF::Features::BloodSplatter
 {
@@ -78,7 +79,11 @@ namespace DCLF::Features::BloodSplatter
 				a_block.geometries.emplace_back(geometry);
 				DrawInputs draw;
 				draw.flare = property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor] != nullptr;
-				draw.shape = reinterpret_cast<const Family::TriShape*>(geometry->GetGeometryRuntimeData().rendererData);
+				if (const auto* shape = reinterpret_cast<const Family::TriShape*>(geometry->GetGeometryRuntimeData().rendererData)) {
+					draw.vertexBuffer.copy_from(shape->vertexBuffer);
+					draw.indexBuffer.copy_from(shape->indexBuffer);
+					draw.vertexDesc = shape->vertexDesc;
+				}
 				draw.triangles = static_cast<RE::BSTriShape*>(geometry)->GetTrishapeRuntimeData().triangleCount;
 				const auto* world = reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(geometry) + kWorld);
 				Family::MultiplyTranspose(Family::MatrixOf(world, camera.eye.data()).data(), camera.viewProj.data(), &draw.worldViewProj[0][0]);
@@ -87,15 +92,15 @@ namespace DCLF::Features::BloodSplatter
 				draw.alpha = (property->alphaSource ? *property->alphaSource : 0.0f) * propertyAlpha * a_block.alphaScale;
 				if (draw.flare) {
 					draw.alpha *= a_block.flareAlphaScale;
-					draw.views[2] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor].get());
-					out.push_back(draw);
+					draw.views[2].copy_from(Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor].get()));
+					out.push_back(std::move(draw));
 				} else {
-					draw.views[0] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodColor].get());
-					draw.views[1] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodAlpha].get());
-					splatters.push_back(draw);
+					draw.views[0].copy_from(Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodColor].get()));
+					draw.views[1].copy_from(Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodAlpha].get()));
+					splatters.push_back(std::move(draw));
 				}
 			}
-			out.insert(out.end(), splatters.begin(), splatters.end());
+			std::ranges::move(splatters, std::back_inserter(out));
 			return true;
 		}
 
@@ -178,7 +183,9 @@ namespace DCLF::Features::BloodSplatter
 			const RE::NiPoint3 point{ a_block.flarePoint[0], a_block.flarePoint[1], a_block.flarePoint[2] };
 			const auto forward = unit(r[0][0], r[1][0], r[2][0]);
 			const auto toPoint = unit(point.x - eye.x, point.y - eye.y, point.z - eye.z);
-			flare.scale = forward[0] * toPoint[0] + forward[1] * toPoint[1] + forward[2] * toPoint[2];
+			// The sun can be behind the camera. The engine passes the negative scale on, and its frame buffer, which holds no negative colours, adds
+			// nothing. The HDR scene target would subtract the flare.
+			flare.scale = (std::max)(0.0f, forward[0] * toPoint[0] + forward[1] * toPoint[1] + forward[2] * toPoint[2]);
 			if (RE::NiPoint3 screen; Snapshot::FrameCamera::WorldToScreen(drawn, point, screen, 1e-5f))
 				flare.lightLoc = { std::clamp(screen.x, 0.0f, 1.0f) * 2.0f - 1.0f, std::clamp(screen.y, 0.0f, 1.0f) * 2.0f - 1.0f, screen.z, 0.1f };
 			return flare;
@@ -289,7 +296,8 @@ namespace DCLF::Features::BloodSplatter
 				draw.key = prepared.key;
 				draw.program = prepared.program;
 				std::string detail;
-				if (Family::LatchTriangles(input.shape, input.triangles, Family::VertexDescOf(*shader, technique), draw, draw.constants, owners, detail) != Family::GeometryResult::Ok) {
+				const Family::TriShape shape{ input.vertexBuffer.get(), input.indexBuffer.get(), input.vertexDesc };
+				if (Family::LatchTriangles(&shape, input.triangles, Family::VertexDescOf(*shader, technique), draw, draw.constants, owners, detail) != Family::GeometryResult::Ok) {
 					Refusals().Report("a splatter's geometry", detail);
 					continue;
 				}
@@ -311,9 +319,9 @@ namespace DCLF::Features::BloodSplatter
 						continue;
 					}
 					Util::Outcome failure;
-					if (Family::SlotTexture(input.views[t], GpuTextures::ViewKind::Texture2D, GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), c.textures[t], owners,
+					if (Family::SlotTexture(input.views[t].get(), GpuTextures::ViewKind::Texture2D, GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), c.textures[t], owners,
 							&failure) != Family::SlotResult::Ok) {
-						Refusals().Report(Family::ResultOf(failure), std::format("t{} cannot be read", t), GpuTextures::DescribeFailure(input.views[t], t, failure));
+						Refusals().Report(Family::ResultOf(failure), std::format("t{} cannot be read", t), GpuTextures::DescribeFailure(input.views[t].get(), t, failure));
 						texturesOk = false;
 					}
 				}
