@@ -44,8 +44,14 @@ namespace Simulation::Physics
 
 	void JoinEnd() noexcept;
 
-	/** @brief The Cell animations job's thread: waits until the step may start. */
-	void WaitStepDue() noexcept;
+	/** @brief A count of the player phases that ended, for WaitStepDue. Any thread. */
+	std::uint32_t PlayerPhases() noexcept;
+
+	/**
+	 * @brief The Cell animations job's thread: waits until the step may start. a_phases is PlayerPhases() from before the lane pass was let go, so a phase
+	 * that ended since counts.
+	 */
+	void WaitStepDue(std::uint32_t a_phases) noexcept;
 
 	/** @brief Main thread, in the lane's join: the collision damage drain the tail's step held back. */
 	void AtJoin();
@@ -63,7 +69,7 @@ namespace Simulation::Physics
 	 * @brief Main thread, right after a lane step's bhkWorld::SetFrameDelta call: gives the step its whole time. Havok takes at most
 	 * uMaxNumPhysicsStepsPerUpdate psi steps no longer than the step size, which SSE Display Tweaks sets from the main passes' frame time. The rest of a
 	 * lane step's time would go to the carry, which the main-only passes' SetFrameDelta calls spend, and physics would run 20-25% slow. So its psi steps
-	 * get longer, up to 1/30 s.
+	 * get longer, up to 1/30 s. With the engine's 3 steps that is enough for every lane rate. A lane rate that an ini value of 1 is too low for is logged.
 	 */
 	void KeepLaneStepTime() noexcept;
 }

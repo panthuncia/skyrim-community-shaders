@@ -44,14 +44,15 @@ namespace Input::Thread
 		struct State
 		{
 			Seqlock<Sample> published;
-			std::atomic<Source> source{ Source::None };  // for the game's poll, set before appliedRaw
+			std::atomic<Source> source{ Source::None };  // for the game's poll, set before applied
 			std::atomic<void*> newDevice{ nullptr };     // the game's new mouse with a reference, until the thread takes both
 			std::atomic<void*> oldDevice{ nullptr };     // the thread's last mouse with its reference, for the poll to release
 			void* givenDevice = nullptr;                 // the last mouse the game's poll gave. The poll's own
 			bool acquired = false;                       // by the poll. The poll's own
 			HANDLE wake = nullptr;
-			std::atomic<bool> wantRaw{ true };
-			std::atomic<bool> appliedRaw{ true };  // as the thread last applied wantRaw
+			// The source asked for, as the number of the request. Each request switches, so the odd ones ask for DirectInput.
+			std::atomic<std::uint32_t> asked{ 0 };
+			std::atomic<std::uint32_t> applied{ 0 };  // the request the thread has finished
 		};
 
 		State& Get()
@@ -59,6 +60,8 @@ namespace Input::Thread
 			static State state;
 			return state;
 		}
+
+		bool AsksRaw(std::uint32_t a_request) { return a_request % 2 == 0; }
 
 		double Frequency()
 		{
@@ -89,14 +92,21 @@ namespace Input::Thread
 			return name;
 		}
 
+		/** @brief In pixels. Injected input has no device: null. */
+		struct AbsolutePosition
+		{
+			HANDLE device = nullptr;
+			double x = 0.0, y = 0.0;
+		};
+
 		struct Worker
 		{
 			HWND window = nullptr;
 			HANDLE timer = nullptr;
 			Sample sample;
-			// Absolute-mode mice: the last position in pixels, and the fractions not yet given as counts.
-			bool haveAbsolute = false;
-			double absoluteX = 0.0, absoluteY = 0.0, carryX = 0.0, carryY = 0.0;
+			// Absolute-mode mice: each one's last position, and the fractions not yet given as counts.
+			std::vector<AbsolutePosition> absolutes;
+			double carryX = 0.0, carryY = 0.0;
 			XInputGetState_t getState = nullptr;
 			int pad = -1;
 			int nextPadSlot = 0;
@@ -128,7 +138,8 @@ namespace Input::Thread
 			return whole;
 		}
 
-		void OnMouse(Worker& a_worker, const RAWMOUSE& a_mouse)
+		/** @brief a_foreground: whether this process had the foreground when the mouse moved. */
+		void OnMouse(Worker& a_worker, HANDLE a_device, const RAWMOUSE& a_mouse, bool a_foreground)
 		{
 			auto& sample = a_worker.sample;
 			std::int32_t dx = 0, dy = 0;
@@ -138,19 +149,21 @@ namespace Input::Thread
 				const double width = GetSystemMetrics(desktop ? SM_CXVIRTUALSCREEN : SM_CXSCREEN);
 				const double height = GetSystemMetrics(desktop ? SM_CYVIRTUALSCREEN : SM_CYSCREEN);
 				const double x = a_mouse.lLastX / 65535.0 * width, y = a_mouse.lLastY / 65535.0 * height;
-				if (a_worker.haveAbsolute) {
-					a_worker.carryX += x - a_worker.absoluteX;
-					a_worker.carryY += y - a_worker.absoluteY;
+				auto& absolutes = a_worker.absolutes;
+				if (const auto last = std::ranges::find(absolutes, a_device, &AbsolutePosition::device); last != absolutes.end()) {
+					a_worker.carryX += x - last->x;
+					a_worker.carryY += y - last->y;
 					dx = TakeWhole(a_worker.carryX);
 					dy = TakeWhole(a_worker.carryY);
+					last->x = x;
+					last->y = y;
+				} else {
+					absolutes.push_back({ a_device, x, y });
 				}
-				a_worker.absoluteX = x;
-				a_worker.absoluteY = y;
-				a_worker.haveAbsolute = true;
 			} else {
 				dx = a_mouse.lLastX;
 				dy = a_mouse.lLastY;
-				a_worker.haveAbsolute = false;
+				a_worker.absolutes.clear();
 			}
 			const auto flags = a_mouse.usButtonFlags;
 			constexpr std::array<std::pair<USHORT, USHORT>, 5> kButtons{ { { RI_MOUSE_BUTTON_1_DOWN, RI_MOUSE_BUTTON_1_UP }, { RI_MOUSE_BUTTON_2_DOWN, RI_MOUSE_BUTTON_2_UP },
@@ -162,7 +175,7 @@ namespace Input::Thread
 					sample.buttons &= static_cast<std::uint8_t>(~(1u << i));
 			}
 			++sample.reports;
-			if (!sample.foreground)
+			if (!a_foreground)
 				return;
 			sample.x += dx;
 			sample.y += dy;
@@ -190,8 +203,10 @@ namespace Input::Thread
 					UINT size = static_cast<UINT>(buffer.size());
 					if (GetRawInputData(reinterpret_cast<HRAWINPUT>(message.lParam), RID_INPUT, buffer.data(), &size, sizeof(RAWINPUTHEADER)) != static_cast<UINT>(-1)) {
 						const auto* input = reinterpret_cast<const RAWINPUT*>(buffer.data());
+						// Windows marks each report as it arrives. The focus may have changed since.
+						const bool inForeground = GET_RAWINPUT_CODE_WPARAM(message.wParam) == RIM_INPUT;
 						if (input->header.dwType == RIM_TYPEMOUSE)
-							OnMouse(a_worker, input->data.mouse);
+							OnMouse(a_worker, input->header.hDevice, input->data.mouse, inForeground);
 					}
 				}
 				DispatchMessageW(&message);
@@ -339,7 +354,7 @@ namespace Input::Thread
 			const bool wasForeground = sample.foreground;
 			sample.foreground = process == GetCurrentProcessId();
 			if (!sample.foreground && wasForeground) {
-				a_worker.haveAbsolute = false;
+				a_worker.absolutes.clear();
 				sample.buttons = 0;
 			}
 
@@ -357,12 +372,12 @@ namespace Input::Thread
 			PollPad(a_worker, now);
 
 			TakeDevice(a_worker);
-			if (const bool want = state.wantRaw.load(std::memory_order_acquire); want != state.appliedRaw.load(std::memory_order_relaxed)) {
-				if (want)
+			if (const auto asked = state.asked.load(std::memory_order_acquire); asked != state.applied.load(std::memory_order_relaxed)) {
+				if (AsksRaw(asked))
 					UseRawInput(a_worker, now);
 				else
 					UseDirectInput(a_worker);
-				state.appliedRaw.store(want, std::memory_order_release);
+				state.applied.store(asked, std::memory_order_release);
 			}
 			if (sample.source == Source::DirectInput)
 				ReadFallback(a_worker);
@@ -467,12 +482,13 @@ namespace Input::Thread
 	void SetRawInput(bool a_rawInput)
 	{
 		auto& state = Get();
-		if (state.wantRaw.load(std::memory_order_relaxed) == a_rawInput)
+		const auto asked = state.asked.load(std::memory_order_relaxed);
+		if (AsksRaw(asked) == a_rawInput)
 			return;
 		// Unacquire removes the mouse's Raw Input registration, so it goes before the thread registers.
 		if (a_rawInput && std::exchange(state.acquired, false))
 			CallDevice(state.givenDevice, kUnacquire);
-		state.wantRaw.store(a_rawInput, std::memory_order_release);
+		state.asked.store(asked + 1, std::memory_order_release);
 		Wake();
 	}
 
@@ -491,8 +507,9 @@ namespace Input::Thread
 			if (auto* unused = state.newDevice.exchange(a_device, std::memory_order_acq_rel))
 				CallDevice(unused, kRelease);
 		}
-		// Not while the thread is still switching, when it removes or makes its Raw Input registration.
-		const bool switching = state.appliedRaw.load(std::memory_order_acquire) != state.wantRaw.load(std::memory_order_relaxed);
+		// Not while the thread is still switching, when it removes or makes its Raw Input registration. By the request's number and not by the source: the
+		// thread may be at work on a request that was taken back since.
+		const bool switching = state.applied.load(std::memory_order_acquire) != state.asked.load(std::memory_order_relaxed);
 		// DI_OK (0) and S_FALSE (1, already acquired) are success, as the engine takes them.
 		if (!switching && state.source.load(std::memory_order_acquire) == Source::DirectInput)
 			state.acquired = CallDevice(a_device, kAcquire) <= 1;
