@@ -43,7 +43,7 @@ SKSE plugin providing advanced graphics modifications for Skyrim SE/AE. It draws
 **Quick targets** (common):
 
 - `PREPARE_AIO`, `prepare_shaders`, `COPY_SHADERS`, `AIO_ZIP_PACKAGE`
-- `FORMAT_CODE`
+- `FORMAT_CODE`, `generate_shader_configs`
 
 For full details about manual packaging targets (Package-Core, Package-AIO-Manual, Package-<Feature>, AIO) and example workflows, see the "Build Instructions" section in `README.md` to avoid duplication.
 
