@@ -4,6 +4,7 @@
 #include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
 #include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
 
+#include <format>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -62,6 +63,10 @@ namespace
 		// Nothing follows the dot, so there is no component to read.
 		const auto cut = FrameSource::Rewrite("cbuffer A : register(b3)\n{\n\tfloat4 x : packoffset(c1.;\n};\n", {});
 		Require(cut.source.empty() && Has(cut.error, "packoffset not understood"), "an annotation that ends after its dot is an error");
+		const auto bound = [](std::string_view a_bound) { return FrameSource::Rewrite(std::format("cbuffer A : register(b5)\n{{\n\tfloat4 x[{}];\n}};\n", a_bound), {}); };
+		Require(bound("4").error.empty() && Has(bound(" 4 ").source, "x[4]"), "an array keeps its length");
+		for (const std::string_view other : { "2+2", "0x4", "4u", "2][2", "" })
+			Require(bound(other).source.empty() && !bound(other).error.empty(), "an array's length that is no plain number is an error");
 	}
 }
 

@@ -730,6 +730,71 @@ namespace
 		delivery.Finish(engine);
 	}
 
+	/** @brief A capture again, under the same parent, in which a plain object has a reference of its own now. */
+	void OwnReferenceIsListed()
+	{
+		g_case = "own reference";
+		Tree tree;
+		int world, body, hand, blade;
+		tree.AddRoot(&world);
+		std::uint64_t number = 0;
+		const auto attach = [&](const void* a_root, const void* a_parent, const void* a_reference) {
+			TreeMessage message;
+			message.number = ++number;
+			message.root = a_root;
+			message.parent = a_parent;
+			message.objects.push_back({ .key = a_root, .reference = a_reference, .kind = SceneCapture::kKindNode });
+			tree.Apply(message);
+			tree.Publish([](Types::Ref&&) {});
+		};
+		const auto lists = [&](const void* a_key) {
+			const auto version = tree.Read();
+			bool listed = false;
+			if (const auto* row = version->MembersOf(&g_reference[0]))
+				for (std::uint32_t n = 0; n < row->count; ++n)
+					listed = listed || version->entries[row->members[n]].key == a_key;
+			return listed;
+		};
+		attach(&body, &world, &g_reference[0]);
+		attach(&hand, &body, nullptr);
+		attach(&blade, &hand, nullptr);
+		Require(lists(&body) && !lists(&blade), "a plain object is listed");
+		attach(&blade, &hand, &g_reference[1]);
+		Require(lists(&blade), "the reference above doesn't list an object that has one of its own now");
+		attach(&blade, &hand, nullptr);
+		Require(!lists(&blade), "the reference above still lists an object that is plain again");
+	}
+
+	/** @brief What a writer's key finds while the capture of its object is on its way. */
+	void LinkedIsNotDescribed()
+	{
+		g_case = "link only";
+		Tree tree;
+		int world, body, hand;
+		tree.AddRoot(&world);
+		const auto described = [&](const void* a_key) {
+			tree.Publish([](Types::Ref&&) {});
+			return tree.Read()->FindDescribed(a_key) != nullptr;
+		};
+		Require(!described(&body), "an unknown object is described");
+		// The hand's capture is numbered first and comes last.
+		TreeMessage late{ .number = 2, .root = &hand, .parent = &body };
+		late.objects.push_back({ .key = &hand, .kind = SceneCapture::kKindNode | SceneCapture::kKindFadeNode });
+		TreeMessage attach{ .number = 1, .root = &body, .parent = &world };
+		attach.objects.push_back({ .key = &body, .kind = SceneCapture::kKindNode });
+		tree.Apply(attach);
+		TreeMessage slots{ .kind = TreeMessage::Kind::Slots, .number = 3, .root = &body, .parent = &body };
+		slots.objects.push_back({ .key = &hand, .slot = 1 });
+		tree.Apply(slots);
+		Require(described(&body) && !described(&hand), "an object that only a link names is described");
+		Require(tree.Read()->Find(&hand), "a link names no object");
+		tree.Apply(late);
+		Require(described(&hand), "a captured object isn't described");
+		tree.Apply({ .kind = TreeMessage::Kind::Leaving, .number = 4, .root = &hand });
+		for (std::uint64_t now = 0; !tree.Collect(~0ull, 100, now);) {}
+		Require(!described(&hand) && tree.Read()->Find(&hand), "an object that is gone is described");
+	}
+
 	/** @brief The number that tells the portal judge to judge again. */
 	void GatesNumber()
 	{
@@ -777,6 +842,8 @@ int main()
 	ForcedCases();
 	FloorKeepsEnds();
 	LeftStaysKnown();
+	OwnReferenceIsListed();
+	LinkedIsNotDescribed();
 	GatesNumber();
 	RandomRuns();
 }
