@@ -58,6 +58,7 @@
 #include "ShaderCache.h"
 #include "ShaderTools/StartupStages.h"
 #include "Utils/Clocks.h"
+#include "Utils/DebugSection.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Switches.h"
 #include "Utils/VersionedRelocation.h"
@@ -394,6 +395,7 @@ void DrawcallLimitFix::BeforeShadowMaps()
 void DrawcallLimitFix::AfterShadowMaps()
 {
 	SceneRenderer::FrameDriver::Get().AfterShadowMaps();
+	DCLF::Features::Shadows::Native::KeepSubmittedMaps();
 }
 
 void DrawcallLimitFix::EarlyPrepass()
@@ -621,18 +623,23 @@ void DrawcallLimitFix::DrawSettings()
 		ImGui::TextUnformatted(T("feature.dclf.tools.vram_tooltip",
 			"Opens VRAM attribution: every render graph resource (DCLF's tables, pools and targets among them) "
 			"with its owner and the size of its allocation, reconciled against the driver's heap usage."));
-	if (ImGui::TreeNodeEx(T("feature.dclf.this_frame", "This frame"), ImGuiTreeNodeFlags_DefaultOpen)) {
-		// The first line, how DCLF draws now, is long.
-		const auto lines = DCLF::Reports::FrameSummary();
-		for (std::size_t i = 0; i < lines.size(); ++i) {
-			if (i == 0)
-				ImGui::TextWrapped("%s", lines[i].c_str());
-			else
-				ImGui::TextUnformatted(lines[i].c_str());
-		}
-		ImGui::TreePop();
-	}
 	ImGui::TreePop();
+}
+
+void DrawcallLimitFix::DrawDebugSection()
+{
+	Util::DebugSection section;
+	if (!section)
+		return;
+	ImGui::SeparatorText(T("feature.dclf.this_frame", "This frame"));
+	// The first line, how DCLF draws now, is long.
+	const auto lines = DCLF::Reports::FrameSummary();
+	for (std::size_t i = 0; i < lines.size(); ++i) {
+		if (i == 0)
+			ImGui::TextWrapped("%s", lines[i].c_str());
+		else
+			ImGui::TextUnformatted(lines[i].c_str());
+	}
 }
 
 namespace

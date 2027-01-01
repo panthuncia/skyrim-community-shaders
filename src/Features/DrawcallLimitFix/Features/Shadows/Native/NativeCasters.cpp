@@ -171,6 +171,9 @@ namespace DCLF::Features::Shadows::Native
 
 	void SelectCasters()
 	{
+		// Without a sun nobody writes the board, and CaptureSet copies it also when nothing is selected, so nothing of the last selection may
+		// stay.
+		Sun::SunBoard().valid = false;
 		auto* node = SceneNode();
 		auto* world = WorldCamera();
 		if (!node || !world)
@@ -182,8 +185,6 @@ namespace DCLF::Features::Shadows::Native
 		const bool focusOn = SceneRenderer::Engine::Global<std::uint8_t>(SceneRenderer::Engine::Address::kFocusShadows) != 0 && SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount) != 0;
 		FocusFound() = 0;
 		keptThisFrame = 0;
-		// Without a sun nobody writes the board, so nothing of the last selection may stay.
-		Sun::SunBoard().valid = false;
 		SelectSun(*node, *world, focusOn);
 		AfterFullFrustum();
 		keptLocals.clear();
@@ -285,6 +286,17 @@ namespace DCLF::Features::Shadows::Native
 		for (const auto& light : set->lights)
 			if (Engine::DrawLightMaps(light))
 				drawnMaps.push_back(light.light);
+	}
+
+	void KeepSubmittedMaps()
+	{
+		const auto* set = RenderSet();
+		std::erase_if(drawnMaps, [&](const RE::BSShadowLight* a_light) {
+			const auto* light = set ? set->Find(a_light) : nullptr;
+			return !light || std::ranges::any_of(light->views, [](const auto& a_view) {
+				return Engine::DrawsCasters(a_view) && !IndirectDraws::Get().DrewShadowSlice(a_view.target, a_view.slice);
+			});
+		});
 		NotePicks();
 	}
 
