@@ -27,11 +27,12 @@
 #	include "Features/CSEditor.h"
 #	include "Feature.h"
 #	include "Features/Effects11.h"
+#	include "Features/Effects11/PresetManager.h"
 #	include "Features/Effects11/SettingManager.h"
 #	include "Features/HDRDisplay.h"
 #	include "Features/PostProcessing.h"
-#	include "Features/Screenshot/BurstTaker.h"
 #	include "Features/PostProcessing/ColorGradingSave.h"
+#	include "Features/Screenshot/BurstTaker.h"
 #	include "Features/ScreenshotFeature.h"
 #	include "FlickerScope/FlickerScope.h"
 #	include "Globals.h"
@@ -2186,11 +2187,11 @@ namespace Testing
 			});
 			// "pp": <effect type>=0|1, a Post Processing effect's menu toggle; save-grading, Color Grading's "Save LUT and Output Image" button.
 			RegisterCommand("pp", [](const std::string& a_arg, std::string& a_error) {
-				const auto separator = a_arg.rfind('=');
 				if (a_arg == "save-grading") {
 					ColorGradingSave::Request();
 					return true;
 				}
+				const auto separator = a_arg.rfind('=');
 				const auto type = a_arg.substr(0, separator);
 				bool found = false;
 				for (auto& pipe : globals::features::postProcessing.pipeline)
@@ -2202,7 +2203,8 @@ namespace Testing
 					a_error = fmt::format("no Post Processing effect '{}'", type);
 				return found;
 			});
-			// "e11": <CATEGORY>.<Key>=<value>, an Effects11 setting such as EFFECT.EnableBloom=false, or clear-shader-cache.
+			// "e11": <CATEGORY>.<Key>=<value>, an Effects11 setting such as EFFECT.EnableBloom=false; clear-shader-cache; reload, which loads the preset's
+			// files again at the next ImGui frame's start.
 			RegisterCommand("e11", [](const std::string& a_arg, std::string& a_error) {
 				auto& effects11 = globals::features::effects11;
 				if (!effects11.loaded)
@@ -2212,10 +2214,14 @@ namespace Testing
 					logger::info("[TEST] e11 clear-shader-cache");
 					return true;
 				}
+				if (a_arg == "reload") {
+					Menu::GetSingleton()->PostUiTask([] { PresetManager::GetSingleton().ReloadActive(); });
+					return true;
+				}
 				const auto dot = a_arg.find('.');
 				const auto equals = a_arg.find('=');
 				if (dot == std::string::npos || equals == std::string::npos || equals < dot)
-					return Refuse(a_error, "'{}' is not <CATEGORY>.<Key>=<value> or clear-shader-cache", a_arg);
+					return Refuse(a_error, "'{}' is not <CATEGORY>.<Key>=<value>, clear-shader-cache or reload", a_arg);
 				const auto category = a_arg.substr(0, dot);
 				const auto key = a_arg.substr(dot + 1, equals - dot - 1);
 				const auto value = a_arg.substr(equals + 1);

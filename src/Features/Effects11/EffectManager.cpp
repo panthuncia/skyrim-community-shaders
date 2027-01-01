@@ -76,6 +76,12 @@ void EffectManager::LogPresetStatus() const
 	}
 }
 
+void EffectManager::FailPreset(const std::string& a_reason)
+{
+	enbEffect.Fail(a_reason);
+	LogPresetStatus();
+}
+
 void EffectManager::Apply()
 {
 	// Overlays must be read before the effects load, since #define values are taken from them while preprocessing
