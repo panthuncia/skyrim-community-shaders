@@ -28,6 +28,12 @@ namespace DCLF::Features::Grass
 			return ankerl::unordered_dense::hash<std::uint64_t>{}((a_hash * 0x9E3779B97F4A7C15ull) ^ a_value);
 		}
 
+		// -0 equals 0, so both must hash alike.
+		std::uint32_t FloatBits(float a_value)
+		{
+			return a_value == 0.0f ? 0u : std::bit_cast<std::uint32_t>(a_value);
+		}
+
 		// The commit fills the mesh slots, visible bases, count and bindings.
 		void FillBucketRow(BucketRow& a_row, const BucketKey& a_key, const BucketSource& a_source)
 		{
@@ -101,13 +107,14 @@ namespace DCLF::Features::Grass
 		hash = Mix(hash, reinterpret_cast<std::uintptr_t>(a_key.diffuse));
 		hash = Mix(hash, a_key.vertexDesc);
 		const std::uint64_t bits = (std::uint64_t(a_key.clampMode) << 3) | (a_key.pbr ? 1u : 0u) | (a_key.sphereNormal ? 2u : 0u) | (a_key.uniformScale ? 4u : 0u) | (std::uint64_t(a_key.windClass) << 24) | (a_key.pinBase ? 1u << 26 : 0u);
-		hash = Mix(hash, bits | (std::uint64_t(std::bit_cast<std::uint32_t>(a_key.alphaRef)) << 32));
-		return Mix(hash, std::uint64_t(std::bit_cast<std::uint32_t>(a_key.windDirection[0])) | (std::uint64_t(std::bit_cast<std::uint32_t>(a_key.windDirection[1])) << 32));
+		hash = Mix(hash, bits | (std::uint64_t(FloatBits(a_key.alphaRef)) << 32));
+		return Mix(hash, std::uint64_t(FloatBits(a_key.windDirection[0])) | (std::uint64_t(FloatBits(a_key.windDirection[1])) << 32));
 	}
 
 	Mirror& RenderMirror()
 	{
-		static Mirror mirror;
+		// Never destroyed: nothing may release engine objects while the process is torn down.
+		static auto& mirror = *new Mirror;
 		return mirror;
 	}
 
@@ -134,13 +141,17 @@ namespace DCLF::Features::Grass
 			}
 			return;
 		}
-		if (!bucketSlots.HasFree() && buckets.size() >= GrassInstances::kMaxBuckets && !bucketIndex.contains(a_event.key)) {
+		const Group* replaced = FindGroup(a_event.shape, a_event.group);
+		const bool freesBucket = replaced && buckets[replaced->bucket].shapes == 1;
+		if (!bucketSlots.HasFree() && !freesBucket && buckets.size() >= GrassInstances::kMaxBuckets && !bucketIndex.contains(a_event.key)) {
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::DrawInputs, ::RenderGraph::Frame::SegmentId::Count,
 				fmt::format("a grass group needs a kind of grass past DCLF's {}; it is left out", GrassInstances::kMaxBuckets));
 			return;
 		}
 		auto& shape = shapes[a_event.shape];
-		if (shape.contains(a_event.group))
+		// A group handed on again is on screen already, so it does not fade in again.
+		const float spawnStart = replaced ? replaced->row.spawnStart : fadeClock;
+		if (replaced)
 			RemoveGroup(shape, a_event.group);
 		++stats.adds;
 		const std::uint32_t slot = shapeSlots.Acquire();
@@ -157,9 +168,18 @@ namespace DCLF::Features::Grass
 		row.bucket = group.bucket;
 		row.firstInstance = group.first;
 		row.count = count;
-		row.spawnStart = fadeClock;
+		row.spawnStart = spawnStart;
 		row.flags = 0;
 		shapeSlots.Mark(slot);
+	}
+
+	const Group* Mirror::FindGroup(const void* a_shape, std::uint32_t a_group) const
+	{
+		const auto shape = shapes.find(a_shape);
+		if (shape == shapes.end())
+			return nullptr;
+		const auto group = shape->second.find(a_group);
+		return group != shape->second.end() ? &groups[group->second] : nullptr;
 	}
 
 	void Mirror::RemoveShape(const void* a_shape)
@@ -230,7 +250,7 @@ namespace DCLF::Features::Grass
 		}
 		++bucket.shapes;
 		bucket.total += static_cast<std::uint32_t>(a_event.instances.size());
-		totalsChanged = true;
+		layoutStale = true;
 		MarkBucket(slot);
 		return bucket;
 	}
@@ -239,7 +259,7 @@ namespace DCLF::Features::Grass
 	{
 		auto& bucket = buckets[a_slot];
 		bucket.total -= a_instances;
-		totalsChanged = true;
+		layoutStale = true;
 		MarkBucket(a_slot);
 		if (--bucket.shapes)
 			return;
@@ -281,6 +301,8 @@ namespace DCLF::Features::Grass
 				source.vertexBuffer.copy_from(lod->vertexBuffer);
 				source.indexBuffer.copy_from(lod->indexBuffer);
 				bucket.meshes[tier] = AddMeshUser(std::move(source));
+				// A mesh that another bucket leased before settles nothing, and only the layout gives this bucket its slot.
+				layoutStale = true;
 				SetLodTextures(bucket, tier, lod->material);
 			}
 			bucket.lodPending = false;
@@ -376,9 +398,9 @@ namespace DCLF::Features::Grass
 			return !why;
 		};
 		const bool settled = meshes.Settle(GpuResources{}, a_changes.meshes, fill, refused);
-		if (settled || totalsChanged) {
+		if (settled || layoutStale) {
 			LayOutVisible();
-			totalsChanged = false;
+			layoutStale = false;
 		}
 		shapeSlots.Take(a_changes.shapes);
 		bucketSlots.Take(a_changes.buckets);
