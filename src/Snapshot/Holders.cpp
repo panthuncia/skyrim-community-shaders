@@ -1,7 +1,6 @@
 #include "Snapshot/Holders.h"
 
 #include "Snapshot/Publication.h"
-#include "Utils/Switches.h"
 
 #include <ORGModuleServices/Async/LatestSlot.h>
 #include <algorithm>
@@ -500,18 +499,6 @@ namespace Snapshot::Holders
 	{
 		const auto epoch = WorldStamp();
 		return epoch && !(epoch & 1) && g_settled.load(std::memory_order_acquire) == epoch;
-	}
-
-	std::uint64_t StressFrames()
-	{
-		static const std::uint64_t frames = Switches::Number("CS_HOLDERS_STRESS", 0);
-		return frames;
-	}
-
-	bool WorldEnding()
-	{
-		const auto epoch = WorldStamp();
-		return epoch && !(epoch & 1) && Ended(Side::Render) != epoch;
 	}
 
 	const char* Name(Bound a_bound)

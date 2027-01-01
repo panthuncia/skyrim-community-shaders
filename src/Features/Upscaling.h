@@ -109,8 +109,8 @@ public:
 	static void NotifyWindowModifying(bool a_modifying);  // WM_ENTERSIZEMOVE / WM_EXITSIZEMOVE
 
 	/**
-	* @brief Whether frame generation, the PCL markers and HDR's composite are suspended: the window is minimized, unfocused (unless
-	* CS_UPSCALE_UNFOCUSED=1), or being sized or moved. LatchWindowState's answer for the frame.
+	* @brief Whether frame generation, the PCL markers and HDR's composite are suspended: the window is minimized, unfocused,
+	* or being sized or moved. LatchWindowState's answer for the frame.
 	*/
 	static bool IsWindowUnusable();
 

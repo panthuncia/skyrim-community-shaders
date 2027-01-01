@@ -2,7 +2,6 @@
 
 #include "Features/Upscaling.h"
 
-#include "Utils/Switches.h"
 #include <Windows.h>
 
 void Upscaling::NotifyWindowModifying(bool a_modifying)
@@ -33,11 +32,7 @@ namespace
 				Upscaling::s_windowUnfocused.store(foregroundProcess != GetCurrentProcessId(), std::memory_order_relaxed);
 		}
 
-		// CS_UPSCALE_UNFOCUSED=1: unattended test runs on another monitor keep frame generation and HDR's composite while another
-		// process has the foreground; minimized and size/move still suspend.
-		static const bool s_ignoreFocus = Switches::On("CS_UPSCALE_UNFOCUSED");
-
-		return !s_ignoreFocus && Upscaling::s_windowUnfocused.load(std::memory_order_relaxed);
+		return Upscaling::s_windowUnfocused.load(std::memory_order_relaxed);
 	}
 }
 

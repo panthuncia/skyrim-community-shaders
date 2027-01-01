@@ -159,12 +159,6 @@ namespace Snapshot::Holders
 	/** @brief Whether the settle check after the newest end has finished, at zero or at its deadline. */
 	bool Settled();
 
-	/** @brief CS_HOLDERS_STRESS: the frames a world's end holds back what it lets go of, so the late orders happen in every run. 0 when unset. */
-	std::uint64_t StressFrames();
-
-	/** @brief Whether the world ended and the render side has not run its ends yet. */
-	bool WorldEnding();
-
 	/** @brief Pins that name no mirror record, and records a category walk could ask for that have no pin. */
 	struct RecordCheck
 	{

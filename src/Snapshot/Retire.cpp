@@ -119,10 +119,6 @@ namespace Snapshot
 		{
 			if (!a_object)
 				return;
-			// What the world's end lets go of goes after the scene lane's first passes out of the world, as when a parked render thread lets go late.
-			if (a_lane == Lane::Frame && Holders::WorldEnding())
-				if (const auto stress = Holders::StressFrames())
-					a_afterFrame = (std::max)(a_afterFrame, NewestFrame() + stress);
 			LaneOf(a_lane).queue.Push(Entry{ .object = std::move(a_object), .afterFrame = a_afterFrame, .pushed = NewestFrame() });
 		}
 
