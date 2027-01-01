@@ -132,7 +132,7 @@
         },
         {
             "name": "Release",
-            "description": "What players get: ALL's build with DCLF's extra diagnostics, DevBench, NvPerf and SPIR-V debug info off, and Tracy on demand. Aftermath's GPU crash dumps are in when its SDK is found; the release workflow builds without it",
+            "description": "What players get: ALL's build with DCLF's extra diagnostics, DevBench, NvPerf, Tracy and SPIR-V debug info off. Aftermath's GPU crash dumps are in when its SDK is found; the release workflow builds without it",
             "inherits": "ALL",
             "cacheVariables": {
                 "CS_RELEASE_PROFILE": "ON",
@@ -140,7 +140,7 @@
                 "CS_ORG_MEMCHECK": "OFF",
                 "DEVBENCH_BRIDGE": "OFF",
                 "NVPERF_SUPPORT": "OFF",
-                "TRACY_SUPPORT": "ON"
+                "TRACY_SUPPORT": "OFF"
             }
         }
     ],

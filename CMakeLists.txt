@@ -46,7 +46,7 @@ list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 message("Options:")
 option(
     CS_RELEASE_PROFILE
-    "Shipping defaults: no SPIR-V debug info. The Release preset sets this, turns off DevBench and NvPerf, and keeps Tracy's on-demand zones."
+    "Shipping defaults: no SPIR-V debug info. The Release preset sets this, turns off DevBench and NvPerf."
     OFF
 )
 option(
@@ -105,7 +105,11 @@ option(
     "Package the base mod and addons as an AIO archive in dist."
     ON
 )
-option(TRACY_SUPPORT "Enable support for tracy profiler" OFF)
+option(
+    TRACY_SUPPORT
+    "Build the Tracy profiler in, on demand. OFF compiles it out of the plugin and its libraries."
+    OFF
+)
 option(
     NVPERF_SUPPORT
     "Enable the Nsight Perf range profiler in Developer Tools (requires NVPERF_SDK_ROOT)"
@@ -216,6 +220,26 @@ find_package(unordered_dense CONFIG REQUIRED)
 find_package(efsw CONFIG REQUIRED)
 find_package(xxHash CONFIG REQUIRED)
 find_package(Tracy CONFIG REQUIRED)
+# The render graph and BasicTelemetry always link Tracy, and its target gives TRACY_ENABLE to everything that links it.
+# Without that define Tracy's macros do nothing, so no code calls the client and the linker drops it.
+if(NOT TRACY_SUPPORT)
+    get_target_property(
+        _tracy_defines
+        Tracy::TracyClient
+        INTERFACE_COMPILE_DEFINITIONS
+    )
+    list(REMOVE_ITEM _tracy_defines TRACY_ENABLE)
+    if(_tracy_defines MATCHES "TRACY_ENABLE")
+        message(
+            FATAL_ERROR
+            "TRACY_SUPPORT is OFF, but TRACY_ENABLE can't be taken out of Tracy's defines: ${_tracy_defines}"
+        )
+    endif()
+    set_target_properties(
+        Tracy::TracyClient
+        PROPERTIES INTERFACE_COMPILE_DEFINITIONS "${_tracy_defines}"
+    )
+endif()
 
 if(DEVBENCH_BRIDGE)
     find_package(devbench-api CONFIG REQUIRED)
@@ -292,7 +316,6 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/cmake/Streamline)
 
 target_compile_definitions(
     ${PROJECT_NAME}
-    PRIVATE "$<$<BOOL:${TRACY_SUPPORT}>:TRACY_SUPPORT>"
     PRIVATE "$<$<BOOL:${CS_RELEASE_PROFILE}>:CS_RELEASE_PROFILE>"
     PRIVATE "$<$<NOT:$<BOOL:${CS_DCLF_DIAGNOSTICS}>>:CS_NO_DCLF_DIAGNOSTICS>"
     # Dev-Fast and Debug builds may compile shader stages with debug info (RenderGraph::ShaderDebugInfo). Release builds never do.

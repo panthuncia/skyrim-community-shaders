@@ -23,12 +23,7 @@ void* operator new[](size_t size, size_t alignment, size_t alignmentOffset, cons
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
-#ifndef TRACY_SUPPORT
-	#undef TRACY_ENABLE
-#endif
-
-// Profiling call sites are shared by profiling and non-profiling builds. Include after
-// selecting TRACY_ENABLE so the disabled configuration receives Tracy's no-op macros.
+// Every build has the profiling call sites. Without TRACY_SUPPORT, CMake leaves TRACY_ENABLE out and Tracy's macros do nothing.
 #include <Tracy/Tracy.hpp>
 
 #include "Utils/HookOriginals.h"
