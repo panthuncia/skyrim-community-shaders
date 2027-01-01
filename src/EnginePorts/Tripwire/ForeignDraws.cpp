@@ -42,7 +42,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		/** @brief A picture that wasn't drawn again for this long goes, and its textures with it: its thread or its menu stopped drawing. */
 		constexpr auto kStalePicture = std::chrono::seconds(1);
 
-		/** @brief The most work one thread's queue may hold. Only a game that updates without rendering for a long time gets there. */
+		/** @brief A thread's queue that holds more than this runs without a present. Only a game that updates without rendering for a long time gets there. */
 		constexpr std::size_t kMaxQueuedBytes = 256u << 20;
 		/** @brief An open list that holds more than this runs at the next call, not only when the frame ends. */
 		constexpr std::size_t kMaxOpenBytes = 32u << 20;
@@ -371,7 +371,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			bool dirty = false;                           // written since its last copy into staging
 			bool reading = false;                         // the copy into staging isn't mapped yet
 			std::shared_ptr<SideTextureMapping> mapping;  // staging is mapped until its reader is done
-			bool fresh = false;                           // its first contents wait for the lists recorded before the watch
+			bool fresh = false;                           // not copied yet: lists recorded before the watch may still write it
 			bool making = false, unmade = false;          // staging is being made on a worker, or can never be made
 			bool loggedBusy = false, loggedUnmade = false;
 			std::chrono::steady_clock::time_point mapped;
@@ -510,7 +510,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				if (a_watch.mapping)
 					return false;
 			}
-			if (!a_watch.dirty || a_watch.making)
+			if (!a_watch.dirty || a_watch.fresh || a_watch.making)
 				return false;
 			if (!a_watch.staging) {
 				if (std::exchange(a_watch.unmade, false)) {
@@ -542,7 +542,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				return;
 			// A plugin's thread may be using the context, so its lock is taken only for something to do.
 			if (std::scoped_lock lock(watches.lock); watches.ended.empty() &&
-													 std::ranges::none_of(watches.watches, [](const SideWatch& a_watch) { return a_watch.dirty || a_watch.reading || (a_watch.mapping && a_watch.mapping->read.load(std::memory_order_acquire)); }))
+													 std::ranges::none_of(watches.watches, [](const SideWatch& a_watch) { return (a_watch.dirty && !a_watch.fresh) || a_watch.reading || (a_watch.mapping && a_watch.mapping->read.load(std::memory_order_acquire)); }))
 				return;
 			auto* immediate = side->immediate.get();
 			const SideDevice::ContextLock context(*side);
@@ -567,16 +567,31 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			}
 		}
 
-		/** @brief After the present's lists ran, so a new watch's first contents have what they drew. */
-		void BeginFreshWatches()
+		/** @brief Under a ContextLock: whether a list that waits for the next present writes a_resource. */
+		bool QueuedWrite(ID3D11Resource* a_resource)
+		{
+			auto& state = GetState();
+			std::scoped_lock lock(state.lock);
+			return std::ranges::any_of(state.threads, [&](const auto& a_thread) {
+				return std::ranges::any_of(a_thread->queue, [&](const Piece& a_piece) { return std::ranges::find(a_piece.writes, a_resource) != a_piece.writes.end(); });
+			});
+		}
+
+		/** @brief After the present's lists ran. A new watch whose texture a list still waiting writes stays fresh until that one ran too. */
+		void BeginFreshWatches(SideDevice::Backend& a_side)
 		{
 			auto& watches = Watches();
 			if (watches.count.load(std::memory_order_acquire) == 0)
 				return;
+			if (std::scoped_lock lock(watches.lock); std::ranges::none_of(watches.watches, &SideWatch::fresh))
+				return;
+			const SideDevice::ContextLock context(a_side);
 			std::scoped_lock lock(watches.lock);
 			for (auto& watch : watches.watches)
-				if (std::exchange(watch.fresh, false))
+				if (watch.fresh && !QueuedWrite(watch.texture.get())) {
+					watch.fresh = false;
 					watch.dirty = true;
+				}
 		}
 
 		// Tags every overlay texture. A plugin may keep its own view of one that a resize replaced (IsOverlay).
@@ -706,6 +721,22 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				Publish(a_side, *a_piece.shows, *a_piece.overlay);
 		}
 
+		/**
+		 * @brief Under a ContextLock: runs a_record's waiting lists up to order a_last. A list that writes what a plugin has mapped waits for the
+		 * unmap, and so do those after it, since D3D11 forbids such a write.
+		 */
+		void RunQueue(SideDevice::Backend& a_side, ThreadRecord& a_record, std::uint64_t a_last)
+		{
+			auto& queue = a_record.queue;
+			const auto& mapped = GetState().mapped;
+			const auto end = std::ranges::find_if(queue, [&](const Piece& a_piece) {
+				return a_piece.order > a_last || std::ranges::find_first_of(a_piece.writes, mapped) != a_piece.writes.end();
+			});
+			std::for_each(queue.begin(), end, [&](const Piece& a_piece) { RunPiece(a_side, a_piece); });
+			queue.erase(queue.begin(), end);
+			a_record.queued.store(static_cast<std::uint32_t>(queue.size()), std::memory_order_release);
+		}
+
 		/** @brief Runs a_piece now, or at the next present if it reads an engine texture or follows a piece that does. */
 		void RunInOrder(ThreadRecord& a_record, Piece&& a_piece)
 		{
@@ -722,18 +753,16 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			std::size_t bytes = 0;
 			for (const auto& piece : queue)
 				bytes += piece.bytes;
+			a_record.queued.store(static_cast<std::uint32_t>(queue.size()), std::memory_order_release);
 			if (bytes > kMaxQueuedBytes) {
 				static std::once_flag s_logged;
 				std::call_once(s_logged, [&] {
 					logger::warn("[ORG] foreign draws: no frame was rendered for so long that {}'s waiting D3D11 work is over {} MB; it runs with older contents of the engine's textures",
 						a_record.firstCaller, kMaxQueuedBytes >> 20);
 				});
-				for (const auto& piece : queue)
-					RunPiece(side, piece);
-				queue.clear();
+				RunQueue(side, a_record, GetState().order);
 				a_record.ran = true;
 			}
-			a_record.queued.store(static_cast<std::uint32_t>(queue.size()), std::memory_order_release);
 		}
 
 		/**
@@ -1112,11 +1141,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			a_out.count = (std::min)(a_count, static_cast<UINT>(a_out.views.size()));
 			for (UINT i = 0; i < a_out.count && a_views; ++i) {
 				// A handle stands for an engine target. A plugin's own view of the back buffer may be of another thread's overlay, or of one a resize
-				// replaced.
+				// replaced. The first of them draws on the overlay and the others on nothing: D3D11 refuses a view bound to two slots.
 				if (a_views[i] && (IsHandle(a_views[i]) || IsOverlay(a_views[i]))) {
 					if (!a_out.overlay)
-						a_out.overlay = OverlayTarget(a_record);
-					a_out.views[i] = a_out.overlay;
+						a_out.views[i] = a_out.overlay = OverlayTarget(a_record);
 				} else {
 					a_out.views[i] = a_views[i];
 					NoteListWrite(a_views[i]);
@@ -1226,16 +1254,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	namespace
 	{
-		/** @brief Under a ContextLock: whether a list that waits for the next present writes a_resource. */
-		bool QueuedWrite(ID3D11Resource* a_resource)
-		{
-			auto& state = GetState();
-			std::scoped_lock lock(state.lock);
-			return std::ranges::any_of(state.threads, [&](const auto& a_thread) {
-				return std::ranges::any_of(a_thread->queue, [&](const Piece& a_piece) { return std::ranges::find(a_piece.writes, a_resource) != a_piece.writes.end(); });
-			});
-		}
-
 		/** @brief A discard or no-overwrite map of a dynamic resource, whose write the deferred context keeps in order. */
 		HRESULT MapInList(ThreadRecord& a_record, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out)
 		{
@@ -1541,6 +1559,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		watch.onMapped = std::move(a_onMapped);
 		watch.fresh = watch.making = true;
 		const auto desc = watch.desc;
+		// The caller's own draws into it count as recorded before the watch, so they have to be in the queue or done.
+		if (t_record && std::ranges::find(t_record->writes, a_texture) != t_record->writes.end())
+			RunOpenList();
 		std::uint64_t token = 0;
 		{
 			auto& watches = Watches();
@@ -1609,16 +1630,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			}
 			EngineMirrors::Refresh(mirrors);
 			const SideDevice::ContextLock context(a_side);
-			for (const auto& thread : a_threads) {
-				// A piece queued meanwhile may read a mirror that has no copy yet. One that writes what a plugin has mapped waits for the unmap.
-				auto& queue = thread->queue;
-				const auto end = std::ranges::find_if(queue, [&](const Piece& a_piece) {
-					return a_piece.order > last || std::ranges::find_first_of(a_piece.writes, GetState().mapped) != a_piece.writes.end();
-				});
-				std::for_each(queue.begin(), end, [&](const Piece& a_piece) { RunPiece(a_side, a_piece); });
-				queue.erase(queue.begin(), end);
-				thread->queued.store(static_cast<std::uint32_t>(queue.size()), std::memory_order_release);
-			}
+			// A list queued meanwhile may read a mirror that has no copy yet.
+			for (const auto& thread : a_threads)
+				RunQueue(a_side, *thread, last);
 			return true;
 		}
 
@@ -1666,7 +1680,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				SubmitRan(*thread);
 			}
 		const bool ran = RunQueues(*side, threads);
-		BeginFreshWatches();
+		BeginFreshWatches(*side);
 		if (ran)
 			side->Submit();
 
