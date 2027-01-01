@@ -17,6 +17,11 @@
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 
+namespace DirectX
+{
+	struct Image;
+}
+
 /**
  * @brief Other plugins' draws on the engine's context. docs/development/mod-compatibility.md says what a plugin sees.
  *
@@ -98,6 +103,27 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	private:
 		ID3D11Resource* destination;
 		bool recorded = false;
+	};
+
+	/**
+	 * @brief The picture on the screen, for other plugins' code called on this thread while one is alive. What it copies from kSCREENSHOT, kFRAMEBUFFER or the
+	 * back buffer is the picture, and the copy runs at once, so it can be mapped right away as a plugin that saves the picture does.
+	 */
+	class PictureScope
+	{
+	public:
+		/** @brief a_image, of the display's size, must live as long as the scope. Scopes don't nest. */
+		explicit PictureScope(const DirectX::Image& a_image);
+		~PictureScope();
+		PictureScope(const PictureScope&) = delete;
+		PictureScope& operator=(const PictureScope&) = delete;
+
+		/** @brief The picture in a_source's format when that is one of the three, else null. */
+		ID3D11Texture2D* TextureFor(ID3D11Resource* a_source);
+
+	private:
+		const DirectX::Image& image;
+		std::vector<winrt::com_ptr<ID3D11Texture2D>> textures;  // one a format
 	};
 
 	/** @brief A foreign OMSetRenderTargets: handle render targets become the overlay, a handle depth view its mirror's (EngineMirrors). */

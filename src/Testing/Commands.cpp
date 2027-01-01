@@ -2029,10 +2029,11 @@ namespace Testing
 			// "dikey": <DirectInput scan code>[,up], a press or release through the input dispatch call in BSInputDeviceManager::PollInputDevices,
 			// where ImGui plugins and CS read their keys, which "key" does not reach. Every hook on the call runs once more this frame.
 			// ",mapped": with the key's gameplay user event, so the engine's own handlers (movement, sprint) see a held key, sent again every
-			// input poll until ",up"; ",once" sends the press alone.
+			// input poll until ",up"; ",once" sends the press alone. ",event=<user event>" names the event, for a key that has two (PrintScreen).
 			RegisterCommand("dikey", [](const std::string& a_arg, std::string& a_error) {
 				unsigned code = 0;
 				bool release = false, mapped = false, once = false, flagsGood = true;
+				std::string named;
 				const int read = std::sscanf(a_arg.c_str(), "%u", &code);
 				for (std::size_t comma = a_arg.find(','); comma != std::string::npos;) {
 					const std::size_t next = a_arg.find(',', comma + 1);
@@ -2043,15 +2044,18 @@ namespace Testing
 						mapped = true;
 					else if (flag == "once")
 						once = true;
-					else
+					else if (flag.starts_with("event=")) {
+						named = flag.substr(6);
+						mapped = true;
+					} else
 						flagsGood = false;
 					comma = next;
 				}
 				if (read < 1 || code == 0 || code > 0xFF || !flagsGood)
-					return Refuse(a_error, "'{}' is not <scan code>[,up][,mapped][,once] with a scan code 1-255", a_arg);
-				AddTask([code, release, mapped, once] {
-					std::string userEvent;
-					if (mapped)
+					return Refuse(a_error, "'{}' is not <scan code>[,up][,mapped][,once][,event=<user event>] with a scan code 1-255", a_arg);
+				AddTask([code, release, mapped, once, named] {
+					std::string userEvent = named;
+					if (mapped && named.empty())
 						if (const auto* map = RE::ControlMap::GetSingleton())
 							userEvent = map->GetUserEventName(code, RE::INPUT_DEVICE::kKeyboard);
 					if (!mapped) {

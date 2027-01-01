@@ -2,14 +2,17 @@
 
 #include "Feature.h"
 #include "Features/Screenshot/ScreenshotPasses.h"
+#include "Features/Screenshot/SdrPicture.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/HostCopy.h"
 #include "Utils/Subrect.h"
 #include <DirectXTex.h>
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <array>
 #include <atomic>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -58,6 +61,14 @@ struct ScreenshotFeature : public Feature
 	 * copies that target instead of the frame, as the frame left it. a_keep is let go once the file is saved or the capture failed.
 	 */
 	void RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot = 0, std::int32_t a_engineTarget = -1, std::shared_ptr<const void> a_keep = {});
+	/** @brief Gets opaque R8G8B8A8_UNORM pixels at the display's size, in SDR with HDR on too, or null when they could not be had. */
+	using PictureCallback = std::function<void(std::shared_ptr<const DirectX::ScratchImage>)>;
+	/**
+	 * @brief Any thread: gives a_onPicture the pixels of the first frame that renders snapshot a_minSnapshot or newer. a_withoutInterface leaves out the
+	 * interface and the overlays; a frame that has no scene without them, such as the main menu's, is given as it is shown. One at a time: ask again only
+	 * once a_onPicture was called. It runs on a worker or the render thread.
+	 */
+	void RequestPicture(std::uint64_t a_minSnapshot, bool a_withoutInterface, PictureCallback a_onPicture);
 	/** @brief Render thread: the user's capture is asked for and not taken yet. */
 	bool UserCapturePending() const;
 	/** @brief Any thread: a RequestCapture capture is still to be saved. */
@@ -130,12 +141,34 @@ private:
 	std::deque<PendingScreenshot> copying;
 	// The user's request already waited a frame for the scene without the interface.
 	bool captureDeferred = false;
+	struct PictureRequest
+	{
+		std::uint64_t minSnapshot = 0;
+		bool withoutInterface = false;
+		PictureCallback onPicture;
+		bool deferred = false;  // a frame passed for the scene without the interface
+	};
+	org::async::LatestSlot<PictureRequest> askedPicture;  // RequestPicture to the render thread
+	std::unique_ptr<PictureRequest> picture;              // the one not taken yet
+	struct PictureCopy
+	{
+		std::shared_ptr<const RenderGraph::HostCopy> copy;
+		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+		std::uint32_t width = 0, height = 0;
+		std::optional<Screenshot::HdrEncoding> hdr;
+		PictureCallback onPicture;
+	};
+	std::optional<PictureCopy> copyingPicture;  // the GPU has not finished it
 	// The crop preview is drawn, so the next frame copies the clean scene.
 	bool previewVisible = false;
 	friend struct ScreenshotBurst::Taker;
 
 	/** @brief Submits the copy of the frame just drawn. Tells the player, or a scripted run's log, when there is none. */
 	void Capture(RequestedCapture&& a_request);
+	/** @brief Whether a frame that renders the current snapshot is to be copied without the interface for RequestPicture. */
+	bool PictureWantsCleanScene();
+	/** @brief RequestPicture's part of ProcessCaptureRequest. */
+	void ProcessPicture();
 	/** @brief Fills in the crop, the format and the path. False, with a_why, when there is no source or its format cannot be saved. */
 	bool Prepare(PendingScreenshot& a_screenshot, const ScreenshotPasses::Source& a_source, const std::filesystem::path& a_outputPath, std::string& a_why);
 

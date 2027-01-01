@@ -3,6 +3,7 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
+#	include "EnginePorts/Tripwire/ForeignDraws.h"
 #	include "EnginePorts/Tripwire/Tripwire.h"
 #	include "Globals.h"
 #	include "RenderGraph/Backend.h"
@@ -10,6 +11,7 @@
 #	include "Testing/ForeignCall.h"
 #	include "Testing/HandleChecks.h"
 
+#	include <DirectXTex.h>
 #	include <d3d11_4.h>
 
 #	include <algorithm>
@@ -878,6 +880,38 @@ float4 PSMain(float4 position : SV_Position) : SV_Target { return Source.Load(in
 			CopyEngineTexture(a_frames, RE::RENDER_TARGETS::kLOCAL_MAP, "kLOCAL_MAP", false);
 		}
 
+		/** @brief A plugin that saves the screen: it copies the engine's screenshot or the frame and maps the copy at once, inside a PictureScope. */
+		void CheckPicture()
+		{
+			constexpr Texel kPicture{ 12, 34, 56, 255 };
+			for (const auto& [target, name] : { std::pair{ RE::RENDER_TARGETS::kSCREENSHOT, "kSCREENSHOT" }, std::pair{ RE::RENDER_TARGETS::kFRAMEBUFFER, "kFRAMEBUFFER" } }) {
+				auto* const texture = reinterpret_cast<ID3D11Texture2D*>(EngineTarget(target).texture);
+				if (!texture) {
+					Expect(false, "GetDesc", fmt::format("{} has no texture handle", name));
+					continue;
+				}
+				D3D11_TEXTURE2D_DESC desc{};
+				texture->GetDesc(&desc);
+				DirectX::ScratchImage picture;
+				const auto staging = MakeStaging(desc);
+				if (!staging || FAILED(picture.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, desc.Width, desc.Height, 1, 1)))
+					continue;
+				for (std::size_t at = 0; at < picture.GetPixelsSize(); at += kPicture.size())
+					std::memcpy(picture.GetPixels() + at, kPicture.data(), kPicture.size());
+				const Tripwire::ForeignDraws::PictureScope scope(*picture.GetImage(0, 0, 0));
+				Context("CopyResource", static_cast<ID3D11Resource*>(staging.get()), static_cast<ID3D11Resource*>(texture));
+				D3D11_MAPPED_SUBRESOURCE mapped{};
+				const HRESULT result = MapAs(staging.get(), D3D11_MAP_READ, 0, mapped);
+				Expect(SUCCEEDED(result) && mapped.pData, "Map", fmt::format("a read of the picture in {} gives {:#x}", name, static_cast<std::uint32_t>(result)));
+				if (FAILED(result))
+					continue;
+				// With HDR Display loaded, the frame has another format, and the picture is converted to it.
+				if (mapped.pData && desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM)
+					ExpectTexel(mapped, 8, kPicture, "CopyResource", fmt::format("the picture in {}", name));
+				Context("Unmap", static_cast<ID3D11Resource*>(staging.get()), 0u);
+			}
+		}
+
 		/** @brief Reads the copies that arrived, without waiting. */
 		void ReadArrived(Frames& a_frames)
 		{
@@ -958,6 +992,7 @@ float4 PSMain(float4 position : SV_Position) : SV_Target { return Source.Load(in
 			CheckPluginDevices(objects);
 			if (made)
 				CheckState(objects);
+			CheckPicture();
 			// A write to an engine texture is dropped, and the log names the plugin and the call.
 			Context("CopyResource", reinterpret_cast<ID3D11Resource*>(EngineTarget(RE::RENDER_TARGETS::kFRAMEBUFFER).texture),
 				static_cast<ID3D11Resource*>(objects.sampled.get()));

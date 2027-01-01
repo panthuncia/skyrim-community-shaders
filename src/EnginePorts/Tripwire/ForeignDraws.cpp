@@ -296,6 +296,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		thread_local std::shared_ptr<ThreadRecord> t_record;
 		thread_local const void* t_outerCaller = nullptr;
 		thread_local UiScope t_uiScope;
+		thread_local PictureScope* t_picture = nullptr;
 
 		/** @brief The D3D11 device for other plugins, made on first use. Null when it cannot be made. Any thread. */
 		SideDevice::Backend* Side()
@@ -968,6 +969,54 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			ResetContext(*record);
 	}
 
+	PictureScope::PictureScope(const DirectX::Image& a_image) :
+		image(a_image)
+	{
+		t_picture = this;
+	}
+
+	PictureScope::~PictureScope() { t_picture = nullptr; }
+
+	ID3D11Texture2D* PictureScope::TextureFor(ID3D11Resource* a_source)
+	{
+		winrt::com_ptr<ID3D11Texture2D> source;
+		if (!a_source || FAILED(a_source->QueryInterface(IID_PPV_ARGS(source.put()))))
+			return nullptr;
+		if (IsHandle(a_source)) {
+			const auto target = Targets::Identify(a_source);
+			if (target != Targets::Colour(RE::RENDER_TARGETS::kFRAMEBUFFER) && target != Targets::Colour(RE::RENDER_TARGETS::kSCREENSHOT))
+				return nullptr;
+		} else if (!IsOverlay(a_source))
+			return nullptr;
+		// The plugin's texture has the source's shape, and a copy between unlike ones does nothing.
+		D3D11_TEXTURE2D_DESC desc{};
+		source->GetDesc(&desc);
+		for (const auto& texture : textures) {
+			D3D11_TEXTURE2D_DESC made{};
+			texture->GetDesc(&made);
+			if (made.Format == desc.Format)
+				return texture.get();
+		}
+		DirectX::ScratchImage converted;
+		const auto* pixels = &image;
+		if (desc.Format != image.format)
+			pixels = SUCCEEDED(DirectX::Convert(image, desc.Format, DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, converted)) ? converted.GetImage(0, 0, 0) : nullptr;
+		winrt::com_ptr<ID3D11Texture2D> texture;
+		if (pixels && desc.Width == image.width && desc.Height == image.height) {
+			const CD3D11_TEXTURE2D_DESC shape(desc.Format, desc.Width, desc.Height, 1, 1, D3D11_BIND_SHADER_RESOURCE);
+			const D3D11_SUBRESOURCE_DATA data{ pixels->pixels, static_cast<UINT>(pixels->rowPitch), 0 };
+			if (FAILED(Side()->device->CreateTexture2D(&shape, &data, texture.put())))
+				texture = nullptr;
+		}
+		if (!texture) {
+			logger::error("[ORG] foreign draws: the picture ({}x{}) could not be made for a plugin that copies a {}x{} texture of format {}", image.width, image.height,
+				desc.Width, desc.Height, static_cast<int>(desc.Format));
+			return nullptr;
+		}
+		Util::SetResourceName(texture.get(), "ForeignDraws::Picture");
+		return textures.emplace_back(std::move(texture)).get();
+	}
+
 	OrderedWork::OrderedWork(const void* a_caller, ID3D11Resource* a_destination, ID3D11Resource* a_source) :
 		source(a_source), destination(a_destination)
 	{
@@ -975,6 +1024,11 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		// A mirror stands for its engine texture, which plugins can read and not write.
 		if (a_destination && (IsHandle(a_destination) || EngineMirrors::Of(a_destination)))
 			return;
+		if (auto* const picture = t_picture ? t_picture->TextureFor(a_source) : nullptr) {
+			source = picture;
+			context = side->immediate.get();
+			return;
+		}
 		EngineMirrors::MirrorPtr mirror;
 		if (a_source && IsHandle(a_source)) {
 			source = EngineMirrors::Texture(*side, a_source, mirror);
