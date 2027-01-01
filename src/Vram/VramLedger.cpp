@@ -515,6 +515,7 @@ namespace Vram
 		if (!file)
 			return {};
 		file << text;
+		file.close();
 		return file ? path : std::filesystem::path();
 	}
 }
