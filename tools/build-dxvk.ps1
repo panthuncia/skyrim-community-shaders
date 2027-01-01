@@ -25,7 +25,7 @@ $short = $sha.Substring(0, 8)
 $changes = & git -C $DxvkSrc status --porcelain --untracked-files=no --ignore-submodules=none
 if ($LASTEXITCODE -ne 0) { Stop-Build "could not read the state of extern/dxvk" }
 
-$options = '--buildtype', 'release', '-Db_ndebug=true', '-Dcpp_args=/arch:AVX', '-Denable_d3d8=false', '-Denable_d3d9=false', '-Denable_d3d10=false'
+$options = '--buildtype', 'release', '-Db_ndebug=true', '-Denable_d3d8=false', '-Denable_d3d9=false', '-Denable_d3d10=false'
 $buildKey = "$sha $options"
 
 # A changed tree always goes to Ninja, which finds what to rebuild.

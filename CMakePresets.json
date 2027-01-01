@@ -78,7 +78,6 @@
                 "ENABLE_SKYRIM_VR": "ON",
                 "AUTO_PLUGIN_DEPLOYMENT": "OFF",
                 "COMMONLIB_PREBUILT_MULTICONFIG": "ON",
-                "CS_GPU_LEDGER": "OFF",
                 "VCPKG_APPLOCAL_DEPS": "OFF"
             },
             "inherits": "skyrim"
@@ -139,7 +138,6 @@
                 "CS_RELEASE_PROFILE": "ON",
                 "CS_DCLF_DIAGNOSTICS": "OFF",
                 "CS_ORG_MEMCHECK": "OFF",
-                "AFTERMATH": "ON",
                 "DEVBENCH_BRIDGE": "OFF",
                 "NVPERF_SUPPORT": "OFF",
                 "TRACY_SUPPORT": "ON"

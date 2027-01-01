@@ -931,7 +931,7 @@ foreach(
     if(NOT _actual STREQUAL _expected)
         message(
             FATAL_ERROR
-            "The packaged ${_runtime} is not the one that the Streamline fork pins"
+            "The packaged ${_runtime} is not the one that the Streamline fork pins. If the fork's file is a Git LFS pointer, run: git -C extern/Streamline lfs pull"
         )
     endif()
 endforeach()
@@ -1219,8 +1219,9 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
         COMMENT "Copying built DLL, PDB and crash dump helper to AIO package"
         VERBATIM
     )
-    # Only copy shaders when HLSL files change; copy individually so unchanged
-    # files do not get their timestamps updated. This rule must not depend on
+    # Only copy shaders when a copied file changes; copy individually so unchanged
+    # files do not get their timestamps updated. Depend on every copied file, the
+    # feature .ini files included, not just HLSL_FILES. This rule must not depend on
     # prepare_aio.stamp: shader validation runs it without the built DXVK and
     # Streamline DLLs.
     file(
@@ -1566,7 +1567,7 @@ find_program(
     PATHS "C:/Program Files/7-Zip" "C:/Program Files (x86)/7-Zip"
     DOC "7-Zip archiver for compressed packages"
 )
-# The Vulkan AIO carries DXVK and Streamline: maximum compression keeps it within the upload limits.
+# The PDB and the runtimes make the package large, so it gets maximum compression.
 set(SEVENZ_AIO_ARGS
     a
     -t7z
