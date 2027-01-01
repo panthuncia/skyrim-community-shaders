@@ -120,9 +120,9 @@ namespace
 
 	/**
 	* @brief The requested engine target. Without one, the scene without the interface when this frame made it for the user's capture, or
-	* else the back buffer.
+	* else the back buffer. Without a_cleanScene always the back buffer.
 	*/
-	ScreenshotPasses::Source SelectCaptureSource(std::int32_t a_engineTarget)
+	ScreenshotPasses::Source SelectCaptureSource(std::int32_t a_engineTarget, bool a_cleanScene = true)
 	{
 		namespace Targets = RenderGraph::Engine::Targets;
 		if (a_engineTarget >= 0 && a_engineTarget != RE::RENDER_TARGETS::kFRAMEBUFFER) {
@@ -132,7 +132,7 @@ namespace
 
 		// Everything below has the back buffer's format.
 		const auto format = Targets::FramebufferFormat();
-		if (ScreenshotPasses::Get().HasFreshCleanScene())
+		if (a_cleanScene && ScreenshotPasses::Get().HasFreshCleanScene())
 			return { .texture = ScreenshotPasses::Get().CleanSceneTexture(), .format = format, .description = "the scene before the interface" };
 		// The present copies kFRAMEBUFFER's slot into the swap chain, HDR's composite included.
 		return { .texture = RenderGraph::Engine::UiTargets::Current().backBuffer, .format = format, .description = "the back buffer" };
@@ -545,7 +545,7 @@ bool ScreenshotFeature::UserCapturePending() const
 void ScreenshotFeature::SnapshotCleanSceneOnGraph()
 {
 	const bool preview = std::exchange(previewVisible, false);
-	if (loaded && (preview || (UserCapturePending() && ShootsCleanScene())))
+	if (loaded && (preview || (UserCapturePending() && ShootsCleanScene()) || PictureWantsCleanScene()))
 		ScreenshotPasses::Get().SnapshotCleanScene();
 }
 
@@ -578,7 +578,63 @@ void ScreenshotFeature::ProcessCaptureRequest()
 		EnqueueScreenshot(std::move(copying.front()));
 		copying.pop_front();
 	}
-	passes.WantCleanScene(previewVisible || (UserCapturePending() && ShootsCleanScene()));
+	ProcessPicture();
+	passes.WantCleanScene(previewVisible || (UserCapturePending() && ShootsCleanScene()) || PictureWantsCleanScene());
+}
+
+void ScreenshotFeature::RequestPicture(std::uint64_t a_minSnapshot, bool a_withoutInterface, PictureCallback a_onPicture)
+{
+	askedPicture.Post(std::make_unique<PictureRequest>(PictureRequest{ a_minSnapshot, a_withoutInterface, std::move(a_onPicture) }));
+}
+
+bool ScreenshotFeature::PictureWantsCleanScene()
+{
+	if (auto asked = askedPicture.Take())
+		picture = std::move(asked);
+	return picture && picture->withoutInterface && Snapshot::CurrentId() >= picture->minSnapshot;
+}
+
+void ScreenshotFeature::ProcessPicture()
+{
+	auto& passes = ScreenshotPasses::Get();
+	if (const bool clean = PictureWantsCleanScene(); picture && Snapshot::CurrentId() >= picture->minSnapshot) {
+		// As the user's capture: a later frame has the scene without the interface, once the revision that makes its texture is adopted.
+		const bool defers = clean && passes.IsActive() && !passes.HasFreshCleanScene() && (!picture->deferred || !passes.CleanSceneReady());
+		picture->deferred = true;
+		if (!defers) {
+			const auto request = std::exchange(picture, nullptr);
+			try {
+				const auto source = SelectCaptureSource(-1, clean);
+				PictureCopy taken{ .format = source.format, .width = source.texture.Width(), .height = source.texture.Height(), .onPicture = request->onPicture };
+				if (IsFlatHdrScreenshotCapture()) {
+					const auto hdr = globals::features::hdrDisplay.FrameHDRData();
+					taken.hdr = { hdr.paperWhite, hdr.peakNits };
+				}
+				taken.copy = RenderGraph::HostCopy::SubmitTexture("cs.screenshot.picture", source.texture);
+				copyingPicture = std::move(taken);
+				logger::debug("Picture for another plugin copied from {}", source.description);
+			} catch (const std::exception& e) {
+				logger::error("The picture for another plugin could not be copied: {}", e.what());
+				request->onPicture(nullptr);
+			}
+		}
+	}
+	if (!copyingPicture || !copyingPicture->copy->Done())
+		return;
+	auto taken = *std::exchange(copyingPicture, std::nullopt);
+	const auto onPicture = taken.onPicture;
+	if (!RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Background, "picture for a plugin", [taken = std::move(taken)] {
+			const auto bytes = taken.copy->Bytes(0);
+			const std::size_t pitch = taken.copy->RowPitch();
+			// WIC converts some formats, and needs COM.
+			const Util::ComScope com;
+			auto made = Screenshot::MakeSdrPicture(
+				{ taken.width, taken.height, taken.format, pitch, pitch * taken.height, reinterpret_cast<std::uint8_t*>(const_cast<std::byte*>(bytes.data())) }, taken.hdr);
+			if (!made)
+				logger::error("The picture for another plugin could not be made ({}x{}, format {})", taken.width, taken.height, static_cast<int>(taken.format));
+			taken.onPicture(std::move(made));
+		}))
+		onPicture(nullptr);
 }
 
 bool ScreenshotFeature::PendingScreenshot::CropReadback()

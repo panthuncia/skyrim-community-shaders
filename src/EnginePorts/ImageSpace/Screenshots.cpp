@@ -8,16 +8,23 @@
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/Steps.h"
+#include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
+#include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
+#include "Utils/CodeAddress.h"
 #include "Utils/FileSystem.h"
 #include "Utils/VersionedRelocation.h"
 
+#include <DirectXTex.h>
+#include <ORGModuleServices/Async/LatestSlot.h>
+
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
+#include <memory>
+#include <optional>
 #include <utility>
 
 namespace RenderGraph::Engine::ImageSpace
@@ -30,12 +37,10 @@ namespace RenderGraph::Engine::ImageSpace
 			using SaveScreenshot = void (*)(const char*, std::int32_t);
 			constexpr std::int32_t kPng = 3;
 
-			/** @brief For a call that is only for plugins' hooks. With a name given, the engine's function only saves. */
-			constexpr const char* kNoFile = "CommunityShaders:NoFile";
-
 			/**
 			* @brief What Main::DrawFrame's call of the screenshot function leads to when a plugin hooked it, as Photo Mode does to take its own
-			* picture and show the menus again. Null without a hook. DrawFrame itself never gets there.
+			* picture and show the menus again. Such a hook goes on to the engine's function when it takes none. Null without a hook. DrawFrame
+			* itself never gets there.
 			*/
 			SaveScreenshot PluginsOnDrawFrame()
 			{
@@ -43,7 +48,7 @@ namespace RenderGraph::Engine::ImageSpace
 					const auto target = Util::VersionedRelocation::GetCallTarget(REL::RelocationID(35556, 36555).address() + REL::Relocate(0x48E, 0x454));
 					if (!target || target == REL::RelocationID(35882, 36853).address())
 						return nullptr;
-					logger::warn("[ORG] ImageSpace: a plugin takes screenshots of its own (such as Photo Mode). It reads the picture before it is there, so its own file is black; the game's screenshot is saved as well");
+					logger::info("[ORG] ImageSpace: {} hooks the game's screenshot; it runs once the picture it may read is ready", Util::CodeAddress::Describe(Util::CodeAddress::PastStubs(reinterpret_cast<const void*>(target))));
 					return reinterpret_cast<SaveScreenshot>(target);
 				}();
 				return plugins;
@@ -56,8 +61,6 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				static void thunk(void*, std::uint32_t, const char* a_file, std::int32_t)
 				{
-					if (a_file && std::strcmp(a_file, kNoFile) == 0)
-						return;
 					const char* name = a_file ? a_file : "ScreenShot.png";
 					std::error_code error;
 					auto path = std::filesystem::absolute(name, error);
@@ -70,6 +73,40 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
+
+			/** @brief The pixels for the plugins' hooks, null when they could not be had. */
+			struct PluginPicture
+			{
+				std::shared_ptr<const DirectX::ScratchImage> pixels;
+			};
+			org::async::LatestSlot<PluginPicture> g_pluginPicture;
+
+			/**
+			* @brief One request of the game's for a_plugins, over several updates. A plugin copies the screen and maps the copy at once, and the game thread can't
+			* wait for the render thread. So the picture is taken first, of a frame with the interface as it is now, and the plugins run when it is there.
+			* The menus that Photo Mode hid stay hidden until then. That run also serves the requests made since, and ends them for the plugin.
+			*/
+			void ServePlugins(SaveScreenshot a_plugins, bool& a_queued)
+			{
+				static bool s_asked = false;
+				const bool queued = std::exchange(a_queued, false);
+				if (const auto picture = g_pluginPicture.Take()) {
+					s_asked = false;
+					std::optional<Tripwire::ForeignDraws::PictureScope> scope;
+					if (picture->pixels)
+						scope.emplace(*picture->pixels->GetImage(0, 0, 0));
+					a_plugins(nullptr, kPng);
+					return;
+				}
+				if (s_asked || !queued)
+					return;
+				s_asked = true;
+				const auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
+				// Overlays that plugins draw after the menus are no part of the engine's picture: Photo Mode adds its own to the file itself.
+				const bool withoutInterface = ui && !ui->IsShowingMenus();
+				globals::features::screenshotFeature.RequestPicture(Snapshot::LastGameId() + 1, withoutInterface,
+					[](std::shared_ptr<const DirectX::ScratchImage> a_pixels) { g_pluginPicture.Post(std::make_unique<PluginPicture>(std::move(a_pixels))); });
+			}
 		}
 
 		void InstallScreenshots()
@@ -80,15 +117,13 @@ namespace RenderGraph::Engine::ImageSpace
 
 		void CaptureScreenshots(Block& a_block)
 		{
-			// The hooks run a frame after the request, once its interface was recorded: Photo Mode shows the menus again here.
-			static bool s_pluginsDue = false;
-			if (std::exchange(s_pluginsDue, false))
-				PluginsOnDrawFrame()(kNoFile, kPng);
-			if (auto* controls = RE::MenuControls::GetSingleton(); controls && controls->screenshotHandler && controls->screenshotHandler->screenshotQueued) {
-				controls->screenshotHandler->screenshotQueued = false;
+			if (auto* controls = RE::MenuControls::GetSingleton(); controls && controls->screenshotHandler) {
+				auto& queued = controls->screenshotHandler->screenshotQueued;
 				// As Main::DrawFrame calls it: PNG, named from iScreenShotIndex.
-				reinterpret_cast<SaveScreenshot>(REL::RelocationID(35882, 36853).address())(nullptr, kPng);
-				s_pluginsDue = PluginsOnDrawFrame() != nullptr;
+				if (const auto plugins = PluginsOnDrawFrame())
+					ServePlugins(plugins, queued);
+				else if (std::exchange(queued, false))
+					reinterpret_cast<SaveScreenshot>(REL::RelocationID(35882, 36853).address())(nullptr, kPng);
 			}
 
 			static std::uint32_t s_saveShots = 0, s_inFlight = 0;
