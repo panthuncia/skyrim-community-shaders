@@ -162,7 +162,7 @@ namespace
 
 	RasterProgram::Desc RasterDesc(const char* a_source, std::uint32_t a_words, std::initializer_list<const char*> a_defines, const std::array<DXGI_FORMAT, 2>& a_formats)
 	{
-		// The refractive drops' blending (RealRain::SetupResources), over kMAIN and the TAA mask
+		// The refractive drops' blending, over kMAIN and the TAA mask
 		const rhi::BlendAttachment blend{ .enable = true,
 			.srcColor = rhi::BlendFactor::SrcAlpha,
 			.dstColor = rhi::BlendFactor::InvSrcAlpha,

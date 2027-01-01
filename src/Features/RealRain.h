@@ -174,7 +174,7 @@ struct RealRain : Feature
 		std::vector<RainLight> lights;
 	};
 
-	/** @brief Feature buffer. Mirrors RealRainSettings in SharedData.hlsli. Enable is cleared without a raindrop texture or blend state. */
+	/** @brief Feature buffer. Mirrors RealRainSettings in SharedData.hlsli. Enable is cleared without a raindrop texture. */
 	struct PerFrame
 	{
 		uint Enable;
