@@ -1542,14 +1542,18 @@ void DCLFTextureFeedback(float2 a_uv, uint2 a_pixel)
 	const float2 dx = LIGHTING_UV_DDX(a_uv), dy = LIGHTING_UV_DDY(a_uv);
 	if (!DCLFTextureFeedbackPixel(a_pixel))
 		return;
-	// MaterialRowHeader (DrawLayout.h): the slot, then the buffer's ref.
-#		if defined(DCLF_PULLED)
-	const uint3 feedback = DCLFRowUint3(DCLFMaterialRowAddress, 768 + 4);
+	// MaterialRowHeader (DrawLayout.h): the slot's tenancy, the slot, then the buffer's ref.
+#		if defined(DCLF_BOUND_ROWS)
+	const uint4 feedback = DCLFMaterialRowWords[768 / 16];
 #		else
+#			if defined(DCLF_PULLED)
+	const DeviceRef row = DCLFMaterialRowAddress;
+#			else
 	const DeviceRef row = DCLFRefFromBacking(kDCLFBackingMaterialRows, DCLFMaterialRowAddress);
-	const uint3 feedback = DeviceLoad(uint3, DeviceRefAdd(row, 768 + 4), 4);
+#			endif
+	const uint4 feedback = DeviceLoad(uint4, DeviceRefAdd(row, 768), 4);
 #		endif
-	DCLFReportTexture(feedback.yz, feedback.x, dx, dy);
+	DCLFReportTexture(feedback.zw, feedback.y, feedback.x, dx, dy);
 }
 #	endif
 
