@@ -42,6 +42,12 @@ namespace
 	{
 		const char* what() const noexcept override { return "a virtual base's message"; }
 	};
+	// The exception is not at the start of the virtual base.
+	struct SecondInVirtual :
+	    virtual Second
+	{
+		std::string words = "the whole object";
+	};
 }
 
 int main()
@@ -52,6 +58,8 @@ int main()
 	CHECK(described && std::string(text.what) == "second base's message" && std::string(text.type).find("Second") != std::string::npos);
 	Run([] { throw Virtual(); });
 	CHECK(described && std::string(text.what) == "a virtual base's message");
+	Run([] { throw SecondInVirtual(); });
+	CHECK(described && std::string(text.what) == "second base's message");
 	Run([] { throw std::runtime_error(std::string(5000, 'x')); });
 	CHECK(described && std::string(text.what) == std::string(sizeof(text.what) - 1, 'x'));
 	Run([] { throw 5; });

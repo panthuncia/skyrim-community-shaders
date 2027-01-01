@@ -755,7 +755,11 @@ std::string LandscapeSeamsFix::DescribeQuads()
 			                                        static_cast<float>((*a_quad.grid)[layer][a_vertex]);
 			if (!texture || weight == 0.0f)
 				continue;
-			mix.emplace_back(texture, weight);
+			// Layers can share a texture.
+			if (const auto it = std::ranges::find(mix, texture, &Mix::value_type::first); it != mix.end())
+				it->second += weight;
+			else
+				mix.emplace_back(texture, weight);
 			total += weight;
 		}
 		for (auto& [texture, weight] : mix)
@@ -858,9 +862,12 @@ struct LandscapeSeamsFix::Hooks
 
 	static bool Install()
 	{
-		stl::detour_thunk<TESObjectLAND_SetupMaterial>(REL::RelocationID(18368, 18791));
+		// The release first: setup keeps each quad's geometry until the release lets go of it.
 		stl::detour_thunk<TESObjectLAND_Release3D>(REL::RelocationID(18335, 18751));
-		return TESObjectLAND_SetupMaterial::func.address() && TESObjectLAND_Release3D::func.address();
+		if (!TESObjectLAND_Release3D::func.address())
+			return false;
+		stl::detour_thunk<TESObjectLAND_SetupMaterial>(REL::RelocationID(18368, 18791));
+		return TESObjectLAND_SetupMaterial::func.address() != 0;
 	}
 };
 
