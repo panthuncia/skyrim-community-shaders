@@ -888,13 +888,15 @@ namespace SceneRenderer
 					const auto stage = z.stage.ForBuild();
 					Impl::PipelineDesc desc(DrawPipelines::Get().impl->zLayout->GetHandle(), stage, a_pixel, z.depthFormat);
 					desc.raster = z.raster;
+					desc.topology = static_cast<rhi::PrimitiveTopology>(built.zKey.topology);
 					desc.depth.ds.depthEnable = true;
 					desc.depth.ds.depthWrite = false;
 					desc.depth.ds.depthFunc = rhi::CompareOp::Equal;
 					desc.Colour(a_target);
-					desc.Create(a_device, out.pipelines.emplace_back(z.depth->GetHandle(), rhi::PipelinePtr{}).second, "object picture");
+					rhi::PipelinePtr made;
+					desc.Create(a_device, made, "object picture");
+					out.pipelines.emplace_back(z.depth->GetHandle(), std::move(made));
 				} catch (const std::exception& e) {
-					out.pipelines.pop_back();
 					if (!out.failed++)
 						out.error = e.what();
 				}

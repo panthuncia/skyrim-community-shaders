@@ -175,8 +175,8 @@ namespace
 					}
 				});
 			}
-			then([this] { --lookers; });
 			then([this, state, main] {
+				--lookers;
 				for (std::size_t s = 0; s < 2; ++s)
 					records[s]->Send(state->sent[s], main);
 				for (const auto& read : state->reads)
@@ -247,7 +247,8 @@ namespace
 					continue;
 				const auto of = [&](std::size_t a_store) {
 					const auto* record = tables[a_store]->Find(KeyOf(g));
-					return record && record->seq > since[a_store][g] ? record : nullptr;  // an older one is of an earlier stay in the index
+					Require(!record || record->seq > since[a_store][g], "a record of an earlier stay in the index came back");
+					return record;
 				};
 				const auto *record = of(0), *every = of(1);
 				Require(!record == !every, "a table lacks a geometry's record");

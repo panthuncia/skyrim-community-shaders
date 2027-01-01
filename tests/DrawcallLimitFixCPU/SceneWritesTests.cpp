@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <set>
@@ -985,6 +986,43 @@ namespace
 		}
 	}
 
+	/** @brief A log in which another thread's hook may come right before an entry. */
+	struct InterruptedLog
+	{
+		static inline std::function<void()> before;
+		static inline std::size_t entries = 0;
+		template <class W>
+		static bool Append(const W&, std::span<const std::byte>)
+		{
+			if (const auto other = std::exchange(before, {}))
+				other();
+			++entries;
+			return false;
+		}
+	};
+
+	/** @brief A hook that is over has its value in the log, its own or the one it repeats: the main thread's cut may come right after it. */
+	void RepeatsAreLogged()
+	{
+		g_case = "repeats are logged";
+		ReadOrders<8> orders;
+		std::uint64_t number = 0;
+		int object = 0;
+		const auto read = [](std::span<const std::byte>&) { return NodeWrite{ 1 }; };
+		const auto hook = [&] { return LogRead<Types, InterruptedLog>(orders, &object, 1, false, [&] { return ++number; }, read); };
+		InterruptedLog::before = [&] {
+			Expect(hook() && InterruptedLog::entries == 1, "a hook relies on a value that the log doesn't have");
+		};
+		Expect(hook() && InterruptedLog::entries == 2, "the first read isn't logged");
+		(void)hook();
+		const auto logged = InterruptedLog::entries;
+		Expect(!hook() && InterruptedLog::entries == logged, "a repeated read is logged");
+		// An attach's values are in the lane's reach only once its message is sent.
+		(void)ReadInOrder<Types>(orders, &object, 1, read);
+		Expect(hook(), "a hook relies on a value that no message has brought yet");
+		Expect(!hook(), "a repeated read is logged after an attach");
+	}
+
 	void EveryOrder(unsigned a_from, unsigned a_to, bool a_narrow)
 	{
 		LatestValues<Types>::Counts all;
@@ -1034,6 +1072,7 @@ int main(int a_count, char** a_arguments)
 	AttachNames();
 	LateRead();
 	PlacedMeanwhile();
+	RepeatsAreLogged();
 	EveryOrder(from, to, true);
 	EveryOrder(from, to, false);
 	if (g_mutated)

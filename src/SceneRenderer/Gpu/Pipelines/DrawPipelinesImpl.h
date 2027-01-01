@@ -778,8 +778,8 @@ namespace SceneRenderer
 			std::uint64_t pumpBusyAtStart = 0;  // for the average builds at once
 		};
 		WarmUp warmUp;
-		// DrawPipelines::targets is set. For PrepareStages, on another thread.
-		std::atomic<bool> targetsKnown{ false };
+		// Initialize succeeded and DrawPipelines::targets is set. For PrepareStages, which may run on another thread while the setup does both.
+		std::atomic<bool> stagesKnown{ false };
 		// The same for the session, so no key holds it.
 		DXGI_FORMAT taaMaskFormat = DXGI_FORMAT_UNKNOWN;
 
@@ -890,8 +890,15 @@ namespace SceneRenderer
 				// Released while building. One used again since builds twice, and the first build in is taken.
 				if (found == a_family.entries.end() || found->second.Built() || found->second.failed)
 					return;
-				if (!a_build.build.payload)
+				if (!a_build.build.payload) {
+					// Of shader files from before a reload, which the lane has followed since: nothing but this would ask for the new ones.
+					if (a_build.live->builtFor < ShaderPrograms::Get().FollowedSources()) {
+						a_family.entries.erase(found);
+						lane.dirty = true;
+						return TryRequest(a_build.key);
+					}
 					return FailKey(a_family, a_build.key, a_build.what, a_build.build.error);
+				}
 				a_admit(a_build.key, found->second, LivePipeline{ a_build.build.payload, RegisterLive(a_build.live, a_build.build.payload) });
 				lane.dirty = true;
 				a_family.counters.NoteReady();
