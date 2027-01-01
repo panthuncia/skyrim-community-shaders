@@ -243,10 +243,17 @@ namespace SceneRenderer
 		struct Sharers
 		{
 			std::vector<const void*> geometries;
-			const void* partition = nullptr;  // the newest one a record took from the skin
-			std::uint64_t sequence = 0;       // and that record's number
+			// What the newest record took from the skin, and that record's number. Kept here, since its geometry can leave before an older capture
+			// of another one arrives.
+			const void* partition = nullptr;
+			const void* data = nullptr;
+			std::uint32_t boneCount = 0;
+			std::shared_ptr<const SkinMesh> mesh;
+			std::uint64_t sequence = 0;
 		};
 		ankerl::unordered_dense::map<const void*, Sharers> geometriesBySkin;
+		// Skins whose last geometry left. Their entries stay while an older capture may still arrive.
+		std::vector<const void*> skinsLeft;
 		/** @brief RaceMenu replaces a skin's partition with no event for each geometry, so the newest one a record took goes to them all. */
 		void ShareSkinPartition(const void* a_key, std::uint64_t a_sequence);
 		void LinkSkin(const void* a_skin, const void* a_key);
@@ -310,20 +317,32 @@ namespace SceneRenderer
 		std::string firstEviction;
 	};
 
-	/** @brief Depth first, a_root included, as ForEachLive. True when a key had no record, which is passed over. */
+	/**
+	 * @brief Depth first, a_root included, as ForEachLive. True when a key had no record, which is passed over. So is a child whose record names
+	 * another parent: a capture from before a move can arrive after it, and then lists the child in the old place too.
+	 */
 	template <class State, class Visit>
 	bool ForEachMirror(const SceneMirror& a_mirror, const void* a_root, State a_state, Visit&& a_visit)
 	{
 		bool missing = false;
-		std::vector<std::pair<const void*, State>> stack{ { a_root, std::move(a_state) } };
+		struct Entry
+		{
+			const void* key;
+			const void* parent;  // that listed it, null for the root
+			State state;
+		};
+		std::vector<Entry> stack;
+		stack.push_back({ a_root, nullptr, std::move(a_state) });
 		while (!stack.empty()) {
-			auto [key, state] = std::move(stack.back());
+			auto [key, parent, state] = std::move(stack.back());
 			stack.pop_back();
 			const auto* record = a_mirror.Node(key);
 			if (!record) {
 				missing = true;
 				continue;
 			}
+			if (parent && record->parent != parent)
+				continue;
 			State below = state;
 			const Engine::Walk walk = Engine::Detail::Answer(a_visit, key, *record, std::as_const(state), below);
 			if (walk == Engine::Walk::Stop)
@@ -332,7 +351,7 @@ namespace SceneRenderer
 				continue;
 			for (const void* child : record->children)
 				if (child)
-					stack.emplace_back(child, below);
+					stack.push_back({ child, key, below });
 		}
 		return missing;
 	}
