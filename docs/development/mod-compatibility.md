@@ -14,6 +14,8 @@ the result over the finished frame (`src/EnginePorts/Tripwire/ForeignDraws.h`). 
   that add or multiply act on the overlay, not on the scene.
 - **Reading the scene is late.** A plugin gets a copy of an engine texture, made at the next present. Copying and mapping at once gives a black picture.
   Map a few frames later, or with `D3D11_MAP_FLAG_DO_NOT_WAIT` until it succeeds.
+- **Occlusion queries around draws that read an engine texture measure nothing,** because those draws run at the next present. Timestamps and pipeline
+  statistics don't either. The log names the plugin.
 - **`CreateDeferredContext` fails on D3D12.** On Vulkan, binding an engine object in such a context crashes.
 - **Present hooks run once per game update, on the game thread,** not once per drawn frame. A frame counter there counts updates, and a limiter there
   slows the game, not the picture.
@@ -27,6 +29,8 @@ The log lists what a plugin asked for and did not get. `CS_FOREIGN_DRAWS=0` drop
   names the plugin in the log (`[Compat] ...`) and on the Drawcall Limit Fix page.
 - **A hook on a call that `RenderPlayerView` makes still runs,** because CS runs that call's hooks itself.
   This may be on the render thread, where the scene must not be changed. The hooks of `RenderShadowMaps` run on the game thread.
+- **A hook on the `OnVisible` of fade, leaf or tree nodes is skipped** for the nodes that DCLF draws, since DCLF steps their fades itself.
+  `Main::IsRoomVisible` is answered from DCLF's own walk through the portals, so a hook on that walk is not reached either.
 - **Replacing the pixel shader of an ImageSpace effect has no effect,** nor has a hook on `BSImagespaceShader::Render` once the world is drawn.
 - **`Inventory3DManager::Render` draws only inside a menu's `PostDisplay`.** Other scenes that a plugin submits are not drawn, except the local map, which
   appears in a later frame.
@@ -73,6 +77,14 @@ if (swf)
 - **Lights need no report** for radius, fade and diffuse colour. Move a light with `NiAVObject::Update`.
 - **Writes to actors' bones from the main thread can race the NPC work** that runs on after `Main::Update` returns, reported or not. CS makes that work
   wait for the plugins it knows (`src/Simulation/Lane/LaneWindows.cpp`).
+
+## Running code once per simulation step
+
+NPCs, physics and scripts can run at a rate of their own, beside the game's updates. A plugin that needs to run after each of their steps listens for the
+SKSE message `kSimulationInterface` from `CommunityShaders`, which comes once the game's data is loaded. Its `addStepCallback` takes a function that CS
+then calls on the main thread after every step. `src/Simulation/Step.h` has the message's number and structures.
+
+## Buffers and textures
 
 Buffers and textures that a plugin makes with the engine's device can be used in the scene: CS copies them and follows later writes. Buffers that the GPU
 writes, and 3D and multisampled textures, are not copied. A game texture's pixels can't be read: with texture streaming on, the engine's texture
