@@ -83,7 +83,7 @@ namespace SceneRenderer::ScenePost
 	{
 		auto posted = Get().posted.Take();
 		std::optional<Fragment> taken = posted ? std::optional<Fragment>(std::move(*posted)) : std::nullopt;
-		(void)PassOverEnded(taken);
+		(void)PassOverStale(taken);
 		return taken;
 	}
 
@@ -94,6 +94,19 @@ namespace SceneRenderer::ScenePost
 		auto ended = std::move(*a_scene);
 		a_scene.reset();
 		PassOver(std::move(ended));
+		return true;
+	}
+
+	bool PassOverStale(std::optional<Fragment>& a_scene)
+	{
+		if (PassOverEnded(a_scene))
+			return true;
+		// A failed feature's posts have no serial.
+		if (!a_scene || !a_scene->serial || a_scene->serial > NewestTaken())
+			return false;
+		auto superseded = std::move(*a_scene);
+		a_scene.reset();
+		FrameDriver::Get().PassOver(std::move(superseded));
 		return true;
 	}
 
