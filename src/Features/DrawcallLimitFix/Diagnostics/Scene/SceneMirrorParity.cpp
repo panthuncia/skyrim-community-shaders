@@ -117,6 +117,12 @@ namespace DCLF::Diagnostics
 				if constexpr (std::is_same_v<std::decay_t<decltype(a_live)>, SceneCapture::PropertyRecord>) {
 					const char* writer = a_mirror->writer == 1 ? "a capture" : a_mirror->writer == 2 ? "an update" :
 					                                                                                   "?";
+					const auto* rtti = static_cast<const RE::NiRTTI*>(a_live.rtti);  // lifetime-ok: RTTI is static data
+					what += fmt::format(" (a {})", rtti ? rtti->GetName() : "?");
+					if (differ & SceneCapture::PropertyRecord::kMaterial)
+						what += fmt::format(" (material {} -> {}, feature {} -> {}; captured frame {} thread {}, last written by {} at frame {}; now frame {})",
+							a_mirror->material, a_live.material, a_mirror->feature, a_live.feature, a_mirror->capturedFrame, a_mirror->thread, writer,
+							a_mirror->writtenFrame, SceneRenderer::SceneClock::Step());
 					if (differ & SceneCapture::PropertyRecord::kFlags)
 						what += fmt::format(" (flags {:#x} -> {:#x}, bits {:#x}; captured frame {} thread {} sequence {}, last written by {} at frame {}; now frame {} sequence {})",
 							a_mirror->flags, a_live.flags, a_mirror->flags ^ a_live.flags, a_mirror->capturedFrame, a_mirror->thread, a_mirror->sequence,
