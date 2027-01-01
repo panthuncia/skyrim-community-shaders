@@ -8,6 +8,7 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Testing/Testing.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Wine.h"
 
 #include <rhi.h>
 
@@ -35,6 +36,9 @@ namespace RenderGraph
 
 	std::string GeneralFatalAdvice()
 	{
+		// Linux has no DirectX 12 to change to (Features/GraphicsAPI.cpp).
+		if (Util::Wine::OnLinux())
+			return T("ui.fatal.advice_linux", "Start the game again. If it keeps happening, update the GPU driver.");
 		// Names no mode, as one may still be being chosen.
 		return I18n::GetSingleton()->Format("ui.fatal.advice", { { "ini", Util::PathHelpers::ToUtf8(Util::PathHelpers::GetFeatureIniPath("GraphicsAPI")) } },
 			"Start the game again. If it keeps happening, choose another graphics API in the Community Shaders menu (Graphics API), or with "

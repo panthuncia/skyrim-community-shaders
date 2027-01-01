@@ -374,8 +374,10 @@ namespace FrameAnchors
 		}
 
 		/**
-		* @brief Guards the anchors against a feature that registers or imports on another thread during a load. The render owner takes it at each
-		* tap. Recursive since run callbacks may register. Never take Renderer::Lock under it. The host's thread never takes it.
+		* @brief Keeps rendering from moving to another thread in the middle of a tap. Clients register, import and run on the render owner,
+		* so a frame never waits here: the only other thread that takes it is the one ClaimRenderOwnership hands rendering to, and it waits for the
+		* tap's end. Recursive since commit callbacks may register. Never take Renderer::Lock under it. The host's thread takes it only to stop the
+		* game (FailBuild).
 		*/
 		std::unique_lock<std::recursive_mutex> Guard()
 		{
