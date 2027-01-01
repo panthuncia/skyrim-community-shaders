@@ -166,6 +166,7 @@ namespace
 		VolumetricLightingGenerateConstants generate{};
 		VolumetricLightingApplyConstants apply{};
 		VolumetricLightingBlurConstants blur{};
+		RenderGraph::Frame::TemporalHistory::Key history{};  // what the run's result fits as the next render's history
 	};
 
 	using Block = VolumetricLightingPasses::Block;
@@ -464,9 +465,10 @@ struct VolumetricLightingPasses::Impl
 		if (windows)
 			for (const auto id : WindowEntries::kEntryIds)
 				generateBindings.push_back(Bind::Published(id));
-		passes.Add(Dispatch{ .name = "generate", .program = generate.Get(), .bindings = std::move(generateBindings), .prepare = [frame](AnchorPasses::Run<VolumetricLightingGenerateConstants>& a_run) {
+		passes.Add(Dispatch{ .name = "generate", .program = generate.Get(), .bindings = std::move(generateBindings), .prepare = [this, frame](AnchorPasses::Run<VolumetricLightingGenerateConstants>& a_run) {
 								// 32x32 threads a group, each walking its whole column of slices and accumulating it.
 								a_run.Dispatch(frame->generate, { frame->size.width >> 5, frame->size.height >> 5 });
+								a_run.AfterSubmit([this, key = frame->history] { history.Written(key); });
 							} });
 		// The apply, then the blurs, so each frame's three steps are adjacent.
 		for (std::uint32_t o = 0; o < 2; ++o) {
@@ -558,8 +560,8 @@ struct VolumetricLightingPasses::Impl
 		VLRun next{ .output = (counter + 1) & 1u, .size = a_size };
 		next.blur = BlurArea();
 		// The apply blends with the last render's result at the last render's camera, so only a run without a gap or a cut has a history.
-		const RenderGraph::Frame::TemporalHistory::Key historyKey{ static_cast<std::uint32_t>(next.blur.screenSize.x), static_cast<std::uint32_t>(next.blur.screenSize.y) };
-		next.apply.IntensityTemporal = float4{ settings.intensity / static_cast<float>(a_size.depth), history.Valid(historyKey) ? a_temporal : 0.0f, 0.0f, 0.0f };
+		next.history = { static_cast<std::uint32_t>(next.blur.screenSize.x), static_cast<std::uint32_t>(next.blur.screenSize.y) };
+		next.apply.IntensityTemporal = float4{ settings.intensity / static_cast<float>(a_size.depth), history.Valid(next.history) ? a_temporal : 0.0f, 0.0f, 0.0f };
 		next.apply.Repartition = float4{ rangeFactor, 0.0f, 0.0f, 0.0f };
 		const auto rows = GenerateRows(a_block, camera, a_size, counter);
 		static_assert(sizeof(next.generate) == sizeof(rows) + sizeof(float4));
@@ -573,7 +575,6 @@ struct VolumetricLightingPasses::Impl
 		else if (!result.committed)
 			skipped.Report("the frame's graph does not hold the client yet (until the revision that registered it is adopted)");
 		else {
-			history.Written(historyKey);
 			++counter;
 			drawn = true;
 		}

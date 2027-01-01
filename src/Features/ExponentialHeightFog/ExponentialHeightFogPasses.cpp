@@ -366,7 +366,7 @@ struct ExponentialHeightFogPasses::Impl
 				fixed->gate->OpenDispatch(kHistoryEntry + isFar, 1);
 				writes[isFar].scatteringHistory = adopted.Version(v.scatteringHistory);
 				writes[isFar].depthHistory = adopted.Version(v.conservativeDepthHistory);
-				histories[isFar].Written();
+				FrameAnchors::AfterSubmit([this, isFar] { histories[isFar].Written(); });
 			} else {
 				histories[isFar].Clear();
 			}
