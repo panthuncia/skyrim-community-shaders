@@ -51,11 +51,6 @@ namespace Util
 		return *store;
 	}
 
-	bool ShaderStoreSaves()
-	{
-		return SharedShaderStore()->Persistent();
-	}
-
 	void BeginShaderStoreGeneration()
 	{
 		if (auto* store = g_openedStore.load())

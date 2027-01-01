@@ -36,11 +36,6 @@ namespace Util
 	 */
 	std::string FormatFileSize(uint64_t bytes);
 	/**
-	 * Returns a human-readable string for the time elapsed since the given time point (e.g., '5s', '2m', '1h').
-	 */
-	std::string TimeAgoString(std::chrono::steady_clock::time_point last);
-
-	/**
 	 * Returns a human-readable string for the time elapsed since the given filesystem time point (e.g., '5s ago', '2m ago', '1h ago').
 	 * @param fileTime The filesystem time point to calculate time ago from
 	 * @return Formatted string showing time elapsed (e.g., "5s ago", "2m ago", "1h ago", or "Unknown" on error)

@@ -6,7 +6,6 @@
 #include <d3d11.h>
 #include <d3d11_1.h>
 #include <filesystem>
-#include <optional>
 #include <winrt/base.h>
 
 namespace Util

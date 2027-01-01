@@ -1,7 +1,5 @@
 #include "D3D.h"
 
-#include "Feature.h"
-#include "State.h"
 #include "Utils/Logging.h"
 #include <DDSTextureLoader.h>
 

@@ -9,6 +9,7 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawFamilyLaneSlots.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/Hash.h"
 #include "Utils/SharedShaderStore.h"
 #include "Utils/Switches.h"
 
@@ -332,10 +333,10 @@ namespace SceneRenderer
 			kRasterSourceAlphaBlend, kRasterHairNormalFlow, kRasterLightingSpareShift, kRasterTerrainGroupShift, kRasterForward, kRasterForwardDepthTest,
 			kRasterForwardDepthWrite, kRasterRefraction, kRasterRefractionFalloff, kRasterRefractionClamp, kRasterWireframe, kRasterLines, ForwardPipelineKey::kForwardTwoSided,
 			ForwardPipelineKey::kForwardTreeLod, ForwardPipelineKey::kForwardLines };
-		std::uint64_t hash = 14695981039346656037ull;
+		Util::Fnv1a hash;
 		for (const std::uint64_t value : kMeaning)
-			hash = (hash ^ value) * 1099511628211ull;
-		return hash;
+			hash.Mix(value);
+		return hash.Value();
 	}
 
 	Api::PrecompileProgress DrawPipelines::GetPrecompileProgress() const

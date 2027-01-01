@@ -863,7 +863,7 @@ namespace EngineZones
 		const bool allSites = zones || Logging();
 		if (!allSites && !probe)
 			return;
-		if (!Util::Runtime::In(Util::Runtime::kAll)) {
+		if (Util::Runtime::Running() == Util::Runtime::Game::Unsupported) {
 			g_unsupported = "the call sites are for SE 1.5.97, AE 1.6.1170, AE 1.7.104 and AE 1.6.1179 GOG only";
 			logger::info("[EngineZones] {}; this runtime is {}", g_unsupported, REL::Module::get().version().string());
 			return;

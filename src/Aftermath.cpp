@@ -1,4 +1,5 @@
 #include "Aftermath.h"
+#include "Utils/Hash.h"
 
 #ifdef CS_ENABLE_AFTERMATH
 
@@ -227,9 +228,7 @@ const void* Aftermath::RegisterGraphCheckpoint(void*, const char* a_name) noexce
 	const char* source = a_name ? a_name : "ORG unnamed";
 	const auto length = std::min(std::strlen(source), sizeof(GraphMarker::text) - 1);
 	// One slot a name, found by its hash. It is never given to another name: lists recorded hours ago are still submitted.
-	std::uint64_t hash = 14695981039346656037ull;
-	for (std::size_t i = 0; i < length; ++i)
-		hash = (hash ^ static_cast<unsigned char>(source[i])) * 1099511628211ull;
+	std::uint64_t hash = Util::Fnv1a{}.Bytes(source, length).Value();
 	hash = hash ? hash : 1;
 	constexpr std::size_t kProbes = 64;
 	for (std::size_t probe = 0; probe < kProbes; ++probe) {

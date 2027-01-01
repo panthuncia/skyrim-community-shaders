@@ -128,18 +128,6 @@ namespace Util
 		return fmt::format("{:02}:{:02}:{:02}", hours, minutes, seconds);
 	}
 
-	std::string TimeAgoString(std::chrono::steady_clock::time_point last)
-	{
-		using namespace std::chrono;
-		auto now = steady_clock::now();
-		auto diff = duration_cast<seconds>(now - last).count();
-		if (diff < 60)
-			return std::to_string(diff) + "s";
-		if (diff < 3600)
-			return std::to_string(diff / 60) + "m";
-		return std::to_string(diff / 3600) + "h";
-	}
-
 	std::string FormatDeltaWithPercent(float a, float b, float threshold)
 	{
 		float delta = b - a;

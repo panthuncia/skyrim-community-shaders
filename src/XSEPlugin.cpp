@@ -127,7 +127,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	// The hooks go to places inside functions, which another build of the game may have moved.
 	if (Util::Runtime::Running() == Util::Runtime::Game::Unsupported) {
 		const auto game = Util::GetFormattedVersion(REL::Module::get().version());
-		const auto supported = Util::Runtime::Names(Util::Runtime::kAll);
+		const std::string supported(Util::Runtime::kSupported);
 		RenderGraph::Fatal("game version", fmt::format("this game is {}, and the supported ones are {}", game, supported),
 			{ .what = I18n::GetSingleton()->Format("ui.fatal.game_version", { { "game", game }, { "supported", supported } },
 				  "This version of Community Shaders does not support Skyrim {game}. It supports Skyrim {supported}."),

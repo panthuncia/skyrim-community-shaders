@@ -110,8 +110,8 @@ namespace Testing::ChainHookTest
 	{
 		if (!Switches::On("CS_TEST_CHAIN_HOOK") || REL::Module::IsVR())
 			return;
-		if (!Util::Runtime::In(Util::Runtime::kSeAe)) {
-			logger::info("[ChainHookTest] runtime {} is not {}: no chain test hooks", REL::Module::get().version().string(), Util::Runtime::Names(Util::Runtime::kSeAe));
+		if (const auto game = Util::Runtime::Running(); game != Util::Runtime::Game::Se1597 && game != Util::Runtime::Game::Ae1170) {
+			logger::info("[ChainHookTest] runtime {} is not SE 1.5.97 or AE 1.6.1170: no chain test hooks", REL::Module::get().version().string());
 			return;
 		}
 		stl::write_thunk_call<FadeUpdate>(REL::RelocationID(18972, 19384).address() + 0xE4);
