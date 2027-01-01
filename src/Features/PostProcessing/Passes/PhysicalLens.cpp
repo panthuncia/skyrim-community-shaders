@@ -409,7 +409,7 @@ namespace PostChain
 						resolvedFocusM = camera->ManualDistanceM;
 					}
 					TakeFocus();
-					focusHistory.Written();
+					FrameAnchors::AfterSubmit([this] { focusHistory.Written(); });
 					if (r.ownFocus) {
 						a_commit.Write(r.focusConstants, lens.FocusInputsFor(*camera, reset || !ranOwnFocus));
 						a_commit.Open(r.ownFocusPass);
@@ -507,7 +507,7 @@ namespace PostChain
 					}
 					a_commit.Open(r.jobs, static_cast<uint32_t>(lens.settings.MaxSources));
 					a_commit.Open(r.ghosts);
-					ghostHistory.Written();
+					FrameAnchors::AfterSubmit([this] { ghostHistory.Written(); });
 				} else if (!r.parts.ghosts || !configured)
 					ghostHistory.Clear();
 				if (r.parts.ghosts)

@@ -181,7 +181,6 @@ namespace
 			a_gate.OpenDispatch(i, a_heightmap.pendingGroups);
 		if (a_heightmap.pendingRefresh)
 			a_impl.refresh.Take();
-		a_heightmap.pending.clear();
 	}
 
 	void MakeUpdateClient(Impl& a_impl, const std::shared_ptr<Heightmap>& a_heightmap, FrameAnchors::ClientDesc& a_client)
@@ -213,6 +212,7 @@ namespace
 		a_client.commit = [impl = &a_impl, heightmap, latch, gate](const FrameAnchors::Point&) { Commit(*impl, *heightmap, *latch, *gate); };
 		a_client.active = [heightmap] { return !heightmap->pending.empty(); };
 		a_client.executed = [heightmap, sealed = std::make_shared<bool>(false)](const FrameAnchors::Point&) {
+			heightmap->pending.clear();
 			// The upload, its only write, is in by this run's submission. ORG may move the heightmap from here on (ReadOnly).
 			if (!std::exchange(*sealed, true))
 				::RenderGraph::Relocation::Seal(heightmap->texture->Graph());
@@ -312,6 +312,11 @@ void TerrainShadowsPasses::Submit(std::span<const TerrainShadows::ShadowUpdateCB
 void TerrainShadowsPasses::RequestRefresh()
 {
 	impl->refresh.Request();
+}
+
+bool TerrainShadowsPasses::StripesWait() const
+{
+	return HasHeightmap() && !impl->Newest()->pending.empty();
 }
 
 bool TerrainShadowsPasses::RefreshDue() const

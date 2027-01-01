@@ -382,6 +382,7 @@ struct LightLimitFix : OverlayFeature
 	bool localShadowTrackedForPick = false;
 	org::async::PublishedValue<const std::vector<const RE::BSShadowLight*>> localShadowRotation;
 	uint32_t localShadowFrame = 0;
+	uint32_t localShadowCopyFrame = 0;  // the last with copies asked for (CopyLocalShadowMaps)
 	RE::NiPoint3 localShadowCameraPosition{};
 
 	LocalShadowsPasses::Shape localShadowShape;  // the adopted cache's (FollowLocalShadowGraph)

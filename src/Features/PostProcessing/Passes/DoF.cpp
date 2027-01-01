@@ -246,7 +246,7 @@ namespace PostChain
 					}
 					// The focus snaps when DoF did not run the previous frame or the history resets.
 					const bool resetFocus = !focusHistory.Valid();
-					focusHistory.Written();
+					FrameAnchors::AfterSubmit([this] { focusHistory.Written(); });
 					// Without a target the focus stays where it was, so a new target eases in from there. Physical Lens may read it before the first
 					// target, so a reset always writes it.
 					if (committed.run || resetFocus)

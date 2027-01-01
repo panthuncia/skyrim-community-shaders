@@ -147,13 +147,13 @@ namespace RenderGraph::Engine::ImageSpace
 
 	std::string_view AdaptedLuminanceId()
 	{
-		const auto& state = NativePost::R().state;
+		const auto& state = NativePost::WorldState();
 		return state.adapted ? kAdaptedIds[static_cast<std::size_t>(state.lumParity)] : std::string_view{};
 	}
 
 	void NoteAdaptedLuminanceWritten()
 	{
-		NativePost::R().state.adapted = true;
+		NativePost::WorldState().adapted = true;
 	}
 
 	std::span<const std::string_view> AdaptedLuminanceIds()
@@ -246,14 +246,14 @@ namespace RenderGraph::Engine::ImageSpace
 		return NativeSteps::BuildRows(*shader, a_param, a_out);
 	}
 
-	bool StageFaceTint(const std::array<ID3D11ShaderResourceView*, 16>& a_masks, const StepRows& a_rows)
+	bool StageFaceTint(const std::array<ID3D11ShaderResourceView*, 16>& a_masks, const StepRows& a_rows, std::function<void()> a_submitted)
 	{
 		if (!Usable())
 			return false;
 		auto& state = IS();
 		const auto before = state.taken;
 		EnterScope();
-		StageMenuKey({ WorldScope::MenuCopy, Effects::ISAlphaBlend }, { .rows = a_rows, .sources = &a_masks });
+		StageMenuKey({ WorldScope::MenuCopy, Effects::ISAlphaBlend }, { .rows = a_rows, .sources = &a_masks, .submitted = std::move(a_submitted) });
 		LeaveScope();
 		return state.taken != before;
 	}

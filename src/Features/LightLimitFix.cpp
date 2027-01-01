@@ -1482,6 +1482,16 @@ bool LightLimitFix::GetShadowRestPosition(RE::NiLight& a_niLight, RE::NiPoint3& 
 
 void LightLimitFix::FollowLocalShadowGraph()
 {
+	if (LocalShadowsPasses::Get().TakeLostCopies())
+		for (auto& caster : localShadowCasters) {
+			if (caster.slice < 0 || caster.lastRenderedFrame != localShadowCopyFrame)
+				continue;
+			// The slot holds an older map, which the caster's new lookup does not fit.
+			if (static_cast<size_t>(caster.slice) < localShadowSliceOwner.size())
+				localShadowSliceOwner[caster.slice] = nullptr;
+			caster.slice = -1;
+			caster.lastRenderedFrame = 0;
+		}
 	const auto shape = LocalShadowsPasses::Get().Adopted();
 	if (shape == localShadowShape)
 		return;
@@ -1639,6 +1649,7 @@ void LightLimitFix::CopyLocalShadowMaps()
 		localShadowStatCached++;
 	}
 
+	localShadowCopyFrame = frame;
 	LocalShadowsPasses::Get().SetFrame({ copies.data(), localShadowStatRendered }, std::as_bytes(std::span(localShadowFrameData.data(), localShadowFrameData.size())));
 }
 

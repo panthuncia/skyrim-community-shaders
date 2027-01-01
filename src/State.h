@@ -61,8 +61,6 @@ public:
 	DefinesPtr imageSpaceDefines = std::make_shared<const Defines>();
 	std::mutex shaderDefinesMutex;
 
-	/** @brief A draw of the sun's shadow mask: the features that need the shadow cascades (depth target a_shadowMap, its t4) take them now. Render thread. */
-	void OnShadowMaskDraw();
 	/** @brief The render frame's end, after its Present: feature resets and the render frame counter. */
 	void Reset();
 

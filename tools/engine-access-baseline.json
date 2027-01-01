@@ -74,7 +74,6 @@
         "src/Features/DrawcallLimitFix/Features/Fades/FadeRoots.cpp": 1,
         "src/Features/DrawcallLimitFix/Features/Grass/GrassMirror.h": 1,
         "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesMembranes.cpp": 3,
-        "src/Features/DrawcallLimitFix/Features/Precipitation/PrecipitationNative.cpp": 1,
         "src/Features/DrawcallLimitFix/Features/Sky/SkyNative.cpp": 4,
         "src/Features/DrawcallLimitFix/Features/TreeWind/TreeAnimation.cpp": 2,
         "src/Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.cpp": 1,

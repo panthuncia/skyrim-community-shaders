@@ -12,6 +12,7 @@
 #	include "Features/DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #	include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"
 #	include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#	include "SceneRenderer/Extensions/ObjectContributors.h"
 #	include "SceneRenderer/Extensions/Views.h"
 #	include "SceneRenderer/Observe/Hooks.h"
 #	include "SceneRenderer/Observe/Observation.h"
@@ -72,6 +73,19 @@ namespace DCLF::Diagnostics
 			return state;
 		}
 
+		/**
+		 * @brief a_live with a_mirror's number of quads. For a type that sizes its own palette block, such as particle shader geometry: the engine
+		 * changes the number at each update, its feature snapshots the quads, and the record is captured again only when they outgrow the block.
+		 */
+		SceneCapture::GeometryRecord WithQuadsOf(const SceneCapture::GeometryRecord& a_live, const SceneCapture::GeometryRecord& a_mirror)
+		{
+			auto live = a_live;
+			live.vertexCount = a_mirror.vertexCount;
+			live.triangleCount = a_mirror.triangleCount;
+			live.particles.capacity = a_mirror.particles.capacity;
+			return live;
+		}
+
 		/** @brief Settles the last probe's pending differences first. */
 		void Check(const SceneMirror& a_mirror, const MirrorProbe& a_probe)
 		{
@@ -96,6 +110,10 @@ namespace DCLF::Diagnostics
 				std::uint32_t differ = a_mirror->Differ(a_live);
 				if (a_type == 0 && std::ranges::binary_search(a_probe.frameLocalHidden, a_live.key))
 					differ &= ~SceneCapture::NodeRecord::kHidden;
+				if constexpr (std::is_same_v<std::decay_t<decltype(a_live)>, SceneCapture::GeometryRecord>) {
+					if ((differ & SceneCapture::GeometryRecord::kRenderer) && Extensions::GeometryTypeContributionOf(a_live.type).paletteUnits)
+						differ = a_mirror->Differ(WithQuadsOf(a_live, *a_mirror));
+				}
 				if (!differ)
 					return;
 				std::string what = fmt::format("{} {} '{}': {}", SceneMirror::kTypeNames[a_type], a_live.key, a_name ? a_name : "", a_fields(differ));
@@ -112,11 +130,23 @@ namespace DCLF::Diagnostics
 						what += fmt::format(" (body {} -> {}, +0x109 {:#x} -> {:#x}; capture {})", a_mirror->body, a_live.body, a_mirror->fade109,
 							a_live.fade109, a_mirror->sequence);
 				}
+				if constexpr (std::is_same_v<std::decay_t<decltype(a_live)>, SceneCapture::GeometryRecord>) {
+					if (differ & SceneCapture::GeometryRecord::kRenderer)
+						what += fmt::format(" (type {}, renderer data {} -> {}, vertices {} -> {}, triangles {} -> {}, layout {:#x} -> {:#x}, particles {} -> {})",
+							a_live.type, a_mirror->rendererData, a_live.rendererData, a_mirror->vertexCount, a_live.vertexCount, a_mirror->triangleCount,
+							a_live.triangleCount, a_mirror->vertexDesc, a_live.vertexDesc, a_mirror->particles.capacity, a_live.particles.capacity);
+				}
 				if constexpr (std::is_same_v<std::decay_t<decltype(a_live)>, SceneCapture::AlphaRecord>)
 					what += fmt::format(" (flags {:#x} -> {:#x}, threshold {} -> {})", a_mirror->flags, a_live.flags, a_mirror->threshold, a_live.threshold);
 				if constexpr (std::is_same_v<std::decay_t<decltype(a_live)>, SceneCapture::PropertyRecord>) {
 					const char* writer = a_mirror->writer == 1 ? "a capture" : a_mirror->writer == 2 ? "an update" :
 					                                                                                   "?";
+					const auto* rtti = static_cast<const RE::NiRTTI*>(a_live.rtti);  // lifetime-ok: RTTI is static data
+					what += fmt::format(" (a {})", rtti ? rtti->GetName() : "?");
+					if (differ & SceneCapture::PropertyRecord::kMaterial)
+						what += fmt::format(" (material {} -> {}, feature {} -> {}; captured frame {} thread {}, last written by {} at frame {}; now frame {})",
+							a_mirror->material, a_live.material, a_mirror->feature, a_live.feature, a_mirror->capturedFrame, a_mirror->thread, writer,
+							a_mirror->writtenFrame, SceneRenderer::SceneClock::Step());
 					if (differ & SceneCapture::PropertyRecord::kFlags)
 						what += fmt::format(" (flags {:#x} -> {:#x}, bits {:#x}; captured frame {} thread {} sequence {}, last written by {} at frame {}; now frame {} sequence {})",
 							a_mirror->flags, a_live.flags, a_mirror->flags ^ a_live.flags, a_mirror->capturedFrame, a_mirror->thread, a_mirror->sequence,

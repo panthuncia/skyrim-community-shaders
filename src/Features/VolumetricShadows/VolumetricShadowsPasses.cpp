@@ -1,6 +1,7 @@
 
 #include "VolumetricShadowsPasses.h"
 
+#include "Deferred.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -82,7 +83,8 @@ struct VolumetricShadowsPasses::Impl
 				.bindings = { Bind::Srv(*blurTemp, mip), Bind::Uav(*shadowCopy, mip) },
 				.groups = { size, lines, 1 } });
 		}
-		a_client.active = [] { return globals::state->HasDirectionalShadows(); };
+		// Without this frame's cascades there is nothing to copy, and no draw reads the copy.
+		a_client.active = [] { return Deferred::Sun().map; };
 		// Read at frame start.
 		a_client.declared = [] { return globals::state->HasDirectionalShadows(); };
 		builder.Finish(a_client);

@@ -1643,9 +1643,9 @@ struct FxRuntime::Impl
 				// DoF and adaptation blend with their history from the next frame on, each helper once it has one.
 				const auto has = [&](const char* a_technique) { return e.owner->techniques.contains(a_technique); };
 				if (static_cast<Fx>(i) == Fx::DepthOfField)
-					manager.enbDepthOfField.MarkHistoryValid(has("Aperture"), has("Focus"));
+					FrameAnchors::AfterSubmit([&manager, aperture = has("Aperture"), focus = has("Focus")] { manager.enbDepthOfField.MarkHistoryValid(aperture, focus); });
 				else if (static_cast<Fx>(i) == Fx::Adaptation)
-					manager.enbAdaptation.MarkHistoryValid(has("Draw"));
+					FrameAnchors::AfterSubmit([&manager, draws = has("Draw")] { manager.enbAdaptation.MarkHistoryValid(draws); });
 			}
 			auto& image = valueBytes[i];
 			image.assign(e.lowered.valuesSize, 0);
@@ -1691,7 +1691,7 @@ struct FxRuntime::Impl
 			}
 		}
 		if (a_plan.adapts)
-			RenderGraph::Engine::ImageSpace::NoteAdaptedLuminanceWritten();
+			FrameAnchors::AfterSubmit([] { RenderGraph::Engine::ImageSpace::NoteAdaptedLuminanceWritten(); });
 		// Only a plan for this frame's targets replaces the game's tonemap.
 		if (a_plan.input == frameInput && a_plan.output == frameOutput)
 			ranFrame = globals::state->frameCount;
