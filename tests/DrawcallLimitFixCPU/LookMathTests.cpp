@@ -148,10 +148,10 @@ int main()
 			return Multiply(matrix, a_rotation.entry);
 		};
 		const auto twice = turned(turned(camera, first), second), once = turned(camera, sum);
-		float largest = 0.0f;
+		bool same = true;
 		for (int i = 0; i < 9; ++i)
-			largest = std::max(largest, std::abs(twice.entry[i / 3][i % 3] - once.entry[i / 3][i % 3]));
-		Check(largest < 1e-5f, "two turns are one turn by the sums");
+			same = same && std::abs(twice.entry[i / 3][i % 3] - once.entry[i / 3][i % 3]) < 1e-5f;  // false for a NaN
+		Check(same, "two turns are one turn by the sums");
 	}
 	// The camera states' rotation, straight up and down included.
 	for (int heading = -180; heading < 180; heading += 15)
