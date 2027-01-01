@@ -3,6 +3,7 @@
 
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 
+#include <DirectXTex.h>
 #include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -514,6 +515,7 @@ namespace RenderGraph::Engine::Native
 			return { std::move(record), shellMips > held ? shellMips - held : 0 };
 		}
 
+		/** @brief The view's mips and layers. A 3D texture has one layer, so a view of some of its slices gives the whole mip. */
 		template <class ViewDesc>
 		VkImageSubresourceRange ViewRange(const ViewDesc& a_desc, const Shape& a_shape, VkImageAspectFlags a_aspects)
 		{
@@ -959,7 +961,13 @@ namespace RenderGraph::Engine::Native
 			a_view->GetDesc(&desc);
 			const auto range = ToRhiRange(ViewRange(desc, record->shape, VK_IMAGE_ASPECT_COLOR_BIT));
 			const std::array uses{ ClearUse(*record, range, false) };
-			const std::array color{ a_color[0], a_color[1], a_color[2], a_color[3] };
+			std::array color{ a_color[0], a_color[1], a_color[2], a_color[3] };
+			// The clear writes in the image's format, which for a typeless texture is not sRGB. A view that is then applies the curve here.
+			if (DirectX::IsSRGB(desc.Format) && !rhi::helpers::IsSRGB(record->shape.viewFormat)) {
+				DirectX::XMFLOAT4 encoded;
+				DirectX::XMStoreFloat4(&encoded, DirectX::XMColorRGBToSRGB(DirectX::XMVectorSet(color[0], color[1], color[2], color[3])));
+				color = { encoded.x, encoded.y, encoded.z, encoded.w };
+			}
 			bool routed = false;
 			RunOp(
 				"clear " + record->name, uses,
