@@ -1556,6 +1556,7 @@
     "feature.graphics_api.restart": "Restart the game to switch the graphics API.",
     "feature.graphics_api.running_lockstep": "lockstep",
     "feature.graphics_api.running_on": "Running on:",
+    "feature.graphics_api.save_failed": "Your choice could not be saved in {file}, so nothing was changed. Make sure that the file is not read-only, then choose again.",
     "feature.graphics_api.threading_override_env": "The switch CS_ORG_NATIVE_LOCKSTEP sets the threading, so \"Multithreaded engine\" applies only once that switch is unset.",
     "feature.graphics_api.threading_restart": "Restart the game to switch the multithreaded engine.",
     "feature.grass_collision.description": "Enables dynamic grass interactions where grass bends and moves in response to actors walking through it, creating more immersive environmental reactions.",

@@ -44,6 +44,7 @@ namespace
 	std::string g_d3d12Fallback;  // why the chosen DirectX 12 runs on Vulkan, or empty
 	bool g_d3d12OnLinux = false;  // the chosen DirectX 12 runs on Vulkan because of Linux
 	bool g_d3d12Agility = false;  // DirectX 12 runs on the Agility SDK CS ships
+	bool g_saveFailed = false;    // the last choice made in the menu could not be written
 
 	/** @brief The mode CS_ORG_NATIVE_BACKEND asks for, or nothing when unset. */
 	std::optional<GraphicsMode> FromSwitches()
@@ -108,7 +109,6 @@ namespace
 		bool multithreaded = true;         // on when the file holds none
 	};
 
-	/** @brief The feature's section of a settings file. */
 	Saved ReadSaved(const json& a_feature)
 	{
 		Saved saved;
@@ -119,42 +119,29 @@ namespace
 		return saved;
 	}
 
-	Saved FromSettings()
+	/** @brief The menu choice's own file, since ApplyAtBoot runs before Baseline presets can be read. In SettingsUser.json, whose values lie
+	 * over theirs, the menu would show a preset's value that the boot did not use. */
+	std::filesystem::path ChoicePath()
 	{
-		const auto settings = Util::FileHelpers::ReadJsonObject(Util::PathHelpers::GetSettingsUserPath(), "user config (Graphics API)");
-		if (!settings)
-			return {};
-		const auto feature = settings->find("Graphics API");
-		if (feature == settings->end() || !feature->is_object())
-			return {};
-		return ReadSaved(*feature);
+		return Util::PathHelpers::GetCommunityShaderPath() / "GraphicsAPI.json";
 	}
 
-	/** @brief Writes the choice into SettingsUser.json now, so a restart right after it can't lose it. The default is written too, so changing it
-	 * later does not move a user who chose it. */
+	Saved FromSettings()
+	{
+		const auto settings = Util::FileHelpers::ReadJsonObject(ChoicePath(), "the Graphics API choice");
+		return settings ? ReadSaved(*settings) : Saved{};
+	}
+
+	/** @brief Writes the choice now, so a restart right after it can't lose it. The default is written too, so changing it later does not
+	 * move a user who chose it. */
 	bool SaveChoice(GraphicsMode a_mode, bool a_multithreaded)
 	{
-		const auto path = Util::PathHelpers::GetSettingsUserPath();
-		json settings = json::object();
-		std::error_code error;
-		if (std::filesystem::exists(path, error)) {
-			auto loaded = Util::FileHelpers::ReadJsonObject(path, "user config (Graphics API)");
-			if (!loaded) {
-				// Rewriting an unreadable file would lose the user's other settings.
-				logger::error("[Graphics API] {} could not be read, so the choice of {} was not saved", path.string(), KeyOf(a_mode));
-				return false;
-			}
-			settings = std::move(*loaded);
-		}
-		auto& feature = settings["Graphics API"];
-		if (!feature.is_object())
-			feature = json::object();
-		feature["Mode"] = KeyOf(a_mode);
-		feature["Multithreaded"] = a_multithreaded;
-		if (!Util::FileHelpers::WriteJsonAtomically(path, settings, 1, "config (Graphics API)"))
+		const auto path = ChoicePath();
+		const json choice{ { "Mode", KeyOf(a_mode) }, { "Multithreaded", a_multithreaded } };
+		if (!Util::FileHelpers::WriteJsonAtomically(path, choice, 1, "the Graphics API choice"))
 			return false;
 		logger::info("[Graphics API] Saved {} ({}) for the next start in {}", KeyOf(a_mode), a_multithreaded ? "multithreaded" : "lockstep",
-			path.string());
+			Util::PathHelpers::ToUtf8(path));
 		return true;
 	}
 
@@ -228,6 +215,9 @@ void GraphicsAPI::ApplyAtBoot()
 	ApplyThreading(boot, saved);
 	RenderGraph::Mode::Resolve(boot.mode, !boot.multithreaded);
 	g_boot = boot;
+	auto& page = globals::features::graphicsAPI;
+	page.selected = saved.mode.value_or(GraphicsMode::NativeVulkan);
+	page.multithreaded = saved.multithreaded;
 	LogChoice();
 }
 
@@ -288,15 +278,21 @@ void GraphicsAPI::DrawSettings()
 			"includes."));
 		ImGui::PopTextWrapPos();
 	}
+	// The page shows what the next start reads, so a choice that could not be saved is not taken.
+	const auto choose = [&](GraphicsMode a_mode, bool a_multithreaded) {
+		g_saveFailed = !SaveChoice(a_mode, a_multithreaded);
+		if (g_saveFailed)
+			return;
+		selected = a_mode;
+		multithreaded = a_multithreaded;
+	};
 	ImGui::Spacing();
 	ImGui::TextUnformatted(T(TKEY("next_start"), "At the next start:"));
 	for (const auto mode : { GraphicsMode::NativeVulkan, GraphicsMode::NativeD3D12 }) {
 		const bool notOnLinux = mode == GraphicsMode::NativeD3D12 && Util::Wine::OnLinux();
 		Util::DisableGuard disable(!Available(mode) || notOnLinux);
-		if (ImGui::RadioButton(RenderGraph::Mode::Label(mode), selected == mode) && selected != mode) {
-			selected = mode;
-			SaveChoice(selected, multithreaded);
-		}
+		if (ImGui::RadioButton(RenderGraph::Mode::Label(mode), selected == mode) && selected != mode)
+			choose(mode, multithreaded);
 		if (auto _tt = Util::HoverTooltipWrapper()) {
 			ImGui::TextUnformatted(tooltips[static_cast<size_t>(mode)]);
 			if (notOnLinux)
@@ -305,14 +301,18 @@ void GraphicsAPI::DrawSettings()
 				ImGui::TextUnformatted(T(TKEY("not_built"), "This build does not include this mode."));
 		}
 	}
-	if (ImGui::Checkbox(T(TKEY("multithreaded"), "Multithreaded engine"), &multithreaded))
-		SaveChoice(selected, multithreaded);
+	if (bool on = multithreaded; ImGui::Checkbox(T(TKEY("multithreaded"), "Multithreaded engine"), &on))
+		choose(selected, on);
 	Util::SettingHint(T(TKEY("multithreaded_tooltip"),
 		"On: Community Shaders renders on its own thread while the game updates, and non-player characters can step at their own rate. "
 		"Off: input, the game's update and rendering run one after the other on the game's main thread, as the game does without "
 		"Community Shaders. Turn it off when another mod misbehaves."));
 
 	ImGui::Spacing();
+	if (g_saveFailed)
+		warn(I18n::GetSingleton()->Format(TKEY("save_failed"), { { "file", Util::PathHelpers::ToUtf8(ChoicePath()) } },
+									 "Your choice could not be saved in {file}, so nothing was changed. Make sure that the file is not read-only, then choose again.")
+				.c_str());
 	if (overridden) {
 		const char* why = source == Source::Ini ?
 		                      T(TKEY("override_ini"), "GraphicsAPI.ini ([Override] Mode) sets the mode, so this choice applies only once that line is removed.") :
@@ -327,23 +327,4 @@ void GraphicsAPI::DrawSettings()
 	} else if (multithreaded != g_boot.multithreaded) {
 		ImGui::TextColored(theme.StatusPalette.RestartNeeded, "%s", T(TKEY("threading_restart"), "Restart the game to switch the multithreaded engine."));
 	}
-}
-
-void GraphicsAPI::LoadSettings(json& o_json)
-{
-	const Saved saved = ReadSaved(o_json);
-	selected = saved.mode.value_or(GraphicsMode::NativeVulkan);
-	multithreaded = saved.multithreaded;
-}
-
-void GraphicsAPI::SaveSettings(json& o_json)
-{
-	o_json["Mode"] = KeyOf(selected);
-	o_json["Multithreaded"] = multithreaded;
-}
-
-void GraphicsAPI::RestoreDefaultSettings()
-{
-	selected = GraphicsMode::NativeVulkan;
-	multithreaded = true;
 }
