@@ -195,9 +195,12 @@ namespace DCLF::Integrations::ExtendedMaterials
 			using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 			if (!globals::features::extendedMaterials.terrainPages)
 				return false;
-			// A runtime decal (blood) would take the ground's colour.
+			// A decal lies on what is under it, a few units above the ground at most, so the ground would cover it in patches. A mesh's snow layer
+			// can have the flag too, but it fades with its mesh.
 			constexpr auto kNoBlend = static_cast<std::uint64_t>(Flag::kNoTransparencyMultiSample) | static_cast<std::uint64_t>(Flag::kDynamicDecal);
-			return (a_view.PropertyFlags() & kNoBlend) != 0 || a_view.Fact(restsFact);
+			constexpr auto kDecal = static_cast<std::uint64_t>(Flag::kDecal), kSnowLayer = static_cast<std::uint64_t>(Flag::kMultiIndexSnow);
+			const std::uint64_t flags = a_view.PropertyFlags();
+			return (flags & kNoBlend) != 0 || (flags & (kDecal | kSnowLayer)) == kDecal || a_view.Fact(restsFact);
 		}
 
 		void Install(Api::InstallContext& a_context)
