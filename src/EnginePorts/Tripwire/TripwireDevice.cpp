@@ -10,7 +10,9 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <type_traits>
 #include <unordered_set>
 
 namespace RenderGraph::Engine::Tripwire
@@ -271,7 +273,13 @@ namespace RenderGraph::Engine::Tripwire
 	{                                                                                                                                            \
 		TW_SITE(Create##Resource);                                                                                                               \
 		if (auto* const twSide = ForeignDraws::NativeDevice(twCaller)) {                                                                         \
-			const HRESULT twResult = ForeignDraws::Adopted(twSide->Create##Resource(a_desc, a_data, a_out), a_out);                              \
+			std::optional<ForeignDraws::FirstContentsLock> twFirst;                                                                              \
+			/* D3D11On12 also queues the padding of some buffers without contents. */                                                            \
+			if (a_data || std::is_same_v<Desc, D3D11_BUFFER_DESC>)                                                                               \
+				twFirst.emplace();                                                                                                               \
+			HRESULT twResult = twSide->Create##Resource(a_desc, a_data, a_out);                                                                  \
+			twFirst.reset();                                                                                                                     \
+			twResult = ForeignDraws::Adopted(twResult, a_out);                                                                                   \
 			if (SUCCEEDED(twResult) && a_out && *a_out)                                                                                          \
 				ForeignDraws::SideMemory::NotePlugin(ForeignDraws::JudgedCaller(twCaller), *a_out);                                              \
 			return twResult;                                                                                                                     \
