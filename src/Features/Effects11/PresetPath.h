@@ -8,6 +8,8 @@
 #include <system_error>
 #include <vector>
 
+#include <Windows.h>
+
 /**
  * @brief Where a file is that a preset names. Presets come from anyone, so a name must not lead out of the preset's folder: opening
  * a network path would contact its host, and a weather file is written when the player saves.
@@ -18,6 +20,15 @@ namespace PresetPath
 	inline bool SamePart(const std::filesystem::path& a_left, const std::filesystem::path& a_right)
 	{
 		return std::ranges::equal(a_left.wstring(), a_right.wstring(), {}, [](wchar_t c) { return std::towlower(c); }, [](wchar_t c) { return std::towlower(c); });
+	}
+
+	/** @brief A preset's text as a path, in the code page of its files. Empty when it isn't text in it: std::filesystem::path would throw. */
+	inline std::filesystem::path FromText(std::string_view a_name, unsigned a_codePage = CP_ACP)
+	{
+		const int size = static_cast<int>(a_name.size());
+		std::wstring wide(a_name.size(), L'\0');  // never more characters than bytes
+		wide.resize(static_cast<std::size_t>(MultiByteToWideChar(a_codePage, MB_ERR_INVALID_CHARS, a_name.data(), size, wide.data(), size)));
+		return wide;
 	}
 
 	/**
@@ -36,7 +47,10 @@ namespace PresetPath
 		auto base = a_base.lexically_normal();
 		if (!base.has_filename())
 			base = base.parent_path();
-		const auto file = (a_from / std::filesystem::path(a_name.substr(start))).lexically_normal();
+		const auto name = FromText(a_name.substr(start));
+		if (name.empty())
+			return {};
+		const auto file = (a_from / name).lexically_normal();
 		auto part = file.begin();
 		for (const auto& expected : base) {
 			if (part == file.end() || !SamePart(*part, expected))

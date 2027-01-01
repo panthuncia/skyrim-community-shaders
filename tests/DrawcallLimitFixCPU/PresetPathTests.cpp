@@ -62,6 +62,12 @@ int main()
 	Expect(".", "");
 	Expect("textures/", "");
 
+	// Text that isn't valid in the code page names no file, and doesn't throw.
+	if (!PresetPath::FromText("noise\xff.dds", CP_UTF8).empty() || PresetPath::FromText("caf\xc3\xa9.dds", CP_UTF8) != L"caf\u00e9.dds") {
+		std::cerr << "FAILED: text in a multi-byte code page\n";
+		++failures;
+	}
+
 	// An include, from the folder of the file that includes it.
 	Expect("../common.fxh", "common.fxh", kBase / "include");
 	Expect("../../common.fxh", "", kBase / "include");
