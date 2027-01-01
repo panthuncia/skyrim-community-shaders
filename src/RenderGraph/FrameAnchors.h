@@ -311,7 +311,7 @@ namespace FrameAnchors
 	/** @brief Inside a commit: holds a_owner until the GPU is done with this run, or its work is dropped. Released on any thread. */
 	void HoldForRun(std::shared_ptr<const void> a_owner);
 
-	/** @brief Inside a commit: a_done runs once the run is submitted, before the executed callbacks. Never when the work is dropped. */
+	/** @brief Inside a commit or StageInputs: a_done runs once the run is submitted, before the executed callbacks. Never when the work is dropped. */
 	void AfterSubmit(std::function<void()> a_done);
 
 	/** @brief A stage's state: None while its window is open, Absent while it has no schedule in this frame yet, NoStage otherwise. */
