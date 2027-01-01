@@ -46,6 +46,8 @@ namespace Testing
 		double waitStart = -1.0;
 		double anchorWaitStart = -1.0;  // for its milestone, in a ready world
 		double shotWaitStart = -1.0;    // for the previous shot's file
+		double drawnWaitStart = -1.0;   // for the frames drawn since the last load or move
+		std::uint32_t movedPresent = 0;  // the Present count when a step last moved the player
 
 		// An "adopted" await. The next two frames' Begins take the previous step's writes and what the main thread does with them, so
 		// the variables' serial is read two Presents after that step ran.
@@ -65,6 +67,33 @@ namespace Testing
 			auto& run = Run();
 			std::scoped_lock lock(run.mutex);
 			run.stepState = std::move(a_state);
+		}
+
+		/** @brief Whether a step puts the player elsewhere in the loaded world. */
+		bool MovesPlayer(const Step& a_step)
+		{
+			return a_step.command == "console" && (a_step.arg.contains("player.setpos") || a_step.arg.contains("player.moveto"));
+		}
+
+		/** @brief The frames drawn since the last load or move. None outside a ready world. */
+		std::optional<std::uint32_t> DrawnSinceArrival()
+		{
+			const auto ready = WorldReadyPresent();
+			if (!ready)
+				return std::nullopt;
+			return presentFrame.load(std::memory_order_relaxed) - (std::max)(*ready, movedPresent);
+		}
+
+		/** @brief The N of a "drawn:<N>" wait: frames drawn since the previous step ran. */
+		std::optional<std::uint32_t> DrawnWait(std::string_view a_wait)
+		{
+			constexpr std::string_view prefix = "drawn:";
+			if (!a_wait.starts_with(prefix))
+				return std::nullopt;
+			const auto number = a_wait.substr(prefix.size());
+			std::uint32_t frames = 0;
+			const auto [end, error] = std::from_chars(number.data(), number.data() + number.size(), frames);
+			return error == std::errc{} && end == number.data() + number.size() ? std::optional(frames) : std::nullopt;
 		}
 
 		/** @brief The frame a step's anchor was reached at, if it was: "previous" is the previous step's run. */
@@ -250,12 +279,26 @@ namespace Testing
 					mark.running ? "" : " (no frame revisions in this run)");
 				awaitHeld = true;
 			}
+			const auto drawn = DrawnSinceArrival();
+			const auto wantDrawn = static_cast<std::uint32_t>(step.drawn >= 0 ? step.drawn : step.command == "shot" ? kShotDrawnFrames : 0);
+			if (drawn && *drawn < wantDrawn) {
+				if (TimedOut(drawnWaitStart, limit)) {
+					Finish("failed", fmt::format("step {}: {} of {} frames were drawn since the last load or move after {:.0f} s", index, *drawn, wantDrawn, limit), 0u);
+					return;
+				}
+				SetStepState(fmt::format("waiting for {} drawn frames since the last load or move ({} so far)", wantDrawn, *drawn));
+				return;
+			}
+			drawnWaitStart = -1.0;
 			if (!step.wait.empty()) {
 				if (waitStart < 0.0)
 					waitStart = Now();
 				bool known = true;
 				// "elapsed" is a pause: it holds once wait_s seconds have passed since the step began waiting.
-				const bool holds = step.wait == "elapsed" ? Now() - waitStart >= step.waitSeconds : WaitHolds(step.wait, known);
+				const auto drawnWait = DrawnWait(step.wait);
+				const bool holds = step.wait == "elapsed" ? Now() - waitStart >= step.waitSeconds :
+				                   drawnWait              ? presentFrame.load(std::memory_order_relaxed) - lastRunPresent >= *drawnWait :
+				                                            WaitHolds(step.wait, known);
 				if (!known) {
 					Finish("failed", fmt::format("step {}: no wait condition '{}'", index, step.wait), 0u);
 					return;
@@ -282,6 +325,10 @@ namespace Testing
 			}
 			lastRunFrame = a_frame;
 			lastRunPresent = presentFrame.load(std::memory_order_relaxed);
+			if (MovesPlayer(step))
+				movedPresent = lastRunPresent;
+			if (step.command == "shot")
+				logger::info("[TEST] shot {}: {} frames drawn since the last load or move", step.arg, drawn ? fmt::to_string(*drawn) : "no world, so no");
 			waitStart = -1.0;
 			awaitRead = false;
 			awaitHeld = false;

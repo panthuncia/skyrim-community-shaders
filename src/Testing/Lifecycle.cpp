@@ -24,6 +24,7 @@ namespace Testing
 		bool loadingScreenSeen = false;  // this load showed the loading menu
 		bool heldFrameSeen = false;      // this load drew a world frame under the kept loading menu
 		bool worldReady = false;
+		std::uint32_t worldReadyPresent = 0;  // the Present count then
 		bool neverRouted = false;  // native: the render thread has not run since world-ready
 		std::uint32_t readyFrames = 0;
 		std::uint32_t lifecycleFrame = 0;      // the step clock at the previous UpdateLifecycle
@@ -188,6 +189,7 @@ namespace Testing
 		if (ready) {
 			if (!worldReady && (readyFrames += advanced) >= kReadyFrames) {
 				worldReady = true;
+				worldReadyPresent = a_renderFrame;
 				inLoad = false;
 				loadTimerStart = -1.0;
 				RecordMilestone("world-ready", a_frame);
@@ -203,6 +205,11 @@ namespace Testing
 		if (neverRouted && (RenderGraph::Engine::Native::RenderThread::Running() || RenderGraph::Mode::Lockstep()))
 			neverRouted = false;
 		UpdatePhase(run);
+	}
+
+	std::optional<std::uint32_t> WorldReadyPresent()
+	{
+		return worldReady ? std::optional(worldReadyPresent) : std::nullopt;
 	}
 
 	bool WorldNeverRouted()

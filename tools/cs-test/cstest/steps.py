@@ -7,7 +7,7 @@
     +1              [wait=elapsed wait_s=6] shot river
 
 <when> [options] <command> <argument>. When: "+N", N frames after the step before, or a milestone, alone or with +N. The options are a
-step table's wait, wait_s and await. The argument is the rest of the line; one that starts or ends with a space, starts with a quote or
+step table's wait, wait_s, await and drawn. The argument is the rest of the line; one that starts or ends with a space, starts with a quote or
 holds " #" is written as a JSON string. "#" after a space starts a comment. pin, moveto and face stand for several console steps, the
 first at the line's own time.
 """
@@ -81,9 +81,9 @@ def parse(text):
             step = {"at": found["at"] or "previous", "frames": int(found["frames"] or found["after"] or 0), "do": found["do"]}
             for option in (found["options"] or "").split():
                 name, _, value = option.partition("=")
-                if name not in ("wait", "wait_s", "await") or not value:
-                    raise ValueError(f"unknown option '{option}' (known: wait=, wait_s=, await=)")
-                step[name] = int(value) if name == "wait_s" else value
+                if name not in ("wait", "wait_s", "await", "drawn") or not value:
+                    raise ValueError(f"unknown option '{option}' (known: wait=, wait_s=, await=, drawn=)")
+                step[name] = int(value) if name in ("wait_s", "drawn") else value
             arg = _argument(found["arg"] or "")
             if step["do"] not in MACROS:
                 steps.append({**step, "arg": arg} if arg else step)

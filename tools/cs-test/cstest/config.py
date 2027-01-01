@@ -46,7 +46,7 @@ FIXED = {
     # fly.settle_s: the wait at its start once the land is attached (default 10). cstest.flightpath maps events back to a segment.
     "fly": {"segment": int, "segment_s": float, "from_s": float, "for_s": float, "settle_s": float},
 }
-STEP_FIELDS = {"at": str, "frames": int, "do": str, "arg": str, "wait": str, "wait_s": int, "await": str}
+STEP_FIELDS = {"at": str, "frames": int, "do": str, "arg": str, "wait": str, "wait_s": int, "await": str, "drawn": int}
 AWAITS = ("adopted",)
 # A call step's arg: <owner>.<name> or <owner>.<name>=<arg>.
 CALL_ARG = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(=.*)?", re.DOTALL)
@@ -301,8 +301,8 @@ def check_steps(steps):
         if i == 0 and at == "previous":
             raise ConfigError("step 1 cannot be at 'previous': anchor it to a milestone")
         wait = step.get("wait")
-        if wait is not None and wait not in WAITS and not (wait.startswith("signal:") and wait[7:].isdigit()):
-            raise ConfigError(f"step {i + 1}: wait takes {', '.join(WAITS)} or signal:<n>, not {wait!r}")
+        if wait is not None and wait not in WAITS and not re.fullmatch(r"(signal|drawn):[0-9]+", wait):
+            raise ConfigError(f"step {i + 1}: wait takes {', '.join(WAITS)} signal:<n> or drawn:<n>, not {wait!r}")
         if wait == "elapsed" and not step.get("wait_s"):
             raise ConfigError(f"step {i + 1}: wait 'elapsed' is a pause of wait_s seconds; give wait_s")
         awaited = step.get("await")
@@ -320,7 +320,7 @@ def check_steps(steps):
         if step["do"] == "flicker-scope" and not SCOPE_ARG.fullmatch(step.get("arg", "")):
             raise ConfigError(f"step {i + 1}: flicker-scope takes <name>[:key[=value]]..., not {step.get('arg', '')!r}")
         normal = {"at": at, "frames": step.get("frames", 0), "do": step["do"], "arg": step.get("arg", "")}
-        for optional in ("wait", "wait_s", "await"):
+        for optional in ("wait", "wait_s", "await", "drawn"):
             if optional in step:
                 normal[optional] = step[optional]
         out.append(normal)

@@ -297,3 +297,11 @@ def test_fly_segment_adds_options(configs):
         resolve("f", sets=["fly.segment=1", "fly.from_s=3"], switches=SWITCHES, config_dir=configs)
     with pytest.raises(ConfigError):
         resolve("base", sets=["fly.segment=1"], switches=SWITCHES, config_dir=configs)
+
+
+def test_step_drawn(configs):
+    contract, _ = r("base", configs, ['steps=[{at="world-ready", do="shot", arg="a", drawn=0}, {do="shot", arg="b", wait="drawn:30"}]'])
+    assert contract["steps"][0]["drawn"] == 0 and contract["steps"][1]["wait"] == "drawn:30"
+    for bad in ('wait="drawn:"', "drawn=-1"):
+        with pytest.raises(ConfigError, match="wait takes|drawn takes"):
+            r("base", configs, [f'steps=[{{at="world-ready", do="shot", {bad}}}]'])

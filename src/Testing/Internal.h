@@ -27,7 +27,13 @@ namespace Testing
 		// "adopted": the step runs once the frame revision that holds the previous step's writes is adopted. Empty: none.
 		std::string awaitCondition;
 		double waitSeconds = 0.0;  // 0: timeouts.step_wait
+		// The frames to draw after the last load or move before the step runs. Below zero: kShotDrawnFrames for a shot, else none.
+		std::int32_t drawn = -1;
 	};
+
+	// Lighting that builds up over drawn frames (Skylighting's probes need about 60) has settled by then. Game updates can't say that:
+	// they keep their rate while a slow GPU draws a few frames a second.
+	inline constexpr std::int32_t kShotDrawnFrames = 120;
 
 	/** @brief The resolved configuration (CommunityShaders-Test.json). */
 	struct Config
@@ -133,6 +139,9 @@ namespace Testing
 
 	/** @brief Lifecycle: per Present. Render thread. a_frame is the step clock (game frames), a_renderFrame the Present count. */
 	void UpdateLifecycle(std::uint32_t a_frame, std::uint32_t a_renderFrame);
+
+	/** @brief The Present count at which the world that is ready now became so. None while a load or a menu has the screen. */
+	std::optional<std::uint32_t> WorldReadyPresent();
 
 	/** @brief Lifecycle: the phase timeouts, from the status thread and from Present. */
 	void CheckPhaseTimeouts();

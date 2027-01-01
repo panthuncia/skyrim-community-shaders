@@ -83,6 +83,7 @@ namespace Testing
 						step.wait = item.value("wait", std::string{});
 						step.waitSeconds = Seconds(item, "wait_s", 0.0);
 						step.awaitCondition = item.value("await", std::string{});
+						step.drawn = item.value("drawn", -1);
 						if (!step.awaitCondition.empty() && step.awaitCondition != "adopted")
 							a_errors.push_back(fmt::format("step {}: 'await' = '{}' is not adopted", a_config.steps.size(), step.awaitCondition));
 						if (step.at != "previous" && !IsMilestone(step.at))

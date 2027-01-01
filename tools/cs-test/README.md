@@ -101,6 +101,9 @@ shots = ["river-native", "river-quality"]
 - **Options** in brackets hold the step longer. `wait=elapsed wait_s=6` is a pause of 6 seconds; `wait=settled`, `shaders`, `defines`,
   `capture-done`, `signal:<n>` and the others in `WAITS` (`cstest/config.py`) wait for that state, at most `wait_s` seconds.
   `await=adopted` waits until the frame graph holds the step before's change.
+- **Drawn frames.** `+N` counts game updates, and a slow GPU draws far fewer frames: 400 updates are about 20 frames at 3 fps. So a `shot`
+  waits until 120 frames were drawn since the last load or move, which lets lighting settle. `drawn=<n>` sets that number for any step, and
+  `drawn=0` takes an early shot. `wait=drawn:<n>` waits for n drawn frames since the step before. The log names each shot's count.
 - **Argument.** The rest of the line. `#` after a space starts a comment; an argument that holds ` #` is written as a JSON string.
 - **Commands** are registered in `src/Testing/`. The common ones: `console`, `shot`, `burst`, `mark`, `exit`, `menu <name>=show|hide`, `key`,
   `mouse`, `pov`, `weather`, `setting <Feature>.<key>=<value>`, `upscale`, `fg`, `hdr`, `window <w>x<h>`, `cs-menu`, `load`, `save`, `fly`,
@@ -114,7 +117,7 @@ Three commands stand for the console steps most configs share (`cstest/steps.py`
 | `moveto <x> <y> <z> [look[+N] <pitch> <heading>]` | `player.setpos` for each axis, then `player.setangle` N updates later (1)                                            |
 | `face <pitch> <heading>`                          | `player.setangle` for both                                                                                           |
 
-`[[steps]]` tables with `at`, `frames`, `do`, `arg`, `wait`, `wait_s` and `await` mean the same and still load.
+`[[steps]]` tables with `at`, `frames`, `do`, `arg`, `wait`, `wait_s`, `await` and `drawn` mean the same and still load.
 
 **A held spell needs the AI on.** `pin` and `tai` stop the game's update of the player's caster too: the hand keeps its casting pose, and the
 stream ends within a second or so. Put `console tai` after `pin`, and read the `[TEST] cast at` lines, which `cast` logs twice a second: the
