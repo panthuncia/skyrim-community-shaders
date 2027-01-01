@@ -63,6 +63,8 @@ SCENE_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl", "RunGrass.hlsl", 
 PULLED = [*SCENE, "DCLF_PULLED=1"]
 PULLED_SHADERS = {"RunGrass.hlsl", "DistantTree.hlsl"}
 BOTH_FORMS_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl", "Particle.hlsl"}
+# No menu model is distant land or a distant object.
+WORLD_ONLY_LIGHTING = {"LODLANDSCAPE", "LODLANDNOISE", "LODOBJECTS", "LODOBJECTSHD", "WORLD_MAP"}
 REWRITE_ONLY_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl"}
 
 SUFFIX_STAGES = [(".cs.hlsl", "cs"), ("CS.hlsl", "cs"), (".ps.hlsl", "ps"), ("PS.hlsl", "ps"), (".vs.hlsl", "vs"), ("VS.hlsl", "vs")]
@@ -102,6 +104,30 @@ def utility_forms(defines):
     return [scene_form, pass_form] if defines.keys() & {"RENDER_DEPTH", "RENDER_SHADOWMAP", "RENDER_SHADOWMAP_PB"} else [scene_form]
 
 
+def menu_forms(shader, stage, defines):
+    """The menus' models, mist and local map draw some variants in a render graph pass too (EngineDrawPrograms in MenuScenesDraws.cpp)."""
+    if "DEFERRED" in defines:
+        return []
+    if shader == "Lighting.hlsl":
+        if "LANDSCAPE" in defines:
+            return [("local map", PASS)]
+        # The opaque form is the blended one with a last line more.
+        return [] if defines.keys() & WORLD_ONLY_LIGHTING else [("menu", [*PASS, "LIGHTING_ORG_LINEAR", "LIGHTING_ORG_OPAQUE"])]
+    if shader == "Effect.hlsl":
+        forms = [("menu", PASS)]
+        if stage == "ps":
+            forms.append(("menu, opaque", [*PASS, "EFFECT_ORG_OPAQUE"]))
+        if "MEMBRANE" in defines:
+            rows = [*PASS, "EFFECT_ORG_OBJECT_ROWS"]
+            forms.append(("membrane", rows))
+            if stage == "ps":
+                forms.append(("membrane, holes", [*rows, "EFFECT_ORG_HOLES"]))
+        return forms
+    if shader == "Water.hlsl" and "LOD" in defines:
+        return [("local map", [*PASS, "WATER_ORG_SCENE"])]
+    return []
+
+
 def game_forms(shader, stage, defines):
     """The define sets the renderer adds to a variant, each with whether it is the scene renderer's."""
     if shader in PASS_SHADERS or (shader == "Particle.hlsl" and "ENVCUBE" in defines):
@@ -129,6 +155,8 @@ def game_builds(config):
                     rewritten = shader["file"] in BOTH_FORMS_SHADERS and "DCLF_PULLED_ROWS=1" in form
                     name = f"{entry['entry']} (pulled)" if rewritten else entry["entry"]
                     yield Build(shader["file"], stage, "main", (*defines, *form), "2018", scene, name, rewritten)
+                for label, form in menu_forms(shader["file"], stage, defines):
+                    yield Build(shader["file"], stage, "main", (*defines, *form), "2018", False, f"{entry['entry']} ({label})")
 
 
 def stage_of(shader):
