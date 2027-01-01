@@ -233,7 +233,7 @@ namespace DCLF::Features::RayScene
 		census.objects = static_cast<std::uint32_t>(bodies.size());
 		std::vector<std::pair<const std::uint32_t, Body>*> order;
 		std::vector<Share> shares;
-		const auto ShareOf = [](const Body& a_body) { return Share{ a_body.distance, a_body.skin->indexCount / 3, a_body.bytes }; };
+		const auto ShareOf = [](std::uint32_t a_index, const Body& a_body) { return Share{ a_body.distance, a_body.skin->indexCount / 3, a_body.bytes, static_cast<bool>(a_body.structure.place), a_index }; };
 		for (auto& item : bodies) {
 			auto& body = item.second;
 			body.skin = a_frame.scene.skins[item.first];
@@ -248,12 +248,12 @@ namespace DCLF::Features::RayScene
 				continue;
 			}
 			order.push_back(&item);
-			shares.push_back(ShareOf(body));
+			shares.push_back(ShareOf(item.first, body));
 		}
 		const auto cut = CutOf(std::move(shares), RoomFor());
 		std::erase_if(order, [&](auto* a_item) {
 			auto& [index, body] = *a_item;
-			if (cut.Keeps(ShareOf(body), static_cast<bool>(body.structure.place)))
+			if (cut.Keeps(ShareOf(index, body)))
 				return false;
 			++census.noRoom;
 			if (body.structure.place || body.positions) {
