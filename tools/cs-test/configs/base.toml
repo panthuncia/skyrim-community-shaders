@@ -33,8 +33,13 @@ CS_FRAME_RATE_LOG = "1"
 ShowPerformanceOverlay = false
 FirstTimeSetupCompleted = true
 
-# CS applies an installed preset pack it has not seen before, which would change every shot.
+# The reference shots' presets, whatever the user plays with. CS also applies an installed preset pack it has not seen before, which would
+# change every shot.
 [saved_settings.Presets]
+activePackId = "Default Physical Sky"
+baselinePackIds = ["Default Physical Sky"]
+enabledScenePackIds = ["Default Physical Sky"]
+loadOrder = ["Default Physical Sky"]
 defaultPacksSeen = ["Default Physical Sky", "Default Post Processing", "AzureHearth"]
 
 # The reference shots' size, whatever the MO2 profile's SkyrimPrefs.ini holds.
