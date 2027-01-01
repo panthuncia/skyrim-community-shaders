@@ -56,7 +56,7 @@ namespace Simulation::Lane::detail::Tail
 			// That pass joins before anything else. Writers that queue behind a waiting window block the job threads which the writers in flight need for
 			// their own jobs, while a join runs the jobs on this thread too. The temp effects call lies inside a pass, before the next one's delta exists.
 			if (a_site != WindowSite::TempEffects && NextPassStepsLane()) {
-				Join(JoinReason::LanePass);
+				Join();
 				return;
 			}
 			g_stats.windowsWaited.fetch_add(1, std::memory_order_relaxed);
