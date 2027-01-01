@@ -745,9 +745,9 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 	return DCLFShade(ParticleInput(0, index));
 #		else
 	DCLFStream first = { EffectDraw.VertexAddress, EffectDraw.VertexStride };
-	DCLFStream second = { uint2(0, 0), 0 };
-	VS_INPUT input = DCLFPulledInput(index, first, second);
-	// A dynamic shape's draw latches its positions.
+	// A dynamic shape's draw latches its positions. The vertex buffer stands for the second stream too, since the position is loaded whatever the
+	// layout says (LightingVertexStages.hlsli).
+	VS_INPUT input = DCLFPulledInput(index, first, first);
 	[branch] if (((DCLFDrawVertexLayout.y >> 12) & 1u) == 0)
 		input.Position = asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EffectDraw.PositionsOffset + index * 16));
 	return DCLFShade(input);
