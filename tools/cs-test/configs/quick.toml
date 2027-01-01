@@ -6,6 +6,8 @@ steps = """
 # AI and combat off, so the guards and the camera stay where the save has them: tai alone leaves combat AI running.
 # Game time held at the save's hour, so the sun and the weather do not move while the shot waits.
 # Health back up and the Health Low tutorial closed, should the player be hurt: the tutorial pauses the game and covers the shot.
+# The save's own weather, forced: in some loads the game picks another, and the shot is then dark or overcast.
+world-ready  weather 10E1F2
 world-ready  pin
 # A fixed time rather than a frame count: at a high frame rate, 60 frames after world-ready still fall in
 # the load's fade-in. Six seconds also lets eye adaptation settle.

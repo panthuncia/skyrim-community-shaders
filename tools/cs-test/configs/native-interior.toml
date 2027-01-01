@@ -19,7 +19,7 @@ world-ready+400  shot dragonsreach
 +1               console coc Whiterun
 held-frame       burst load-out:180
 # Clear weather: a random foggy weather outside hides the scene and fails the shot.
-world-ready      console fw 81a
+world-ready      weather now:81a
 # Where the player is after the coc (a player below the land shows here).
 +0               place exterior +0
 +30              place exterior +30
