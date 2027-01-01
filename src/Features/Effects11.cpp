@@ -512,6 +512,9 @@ void Effects11::SetupResources()
 
 void Effects11::Reset()
 {
+	if (auto& manager = EffectManager::GetSingleton(); manager.IsPresetLoaded())
+		if (const auto failure = FxRuntime::Get().PresetFailure())
+			manager.FailPreset(*failure);
 	if (resourcesReady)
 		SyncPresetActive(true);
 	SunRaysPasses::Get().ObserveSwitches();
@@ -520,6 +523,14 @@ void Effects11::Reset()
 void Effects11::SyncPresetActive(bool a_reloadShaders)
 {
 	PostProcessingMode::ApplyPending();
+	PostProcessingMode::ReturnHeld();
+	// Nothing of a preset applies while its enbeffect.fx does not work.
+	if (auto& manager = EffectManager::GetSingleton(); manager.IsInitialized() && !manager.IsPresetLoaded()) {
+		if (presetActive)
+			PostProcessingMode::LeaveEffects11();
+		else if (IsUseEffectEnabled())
+			SetUseEffect(false);
+	}
 	const bool enabled = IsPresetEnabled();
 	if (enabled != presetActive) {
 		// UseEffect can also turn on from an ini reload or preset switch; Post Processing must still yield.
@@ -529,9 +540,6 @@ void Effects11::SyncPresetActive(bool a_reloadShaders)
 			globals::shaderCache->Reload([this, enabled] { presetActive = enabled; });
 		else
 			presetActive = enabled;
-	} else if (!enabled && IsUseEffectEnabled() && EffectManager::GetSingleton().IsInitialized()) {
-		// UseEffect with no compiled preset has nothing to run, so fall back to the game's own post processing.
-		PostProcessingMode::Set(PostProcessingMode::Mode::Vanilla);
 	}
 	// CheckCommonData only clears this when a hook calls it, which may not happen outside the world.
 	if (!presetActive)

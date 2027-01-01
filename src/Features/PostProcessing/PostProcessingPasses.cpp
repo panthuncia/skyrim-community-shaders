@@ -48,7 +48,6 @@ namespace PostChain
 	namespace
 	{
 		constexpr const char* kClientId = "cs.pp";
-		constexpr const char* kCopyShader = "PostProcessing/copy.ps.hlsl";
 		// After any earlier Tonemap client. The chain's images order its passes among themselves.
 		constexpr std::int32_t kOrderBase = 1000;
 		constexpr DXGI_FORMAT kInputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;

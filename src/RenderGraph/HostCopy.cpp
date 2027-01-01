@@ -106,7 +106,7 @@ namespace RenderGraph
 		return copy;
 	}
 
-	std::shared_ptr<HostCopy> HostCopy::SubmitTexture(std::string_view a_label, const FrameAnchors::Texture& a_texture)
+	std::shared_ptr<HostCopy> HostCopy::SubmitTexture(std::string_view a_label, const FrameAnchors::Texture& a_texture, std::uint32_t a_depth)
 	{
 		struct Held
 		{
@@ -121,7 +121,7 @@ namespace RenderGraph
 		auto& copy = *held->copy;
 		copy.rowPitch = (width * texelBytes + 255u) & ~255u;
 		copy.offsets.push_back(0);
-		copy.sizes.push_back(std::uint64_t(copy.rowPitch) * height);
+		copy.sizes.push_back(std::uint64_t(copy.rowPitch) * height * a_depth);
 		copy.Make(copy.sizes.front());
 		const auto access = ExternalWork::Access::CopySource(*held->from);
 		copy.gpu->Submit(
@@ -130,7 +130,7 @@ namespace RenderGraph
 				rhi::BufferTextureCopyFootprint region{};
 				region.texture = held->from->GetAPIResource().GetHandle();
 				region.buffer = a_to;
-				region.footprint = { 0, copy.rowPitch, width, height, 1 };
+				region.footprint = { 0, copy.rowPitch, width, height, a_depth };
 				a_list.CopyTextureToBuffer(region);
 			},
 			held);

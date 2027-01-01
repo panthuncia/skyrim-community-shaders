@@ -665,8 +665,7 @@ void Effects11Editor::DrawStatus()
 		const auto text = I18n::GetSingleton()->Format(TKEY("status_graph_skipped"), { { "count", std::to_string(skips.size()) } }, "{count} file(s) do not run");
 		Util::Text::Warning("%s", text.c_str());
 		std::string tip = T(TKEY("status_graph_skipped_tip"),
-			"The preset runs without these files. Encrypted files, geometry shaders and unordered access views are not supported. "
-			"Without enbeffect.fx the preset does not run, and the game's own tonemap draws.");
+			"The preset runs without these files. Encrypted files, geometry shaders and unordered access views are not supported.");
 		for (const auto& [file, reason] : skips)
 			tip += std::format("\n\n{}: {}", file, reason);
 		Util::AddTooltip(tip.c_str());

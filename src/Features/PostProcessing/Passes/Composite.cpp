@@ -140,6 +140,8 @@ namespace PostChain
 				}
 				a_builder.Draw({ .name = "draw", .shader = { "PostProcessing/Composite/composite.ps.hlsl", L"PSComposite", std::move(defines) }, .bindings = std::move(bindings), .target = image });
 				a_builder.SetCurrent(image);
+				if (Grades(fusion))
+					SaveGraded(a_builder, image);
 				const auto& shape = a_builder.GetShape();
 				run->size = float2(static_cast<float>(shape.width), static_cast<float>(shape.height));
 				run->flareSize = float2(static_cast<float>((std::max)(shape.width / 2, 1u)), static_cast<float>((std::max)(shape.height / 2, 1u)));

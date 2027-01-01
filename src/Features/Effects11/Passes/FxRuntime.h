@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,7 +23,7 @@ namespace RenderGraph::Engine
 * Prepare observes what the chain is planned from. The chain is one declared program on that: the programs lane plans it and builds
 * every program the plan names. The plan is the finished list of passes and the client's key, so a plan and its programs cannot
 * disagree, and the render thread never compiles. Its textures are slots and its sizes are read at each commit, so a resize keeps it.
-* A .fx file the graph cannot run is skipped, and GraphSkips lists it. Any other plan or build failure is fatal.
+* A .fx file the graph cannot run is skipped, and GraphSkips lists it. Without enbeffect.fx the preset is off (PresetFailure). Any other plan or build failure is fatal.
 * Render thread, except the program builds.
 */
 class FxRuntime : public RenderGraph::Port<FxRuntime>
@@ -39,8 +40,11 @@ public:
 	/** @brief Whether the chain drew this frame's tonemap. */
 	bool RanThisFrame() const;
 
-	/** @brief The .fx files that do not run: file name, then reason. */
+	/** @brief The .fx files that the preset runs without: file name, then reason. */
 	std::vector<std::pair<std::string, std::string>> GraphSkips() const;
+
+	/** @brief Why the loaded enbeffect.fx does not run, once its build has shown that. The preset needs it. */
+	std::optional<std::string> PresetFailure() const;
 	~FxRuntime();
 
 	struct Impl;

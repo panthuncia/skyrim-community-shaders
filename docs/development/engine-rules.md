@@ -102,6 +102,7 @@ Then play it on Vulkan, at a save near your change. These environment variables 
 - `CS_ORG_NATIVE_VALIDATION=1`: barriers and descriptors
 - `CS_ORG_SHUFFLE_PASSES=<seed>`: undeclared resources
 
-To test repeated and skipped snapshots, set the "Update Rate Cap" to 30, then to 240.
+To test repeated and skipped snapshots, set the "Update Rate Cap" to 30, then to 240. The default is 60 updates a second, and 0
+removes the cap.
 
 Development tree only: `CS_SNAPSHOT_CADENCE=repeat:3` or `drop:3` does the same in a fixed pattern.

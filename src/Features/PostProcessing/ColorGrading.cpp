@@ -1,4 +1,5 @@
 #include "ColorGrading.h"
+#include "ColorGradingSave.h"
 
 #include "CSEditor/SceneManager/SceneSettingsManager.h"
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
@@ -1013,6 +1014,12 @@ void ColorGrading::DrawSettings()
 
 		UpdateColorSpaceTransforms(hdrEnabled);
 	}
+
+	ImGui::Spacing();
+	if (Util::LabeledButton("##SaveLutImages", Icons::TI(MenuIcons::kSave), T(TKEY("save_lut_and_output_image"), "Save LUT and Output Image")))
+		ColorGradingSave::Request();
+	if (auto _tt = Util::HoverTooltipWrapper())
+		ImGui::Text(T(TKEY("output_saved_to"), "Output will be saved to: %s"), ColorGradingSave::kFolder);
 }
 
 void ColorGrading::RestoreDefaultSettings()

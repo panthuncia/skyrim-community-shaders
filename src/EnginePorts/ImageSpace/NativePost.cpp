@@ -483,6 +483,7 @@ namespace RenderGraph::Engine::ImageSpace
 					steps.push_back(Downsample(SlotStep(Slot::kDepthOfField, a_ldr, E::ISHDRDownSample4), 1.0f));
 				}
 				if (flags[1]) {
+					// With bDOFBilateralBlur:Display off, the game blurs with pixel shaders. CS always uses the compute form.
 					steps.push_back(DofBlurStep(a_ldr, false));
 					steps.push_back(DofBlurStep(a_ldr, true));
 				}
@@ -617,8 +618,6 @@ namespace RenderGraph::Engine::ImageSpace
 				case Slot::kWorldMap:
 					return a_f.worldMapEffect < 0 ? "the world map's shader is not one CS covers" : nullptr;
 				case Slot::kDepthOfField:
-					if (flags[1] && !a_f.dofCompute)
-						return "the depth of field's blur is set to its pixel shaders, and only the compute blur has steps";
 					{
 						// UpdateParams writes only the param of the composite its flags pick. The others hold an earlier frame's values.
 						const std::uint32_t written = flags[3] ? 3u : flags[4] ? 4u :
@@ -828,7 +827,6 @@ namespace RenderGraph::Engine::ImageSpace
 			a_in.screenshot = Field<bool>(base, 0x211);
 			a_in.frameCounter = *g.frameCounter;
 			std::memcpy(a_in.refractionTint.data(), reinterpret_cast<const void*>(base + 0x98), sizeof(a_in.refractionTint));
-			a_in.dofCompute = *g.dofCompute;
 			a_in.dofSteps = {};
 			if (const auto dof = EffectAt(Slot::kDepthOfField))
 				if (const auto* steps = Field<const bool*>(dof, 0x98))

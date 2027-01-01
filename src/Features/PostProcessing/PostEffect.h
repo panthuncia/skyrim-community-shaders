@@ -62,6 +62,9 @@ namespace PostChain
 	/** @brief Covers every mip of its texture. */
 	inline constexpr std::uint32_t kAllMips = RenderGraph::AnchorPasses::kAllMips;
 
+	/** @brief Converts a texel (PostProcessing::CopyCB). */
+	inline constexpr const char* kCopyShader = "PostProcessing/copy.ps.hlsl";
+
 	/** @brief One per condition and size, and one per Builder::Gate. */
 	inline constexpr std::uint32_t kGateEntries = 128;
 
@@ -130,6 +133,9 @@ namespace PostChain
 		// it applies the grading itself (Fusion::Graded).
 		inline constexpr std::string_view kColorGradingLUT = "PostProcessing::ColorGrading::LUT";
 		inline constexpr std::string_view kColorGradingConstants = "PostProcessing::ColorGrading::Constants";
+		// While ColorGradingSave wants the graded image: the texture SaveGraded copies it into, and the copy's PostProcessing::CopyCB.
+		inline constexpr std::string_view kSavedGrading = "PostProcessing::ColorGrading::Saved";
+		inline constexpr std::string_view kSavedGradingConstants = "PostProcessing::ColorGrading::SavedConstants";
 	}
 
 	/**
@@ -405,6 +411,9 @@ namespace PostChain
 		((std::memcpy(bytes.data() + at, &a_values, sizeof(T)), at += sizeof(T)), ...);
 		return bytes;
 	}
+
+	/** @brief Called by the effect that drew the graded image: copies it into Published::kSavedGrading, if Color Grading published that. */
+	void SaveGraded(Builder& a_builder, const Image& a_graded);
 
 	/** @brief A readback of an effect, kept across its builds, with one part per copy. Its errors are fatal. */
 	std::shared_ptr<org::RunReadback> MakeReadback(std::string_view a_name, std::vector<std::uint32_t> a_parts);
