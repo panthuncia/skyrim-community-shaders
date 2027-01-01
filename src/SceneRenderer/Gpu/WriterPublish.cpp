@@ -8,6 +8,7 @@
 #include "Compat/Compat.h"
 
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
@@ -892,6 +893,8 @@ namespace SceneRenderer::WriterPublish
 			else if (object) {
 				ScenePublish::PublishPlacementsUnder(object);
 				OnSubtreeUpdated(object);
+				// A plugin's model, which it shows or hides with a store of its own before the update that places it.
+				HiddenSweep::Ask(*object);
 			}
 		}
 	}
