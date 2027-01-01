@@ -874,15 +874,17 @@ namespace SceneRenderer::WriterPublish
 		/**
 		 * SWF_HOOK_OBJECT_UPDATE's POST (NiAVObject::Update, SE 68900 / AE 70251), on the writer's thread. An actor's root updated outside the
 		 * actor's own writers publishes the actor, now and at the sync point, which also sees geometries FrameValues lists later. Any other node
-		 * publishes what is under it: the task pool's 3D tasks and a flickering light's update move geometries, bounds and lights.
+		 * publishes what is under it: the task pool's 3D tasks and a flickering light's update move geometries, bounds and lights. So do a plugin's
+		 * own models, which it may update from a hook inside an actor's writer. That writer's end publishes only what is under actors.
 		 */
 		void OnObjectUpdate(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
-			if (Actors::t_inWriter)
-				return;
 			auto* object = SceneWriter::Arg<RE::NiAVObject*>(a_event, 0);
 			auto* owner = object ? object->GetUserData() : nullptr;
-			if (owner && owner->GetFormType() == RE::FormType::ActorCharacter && owner->Get3D() == object) {
+			const bool actor = owner && owner->GetFormType() == RE::FormType::ActorCharacter;
+			if (Actors::t_inWriter && actor)
+				return;
+			if (actor && owner->Get3D() == object) {
 				Actors::MarkDirty(owner->GetFormID());
 				Actors::Publish(owner, ActorSource::Foreign);
 			} else if (owner)
