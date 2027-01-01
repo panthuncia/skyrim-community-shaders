@@ -80,6 +80,8 @@ namespace
 		std::uint32_t groups = 0;
 		std::array<std::byte, std::size_t{ kSlots } * kDataStride> slotData{};
 		bool fresh = false;
+		// A frame's copies were asked for and are not submitted yet.
+		bool copying = false;
 	};
 
 	/** @brief What the client's registration depends on. Within one kind of pass a new resolution or slot count is a version. */
@@ -255,6 +257,7 @@ namespace
 				a_shared->runCopies->Store(run, std::make_shared<RunCopies>(a_shared->staged));
 				for (std::uint32_t copy = 0; copy < a_shared->staged.count; ++copy)
 					a_shared->gate->OpenDispatch(copy, a_shared->groups, a_shared->groups);
+				FrameAnchors::AfterSubmit([a_shared] { a_shared->copying = false; });
 			}
 			a_shared->latch->Write(run, kDataOffset, a_shared->slotData);
 		};
@@ -355,4 +358,14 @@ void LocalShadowsPasses::SetFrame(std::span<const Copy> a_copies, std::span<cons
 	// Slots past the adopted count stay zero, so no reader finds an old slot's data there.
 	std::fill(std::ranges::copy(a_data, shared.slotData.begin()).out, shared.slotData.end(), std::byte{ 0 });
 	shared.fresh = true;
+	shared.copying = !a_copies.empty();
+}
+
+bool LocalShadowsPasses::TakeLostCopies()
+{
+	if (!impl || !std::exchange(impl->shared->copying, false))
+		return false;
+	// The engine's maps hold other lights by now.
+	impl->shared->fresh = false;
+	return true;
 }

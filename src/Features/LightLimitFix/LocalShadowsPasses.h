@@ -56,6 +56,9 @@ public:
 	/** @brief The next EarlyPrepass's copies and slot data. Without a call nothing is copied and the slot data stays. */
 	void SetFrame(std::span<const Copy> a_copies, std::span<const std::byte> a_data);
 
+	/** @brief In a later frame than the last SetFrame, before the next: whether its copies never ran, so their slots hold older maps. Given once. */
+	bool TakeLostCopies();
+
 	~LocalShadowsPasses();
 
 private:
