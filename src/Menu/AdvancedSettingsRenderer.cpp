@@ -165,6 +165,24 @@ void AdvancedSettingsRenderer::RenderSimulationSection()
 		Util::SettingHint(T("menu.advanced.simulation_rate_hint",
 			"How many times a second non-player characters and the world are stepped when decoupled. Higher is smoother and costs more."));
 	}
+	{
+		// In lockstep each frame has one update, and the cap does not apply.
+		const Util::DisableGuard disable(RenderGraph::Mode::Lockstep());
+		// The game is not playable with fewer updates. Dragging to the left end passes through them.
+		static constexpr int kLowestCap = 20;
+		static constexpr int kHighestShown = 240;
+		auto& setting = globals::state->updateRateCap;
+		auto cap = static_cast<int>(setting.load(std::memory_order_relaxed));
+		if (ImGui::SliderInt(T("menu.advanced.update_rate_cap", "Update Rate Cap"), &cap, 0, kHighestShown,
+				cap ? "%d Hz" : T("menu.advanced.update_rate_cap_off", "Off"))) {
+			cap = cap > 0 ? std::clamp(cap, kLowestCap, static_cast<int>(State::kUpdateRateCapMax)) : 0;
+			setting.store(static_cast<std::uint32_t>(cap), std::memory_order_relaxed);
+		}
+		Util::SettingHint(T("menu.advanced.update_rate_cap_hint",
+			"The most times a second the game updates: your character, the camera's position, input and menus. The frame rate is not "
+			"capped, and Motion Interpolation fills the frames between updates. A lower cap leaves more processor time for drawing. "
+			"A higher one shortens the delay until your character reacts. Off updates as often as the processor allows."));
+	}
 
 	namespace Presentation = Snapshot::PresentationClock;
 	const bool available = Presentation::Available();
