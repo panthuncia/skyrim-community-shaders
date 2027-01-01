@@ -165,8 +165,6 @@ float3 Deformed(uint a_vertex)
 	if (any(isnan(position)) || any(isinf(position)))
 		position = 0.0f;
 	if (ResultsIndex != 0) {
-		if (BoneRows && WeightSum(a_vertex) < kLeastWeight)
-			return;
 		// How far apart they are in the world. The bits of floats that are not negative sort as the floats do.
 		StructuredBuffer<DCLFPlacement> placements = ResourceDescriptorHeap[PlacementsIndex];
 		const DCLFPlacement placement = placements[Slot];
