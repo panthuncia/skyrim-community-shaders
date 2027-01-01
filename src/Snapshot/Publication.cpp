@@ -424,6 +424,9 @@ namespace Snapshot
 				counters.replaced.fetch_add(1, std::memory_order_relaxed);
 				Retire::LetGo(std::move(*unadopted));
 			}
+			// No blend crosses a break. The events belong to this snapshot only, but a frame-only one after it copies the camera samples.
+			if (a_fresh->events.breaksHistory)
+				GameCameraAccess::PreviousSampleForCapture(*a_fresh) = {};
 			a_fresh->published = std::chrono::steady_clock::now();
 			StallProbe::OnPublish(std::chrono::duration_cast<std::chrono::nanoseconds>(a_fresh->published.time_since_epoch()).count());
 			if (a_fresh->sub == 0)
