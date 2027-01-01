@@ -41,6 +41,6 @@ namespace DCLF::Integrations
 	/** @brief Any thread. In install order. */
 	std::span<const Api::Feature> List();
 
-	/** @brief Any thread. One "name: status" line per integration. */
+	/** @brief Render thread. One "name: status" line per integration. */
 	std::vector<std::string> StatusLines();
 }
