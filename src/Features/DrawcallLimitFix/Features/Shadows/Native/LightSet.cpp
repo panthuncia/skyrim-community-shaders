@@ -321,6 +321,9 @@ namespace DCLF::Features::Shadows::Native
 					std::ranges::stable_sort(seen, {}, [&](const Pick& a_pick) { return std::ranges::find(rotated, a_pick.light->light) - rotated.begin(); });
 					keep = (std::min)(rotated.size(), seen.size());
 					past = "left out by the rotation";
+				} else {
+					// Without the rotation nothing else puts the focus host inside the limit.
+					std::ranges::stable_partition(seen, [](const Pick& a_pick) { return a_pick.light->focusHost; });
 				}
 			}
 			const std::span kept(seen.data(), keep);
