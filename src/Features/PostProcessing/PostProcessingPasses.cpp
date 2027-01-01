@@ -6,7 +6,6 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/TonemapAnchor.h"
 #include "Features/LinearLighting.h"
 #include "Features/PostProcessing/ColorGrading.h"
 #include "Globals.h"
@@ -910,7 +909,7 @@ void PostProcessingPasses::Setup()
 	logger::info("[ORG] Post Processing: the tonemap chain runs on the render graph ({}); it follows the frame revisions", ported);
 }
 
-void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTargets& a_targets)
+void PostProcessingPasses::BeforeTonemap()
 {
 	if (!impl)
 		return;
@@ -956,7 +955,7 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 	// so there one build serves both.
 	// CS's ImageSpace steps keep the world scene in kMAIN, so kMAIN_COPY holds an older copy at best.
 	const bool sceneInMain = RenderGraph::Engine::ImageSpace::SceneInMain();
-	const bool single = a_targets.chain || (linear && sceneInMain);
+	const bool single = linear && sceneInMain;
 	if (!PostChain::SceneMain())
 		Fatal("kMAIN has no slot");
 	seen.single = single;

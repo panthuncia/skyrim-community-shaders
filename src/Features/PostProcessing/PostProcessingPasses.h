@@ -4,10 +4,6 @@
 
 #include <memory>
 
-namespace RenderGraph::Engine
-{
-	struct TonemapTargets;
-}
 namespace RenderGraph::Frame
 {
 	class Inputs;
@@ -24,7 +20,7 @@ public:
 	void Setup();
 
 	/** @brief Before the anchor runs. Decides whether the graph runs the chain, rebuilds when its shape changed, and leaves the values for the commit. */
-	void BeforeTonemap(const RenderGraph::Engine::TonemapTargets& a_targets);
+	void BeforeTonemap();
 
 	/** @brief After the anchor ran: the graph ran the chain this frame. */
 	bool Ran() const;
