@@ -681,6 +681,24 @@ include(cmake/BuildSpeed.cmake)
 include(cmake/FeatureTemplate.cmake)
 
 # #######################################################################################################################
+# # Shader validation config generation
+# #######################################################################################################################
+
+# Adds the variants of a diagnostic capture's stages.csv to shader-validation.yaml. STAGES_CSV in the environment names the
+# capture; without it, the newest one in the game's SKSE folder is read.
+add_custom_target(
+    generate_shader_configs
+    COMMAND
+        ${Python3_EXECUTABLE}
+        "${CMAKE_SOURCE_DIR}/tools/generate-shader-configs.py"
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    COMMENT
+        "Adding a diagnostic capture's shader variants to the validation config"
+    USES_TERMINAL
+    VERBATIM
+)
+
+# #######################################################################################################################
 # # clang-format
 # #######################################################################################################################
 

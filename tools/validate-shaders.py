@@ -96,6 +96,9 @@ def utility_forms(defines):
         return [pass_form] if "RENDER_DEPTH" in defines else []
     if defines.keys() & {"RENDER_BASE_TEXTURE", "LOCALMAP_FOGOFWAR"}:
         return [pass_form]
+    # Only the scene renderer draws Interior Sun's window casters.
+    if "INTERIOR_WINDOW_CASTER=1" in defines:
+        return [scene_form]
     return [scene_form, pass_form] if defines.keys() & {"RENDER_DEPTH", "RENDER_SHADOWMAP", "RENDER_SHADOWMAP_PB"} else [scene_form]
 
 
