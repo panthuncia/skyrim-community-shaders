@@ -8,9 +8,11 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace DCLF::Diagnostics
 {
@@ -27,26 +29,25 @@ namespace DCLF::Diagnostics
 			return !a_file.fail();
 		}
 
-		bool WriteStalls(const basic_telemetry::SessionSnapshot& a_snapshot, const std::filesystem::path& a_dir)
+		bool WriteStalls(const basic_telemetry::SessionSnapshot& a_snapshot, const std::filesystem::path& a_dir, const std::string& a_phase)
 		{
 			std::unordered_map<basic_telemetry::StableId, std::string> names;
 			for (const auto& definition : a_snapshot.scopeDefinitions)
 				names[definition.id] = definition.name;
-			std::ofstream stalls(a_dir / (phase + ".stalls.csv"));
+			std::ofstream stalls(a_dir / (a_phase + ".stalls.csv"));
 			stalls << "thread,scope,start_ns,inclusive_ns,cpu_ns,off_cpu_ns\n";
 			for (const auto& event : a_snapshot.events)
 				stalls << event.threadId << ",\"" << names[event.scopeId] << "\"," << event.startNs << ','
 				       << event.inclusiveNs << ',' << event.threadCpuNs << ',' << event.nonRunningNs << '\n';
 			if (a_snapshot.droppedEvents || a_snapshot.droppedContendedScopeSamples)
-				logger::warn("[DCLF] telemetry {}: dropped {} stall events and {} contended scope samples", phase, a_snapshot.droppedEvents, a_snapshot.droppedContendedScopeSamples);
+				logger::warn("[DCLF] telemetry {}: dropped {} stall events and {} contended scope samples", a_phase, a_snapshot.droppedEvents, a_snapshot.droppedContendedScopeSamples);
 			return Finish(stalls);
 		}
 
-		bool WriteThreads(const std::filesystem::path& a_dir)
+		bool WriteThreads(std::vector<basic_telemetry::TallyRow> rows, const std::filesystem::path& a_dir, const std::string& a_phase)
 		{
-			auto rows = basic_telemetry::TakeTallies();
 			std::ranges::sort(rows, [](const auto& a, const auto& b) { return a.threadId != b.threadId ? a.threadId < b.threadId : a.totalNs > b.totalNs; });
-			std::ofstream out(a_dir / (phase + ".threads.csv"));
+			std::ofstream out(a_dir / (a_phase + ".threads.csv"));
 			out << "thread_id,thread,scope,count,total_ns,max_ns,top_level_ns\n";
 			for (const auto& row : rows)
 				out << row.threadId << ",\"" << row.thread << "\",\"" << row.scope << "\"," << row.count << ',' << row.totalNs << ',' << row.maxNs << ','
@@ -54,27 +55,30 @@ namespace DCLF::Diagnostics
 			return Finish(out);
 		}
 
-		bool EndPhase()
-		{
-			if (!session)
-				return true;
-			basic_telemetry::talliesRecording.store(false, std::memory_order_relaxed);
-			const auto snapshot = session->Snapshot();
-			session.reset();
-			const auto dir = !phaseDirectory.empty() ? phaseDirectory : logger::log_directory().value_or(std::filesystem::path{}) / "dclf-telemetry";
+	}
+
+	std::function<bool()> EndTelemetry()
+	{
+		if (!session)
+			return [] { return true; };
+		basic_telemetry::talliesRecording.store(false, std::memory_order_relaxed);
+		auto snapshot = session->Snapshot();
+		session.reset();
+		const auto directory = !phaseDirectory.empty() ? phaseDirectory : logger::log_directory().value_or(std::filesystem::path{}) / "dclf-telemetry";
+		return [snapshot = std::move(snapshot), tallies = basic_telemetry::TakeTallies(), directory, name = phase] {
 			std::error_code error;
-			std::filesystem::create_directories(dir, error);
-			const bool stalls = WriteStalls(snapshot, dir), threads = WriteThreads(dir);
+			std::filesystem::create_directories(directory, error);
+			const bool stalls = WriteStalls(snapshot, directory, name), threads = WriteThreads(tallies, directory, name);
 			if (stalls && threads)
 				return true;
-			logger::error("[DCLF] telemetry {}: its files could not be written{}{}", phase, error ? ": " : "", error ? error.message() : std::string());
+			logger::error("[DCLF] telemetry {}: its files could not be written{}{}", name, error ? ": " : "", error ? error.message() : std::string());
 			return false;
-		}
+		};
 	}
 
 	bool TelemetryPhase(std::string_view a_label, const std::filesystem::path& a_directory)
 	{
-		const bool written = EndPhase();
+		const bool written = EndTelemetry()();
 		if (a_label == "off")
 			return written;
 		phase = a_label;

@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -21,10 +20,10 @@ namespace Diagnostics::Capture
 	/** @brief The threads a section can have work run on. */
 	enum class Thread : std::uint8_t
 	{
-		Render,     // where the capture runs
-		Game,       // the only one that may read engine memory
+		Render,  // where the capture runs
+		Game,    // the only one that may read engine memory
 		SceneLane,
-		Worker,     // blocking work: files, long walks, driver calls
+		Worker,  // blocking work: files, long walks, driver calls
 		Count
 	};
 
@@ -50,7 +49,7 @@ namespace Diagnostics::Capture
 		 * thread.
 		 */
 		std::function<std::function<void()>(const std::filesystem::path& a_file)> copyLog;
-		/** @brief A finished zip the player asked for from the menu. Worker. */
+		/** @brief A finished zip the player asked for from the menu, which no cancel deletes any more. Worker. */
 		std::function<void(const std::filesystem::path& a_zip)> deliver = [](const std::filesystem::path&) {};
 		/** @brief A capture's result: its zip, or its folder with the reason. Render thread. */
 		std::function<void(const std::filesystem::path& a_result, const std::string& a_error)> written = [](const std::filesystem::path&, const std::string&) {};
