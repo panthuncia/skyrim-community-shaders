@@ -141,7 +141,10 @@ public:
 		float dynamicTargetFps = 0.0f;
 		bool operator==(const DLSSGMode&) const = default;
 	};
-	/** @brief False when DLSS-G is not loaded or refuses. Its numFrames is limited to what the GPU can do. */
+	/**
+	 * @brief Queues DLSS-G's options for this frame's present. Its numFrames is limited to what the GPU can do. False when DLSS-G is not
+	 * loaded. Render thread.
+	 */
 	bool SetDLSSGMode(DLSSGMode a_mode);
 	/** @brief Render thread, each frame that presents into DLSS-G's swap chain: its first options for that swap chain, the mode off. */
 	void EnsureDLSSGOptions();
@@ -149,10 +152,10 @@ public:
 	/** @brief Establishes the Streamline frame ID at render-frame start. */
 	void BeginRenderFrame();
 
-	/** @brief Queries and caches DLSS-G capabilities on the present thread. */
+	/** @brief Queues a query of what DLSS-G can do on this GPU, until it has answered. Render thread. */
 	void QueryDLSSGCapabilities();
 
-	/** @brief Updates DLSS-G state after the real present completes. */
+	/** @brief Queues a read of DLSS-G's state behind the frame's present. Render thread. */
 	void CaptureDLSSGPresentState();
 	[[nodiscard]] uint32_t GetDLSSGMaxFramesToGenerate() const;
 

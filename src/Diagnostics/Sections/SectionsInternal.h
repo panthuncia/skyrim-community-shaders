@@ -44,6 +44,7 @@ namespace Diagnostics::Sections
 	void RegisterFrameCapture();
 	void RegisterFrameContents();
 	void RegisterFrames();
+	void RegisterInput();
 	void RegisterLogs();
 	void RegisterMemory();
 	void RegisterTraces();

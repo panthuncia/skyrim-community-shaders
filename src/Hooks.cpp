@@ -28,6 +28,7 @@
 #include "GameExit.h"
 #include "Globals.h"
 #include "Input/CursorGate.h"
+#include "Input/PollRecord.h"
 #include "Menu.h"
 #include "Menu/HardwareCursor.h"
 #include "RenderGraph/Native/FrameLimiter.h"
@@ -66,6 +67,7 @@
 #include "Vram/BlockTrim.h"
 
 #include <unordered_map>
+#include <vector>
 
 namespace
 {
@@ -656,6 +658,33 @@ static bool HasMouseWheelEvent(const RE::InputEvent* a_event)
 	return false;
 }
 
+/** @brief Links a poll's gamepad events to a list of their own, and the poll's list together again at the end. */
+struct GamepadEvents
+{
+	explicit GamepadEvents(RE::InputEvent* a_events)
+	{
+		for (auto* event = a_events; event; event = event->next)
+			all.push_back(event);
+		auto** link = &first;
+		for (auto* event : all)
+			if (event->GetDevice() == RE::INPUT_DEVICE::kGamepad)
+				link = &(*link = event)->next;
+		*link = nullptr;
+	}
+	~GamepadEvents()
+	{
+		for (std::size_t i = 0; i < all.size(); ++i)
+			all[i]->next = i + 1 < all.size() ? all[i + 1] : nullptr;
+	}
+	GamepadEvents(const GamepadEvents&) = delete;
+	GamepadEvents& operator=(const GamepadEvents&) = delete;
+
+	RE::InputEvent* first = nullptr;
+
+private:
+	std::vector<RE::InputEvent*> all;
+};
+
 /**
  * @brief The engine's buffered DirectInput read. When GetDeviceData fails, as when the window loses the foreground after Acquire, the
  * count stays at the full buffer size, and the device polls index their key arrays with garbage scan codes. A failed read reads nothing.
@@ -701,8 +730,6 @@ struct BSInputDeviceManager_PollInputDevices
 
 		FrameTiming::RegisterThread(FrameTiming::Thread::Main);
 
-		bool blockedDevice = true;
-
 		auto menu = globals::menu;
 
 		if (a_events) {
@@ -711,26 +738,21 @@ struct BSInputDeviceManager_PollInputDevices
 					menu->RecordDirectInputWheelDelta(mouse->GetRuntimeData().dInputNextState.z);
 			}
 			menu->ProcessInputEvents(a_events);
-
-			if (*a_events) {
-				if (auto device = (*a_events)->GetDevice()) {
-					// Block all devices except gamepad when menu is open
-					blockedDevice = (device != RE::INPUT_DEVICES::INPUT_DEVICE::kGamepad);
-				}
-			}
 		}
 
 		// The UI's game-side writes (vanity camera, keyboard reset after a focus change), here on the game thread.
 		menu->UpdateGameSide();
 
-		// The menu is open, eat all keypresses; during active flying preview, let input reach the game for movement/camera.
+		// An open menu keeps every device but the gamepad; during active flying preview, let input reach the game for movement/camera.
 		// The UI state is what the last ImGui frame published, so the ImGui frame may run on another thread.
-		if (blockedDevice && menu->SwallowsGameInput() && !menu->PreviewFliesPublished()) {
-			constexpr RE::InputEvent* const dummy[] = { nullptr };
-			func(a_dispatcher, dummy);
+		const bool held = menu->SwallowsGameInput() && !menu->PreviewFliesPublished();
+		Input::PollRecord::OnPoll(a_events ? *a_events : nullptr, held);
+		if (held) {
+			GamepadEvents gamepad(a_events ? *a_events : nullptr);
+			func(a_dispatcher, &gamepad.first);
 			CameraLatency::LateLook::OnPollLookOwner(true);
-			// The stick turns nothing while the menu has the input. Untold, the look would take all of its movement at the next poll.
-			CameraLatency::LateLook::OnPollDispatched(dummy);
+			// Also without a stick event. Untold, the look would take all of the stick's movement at the next poll.
+			CameraLatency::LateLook::OnPollDispatched(&gamepad.first);
 			return;
 		}
 
@@ -744,6 +766,16 @@ struct BSInputDeviceManager_PollInputDevices
 
 namespace Hooks
 {
+	std::uintptr_t InputDispatchSite()
+	{
+		return REL::RelocationID(67315, 68617).address() + 0x7B;
+	}
+
+	std::uintptr_t InputDispatchNext()
+	{
+		return BSInputDeviceManager_PollInputDevices::func.address();
+	}
+
 	struct BSGraphics_Renderer_Init_InitD3D
 	{
 		static void thunk()
@@ -1054,7 +1086,7 @@ namespace Hooks
 
 		// This input hook also drives per-frame Reflex update (see BSInputDeviceManager_PollInputDevices::thunk).
 		logger::info("Hooking BSInputDeviceManager::PollInputDevices");
-		stl::write_thunk_call<BSInputDeviceManager_PollInputDevices>(REL::RelocationID(67315, 68617).address() + REL::Relocate(0x7B, 0x7B));
+		stl::write_thunk_call<BSInputDeviceManager_PollInputDevices>(InputDispatchSite());
 		stl::detour_thunk<DirectInput_ReadBuffered>(REL::RelocationID(67376, 68678));
 
 		logger::info("Hooking BSShader::LoadShaders");
