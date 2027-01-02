@@ -7,7 +7,7 @@ world-ready      console tgm
 +1               console tai
 +1               console tcai
 +30              menu Tutorial Menu=hide
-+60              fg dlssg
++60              fg dlss
 +200             mouse sweep:400:20:3
 +60              capture 3
 +30              mouse sweep:400:20:3
