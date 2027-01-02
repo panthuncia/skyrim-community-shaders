@@ -12,7 +12,7 @@ New here? Install what the [README](../../README.md) lists, run `./BuildDev.bat`
 | Change the scene renderer (DCLF)                                 | [DCLF architecture](./dclf-architecture.md)                                                             |
 | Change how command lists, descriptors, images or memory are made | [Driver traps](./driver-traps.md)                                                                       |
 | Fix a flicker, crash or slow frame, or read a user's capture     | [Debugging](./debugging.md), [Nsight Perf](./nsight-perf.md) for GPU counters                           |
-| Work with another mod                                            | [Mod compatibility](./mod-compatibility.md)                                                             |
+| Work with another mod                                            | [Mod compatibility](./mod-compatibility.md), [Known mod issues](./known-mod-issues.md)                  |
 | Set up the IDE                                                   | [VSCode setup](./vscode-setup.md)                                                                       |
 
 Everything else is explained in the code, in the header of the part you work on.
