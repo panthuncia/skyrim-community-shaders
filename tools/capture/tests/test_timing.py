@@ -48,3 +48,13 @@ def test_without_passes_or_frames(tmp_path):
         (tmp_path / name).mkdir()
     assert "No pass was timed" in timing.summary(Capture.open(made(tmp_path / "a", frames=FRAMES)))[-1]
     assert timing.frame_times(Capture.open(made(tmp_path / "b"))) == ["No frame was presented in the window."]
+
+
+def test_longest_presents(tmp_path):
+    head = "seconds,render_frame,waits_ms,image_ms,call_ms,whole_ms,camera_turn_deg,frame_generation,frames_shown\n"
+    rows = "-2.5,90,0.1,0.2,98.0,99.0,3.25,DLSS-G,4\n1.0,100,0.1,0.2,1.0,2.0,0.00,off,\n"
+    capture = Capture.open(write(tmp_path, {"manifest": GOOD["manifest"], "more": {"frames.csv": FRAMES, "history/presents.csv": head + rows}}))
+    lines = timing.presents(capture)
+    assert "last 2 presents" in lines[1]
+    assert lines[2].strip() == "-2.500 s, render frame 90: 99.0 ms (waits 0.1, image 0.2, Present 98.0); camera turned 3.25 degrees; frame generation DLSS-G, 4 shown"
+    assert lines[3].endswith("frame generation off")

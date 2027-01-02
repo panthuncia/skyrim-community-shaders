@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Diagnostics/History/PresentHistory.h"
 #include "RenderGraph/Frame/PresentationConfig.h"
 
 #include <cstdint>
@@ -120,6 +121,8 @@ public:
 	void SetPCLMarker(PclMarker a_marker);
 	/** @brief The render frame id the markers use now, which native's present queues with the present. */
 	uint32_t MarkerFrameId() const;
+	/** @brief What frame generation has of the frame that is presented next, for the present history. Render thread. */
+	Diagnostics::History::Presents::FrameGenInputs PresentedInputs() const;
 	/** @brief a_marker for the render frame a_frameId. Any thread: the submission thread sets the present's two around the swap chain's Present. */
 	void SetPCLMarkerForFrame(PclMarker a_marker, uint32_t a_frameId);
 

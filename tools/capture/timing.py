@@ -38,9 +38,24 @@ def frame_times(capture):
     return lines
 
 
+def presents(capture):
+    """Lines on the longest of the last presents, which reach back to before the capture. None in an older capture."""
+    rows = [row for row in capture.table("history/presents.csv") if row.get("whole_ms")]
+    if not rows:
+        return []
+    parts = (("waits_ms", "waits"), ("image_ms", "image"), ("call_ms", "Present"))
+    lines = ["", f"The longest of the last {len(rows)} presents (history/slow-presents.txt has the stacks of the slow ones):"]
+    for row in sorted(rows, key=lambda row: -float(row["whole_ms"]))[:5]:
+        shown = f", {row['frames_shown']} shown" if row.get("frames_shown") else ""
+        lines.append(f"  {float(row['seconds']):9.3f} s, render frame {row['render_frame']}: {float(row['whole_ms']):.1f} ms ("
+            + ", ".join(f"{name} {float(row[key]):.1f}" for key, name in parts)
+            + f"); camera turned {float(row['camera_turn_deg']):.2f} degrees; frame generation {row['frame_generation']}{shown}")
+    return lines
+
+
 def summary(capture):
     """The frame times, then each epoch with its passes, the longest first."""
-    lines = frame_times(capture)
+    lines = frame_times(capture) + presents(capture)
     rows = capture.table("gpu-passes.csv")
     if not rows:
         return [*lines, "", f"No pass was timed: {capture.section('gpu-passes.csv', 'the capture has no gpu-passes.csv')}."]

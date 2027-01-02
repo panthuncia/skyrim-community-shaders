@@ -89,6 +89,15 @@ key was pressed:
 The columns `input_polls`, `gamepad_events_made` and `gamepad_events_reached` of `frames.csv` show the same over the captured frames, so
 ask the player to move a stick while the capture runs.
 
+For a picture that stops for a moment, start with `history/slow-presents.txt`: the last slow presents since the game started, so the player can
+press the button after it happened. Each has the stack of the thread that presents, read while it was stuck. The innermost DLL that isn't
+Windows' own is usually the one that waits. `history/presents.csv` has a row for each of the last presents:
+
+- `call_ms` is the swap chain's own `Present`, with frame generation in it. `waits_ms` and `image_ms` come before it. A long
+  `interval_ms` with a short `whole_ms` means that the frame came late, so look at `frames.csv` instead.
+- `marker_id`, `constants_id` and `inputs_id` are the frame's ids with Reflex and DLSS-G. With inputs, the three are equal.
+- `camera_turn_deg` is the camera's turn since the present before.
+
 To add your feature's state to the zip, call `RegisterSnapshot` (`src/Diagnostics/Capture/Helpers.h`), as the
 [feature template](../new-feature-template/NewFeature.cpp) does. Code that gives a command list or a queue to a vendor library must note
 that with `rhi::notes::Opaque` or `org::capture::NoteOpaque`. Otherwise the captured frame has a gap that nobody can see.

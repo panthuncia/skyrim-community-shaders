@@ -68,6 +68,7 @@ namespace
 				std::memory_order_release);
 			static uint32_t s_lastStatus = UINT32_MAX;
 			const uint32_t status = static_cast<uint32_t>(state.status);
+			Diagnostics::History::Presents::NoteGenerated(state.numFramesActuallyPresented, status);
 			if (std::exchange(s_lastStatus, status) != status) {
 				if (status == 0u) {
 					logger::info("[Streamline] DLSS-G status OK (presenting {} frames, max {})",
@@ -130,9 +131,8 @@ namespace
 	 */
 	const char* QueueInputs(FrameGen::Method a_method)
 	{
-		static uint32_t s_queuedFrame = UINT32_MAX;
 		const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
-		if (s_queuedFrame == frame)
+		if (g_sl.inputsFrame == frame)
 			return nullptr;
 		const bool dlssg = a_method == FrameGen::Method::kDLSSG;
 		const auto& spec = InputsOf(a_method);
@@ -169,7 +169,7 @@ namespace
 		};
 		if (!UpscalingPasses::Get().QueueFrameGenInputs(spec.label, std::move(record)))
 			return "the UI stage's schedule does not hold frame generation's passes yet";
-		s_queuedFrame = frame;
+		g_sl.inputsFrame = frame;
 		return nullptr;
 	}
 
@@ -189,6 +189,11 @@ namespace
 void Streamline::QueueFrameGenInputs()
 {
 	g_sl.inputsSkipped = QueueInputs(g_loadedGenerator.load(std::memory_order_acquire));
+}
+
+Diagnostics::History::Presents::FrameGenInputs Streamline::PresentedInputs() const
+{
+	return { .method = g_loadedGenerator.load(std::memory_order_acquire), .marker = MarkerFrameId(), .constants = g_viewport0ConstantsFrame.load(std::memory_order_acquire), .inputs = g_sl.inputsFrame, .skipped = g_sl.inputsSkipped };
 }
 
 bool Streamline::CheckFrameGenInputs()

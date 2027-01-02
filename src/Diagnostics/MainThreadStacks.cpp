@@ -1,6 +1,7 @@
 #include "Diagnostics/MainThreadStacks.h"
 
 #include "CrashDump.h"
+#include "Diagnostics/History/PresentHistory.h"
 #include "Utils/Clocks.h"
 
 #include <algorithm>
@@ -13,8 +14,7 @@ namespace Diagnostics::MainThreadStacks
 	namespace
 	{
 		// Written by the main thread before its first update is announced.
-		std::uint32_t mainThread = 0;
-		std::uintptr_t mainStackLow = 0, mainStackHigh = 0;
+		ThreadStack mainThread;
 
 		std::atomic<std::shared_ptr<Samples>> wanted;  // what a capture samples into, null for none
 
@@ -25,10 +25,11 @@ namespace Diagnostics::MainThreadStacks
 			return event;
 		}
 
-		/** @brief A copy of the main thread's stack, and the return addresses in it. */
+		/** @brief A copy of a thread's stack, and the return addresses in it. */
 		struct StackCopy
 		{
 			CONTEXT context;
+			ThreadStack thread;
 			std::uintptr_t low;
 			std::size_t size;
 			std::array<std::uintptr_t, 64> frames{};
@@ -42,8 +43,8 @@ namespace Diagnostics::MainThreadStacks
 			auto& context = walk.context;
 			// Stack addresses the thread saved point into its own stack, so each is moved into the copy before it is followed.
 			const auto rebase = [&](DWORD64& a_register) {
-				if (a_register >= mainStackLow && a_register < mainStackHigh)
-					a_register = a_register - mainStackLow + walk.low;
+				if (a_register >= walk.thread.low && a_register < walk.thread.high)
+					a_register = a_register - walk.thread.low + walk.low;
 			};
 			while (walk.count < walk.frames.size() && context.Rip) {
 				for (auto* saved : { &context.Rsp, &context.Rbp, &context.Rbx, &context.Rsi, &context.Rdi, &context.R12, &context.R13, &context.R14, &context.R15 })
@@ -87,64 +88,71 @@ namespace Diagnostics::MainThreadStacks
 
 	void SetMainThread()
 	{
-		mainThread = GetCurrentThreadId();
-		ULONG_PTR low = 0, high = 0;
-		GetCurrentThreadStackLimits(&low, &high);
-		mainStackLow = low;
-		mainStackHigh = high;
+		mainThread = ThreadStack::Mine();
 	}
 
-	std::uint32_t MainThread() { return mainThread; }
+	std::uint32_t MainThread() { return mainThread.thread; }
 
-	std::vector<std::uintptr_t> SampleOnce(std::string& a_error)
+	std::vector<std::uintptr_t> SampleOnce(std::string& a_error) { return mainThread.Sample(a_error); }
+
+	ThreadStack ThreadStack::Mine()
+	{
+		ULONG_PTR low = 0, high = 0;
+		GetCurrentThreadStackLimits(&low, &high);
+		return { GetCurrentThreadId(), low, high };
+	}
+
+	std::vector<std::uintptr_t> ThreadStack::Sample(std::string& a_error) const
 	{
 		// Only the copy happens while the thread is suspended: a walk takes loader locks, which it could hold.
 		constexpr std::size_t kTail = 256 * 1024;  // zeros after the copy, for a frame that claims to reach past the stack's end
-		const std::size_t size = mainStackHigh - mainStackLow;
-		const HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, mainThread);
+		const std::size_t size = high - low;
+		const HANDLE handle = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, thread);
 		auto* const copy = static_cast<std::byte*>(VirtualAlloc(nullptr, size + kTail, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
 		std::vector<std::uintptr_t> frames;
-		if (thread && copy) {
+		if (handle && copy) {
 			// Touched before the suspension, so the copy takes no page faults.
 			std::memset(copy, 0, size + kTail);
 			CONTEXT context{};
 			context.ContextFlags = CONTEXT_FULL;
 			bool read = false;
 			// No heap, lock or log while the thread is suspended: it may hold any of them.
-			if (SuspendThread(thread) != static_cast<DWORD>(-1)) {
-				read = GetThreadContext(thread, &context) && context.Rsp >= mainStackLow && context.Rsp < mainStackHigh;
+			if (SuspendThread(handle) != static_cast<DWORD>(-1)) {
+				read = GetThreadContext(handle, &context) && context.Rsp >= low && context.Rsp < high;
 				if (read)
-					std::memcpy(copy + (context.Rsp - mainStackLow), reinterpret_cast<const void*>(context.Rsp), mainStackHigh - context.Rsp);
-				ResumeThread(thread);
+					std::memcpy(copy + (context.Rsp - low), reinterpret_cast<const void*>(context.Rsp), high - context.Rsp);
+				ResumeThread(handle);
 			}
 			if (!read)
 				a_error = "its registers could not be read";
 			if (read) {
-				StackCopy walk{ .context = context, .low = reinterpret_cast<std::uintptr_t>(copy), .size = size };
+				StackCopy walk{ .context = context, .thread = *this, .low = reinterpret_cast<std::uintptr_t>(copy), .size = size };
 				// A frame without unwind data makes the walk guess, and a wrong guess can fault. The frames before it are kept.
 				(void)CrashDump::GuardedWalk(&WalkCopy, &walk);
 				frames.assign(walk.frames.begin(), walk.frames.begin() + walk.count);
 			}
 		} else {
-			a_error = thread ? "no memory for the copy of its stack" : fmt::format("it could not be opened (Win32 error {})", GetLastError());
+			a_error = handle ? "no memory for the copy of its stack" : fmt::format("it could not be opened (Win32 error {})", GetLastError());
 		}
 		if (copy)
 			VirtualFree(copy, 0, MEM_RELEASE);
-		if (thread)
-			CloseHandle(thread);
+		if (handle)
+			CloseHandle(handle);
 		return frames;
 	}
 
 	void WaitAndSample(std::uint64_t a_ms, const std::atomic<std::uint64_t>& a_lastUpdate)
 	{
 		const auto end = Util::AwakeMs() + a_ms;
+		const std::array<HANDLE, 2> events{ WakeUp(), History::Presents::SlowEvent() };
 		for (auto now = Util::AwakeMs(); now < end; now = Util::AwakeMs()) {
-			if (const auto samples = wanted.load(std::memory_order_acquire)) {
+			const auto samples = wanted.load(std::memory_order_acquire);
+			if (samples)
 				Take(*samples, a_lastUpdate.load(std::memory_order_acquire));
+			if (History::Presents::SampleSlow() || samples)
 				std::this_thread::sleep_for(std::chrono::milliseconds(5));
-			} else {
-				(void)WaitForSingleObject(WakeUp(), static_cast<DWORD>(end - now));
-			}
+			else
+				(void)WaitForMultipleObjects(static_cast<DWORD>(events.size()), events.data(), FALSE, static_cast<DWORD>(end - now));
 		}
 	}
 }
