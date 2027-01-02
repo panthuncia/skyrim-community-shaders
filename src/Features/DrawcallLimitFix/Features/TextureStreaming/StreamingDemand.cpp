@@ -14,6 +14,7 @@
 #include "TextureStreaming/Streamer.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -47,17 +48,18 @@ namespace DCLF::Features::Streaming
 		struct Report
 		{
 			static constexpr std::uint8_t kTicks = 32;
+			static constexpr std::uint32_t kNoTenancy = ~0u;
 
-			const void* key = nullptr;  // the material, or the bucket's diffuse: a slot may pass to another
+			std::uint32_t tenancy = kNoTenancy;  // another with each material or bucket the slot passes to
 			float footprint = kNone;
 			std::uint8_t age = kTicks;
 
 			bool Kept() const { return age < kTicks; }
 			/** @brief A tick. a_now is its report. a_hidden: nothing that reports is drawn, so no report grows old. */
-			void Step(const void* a_key, const std::optional<float>& a_now, bool a_hidden)
+			void Step(std::uint32_t a_tenancy, const std::optional<float>& a_now, bool a_hidden)
 			{
-				if (key != a_key)
-					*this = { .key = a_key };
+				if (tenancy != a_tenancy)
+					*this = { .tenancy = a_tenancy };
 				if (a_now) {
 					footprint = *a_now;
 					age = 0;
@@ -67,8 +69,20 @@ namespace DCLF::Features::Streaming
 			}
 		};
 		std::vector<Report> materialReports, grassReports;  // by slot
-		// The newest copy's words (EnginePorts/Textures/TextureFeedback.h).
+		// The newest copy's words and its frame (EnginePorts/Textures/TextureFeedback.h).
 		std::vector<std::uint32_t> feedbackCopy;
+		std::uint32_t feedbackFrame = 0;
+
+		// For TakeReportStats.
+		std::atomic<std::uint32_t> materialsNow{ 0 }, materialsReporting{ 0 }, grassNow{ 0 }, grassReporting{ 0 };
+		std::atomic<std::uint64_t> pastWords{ 0 };
+
+		/** @brief Before a slot's Step: whether its last user's word is still there for the next one to meet. */
+		void NotePastWord(const Report& a_report, std::uint32_t a_tenancy, bool a_fresh, std::size_t a_slot)
+		{
+			if (a_fresh && a_report.tenancy != a_tenancy && a_report.tenancy != Report::kNoTenancy && TextureFeedback::Accepts(feedbackCopy[a_slot], feedbackFrame, a_report.tenancy))
+				pastWords.fetch_add(1, std::memory_order_relaxed);
+		}
 
 		/** @brief Of the objects' shaders, only Lighting reports the resolution it wants (DCLF_TEX_FEEDBACK). */
 		bool Reports(const SceneTables& a_tables, const ObjectRecord& a_object)
@@ -89,9 +103,9 @@ namespace DCLF::Features::Streaming
 		constexpr float kGrassRadii = 4.0f;
 		constexpr float kGrassRadiiUnmeasured = 1.0f;  // with feedback off nothing asks for the nearest plants
 
-		/** @brief a_reported gives a word's footprint if it is of the newest copy's epochs. */
+		/** @brief a_reported gives a word's footprint if it is of the newest copy's epochs and of the slot's present user. */
 		template <class Reported>
-		void GrassDemand(TextureStreaming::DemandSink& a_sink, bool a_feedback, float a_pixelsPerRadian, float a_scale, bool a_hidden, const Reported& a_reported)
+		void GrassDemand(TextureStreaming::DemandSink& a_sink, bool a_feedback, bool a_fresh, float a_pixelsPerRadian, float a_scale, bool a_hidden, const Reported& a_reported)
 		{
 			const auto views = TextureFeedback::PublishedGrassViews();
 			if (!views)
@@ -99,16 +113,32 @@ namespace DCLF::Features::Streaming
 			const float floor = TextureStreaming::Policy::FootprintAtRadii(a_feedback ? kGrassRadii : kGrassRadiiUnmeasured, a_pixelsPerRadian, a_scale);
 			const std::size_t count = std::min<std::size_t>(views->size(), TextureFeedback::kGrassSlots);
 			grassReports.resize(count);
+			std::uint32_t live = 0, reporting = 0;
 			for (std::size_t slot = 0; slot < count; ++slot) {
-				const auto& textures = (*views)[slot];
+				const auto& [textures, tenancy] = (*views)[slot];
 				auto& report = grassReports[slot];
-				report.Step(textures[0], a_reported(TextureFeedback::kSlots + slot), a_hidden);
+				if (textures[0])
+					NotePastWord(report, tenancy, a_fresh, TextureFeedback::kSlots + slot);
+				report.Step(tenancy, a_reported(TextureFeedback::kSlots + slot, tenancy), a_hidden);
 				if (!textures[0])
 					continue;
 				const bool measured = a_feedback && report.Kept();
+				++live;
+				reporting += measured;
 				NoteViews(a_sink, textures, measured ? std::min(floor, report.footprint) : floor, TextureStreaming::DemandKind::Visible);
 			}
+			grassNow.store(live, std::memory_order_relaxed);
+			grassReporting.store(reporting, std::memory_order_relaxed);
 		}
+	}
+
+	ReportStats TakeReportStats()
+	{
+		return { .materials = materialsNow.load(std::memory_order_relaxed),
+			.materialsReporting = materialsReporting.load(std::memory_order_relaxed),
+			.grassSlots = grassNow.load(std::memory_order_relaxed),
+			.grassReporting = grassReporting.load(std::memory_order_relaxed),
+			.pastWords = pastWords.exchange(0, std::memory_order_relaxed) };
 	}
 
 	void Demand(TextureStreaming::DemandSink& a_sink)
@@ -125,6 +155,13 @@ namespace DCLF::Features::Streaming
 		const auto settings = TextureStreaming::GetSettings();
 		const bool useDistance = settings.distance, useFeedback = settings.feedback;
 		const float distanceScale = settings.distanceScale;
+		// Before the scene and the grass views are taken. A frame draws only what was published before it, so they are then never older than the
+		// copy's frame, and no new material's word is refused for an old scene's tenancy.
+		const bool measuring = useFeedback && TextureFeedback::Ref();
+		const bool fresh = measuring && TextureFeedback::ReadNewest([](const std::uint32_t* a_words, std::uint32_t a_frame) {
+			feedbackCopy.assign(a_words, a_words + TextureFeedback::kWords);
+			feedbackFrame = a_frame;
+		});
 		const auto scene = LatestPublishedScene();
 		// The next scene's objects have other bounds.
 		if (!scene.tables)
@@ -134,7 +171,7 @@ namespace DCLF::Features::Streaming
 		const bool hidden = shownCamera.worldHidden;
 		const auto& tables = *scene.tables;
 		const auto& lookups = *scene.lookups;
-		const std::size_t materials = std::min<std::size_t>(lookups.materials.size(), TextureFeedback::kSlots);
+		const std::size_t materials = std::min<std::size_t>({ lookups.materials.size(), tables.materialTenancy.size(), TextureFeedback::kSlots });
 		footprints.assign(materials, {});
 		materialReports.resize(materials);
 		const std::size_t objects = useDistance && spheres ? std::min({ tables.objects.size(), tables.objectGeometry.size(), spheres->sphere.size(), spheres->owner.size() }) : 0;
@@ -164,33 +201,31 @@ namespace DCLF::Features::Streaming
 			auto& asked = inView ? footprints[material].visible : footprints[material].distance;
 			asked = std::min(asked, footprint);
 		}
-		// Each material's and grass draw slot's report since the last tick. A report is a word of the copy's epoch or the one before: drawn in the 64
-		// to 128 frames before the copy. A later copy that tore the read gives words of the next epoch, which count too.
-		std::uint32_t epoch = 0, previous = 0, next = 0;
-		bool fresh = false;
-		const auto reportedBy = [&](std::size_t a_slot) -> std::optional<float> {
-			const std::uint32_t word = fresh ? feedbackCopy[a_slot] : 0u, wordEpoch = word >> TextureFeedback::kEpochShift;
-			if (!fresh || (wordEpoch != epoch && wordEpoch != previous && wordEpoch != next))
+		// Each material's and grass draw slot's report since the last tick.
+		const auto reportedBy = [&](std::size_t a_slot, std::uint32_t a_tenancy) -> std::optional<float> {
+			if (!fresh || !TextureFeedback::Accepts(feedbackCopy[a_slot], feedbackFrame, a_tenancy))
 				return std::nullopt;
-			return static_cast<float>(word & TextureFeedback::kValueMask) / TextureFeedback::kFootprintScale - TextureFeedback::kFootprintOffset;
+			return TextureFeedback::FootprintOf(feedbackCopy[a_slot]);
 		};
-		const bool measuring = useFeedback && TextureFeedback::Ref();
 		if (measuring) {
-			fresh = TextureFeedback::ReadNewest([&](const std::uint32_t* a_words, std::uint32_t a_frame) {
-				feedbackCopy.assign(a_words, a_words + TextureFeedback::kWords);
-				epoch = TextureFeedback::EpochOf(a_frame);
-				previous = epoch == 1 ? TextureFeedback::kLastEpoch : epoch - 1;
-				next = epoch == TextureFeedback::kLastEpoch ? 1 : epoch + 1;
-			});
+			std::uint32_t live = 0, reporting = 0;
 			for (std::uint32_t material = 0; material < materials; ++material) {
 				auto& asked = footprints[material];
 				auto& report = materialReports[material];
-				report.Step(lookups.materials[material].key.first, reportedBy(material), hidden);
-				if (report.Kept())
-					asked.visible = std::min(asked.visible, report.footprint);
+				const std::uint32_t tenancy = tables.materialTenancy[material];
+				NotePastWord(report, tenancy, fresh, material);
+				report.Step(tenancy, reportedBy(material, tenancy), hidden);
+				const bool named = lookups.materials[material].key.first != nullptr;
+				live += named;
+				if (!report.Kept())
+					continue;
+				reporting += named;
+				asked.visible = std::min(asked.visible, report.footprint);
 			}
+			materialsNow.store(live, std::memory_order_relaxed);
+			materialsReporting.store(reporting, std::memory_order_relaxed);
 		}
-		GrassDemand(a_sink, measuring, worldCamera.pixelsPerRadian, distanceScale, hidden, reportedBy);
+		GrassDemand(a_sink, measuring, fresh, worldCamera.pixelsPerRadian, distanceScale, hidden, reportedBy);
 		for (std::size_t material = 0; material < materials; ++material) {
 			const auto& entry = lookups.materials[material];
 			const auto note = [&](float a_footprint, TextureStreaming::DemandKind a_kind) {

@@ -63,6 +63,8 @@ SCENE_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl", "RunGrass.hlsl", 
 PULLED = [*SCENE, "DCLF_PULLED=1"]
 PULLED_SHADERS = {"RunGrass.hlsl", "DistantTree.hlsl"}
 BOTH_FORMS_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl", "Particle.hlsl"}
+# Their colour stages report to texture streaming, which is on by default.
+FEEDBACK_SHADERS = {"Lighting.hlsl", "RunGrass.hlsl"}
 # No menu model is distant land or a distant object.
 WORLD_ONLY_LIGHTING = {"LODLANDSCAPE", "LODLANDNOISE", "LODOBJECTS", "LODOBJECTSHD", "WORLD_MAP"}
 REWRITE_ONLY_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl"}
@@ -136,11 +138,12 @@ def game_forms(shader, stage, defines):
         sys.exit(f"{shader} is in {' or '.join(path.name for path in GAME_CONFIGS)}, but this tool does not know how the renderer builds it")
     if shader == "Utility.hlsl":
         return utility_forms(defines)
+    feedback = ["DCLF_TEX_FEEDBACK=1"] if stage == "ps" and shader in FEEDBACK_SHADERS else []
     if shader in PULLED_SHADERS:
-        return [(PULLED, True)]
-    forms = [(SCENE + ["DCLF_PULLED_VERTICES=1"] if stage == "vs" else SCENE, True)]
+        return [([*PULLED, *feedback], True)]
+    forms = [([*SCENE, *(["DCLF_PULLED_VERTICES=1"] if stage == "vs" else feedback)], True)]
     if shader in BOTH_FORMS_SHADERS:
-        forms.append(([*PULLED, "DCLF_PULLED_ROWS=1"], True))
+        forms.append(([*PULLED, "DCLF_PULLED_ROWS=1", *feedback], True))
     return forms
 
 
