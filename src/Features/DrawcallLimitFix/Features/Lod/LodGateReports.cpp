@@ -4,6 +4,7 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
+#include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "Utils/Clocks.h"
 
