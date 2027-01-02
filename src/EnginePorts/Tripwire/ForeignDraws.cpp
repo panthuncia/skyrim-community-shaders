@@ -1034,7 +1034,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		if (pixels && desc.Width == image.width && desc.Height == image.height) {
 			const CD3D11_TEXTURE2D_DESC shape(desc.Format, desc.Width, desc.Height, 1, 1, D3D11_BIND_SHADER_RESOURCE);
 			const D3D11_SUBRESOURCE_DATA data{ pixels->pixels, static_cast<UINT>(pixels->rowPitch), 0 };
-			const FirstContentsLock firstContents;
 			if (FAILED(Side()->device->CreateTexture2D(&shape, &data, texture.put())))
 				texture = nullptr;
 		}
@@ -1404,14 +1403,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	}
 
 	ID3D11Device* NativeDevice(const void* a_caller) { return IsForeign(a_caller) ? SideDeviceOrNull() : nullptr; }
-
-	FirstContentsLock::FirstContentsLock()
-	{
-		if (auto* const side = ::RenderGraph::Backend::IsD3D12() ? Side() : nullptr)
-			lock = std::make_unique<SideDevice::ContextLock>(*side);
-	}
-
-	FirstContentsLock::~FirstContentsLock() = default;
 
 	ID3D11DeviceContext* NativeImmediate(const void* a_caller) { return IsForeign(a_caller) ? SideImmediateOrNull() : nullptr; }
 
