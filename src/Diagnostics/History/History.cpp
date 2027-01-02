@@ -2,6 +2,7 @@
 
 #include "Diagnostics/Capture/Helpers.h"
 #include "Diagnostics/History/MemoryHistory.h"
+#include "Diagnostics/History/PresentHistory.h"
 #include "Diagnostics/Sections/FrameRecords.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -146,9 +147,11 @@ namespace Diagnostics::History
 	void Register()
 	{
 		Capture::RegisterRing({ .name = "history/" }, [](const Capture::Keys& a_start, const Capture::Keys&) {
+			const auto startNs = Util::ClockNs() - static_cast<std::int64_t>(Util::TicksToMs(Util::ClockTicks() - a_start.qpc) * 1e6);
 			return Capture::Files{ { .name = "history/events.tsv", .text = Events(a_start) }, { .name = "history/frames.csv", .text = Frames(a_start) },
 				{ .name = "history/submissions.csv", .text = Submissions(a_start) },
-				{ .name = "history/memory.csv", .text = Memory::Csv(Util::ClockNs() - static_cast<std::int64_t>(Util::TicksToMs(Util::ClockTicks() - a_start.qpc) * 1e6)) } };
+				{ .name = "history/memory.csv", .text = Memory::Csv(startNs) }, { .name = "history/presents.csv", .text = Presents::Csv(startNs) },
+				{ .name = "history/slow-presents.txt", .text = Presents::Slow(startNs) } };
 		});
 	}
 }

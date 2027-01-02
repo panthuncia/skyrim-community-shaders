@@ -10,10 +10,21 @@
 #include <vector>
 
 // The main thread's stack, read by the hang watchdog's thread: once for its log, and every few milliseconds of a long update while a
-// diagnostic capture asks for it. The main thread is stopped only while its stack is copied.
+// diagnostic capture asks for it. The main thread is stopped only while its stack is copied. The thread that presents is read the same way while a present is slow (History/PresentHistory.h).
 
 namespace Diagnostics::MainThreadStacks
 {
+	/** @brief A thread whose stack another thread can read. */
+	struct ThreadStack
+	{
+		std::uint32_t thread = 0;
+		std::uintptr_t low = 0, high = 0;  // its stack's limits
+
+		static ThreadStack Mine();
+		/** @brief Another thread: its return addresses, innermost first; none, and why in a_error, when it cannot be read. */
+		std::vector<std::uintptr_t> Sample(std::string& a_error) const;
+	};
+
 	/** @brief The stack at one moment of a long update. */
 	struct Sample
 	{
@@ -58,6 +69,6 @@ namespace Diagnostics::MainThreadStacks
 	/** @brief The watchdog's thread: the main thread's return addresses, innermost first; none, and why in a_error, when it cannot be read. */
 	std::vector<std::uintptr_t> SampleOnce(std::string& a_error);
 
-	/** @brief The watchdog's thread: waits, and samples long updates meanwhile. a_lastUpdate: Util::AwakeMs of the last update, 0 before the first. */
+	/** @brief The watchdog's thread: waits, and samples long updates and slow presents meanwhile. a_lastUpdate: Util::AwakeMs of the last update, 0 before the first. */
 	void WaitAndSample(std::uint64_t a_ms, const std::atomic<std::uint64_t>& a_lastUpdate);
 }

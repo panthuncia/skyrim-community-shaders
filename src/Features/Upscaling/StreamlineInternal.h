@@ -101,6 +101,8 @@ namespace StreamlineDetail
 
 		// Why the frame has no frame generation inputs, or null once they are queued. A string literal. Render thread.
 		const char* inputsSkipped = "no frame has begun";
+		// The last frame whose inputs were queued. Render thread.
+		uint32_t inputsFrame = UINT32_MAX;
 	};
 
 	inline SLState g_sl;
