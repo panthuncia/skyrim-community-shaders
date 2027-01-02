@@ -10,6 +10,7 @@ namespace DCLF::Diagnostics
 	/**
 	 * @brief Ends the running phase, writes its files, and starts one named a_label, or none for "off". The default directory is
 	 * <log directory>/dclf-telemetry. Present's thread.
+	 * @return False when the ended phase's files could not be written, which is logged.
 	 */
-	void TelemetryPhase(std::string_view a_label, const std::filesystem::path& a_directory = {});
+	bool TelemetryPhase(std::string_view a_label, const std::filesystem::path& a_directory = {});
 }

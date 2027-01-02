@@ -33,7 +33,7 @@ namespace DCLF::Diagnostics::PlayerParity
 		std::uint32_t references = 1;  // a property or alpha is shared by every instance of its mesh
 		std::uint8_t type = 0;         // SceneMirror::kTypeNames, or kEvicted
 		std::uint32_t fields = 0;
-		std::uint64_t count = 0;       // the probes that found them missed
+		std::uint64_t count = 0;  // the probes that found them missed
 		std::uint32_t firstFrame = 0, lastFrame = 0;
 		std::string example;  // the first difference, as the mirror parity logs it
 		OffenderName name{};  // complete once the game thread looked it up
@@ -82,11 +82,16 @@ namespace DCLF::Diagnostics::PlayerParity
 	/** @brief Any thread. */
 	std::shared_ptr<const Offenders> Current();
 
-	/** @brief At the coordinator's next check. */
+	/** @brief At the coordinator's next check, or at once while the monitor is off. */
 	void Clear();
 
-	/** @brief Returns the path, or why it was not written. Main or render thread. */
-	std::string WriteReport(const std::filesystem::path& a_path);
+	struct ReportResult
+	{
+		bool written = false;
+		std::string text;  // the path, or why it was not written
+	};
+	/** @brief Main or render thread. */
+	ReportResult WriteReport(const std::filesystem::path& a_path);
 
 	void DrawPanel();
 
@@ -100,7 +105,7 @@ namespace DCLF::Diagnostics::PlayerParity
 	inline void NoteCheck() {}
 	inline std::shared_ptr<const Offenders> Current() { return nullptr; }
 	inline void Clear() {}
-	inline std::string WriteReport(const std::filesystem::path&) { return "not written: this build leaves the compatibility monitor out"; }
+	inline ReportResult WriteReport(const std::filesystem::path&) { return { false, "not written: this build leaves the compatibility monitor out" }; }
 	inline void DrawPanel() {}
 #endif
 }
