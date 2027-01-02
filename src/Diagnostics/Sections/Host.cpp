@@ -129,6 +129,7 @@ namespace Diagnostics::Sections
 		RegisterFrames();
 		RegisterMemory();
 		RegisterEnvironment();
+		RegisterInput();
 		Radeon::Register();
 		Intel::Register();
 		RegisterLogs();

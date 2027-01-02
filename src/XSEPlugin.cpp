@@ -22,6 +22,7 @@
 #include "HangWatchdog.h"
 #include "Hooks.h"
 #include "I18n/I18n.h"
+#include "Input/PollRecord.h"
 #include "Integrity.h"
 #include "Menu.h"
 #include "Menu/AdvancedSettingsRenderer.h"
@@ -271,6 +272,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				RenderGraph::Engine::Native::ReportEngineFields("game data loaded");
 				// Code off the main thread reads which menus are open from these flags, never the UI's menu map.
 				Util::MenuState::Watch();
+				Input::PollRecord::Install();
 				globals::OnDataLoaded();
 				RenderGraph::Engine::ForeignHooks::OnDataLoaded();
 				HangWatchdog::Start();

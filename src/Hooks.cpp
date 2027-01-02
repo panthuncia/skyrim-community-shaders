@@ -30,6 +30,7 @@
 #include "GameExit.h"
 #include "Globals.h"
 #include "Input/CursorGate.h"
+#include "Input/PollRecord.h"
 #include "Menu.h"
 #include "Menu/HardwareCursor.h"
 #include "RenderGraph/Native/FrameLimiter.h"
@@ -758,6 +759,7 @@ struct BSInputDeviceManager_PollInputDevices
 		// An open menu keeps every device but the gamepad; during active flying preview, let input reach the game for movement/camera.
 		// The UI state is what the last ImGui frame published, so the ImGui frame may run on another thread.
 		const bool held = menu->SwallowsGameInput() && !menu->PreviewFliesPublished();
+		Input::PollRecord::OnPoll(a_events ? *a_events : nullptr, held);
 		if (held) {
 			GamepadEvents gamepad(a_events ? *a_events : nullptr);
 			func(a_dispatcher, &gamepad.first);
@@ -782,6 +784,16 @@ struct BSInputDeviceManager_PollInputDevices
 
 namespace Hooks
 {
+	std::uintptr_t InputDispatchSite()
+	{
+		return REL::RelocationID(67315, 68617).address() + 0x7B;
+	}
+
+	std::uintptr_t InputDispatchNext()
+	{
+		return BSInputDeviceManager_PollInputDevices::func.address();
+	}
+
 	struct BSGraphics_Renderer_Init_InitD3D
 	{
 		static void thunk()
@@ -1092,7 +1104,7 @@ namespace Hooks
 
 		// This input hook also drives per-frame Reflex update (see BSInputDeviceManager_PollInputDevices::thunk).
 		logger::info("Hooking BSInputDeviceManager::PollInputDevices");
-		stl::write_thunk_call<BSInputDeviceManager_PollInputDevices>(REL::RelocationID(67315, 68617).address() + REL::Relocate(0x7B, 0x7B));
+		stl::write_thunk_call<BSInputDeviceManager_PollInputDevices>(InputDispatchSite());
 		StallProbe::InstallLookHops();
 		stl::detour_thunk<DirectInput_ReadBuffered>(REL::RelocationID(67376, 68678));
 

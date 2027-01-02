@@ -74,6 +74,21 @@ python tools/capture/capture.py memory <zip>             # who holds the system 
 - On AMD and Intel GPUs, a setting under the capture button adds the vendor's own GPU profile from the next start on. Don't ask a
   player for AMD's "Crash dump (RGD)" mode lightly: the tool can freeze the game at start, and has locked up a machine on D3D12.
 
+For a mouse, keyboard or gamepad that does nothing, follow the event from the device to the game. The files hold counts, never which
+key was pressed:
+
+1. `input-devices.json`: the controllers Windows lists, the loaded input DLLs, and who owns the game's XInput functions.
+2. `start/input.json` and `end/input.json`, `inputThread`: what our own thread reads from the same devices, apart from the game.
+3. `devices` there: the events the game's poll made, those the open Community Shaders menu held back, and those that reached the end of
+   the game's dispatch. `gamepad.lastRead` is the game's own device object.
+4. `controlMap`, `menuControls` and `playerControls`: what the game would do with an event. `withoutAnAction` counts the events that no
+   open context uses. `contextsMissingInTheFile` is above 0 when the game's `controlmap.txt` is older than the game: then connecting a
+   gamepad crashes it.
+5. `input-hooks.json`: who hooks the poll, the dispatch and the gamepad test, who listens, and the game's input settings.
+
+The columns `input_polls`, `gamepad_events_made` and `gamepad_events_reached` of `frames.csv` show the same over the captured frames, so
+ask the player to move a stick while the capture runs.
+
 To add your feature's state to the zip, call `RegisterSnapshot` (`src/Diagnostics/Capture/Helpers.h`), as the
 [feature template](../new-feature-template/NewFeature.cpp) does. Code that gives a command list or a queue to a vendor library must note
 that with `rhi::notes::Opaque` or `org::capture::NoteOpaque`. Otherwise the captured frame has a gap that nobody can see.
