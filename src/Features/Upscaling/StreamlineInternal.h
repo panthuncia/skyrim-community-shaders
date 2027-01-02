@@ -82,9 +82,11 @@ namespace StreamlineDetail
 		// The options Reflex last accepted: mode, frame limit in microseconds, markers.
 		std::optional<std::tuple<sl::ReflexMode, uint32_t, bool>> reflexOptions;
 
-		// The mode DLSS-G last accepted for its swap chain. The render thread's alone.
+		// The mode last asked of DLSS-G for its swap chain. The render thread's alone.
 		std::optional<Streamline::DLSSGMode> dlssgMode;
 		bool DlssgOn() const { return dlssgMode && dlssgMode->on; }
+		// Whether the next present takes DLSS-G's mode on: the options it last accepted. The submission thread's alone.
+		bool dlssgPresentsOn = false;
 		std::atomic<uint32_t> dlssgMaxFramesToGenerate = 0;
 		std::atomic<bool> dlssgDynamicSupported = false;
 		// DLSS-G reports whether vsync is usable while it is generating (SL-VSYNC-011 in the Streamline sample).

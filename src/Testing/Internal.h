@@ -76,7 +76,7 @@ namespace Testing
 
 		// Config echo.
 		std::size_t applied = 0;
-		std::vector<std::string> unknown;    // names no registry knows: config-error
+		std::vector<std::string> unknown;  // names no registry knows: config-error
 
 		// Lifecycle.
 		std::vector<Milestone> occurrences;  // every milestone reached, repeats included
@@ -199,6 +199,7 @@ namespace Testing
 
 	/** @brief The commands with a file of their own (PlayerInput.cpp, IedProbe.cpp, ...), described there. */
 	void RegisterPlayerInputCommands();
+	void RegisterPadCommand();
 	void RegisterIedProbeCommands();
 	void RegisterBipedCopiesCommand();
 	void RegisterUnreportedWritesCommand();
@@ -210,6 +211,7 @@ namespace Testing
 
 	/** @brief The share of a step clock frame of those that work over several. What touches the engine is queued to the main thread. */
 	void TickPlayerInput();
+	void TickPad();
 	void TickIedProbe();
 	void TickPluginTexture();
 	void TickUnreportedWrites();

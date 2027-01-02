@@ -1149,6 +1149,7 @@ namespace Testing
 			RegisterCommand("cast", Cast::Start);
 			RegisterCommand("attack", Cast::StartAttack);
 			RegisterPlayerInputCommands();
+			RegisterPadCommand();
 			RegisterBipedCopiesCommand();
 			RegisterIedProbeCommands();
 			RegisterUnreportedWritesCommand();
@@ -2489,6 +2490,7 @@ namespace Testing
 		LoadScreenCycle::OnFrame();
 		TickDrag();
 		TickPlayerInput();
+		TickPad();
 		TickIedProbe();
 		TickUnreportedWrites();
 		TickPluginTexture();

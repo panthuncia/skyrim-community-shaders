@@ -5,6 +5,7 @@
 #include "../../Globals.h"
 #include "../../RenderGraph/Fatal.h"
 #include "../../RenderGraph/Native/Native.h"
+#include "../../RenderGraph/RenderGraphRuntime.h"
 #include "../../State.h"
 #include "UpscalingPasses.h"
 
@@ -48,41 +49,52 @@ namespace
 	}
 }
 
+namespace
+{
+	/** @brief What DLSS-G says of the present it just made. Submission thread, behind that present. */
+	void ReadPresentState()
+	{
+		if (!Loaded(FrameGen::Method::kDLSSG) || !g_sl.dlssgPresentsOn)
+			return;
+		sl::DLSSGState state{};
+		if (g_sl.slDLSSGGetState(g_sl.viewport, state, nullptr) == sl::Result::eOk) {
+			// A DLSS-G that does not generate is silent otherwise, and simply halves the frame rate.
+			static uint32_t s_dlssgLastPresented = UINT32_MAX;
+			if (const uint32_t prev = std::exchange(s_dlssgLastPresented, state.numFramesActuallyPresented);
+				prev != state.numFramesActuallyPresented && prev != UINT32_MAX && state.numFramesActuallyPresented < 2u)
+				logger::warn("[Streamline] DLSS-G stopped generating: presenting {} (was {})",
+					state.numFramesActuallyPresented, prev);
+			g_sl.dlssgVsyncSupported.store(state.bIsVsyncSupportAvailable == sl::Boolean::eTrue,
+				std::memory_order_release);
+			static uint32_t s_lastStatus = UINT32_MAX;
+			const uint32_t status = static_cast<uint32_t>(state.status);
+			if (std::exchange(s_lastStatus, status) != status) {
+				if (status == 0u) {
+					logger::info("[Streamline] DLSS-G status OK (presenting {} frames, max {})",
+						state.numFramesActuallyPresented, state.numFramesToGenerateMax);
+				} else {
+					logger::warn("[Streamline] DLSS-G NOT generating - status 0x{:X}{}{}{}{}{} (presenting {})",
+						status,
+						(status & 0x1) ? " resolutionTooLow" : "",
+						(status & 0x2) ? " reflexNotDetectedAtRuntime" : "",
+						(status & 0x4) ? " hdrFormatNotSupported" : "",
+						(status & 0x8) ? " commonConstantsInvalid" : "",
+						(status & 0x10) ? " getCurrentBackBufferIndexNotCalled" : "",
+						state.numFramesActuallyPresented);
+				}
+			}
+			g_sl.frameGenerationMultiplier.store(
+				std::max(state.numFramesActuallyPresented, 1u), std::memory_order_release);
+			g_sl.dlssgCloneTagsPrimed.store(true, std::memory_order_release);
+		}
+	}
+}
+
 void Streamline::CaptureDLSSGPresentState()
 {
-	if (!Loaded(FrameGen::Method::kDLSSG) || !g_sl.DlssgOn())
-		return;
-	sl::DLSSGState state{};
-	if (g_sl.slDLSSGGetState(g_sl.viewport, state, nullptr) == sl::Result::eOk) {
-		// A DLSS-G that does not generate is silent otherwise, and simply halves the frame rate.
-		static uint32_t s_dlssgLastPresented = UINT32_MAX;
-		if (const uint32_t prev = std::exchange(s_dlssgLastPresented, state.numFramesActuallyPresented);
-			prev != state.numFramesActuallyPresented && prev != UINT32_MAX && state.numFramesActuallyPresented < 2u)
-			logger::warn("[Streamline] DLSS-G stopped generating: presenting {} (was {})",
-				state.numFramesActuallyPresented, prev);
-		g_sl.dlssgVsyncSupported.store(state.bIsVsyncSupportAvailable == sl::Boolean::eTrue,
-			std::memory_order_release);
-		static uint32_t s_lastStatus = UINT32_MAX;
-		const uint32_t status = static_cast<uint32_t>(state.status);
-		if (std::exchange(s_lastStatus, status) != status) {
-			if (status == 0u) {
-				logger::info("[Streamline] DLSS-G status OK (presenting {} frames, max {})",
-					state.numFramesActuallyPresented, state.numFramesToGenerateMax);
-			} else {
-				logger::warn("[Streamline] DLSS-G NOT generating - status 0x{:X}{}{}{}{}{} (presenting {})",
-					status,
-					(status & 0x1) ? " resolutionTooLow" : "",
-					(status & 0x2) ? " reflexNotDetectedAtRuntime" : "",
-					(status & 0x4) ? " hdrFormatNotSupported" : "",
-					(status & 0x8) ? " commonConstantsInvalid" : "",
-					(status & 0x10) ? " getCurrentBackBufferIndexNotCalled" : "",
-					state.numFramesActuallyPresented);
-			}
-		}
-		g_sl.frameGenerationMultiplier.store(
-			std::max(state.numFramesActuallyPresented, 1u), std::memory_order_release);
-		g_sl.dlssgCloneTagsPrimed.store(true, std::memory_order_release);
-	}
+	// Queued behind the frame's present: Streamline wants the state read on the thread that presents, and a read during a present races it.
+	if (Loaded(FrameGen::Method::kDLSSG) && g_sl.DlssgOn())
+		RenderGraphRuntime::Get().QueueOnSubmitThread(ReadPresentState);
 }
 
 namespace
@@ -228,14 +240,24 @@ bool Streamline::SetDLSSGMode(DLSSGMode a_mode)
 	// changes a tagged input, which CS does not. It would gain nothing: sl.dlss_g's pacing to the display refresh sets the rendered
 	// rate, not the blocked client queue.
 	options.queueParallelismMode = sl::DLSSGQueueParallelismMode::eBlockPresentingClientQueue;
-	const sl::Result res = g_sl.slDLSSGSetOptions(g_sl.viewport, options);
-	if (res != sl::Result::eOk) {
-		if (changed)
-			logger::warn("[Streamline] slDLSSGSetOptions failed (result {})", static_cast<int>(res));
-		return false;
-	}
-	if (!a_mode.on || !g_sl.DlssgOn())
-		g_sl.dlssgCloneTagsPrimed.store(false, std::memory_order_release);
+	// The next present takes the options. On its thread and behind the presents already queued, that is this frame's.
+	RenderGraphRuntime::Get().QueueOnSubmitThread([options, changed] {
+		if (!Loaded(FrameGen::Method::kDLSSG))
+			return;
+		const bool on = options.mode != sl::DLSSGMode::eOff;
+		const sl::Result res = g_sl.slDLSSGSetOptions(g_sl.viewport, options);
+		if (res != sl::Result::eOk) {
+			// A plugin that refuses its mode off can't be switched on either, and no swap chain change is safe.
+			if (!on)
+				RenderGraph::Fatal("frame generation", fmt::format("DLSS-G refused its mode off (result {})", static_cast<int>(res)));
+			if (changed)
+				logger::warn("[Streamline] slDLSSGSetOptions failed (result {})", static_cast<int>(res));
+			return;
+		}
+		if (!on || !g_sl.dlssgPresentsOn)
+			g_sl.dlssgCloneTagsPrimed.store(false, std::memory_order_release);
+		g_sl.dlssgPresentsOn = on;
+	});
 	g_sl.dlssgMode = a_mode;
 	if (changed)
 		logger::info("[Streamline] DLSS-G mode={} ({}) numFrames={} targetFps={} (max {}) render={}x{} display={}x{}", a_mode.on,
@@ -249,9 +271,8 @@ bool Streamline::SetDLSSGMode(DLSSGMode a_mode)
 
 void Streamline::EnsureDLSSGOptions()
 {
-	// A plugin that refuses them cannot be switched on, or off before the next change.
 	if (!g_sl.dlssgMode && !SetDLSSGMode({ .sizes = Sizes::Current() }))
-		RenderGraph::Fatal("frame generation", "DLSS-G refused its options for a new swap chain");
+		RenderGraph::Fatal("frame generation", "DLSS-G is not loaded for a new swap chain");
 }
 
 namespace
@@ -346,18 +367,20 @@ uint64_t Streamline::GetTotalPresentedFrames() const
 
 void Streamline::QueryDLSSGCapabilities()
 {
-	// Streamline requires this state query on the present thread.
-	if (!Loaded(FrameGen::Method::kDLSSG))
+	if (!Loaded(FrameGen::Method::kDLSSG) || g_sl.dlssgMaxFramesToGenerate.load(std::memory_order_acquire) != 0u)
 		return;
-	if (g_sl.dlssgMaxFramesToGenerate.load(std::memory_order_acquire) != 0u)
-		return;
-	sl::DLSSGState state{};
-	if (g_sl.slDLSSGGetState(g_sl.viewport, state, nullptr) == sl::Result::eOk && state.numFramesToGenerateMax > 0u) {
-		g_sl.dlssgMaxFramesToGenerate.store(state.numFramesToGenerateMax, std::memory_order_release);
+	// On the thread that presents, like every read of the state (CaptureDLSSGPresentState).
+	RenderGraphRuntime::Get().QueueOnSubmitThread([] {
+		if (!Loaded(FrameGen::Method::kDLSSG) || g_sl.dlssgMaxFramesToGenerate.load(std::memory_order_acquire) != 0u)
+			return;
+		sl::DLSSGState state{};
+		if (g_sl.slDLSSGGetState(g_sl.viewport, state, nullptr) != sl::Result::eOk || !state.numFramesToGenerateMax)
+			return;
 		g_sl.dlssgDynamicSupported.store(state.bIsDynamicMFGSupported == sl::Boolean::eTrue, std::memory_order_release);
+		g_sl.dlssgMaxFramesToGenerate.store(state.numFramesToGenerateMax, std::memory_order_release);
 		logger::info("[Streamline] DLSS-G numFramesToGenerateMax = {} (max {}x multiplier), DynamicMFG supported = {}",
 			state.numFramesToGenerateMax, state.numFramesToGenerateMax + 1u, state.bIsDynamicMFGSupported == sl::Boolean::eTrue);
-	}
+	});
 }
 
 uint32_t Streamline::GetDLSSGMaxFramesToGenerate() const
@@ -386,6 +409,7 @@ bool Streamline::CompleteSwapchainTeardown(FrameGen::Method a_method, bool a_hdr
 	// The render thread turned DLSS-G's mode off before it asked for this change (TurnDLSSGOffBeforeSwapchainChange), and its mode
 	// fields are not touched here.
 	g_sl.dlssgCloneTagsPrimed.store(false, std::memory_order_release);
+	g_sl.dlssgPresentsOn = false;
 	g_sl.frameGenerationMultiplier.store(1, std::memory_order_release);
 
 	const Method loaded = g_loadedGenerator.load(std::memory_order_acquire);
@@ -413,10 +437,10 @@ bool Streamline::CompleteSwapchainTeardown(FrameGen::Method a_method, bool a_hdr
 
 void Streamline::TurnDLSSGOffBeforeSwapchainChange(bool a_replaced)
 {
-	// Streamline asks for the mode off before any swap chain change. The presents already queued take it, then the change runs.
+	// Streamline asks for the mode off before any swap chain change. It is queued behind the presents and before the change.
 	if (g_sl.DlssgOn()) {
 		if (!SetDLSSGMode({ .sizes = g_sl.dlssgMode->sizes }))
-			RenderGraph::Fatal("frame generation", "DLSS-G refused its mode off before a swap chain change");
+			RenderGraph::Fatal("frame generation", "DLSS-G is not loaded before a swap chain change");
 		logger::info("[Streamline] DLSS-G mode off before a swap chain change");
 	}
 	// A new swap chain gets options of its own (EnsureDLSSGOptions).
