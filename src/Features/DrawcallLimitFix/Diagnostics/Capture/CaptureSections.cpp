@@ -309,6 +309,9 @@ namespace DCLF::CaptureSections
 		// The anchor frame's pictures are read against its poses.
 		Capture::Register({ .name = "poses/poses.bin", .stage = Stage::AsPlayed }, std::make_unique<Poses>());
 
+		// Reads the anchor frame, which frame/contents takes before this begins, and adds the object picture to it.
+		Diagnostics::MeshCapture::Install(&Installed);
+
 		Capture::Register({ .name = "reports", .order = Capture::kOrderReports }, std::make_unique<ReportWindow>());
 		Capture::Register({ .name = "telemetry", .order = Capture::kOrderTelemetry }, std::make_unique<Telemetry>());
 		Capture::Register({ .name = "scene" }, std::make_unique<SceneState>());

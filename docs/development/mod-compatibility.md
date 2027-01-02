@@ -80,7 +80,7 @@ if (swf)
 | A shader or alpha property, or the alpha threshold                  | `SWF_FIELD_PROPERTIES` on each geometry that has it     |
 | A skin instance or partition, or a `BSDynamicTriShape`'s positions  | `SWF_FIELD_SKIN` on each geometry that shares the skin  |
 | A shape's `rendererData`, its buffers, vertex description or counts | `SWF_FIELD_MESH` on the geometry                        |
-| A transform, outside the engine's update                            | `SWF_FIELD_TRANSFORM` on the object                     |
+| A world transform, outside the engine's update; bones too           | `SWF_FIELD_TRANSFORM` on the object, or on a node above |
 | `BSFadeNode::currentFade`                                           | `SWF_FIELD_FADE` on the fade node                       |
 | A node's child slots, in place                                      | `SWF_FIELD_CHILDREN` on the parent                      |
 
