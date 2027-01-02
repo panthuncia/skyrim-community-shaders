@@ -37,11 +37,6 @@ namespace DirectX
  */
 namespace RenderGraph::Engine::Tripwire::ForeignDraws
 {
-	namespace SideDevice
-	{
-		class ContextLock;
-	}
-
 	/**
 	 * @brief Names the caller by whom a call of a context handle's method is judged, for CS code that detours those methods. Applies to the calling
 	 * thread for the object's lifetime. A detour called by another CS detour keeps the caller that one named.
@@ -216,24 +211,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	/** @brief The side device a device call from a_caller goes to, or null when the call is not another plugin's. */
 	ID3D11Device* NativeDevice(const void* a_caller);
-
-	/**
-	 * @brief Held while the side device makes a buffer, or a texture with first contents. D3D11On12 takes no lock to queue the copy of those
-	 * contents, and its worker records the copy as soon as enough is queued. A flush, map or wrapped resource of the immediate context uses the
-	 * same D3D12 command list on its caller's thread, so the two would record and close it at once. Does nothing on Vulkan, where DXVK keeps
-	 * them apart. Not under a lock of CS's (SideDevice::ContextLock).
-	 */
-	class FirstContentsLock
-	{
-	public:
-		FirstContentsLock();
-		~FirstContentsLock();
-		FirstContentsLock(const FirstContentsLock&) = delete;
-		FirstContentsLock& operator=(const FirstContentsLock&) = delete;
-
-	private:
-		std::unique_ptr<SideDevice::ContextLock> lock;
-	};
 
 	/** @brief The side immediate context a copy, update, map or query from a_caller goes to, or null. */
 	ID3D11DeviceContext* NativeImmediate(const void* a_caller);
