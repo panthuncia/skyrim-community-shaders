@@ -273,7 +273,7 @@ namespace
 
 }
 
-void State::Load(bool a_allowReload)
+bool State::Load(bool a_allowReload)
 {
 	SceneSettingsManager::SceneLayerGuard sceneLayerGuard;
 	bool errorDetected = false;
@@ -307,7 +307,9 @@ void State::Load(bool a_allowReload)
 
 	// Step 2: Read the user's config
 	json userSettings = json::object();
+	bool userSettingsRead = false;
 	if (auto loaded = Util::FileHelpers::ReadJsonObject(userConfigFilePath, "user config")) {
+		userSettingsRead = true;
 		userSettings = std::move(*loaded);
 		logger::info("Applied user settings from: {}", userConfigFilePath.string());
 	} else {
@@ -479,7 +481,8 @@ void State::Load(bool a_allowReload)
 		errorDetected = true;
 	}
 	if (errorDetected && a_allowReload)
-		Load(false);
+		return Load(false);
+	return userSettingsRead && !errorDetected;
 }
 
 void State::SaveToJson(nlohmann::json& settings)
