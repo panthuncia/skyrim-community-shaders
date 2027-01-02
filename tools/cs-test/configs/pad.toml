@@ -1,0 +1,96 @@
+# A simulated XInput gamepad (src/Testing/Pad.cpp) at the main menu, in the world, in the game's menus, and plugged out and in again.
+# The main menu's selection is checked by eye: pad-main-down must show the entry below the one in pad-main. Compose it with each mode:
+# native-vulkan+pad, native-vulkan-lockstep+pad, native-d3d12+pad.
+extends = ["base"]
+steps = """
+main-menu+240   shot pad-main
++1              pad mark
++10             pad press=down
++60             shot pad-main-down
++1              pad check=events=2;used
++1              pad press=up
++60             load CSLabCalm
+world-ready     console tai
++1              console tcai
++1              pov third
++90             pad mark
++1              pad left=0,1:90
++95             pad check=moved=100;events=60
++30             pad mark
++1              pad right=1,0:60
++70             pad check=turned=20;events=40
+# Without the late look of Camera Latency Fix, which turns by the stick too.
++1              call camfix.late-look=0
++30             pad mark
++1              pad right=-1,0:60
++70             pad check=turned=20;events=40
++1              call camfix.late-look=1
++1              setting CameraLatencyFix.RawInput=false
++60             pad mark
++1              pad right=1,0:60
++70             pad check=turned=20;events=40
++1              setting CameraLatencyFix.RawInput=true
+# With the mouse moving too.
++30             pad mark
++1              mouse sweep:200:20:3
++1              pad left=0,1:60
++70             pad check=moved=60
+# The journal, its next tab, and out again. B opens the tween menu in the world.
++30             pad press=start
++90             pad check=menu=Journal Menu
++1              pad rt=1:8
++60             shot pad-journal
++1              pad press=b
++90             pad check=no-menu=Journal Menu
++1              pad press=b
++90             pad check=menu=TweenMenu
++1              pad press=right
++120            shot pad-tween-right
++1              pad press=b
++90             pad check=no-menu=TweenMenu
+# Under the open menu of Community Shaders the gamepad still reaches the game, also while the mouse moves.
++1              cs-menu open
++60             pad mark
++1              pad left=0,1:60
++65             pad check=moved=60
++1              pad mark
++1              mouse sweep:200:20:3
++1              pad left=0,-1:60
++70             pad check=moved=60
++1              cs-menu close
+# Plugged out and in again.
++60             pad disconnect
++60             pad mark
++1              pad left=0,1:60
++65             pad check=still
++1              pad connect
++60             pad mark
++1              pad left=0,1:60
++65             pad check=moved=60
++1              pad report
++1              pad right=0.3,0
++1              capture 1
++1              [wait=capture-done wait_s=120] exit
+"""
+
+[run]
+timeout_s = 420
+
+[env]
+CS_TEST_PAD = "1"
+
+[game]
+mods_off = ["Skyrim Engine Telemetry", "Vel'dun UI", "Start On Save"]
+
+[prefs_ini.MAIN]
+bGamepadEnable = 1
+
+[expect]
+reach = "world-ready"
+shots = ["pad-main", "pad-main-down", "pad-journal", "pad-tween-right"]
+
+[expect.capture_sections]
+"start/input.json" = "ok"
+"end/input.json" = "ok"
+"input-hooks.json" = "ok"
+"input-devices.json" = "ok"
