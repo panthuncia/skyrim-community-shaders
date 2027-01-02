@@ -225,8 +225,8 @@ def id_value(text):
 
 # A call, a temporary or a named object: RelocationID(se, ae), RelocationID{ se, ae }, RelocationID name(se, ae).
 # ResolveID's own declaration starts with a type, not an id.
-CALL_FORMS = re.compile(r"\b(?:REL::)?(RelocationID|VariantID|RELOCATION_ID|ResolveID)(?:\s+\w+)?\s*[({](?!\s*std::)")
-BARE_ID = re.compile(r"\bREL::ID(?:\s+\w+)?\s*[({]")
+CALL_FORMS = re.compile(r"\b(?:REL::)?(RelocationID|VariantID|RELOCATION_ID|ResolveID)(?:\s+const)?(?:\s+\w+)?\s*[({](?!\s*std::)")
+BARE_ID = re.compile(r"\bREL::ID(?:\s+const)?(?:\s+\w+)?\s*[({]")
 
 
 def relocation_uses(source, unread):
@@ -297,13 +297,13 @@ CONSTANT_VALUE = re.compile(r"(\w+)\s*=\s*([^,;]+)")
 
 
 def constants(code):
-    """The file's integer constexpr constants (name -> value), for ids written by name."""
+    """The file's integer constexpr constants (name -> value), for ids written by name. None for a name that two scopes give different values,
+    so that its use is reported."""
     out = {}
     for statement in CONSTANT.finditer(code):
         for m in CONSTANT_VALUE.finditer(statement.group(0)):
-            value = literal(m.group(2))
-            if value is not None:
-                out[m.group(1)] = value
+            name, value = m.group(1), literal(m.group(2))
+            out[name] = value if out.get(name, value) == value else None
     return out
 
 
