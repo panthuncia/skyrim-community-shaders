@@ -108,6 +108,7 @@ namespace SwitchRegistry
 		{ .name = "CS_TEST_PAD", .kind = Kind::Test, .description = "1: a simulated XInput gamepad is connected from the start, in place of real ones; 0: none is. The test step pad moves it (src/Testing/Pad.cpp; not in Release)" },
 		{ .name = "CS_TEST_PIN_COMPOSITE_SIZE", .kind = Kind::Test, .description = "1: the deferred composite keeps the smallest size it ever had, the fault capture.py screen must name (not in Release)" },
 		{ .name = "CS_TEST_RAY_PROBE_SKIP_ANCHOR", .kind = Kind::Test, .description = "1: the ray scene's probe gives rays in the world's coordinates, so its check must fail" },
+		{ .name = "CS_TEST_SLOW_PRESENT", .kind = Kind::Test, .description = "<ms>: every 150th present takes this much longer, on the thread that presents (the capture-presents config)" },
 		{ .name = "CS_TEST_UNFOCUSED", .kind = Kind::Test, .description = "1: the game window counts as unfocused whatever has the foreground, as when the player tabbed out (the tabout config)" },
 		{ .name = "CS_TEST_UPDATE_JITTER", .kind = Kind::Test, .description = "<min ms>,<max ms>[,<spike %>,<spike ms>]: each game update waits a random time in [min, max] after the update-rate cap's wait, or with the given chance the spike's time: uneven update intervals for presentation blend tests" },
 		{ .name = "CS_UPROF_WINDOW", .kind = Kind::Diagnostic, .description = "<zone>[,<zone>...]: AMD uProf samples only while one of these zones is open (BasicTelemetry scopes, UProfWindow::Scope); the collection must start paused. Not in Release" },

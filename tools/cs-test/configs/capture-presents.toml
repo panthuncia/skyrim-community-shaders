@@ -1,0 +1,28 @@
+# The capture's history/presents.csv and history/slow-presents.txt (Diagnostics/History/PresentHistory.cpp), with every 150th present 90 ms longer on purpose: each
+# of those is listed with its stacks, in which the thread is in Sleep, also those from before the capture. With DLSS-G on, which generates only in the foreground.
+# Compose it: native-vulkan+capture-presents, native-d3d12+capture-presents.
+extends = ["base"]
+steps = """
+world-ready      console tgm
++1               console tai
++1               console tcai
++30              menu Tutorial Menu=hide
++60              fg dlssg
++200             mouse sweep:400:20:3
++60              capture 3
++30              mouse sweep:400:20:3
++1               [wait=capture-done wait_s=120] exit
+"""
+
+[run]
+timeout_s = 240
+
+[env]
+CS_TEST_SLOW_PRESENT = "90"
+
+[expect]
+reach = "world-ready"
+
+[expect.capture_sections]
+"history/presents.csv" = "ok"
+"history/slow-presents.txt" = "ok"

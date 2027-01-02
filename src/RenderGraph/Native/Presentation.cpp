@@ -383,6 +383,8 @@ namespace RenderGraph::Engine::Native
 			// Reflex and DLSS-G read the present's frame from PresentStart.
 			Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentStart, markerFrame);
 			lastPresent = {};
+			if (static const auto s_slowMs = Switches::Number("CS_TEST_SLOW_PRESENT", 0); s_slowMs && presenter->Presents() % 150 == 149)
+				::Sleep(static_cast<DWORD>(s_slowMs));
 			Show(a_syncInterval > 0, source);
 			Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentEnd, markerFrame);
 			taskStats.Add(std::chrono::steady_clock::now() - a_start);
